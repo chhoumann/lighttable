@@ -22,7 +22,6 @@ export const TRANSITION_LABEL: Record<TransitionKind, string> = {
 }
 
 const DASHED: ReadonlySet<TransitionKind> = new Set(["error", "recovery", "exit"])
-const INSPECTOR_WIDTH = 340
 
 export interface UserJourneyCanvasProps {
   graph: JourneyGraph
@@ -119,7 +118,7 @@ function SpatialView({
 
   useEffect(() => {
     const box = selectedId ? layout.boxes.get(selectedId) : undefined
-    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }, { insetRight: INSPECTOR_WIDTH })
+    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selectedId, layout])
 
   return (

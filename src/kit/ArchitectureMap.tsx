@@ -259,8 +259,6 @@ function Inspector({
   return null
 }
 
-const INSPECTOR_WIDTH = 340
-
 export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff" }: ArchitectureMapProps) {
   const [mode, setMode] = useState<ArchitectureMode>(defaultMode)
   const [ownSelection, setOwnSelection] = useState<string | undefined>()
@@ -299,7 +297,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
 
   useEffect(() => {
     const box = selected ? layout.boxes.get(selected) : undefined
-    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }, { insetRight: INSPECTOR_WIDTH })
+    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
 
   return (

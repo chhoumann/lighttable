@@ -21,8 +21,6 @@ const MODES: { value: ErdMode; label: string }[] = [
 
 const MARK: Record<ChangeStatus, string> = { added: "+", modified: "~", removed: "−", unchanged: "" }
 
-const INSPECTOR_WIDTH = 340
-
 export interface ErdDiagramProps {
   schema: DatabaseSchemaDiff
   /** A table or relation id. Pass it with onSelect to control the selection, e.g. from the route. */
@@ -365,7 +363,7 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
 
   useEffect(() => {
     const box = selected ? layout.boxes.get(selected) : undefined
-    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }, { insetRight: INSPECTOR_WIDTH })
+    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
 
   useEffect(() => {

@@ -10,8 +10,14 @@ const PADDING = 24
 
 export interface PanZoomCanvasHandle {
   fit: () => void
-  /** Pan the least distance that shows a canvas box, keeping clear of `insetRight` screen pixels, e.g. a floating inspector. */
-  reveal: (rect: CanvasRect, options?: { insetRight?: number }) => void
+  /**
+   * Pan the least distance that shows a canvas box clear of the stage's
+   * floating inspector, where one covers the frame. A drawing the frame
+   * shows whole stays whole: when the box cannot clear the inspector without
+   * pushing the rest out, the drawing zooms out to fit beside it, down to the
+   * minimum zoom.
+   */
+  reveal: (rect: CanvasRect) => void
 }
 
 export interface PanZoomCanvasProps {
@@ -55,6 +61,16 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 function topRoom(el: HTMLElement): number {
   const tools = el.querySelector<HTMLElement>(".lt-canvas-tools")
   return tools ? Math.max(PADDING, 2 * tools.offsetTop + tools.offsetHeight) : PADDING
+}
+
+/** How far the floating inspector in the canvas's stage covers the frame from its right edge; 0 where it sits elsewhere, as under the canvas on a phone. */
+function inspectorCover(el: HTMLElement): number {
+  const inspector = el.parentElement?.querySelector(":scope > [data-inspector]")
+  if (!inspector) return 0
+  const frame = el.getBoundingClientRect()
+  const box = inspector.getBoundingClientRect()
+  if (box.top >= frame.bottom || box.bottom <= frame.top) return 0
+  return Math.max(0, frame.left + el.clientLeft + el.clientWidth - box.left)
 }
 
 export function PanZoomCanvas({
@@ -109,12 +125,30 @@ export function PanZoomCanvas({
 
   useImperativeHandle(ref, () => ({
     fit,
-    reveal: (rect, options) => {
+    reveal: (rect) => {
       const el = frame.current
       if (!el) return
-      const { x, y, zoom } = handle.api.viewport.get()
-      const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - (options?.insetRight ?? 0) - PADDING, bottom: (fitHeight.current ?? el.clientHeight) - PADDING }
-      const screen = { left: x + rect.left * zoom, top: y + rect.top * zoom, right: x + rect.right * zoom, bottom: y + rect.bottom * zoom }
+      const height = fitHeight.current ?? el.clientHeight
+      const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - inspectorCover(el) - PADDING, bottom: height - PADDING }
+      const onScreen = (box: CanvasRect) => {
+        const { x, y, zoom } = handle.api.viewport.get()
+        return { left: x + box.left * zoom, top: y + box.top * zoom, right: x + box.right * zoom, bottom: y + box.bottom * zoom }
+      }
+      const drawing = boundsRef.current
+      const shown = onScreen(drawing)
+      const whole = shown.left >= -0.5 && shown.top >= -0.5 && shown.right <= el.clientWidth + 0.5 && shown.bottom <= height + 0.5
+      const { zoom } = handle.api.viewport.get()
+      const width = drawing.right - drawing.left
+      const tall = drawing.bottom - drawing.top
+      const fits = clamp(Math.min((room.right - room.left) / width, (room.bottom - room.top) / tall), fitMinZoom, zoom)
+      // Panning would push part of a whole drawing out of the frame: zoom it out to fit beside the inspector instead.
+      if (whole && fits < zoom && onScreen(rect).right > room.right) {
+        const x = room.left + (room.right - room.left - width * fits) / 2 - drawing.left * fits
+        const y = room.top + Math.max(0, (room.bottom - room.top - tall * fits) / 2) - drawing.top * fits
+        handle.api.viewport.setViewport({ x, y, zoom: fits })
+      }
+      // Then the least pan that shows the box, which a drawing zoomed out to fit needs only at the minimum zoom.
+      const screen = onScreen(rect)
       const dx = screen.right > room.right ? room.right - screen.right : screen.left < room.left ? room.left - screen.left : 0
       const dy = screen.bottom > room.bottom ? room.bottom - screen.bottom : screen.top < room.top ? room.top - screen.top : 0
       if (dx || dy) handle.api.viewport.panBy(Math.max(dx, room.left - screen.left), dy)
