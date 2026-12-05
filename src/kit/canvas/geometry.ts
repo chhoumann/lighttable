@@ -2,7 +2,9 @@
   Edge routing shared by the architecture map and the journey canvas.
   Boxes are in canvas units. Edges leave and enter through the facing sides;
   when that straight path would cross another box, the edge leaves and
-  enters on one side and swings around it instead. Ports spread along a side
+  enters on one side and swings around it instead: past the column's side
+  for boxes stacked above each other, over or under the row for boxes side
+  by side. Ports spread along a side
   in the order of the far endpoints so lines don't cross at a node, and each
   label slides along its own curve until it clears every node and label.
 */
@@ -127,7 +129,7 @@ export function routeEdges(
     target: Box
     sourceSide: Side
     targetSide: Side
-    /** The x a detouring edge swings out to. */
+    /** The x (left or right side) or y (top or bottom side) a detouring edge swings out to. */
     detour?: number
   }
   const ends = edges.flatMap((edge): End[] => {
@@ -140,12 +142,22 @@ export function routeEdges(
     }
     const top = Math.min(source.y, target.y)
     const bottom = Math.max(source.y + source.h, target.y + target.h)
-    const between = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
-    const right = Math.max(...between.map((box) => box.x + box.w)) + DETOUR
-    const left = Math.min(...between.map((box) => box.x)) - DETOUR
+    const left = Math.min(source.x, target.x)
+    const right = Math.max(source.x + source.w, target.x + target.w)
+    if (sourceSide === "left" || sourceSide === "right") {
+      const row = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top && box.x < right && box.x + box.w > left)
+      const below = Math.max(...row.map((box) => box.y + box.h)) + DETOUR
+      const above = Math.min(...row.map((box) => box.y)) - DETOUR
+      const middle = (center(source).y + center(target).y) / 2
+      const side: Side = below - middle <= middle - above ? "bottom" : "top"
+      return [{ edge, source, target, sourceSide: side, targetSide: side, detour: side === "bottom" ? below : above }]
+    }
+    const column = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
+    const outRight = Math.max(...column.map((box) => box.x + box.w)) + DETOUR
+    const outLeft = Math.min(...column.map((box) => box.x)) - DETOUR
     const middle = (center(source).x + center(target).x) / 2
-    const side: Side = right - middle <= middle - left ? "right" : "left"
-    return [{ edge, source, target, sourceSide: side, targetSide: side, detour: side === "right" ? right : left }]
+    const side: Side = outRight - middle <= middle - outLeft ? "right" : "left"
+    return [{ edge, source, target, sourceSide: side, targetSide: side, detour: side === "right" ? outRight : outLeft }]
   })
 
   const attachments = new Map<string, { key: string; along: number }[]>()
@@ -174,16 +186,20 @@ export function routeEdges(
     const vertical = sourceSide === "top" || sourceSide === "bottom"
     const span = vertical ? Math.abs(end.y - start.y) : Math.abs(end.x - start.x)
     const pull = Math.max(36, span * 0.45)
-    // A cubic whose control points share one x peaks three quarters of the way there.
+    // A cubic whose control points share one coordinate peaks three quarters of the way there.
     const reach = (from: number) => (detour === undefined ? 0 : (detour - 0.25 * from) / 0.75)
     const c1 =
       detour === undefined
         ? { x: start.x + DIRECTION[sourceSide].x * pull, y: start.y + DIRECTION[sourceSide].y * pull }
-        : { x: reach(start.x), y: start.y }
+        : vertical
+          ? { x: start.x, y: reach(start.y) }
+          : { x: reach(start.x), y: start.y }
     const c2 =
       detour === undefined
         ? { x: end.x + DIRECTION[targetSide].x * pull, y: end.y + DIRECTION[targetSide].y * pull }
-        : { x: reach(end.x), y: end.y }
+        : vertical
+          ? { x: end.x, y: reach(end.y) }
+          : { x: reach(end.x), y: end.y }
     const curve: [Point, Point, Point, Point] = [start, c1, c2, end]
     const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`
     const hull = curve.map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))

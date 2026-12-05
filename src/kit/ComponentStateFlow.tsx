@@ -424,6 +424,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
                   key={edge.id}
                   d={path}
                   className="lt-edge csf-edge"
+                  data-route-ends={`${edge.source} ${edge.target}`}
                   data-tone={tone}
                   data-dimmed={hasSelection && !isConnectedEdge(edge) ? "" : undefined}
                   markerEnd={`url(#${markerId}-${tone})`}
@@ -443,6 +444,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
                 type="button"
                 className="csf-node"
                 data-canvas-node=""
+                data-node-id={node.id}
                 data-kind={node.kind}
                 data-entry={node.id === flow.entryNodeId ? "" : undefined}
                 data-selected={selected ? "" : undefined}

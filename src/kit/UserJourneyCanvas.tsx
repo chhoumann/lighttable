@@ -147,6 +147,7 @@ function SpatialView({
                 key={transition.id}
                 d={route.path}
                 className="lt-edge"
+                data-route-ends={`${transition.source} ${transition.target}`}
                 data-kind={transition.kind}
                 data-dashed={DASHED.has(transition.kind) ? "" : undefined}
                 markerEnd={`url(#${markerId}-${transition.kind})`}
@@ -163,6 +164,7 @@ function SpatialView({
               type="button"
               className="jc-node"
               data-canvas-node=""
+              data-node-id={screen.id}
               data-selected={selectedId === screen.id ? "" : undefined}
               style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
               onClick={() => onSelect(selectedId === screen.id ? undefined : screen.id)}
@@ -183,7 +185,7 @@ function SpatialView({
         {layout.endpoints.map((endpoint) => {
           const box = layout.boxes.get(endpoint.id)
           return box ? (
-            <div key={endpoint.id} className="jc-endpoint" data-canvas-node="" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+            <div key={endpoint.id} className="jc-endpoint" data-canvas-node="" data-node-id={endpoint.id} style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
               <LogOut aria-hidden="true" />
               <span>{endpoint.label}</span>
             </div>

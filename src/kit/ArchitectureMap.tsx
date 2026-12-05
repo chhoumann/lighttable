@@ -107,6 +107,7 @@ function NodeCard({
       type="button"
       className="am-node"
       data-canvas-node=""
+      data-node-id={node.id}
       data-status={mode === "diff" ? node.status : "neutral"}
       data-selected={selected ? "" : undefined}
       data-dimmed={dimmed ? "" : undefined}
@@ -334,6 +335,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   key={edge.id}
                   d={route.path}
                   className="lt-edge am-edge"
+                  data-route-ends={`${edge.source} ${edge.target}`}
                   data-tone={edgeTone(edge)}
                   data-dashed={edge.status === "removed" ? "" : undefined}
                   data-dimmed={hasSelection && !connected(edge) ? "" : undefined}
