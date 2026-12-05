@@ -44,7 +44,13 @@ interface Layout {
 const MIN_COL_GAP = 164
 const MIN_ROW_GAP = 112
 
-function layoutGraph(graph: ArchitectureGraph): Layout {
+/**
+ * Places each layer's nodes in a row of columns, at the author's x when
+ * given. When the columns are wider than `maxWidth` canvas units, a layer
+ * wraps its columns into rows inside its band, so a narrow frame shows the
+ * map whole instead of cutting it off at the edge.
+ */
+function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
   const nodeWidth = Math.min(graph.layout?.nodeWidth ?? 284, 300)
   const nodeHeight = Math.min(graph.layout?.nodeHeight ?? 136, 146)
 
@@ -66,6 +72,12 @@ function layoutGraph(graph: ArchitectureGraph): Layout {
       cursorX = desired
     }
   }
+  const columnX = (node: ArchitectureNode, index: number) => (node.position ? (mappedX.get(node.position.x) ?? node.position.x) : 40 + index * (nodeWidth + MIN_COL_GAP))
+
+  const xs = graph.layers.flatMap((layer) => graph.nodes.filter((node) => node.layer === layer.id).map(columnX))
+  const wide = Math.max(...xs) + nodeWidth + 48 > maxWidth
+  const columns = wide ? [...new Set(xs)].sort((a, b) => a - b) : []
+  const fits = columns.filter((x) => x + nodeWidth + 48 <= maxWidth).length || 1
 
   const boxes = new Map<string, Box>()
   const bands: Layout["bands"] = []
@@ -73,11 +85,19 @@ function layoutGraph(graph: ArchitectureGraph): Layout {
   for (const layer of graph.layers) {
     const nodes = graph.nodes.filter((node) => node.layer === layer.id)
     const y = Math.max(layer.y ?? nextY, nextY)
+    let rows = 1
     nodes.forEach((node, index) => {
-      const x = node.position ? (mappedX.get(node.position.x) ?? node.position.x) : 40 + index * (nodeWidth + MIN_COL_GAP)
-      boxes.set(node.id, { x, y, w: nodeWidth, h: nodeHeight })
+      let x = columnX(node, index)
+      let row = 0
+      if (wide) {
+        const column = columns.indexOf(x)
+        row = Math.floor(column / fits)
+        x = columns[column % fits]!
+      }
+      rows = Math.max(rows, row + 1)
+      boxes.set(node.id, { x, y: y + row * (nodeHeight + MIN_ROW_GAP), w: nodeWidth, h: nodeHeight })
     })
-    const bottom = y + nodeHeight
+    const bottom = y + rows * nodeHeight + (rows - 1) * MIN_ROW_GAP
     bands.push({ id: layer.id, label: layer.label, y: y - BAND_TOP, h: bottom - y + BAND_TOP + BAND_BOTTOM })
     nextY = bottom + MIN_ROW_GAP
   }
@@ -250,7 +270,8 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const canvas = useRef<PanZoomCanvasHandle>(null)
   const markerId = useId().replace(/:/g, "")
 
-  const layout = useMemo(() => layoutGraph(graph), [graph])
+  const [fitWidth, setFitWidth] = useState(Infinity)
+  const layout = useMemo(() => layoutGraph(graph, fitWidth), [graph, fitWidth])
   const visibleNodes = graph.nodes.filter((node) => VISIBLE[mode].has(node.status))
   const visibleIds = new Set(visibleNodes.map((node) => node.id))
   const visibleEdges = graph.edges.filter(
@@ -304,7 +325,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
       </div>
 
       <div className="lt-canvas-stage">
-        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={mode} className="am-canvas" autoHeight={{ min: 420, max: 900 }}>
+        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={mode} className="am-canvas" autoHeight={{ min: 420, max: 900 }} onFitWidth={setFitWidth}>
           {layout.bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
           ))}
