@@ -42,6 +42,12 @@ function CanvasWorld({ children }: { children: ReactNode }) {
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
 
+/** Room above the content: below the zoom toolbar, with the gap it keeps from the frame's top edge, so it never covers a node. */
+function topRoom(el: HTMLElement): number {
+  const tools = el.querySelector<HTMLElement>(".lt-canvas-tools")
+  return tools ? Math.max(PADDING, 2 * tools.offsetTop + tools.offsetHeight) : PADDING
+}
+
 export function PanZoomCanvas({
   label,
   bounds,
@@ -67,15 +73,17 @@ export function PanZoomCanvas({
     const width = Math.max(1, right - left)
     const tall = Math.max(1, bottom - top)
     const frameWidth = el.clientWidth
+    const above = topRoom(el)
     let zoom = clamp((frameWidth - 2 * PADDING) / width, fitMinZoom, fitMaxZoom)
     let frameHeight = el.clientHeight
     if (autoHeight) {
-      frameHeight = clamp(Math.round(tall * zoom + 2 * PADDING), autoHeight.min, autoHeight.max)
+      frameHeight = clamp(Math.round(tall * zoom + above + PADDING), autoHeight.min, autoHeight.max)
       setHeight(frameHeight)
     }
-    zoom = Math.max(fitMinZoom, Math.min(zoom, (frameHeight - 2 * PADDING) / tall))
+    const room = frameHeight - above - PADDING
+    zoom = Math.max(fitMinZoom, Math.min(zoom, room / tall))
     const x = width * zoom <= frameWidth - 2 * PADDING ? (frameWidth - width * zoom) / 2 - left * zoom : PADDING - left * zoom
-    const y = tall * zoom <= frameHeight - 2 * PADDING ? (frameHeight - tall * zoom) / 2 - top * zoom : PADDING - top * zoom
+    const y = tall * zoom <= room ? above + (room - tall * zoom) / 2 - top * zoom : above - top * zoom
     handle.api.viewport.setViewport({ x, y, zoom })
   }
 
@@ -85,7 +93,7 @@ export function PanZoomCanvas({
       const el = frame.current
       if (!el) return
       const { x, y, zoom } = handle.api.viewport.get()
-      const room = { left: PADDING, top: PADDING, right: el.clientWidth - (options?.insetRight ?? 0) - PADDING, bottom: el.clientHeight - PADDING }
+      const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - (options?.insetRight ?? 0) - PADDING, bottom: el.clientHeight - PADDING }
       const screen = { left: x + rect.left * zoom, top: y + rect.top * zoom, right: x + rect.right * zoom, bottom: y + rect.bottom * zoom }
       const dx = screen.right > room.right ? room.right - screen.right : screen.left < room.left ? room.left - screen.left : 0
       const dy = screen.bottom > room.bottom ? room.bottom - screen.bottom : screen.top < room.top ? room.top - screen.top : 0
