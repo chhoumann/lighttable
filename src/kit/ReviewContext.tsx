@@ -75,6 +75,13 @@ export function useOptionalReview(): ReviewContextValue | null {
   return useContext(ReviewContext)
 }
 
+/**
+ * The review a page or playground renders in. `review` is the packet, and
+ * `href(route)` links to one of its pages, e.g. `{ page: "subsystem", id }`
+ * or `{ page: "extra", id }`, correctly in a hub build (#/r/<slug>/...) and a
+ * standalone build (#/...). `navigate(route)` goes there, and
+ * `openEvidence(target)` opens the evidence drawer, as `Cite` does.
+ */
 export function useReview(): ReviewContextValue {
   const value = useContext(ReviewContext)
   if (!value) throw new Error("useReview() needs a <ReviewShell> or <ReviewProvider> above it.")

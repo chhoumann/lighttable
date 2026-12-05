@@ -1,7 +1,9 @@
 /*
   The public API of lighttable: what a review packet's index.tsx imports.
   The shell, hub, router, command palette, evidence drawer and default pages
-  stay internal; a packet reaches them through defineReview's options.
+  stay internal; a packet reaches them through defineReview's options, and
+  its own pages and playgrounds reach the review they render in through
+  useReview.
 */
 import "./styles/global.css"
 
@@ -22,6 +24,7 @@ export { MigrationTimeline, type MigrationTimelineProps } from "./kit/MigrationT
 export { PanZoomCanvas, type PanZoomCanvasHandle, type PanZoomCanvasProps } from "./kit/canvas/PanZoomCanvas"
 export { PeleDiagram, type PeleDiagramProps } from "./kit/PeleDiagram"
 export { RequestSideEffects, type RequestSideEffectsProps } from "./kit/RequestSideEffects"
+export { useReview } from "./kit/ReviewContext"
 export {
   SubsystemExplainer,
   type ExplainerEdgeCase,

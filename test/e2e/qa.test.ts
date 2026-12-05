@@ -67,6 +67,7 @@ test("qa passes every gate in all four viewports over both fixture packets", asy
   assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys|implications/.test(route)), "the backend-only packet shows journeys or implications")
   assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|ui-flow|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
   assert.ok(states("acme-billing-pr7").includes("backoff-exhausted"))
+  assert.ok(states("acme-billing-pr7").includes("decision-link"))
 
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
 })

@@ -1,4 +1,4 @@
-import { Cite, defineReview, fromDataPack, Prose } from "lighttable"
+import { Cite, defineReview, fromDataPack, Prose, useReview } from "lighttable"
 import { useState } from "react"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
@@ -7,12 +7,15 @@ import core from "./data/review-core.json"
 /*
   The minimal fixture: a backend-only PR with no architecture map, no
   journeys and no database, so those pages and tabs must drop out. Its
-  playground keeps its own state and cites code, which works only when it
-  shares one React and one lighttable module with the shell.
+  playground keeps its own state, cites code and links to the decision log
+  through useReview, which works only when it shares one React and one
+  lighttable module with the shell, and links right only when href knows
+  whether it runs in the hub or a standalone build.
 */
 const DELAYS = [0, 1, 2, 4, 8]
 
 function BackoffPlayground() {
+  const { href } = useReview()
   const [failures, setFailures] = useState(2)
   const sent = failures < DELAYS.length
   const waited = DELAYS.slice(0, Math.min(failures, DELAYS.length) + (sent ? 1 : 0)).reduce((sum, minutes) => sum + minutes, 0)
@@ -34,6 +37,13 @@ function BackoffPlayground() {
           Fail every attempt
         </button>
       </p>
+      <p>
+        Why five attempts:{" "}
+        <a href={href({ page: "decisions", id: "d-backoff" })} data-backoff-decision="">
+          the backoff decision
+        </a>
+        .
+      </p>
     </Prose>
   )
 }
@@ -41,5 +51,9 @@ function BackoffPlayground() {
 export const review = defineReview({
   ...fromDataPack({ core, implications, specimens }),
   subsystemPlaygrounds: { "invoice-mailer": <BackoffPlayground /> },
-  qaStates: [{ id: "backoff-exhausted", route: "subsystem/invoice-mailer", steps: [{ click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' }],
+  qaStates: [
+    { id: "backoff-exhausted", route: "subsystem/invoice-mailer", steps: [{ click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' },
+    // Only the decisions page holds the decision list directly; the subsystem page nests it in a section.
+    { id: "decision-link", route: "subsystem/invoice-mailer", steps: [{ click: "[data-backoff-decision]" }], expect: '.lt-page > [data-decision-list] [data-decision="d-backoff"]' },
+  ],
 })
