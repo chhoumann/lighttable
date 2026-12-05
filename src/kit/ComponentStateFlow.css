@@ -79,17 +79,20 @@
   background: var(--csf-mark, var(--unchanged-mark));
 }
 
-.csf-node[data-kind="component"],
-.csf-node[data-kind="example-component"] {
+.csf-node[data-tone="info"] {
   --csf-mark: var(--accent);
 }
 
-.csf-node[data-kind="hook"] {
+.csf-node[data-tone="good"] {
   --csf-mark: var(--added-mark);
 }
 
-.csf-node[data-kind="server-action"] {
+.csf-node[data-tone="warn"] {
   --csf-mark: var(--modified-mark);
+}
+
+.csf-node[data-tone="bad"] {
+  --csf-mark: var(--removed-mark);
 }
 
 .csf-node:hover {

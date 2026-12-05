@@ -19,11 +19,12 @@ const LABEL_H = 22
 const LABEL_PAD_X = 16
 const LABEL_GAP = 8
 
+/** Node kinds and their accent colors. A packet's own `kinds` name and color any other kind. */
 const NODE_KINDS: Record<string, KindStyle> = {
-  component: { label: "Component" },
-  "example-component": { label: "Example UI" },
-  hook: { label: "Hook" },
-  "server-action": { label: "Server action" },
+  component: { label: "Component", tone: "info" },
+  "example-component": { label: "Example UI", tone: "info" },
+  hook: { label: "Hook", tone: "good" },
+  "server-action": { label: "Server action", tone: "warn" },
   store: { label: "Store" },
   route: { label: "Route" },
 }
@@ -338,7 +339,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
 
   const kinds = useOptionalReview()?.review.kinds
   const edgeKind = (kind: string) => kindStyle(kind, EDGE_KINDS, kinds)
-  const nodeLabel = (kind: string) => kindStyle(kind, NODE_KINDS, kinds).label
+  const nodeKind = (kind: string) => kindStyle(kind, NODE_KINDS, kinds)
   const layout = useMemo(() => layoutFlow(flow), [flow])
   const routed = useMemo(() => routeFlowEdges(flow, layout, (kind) => kindStyle(kind, EDGE_KINDS, kinds).label), [flow, layout, kinds, fontsReady])
 
@@ -378,9 +379,13 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
           <span>Click any node or edge to inspect code</span>
         </p>
         <ul className="csf-legend" aria-label="Node types">
-          <li><span className="lt-status" data-tone="info">Component</span></li>
-          <li><span className="lt-status" data-tone="good">Hook</span></li>
-          <li><span className="lt-status" data-tone="warn">Server action</span></li>
+          {[...new Set(flow.nodes.map((node) => node.kind))].map((kind) => (
+            <li key={kind}>
+              <span className="lt-status" data-tone={nodeKind(kind).tone}>
+                {nodeKind(kind).label}
+              </span>
+            </li>
+          ))}
         </ul>
       </div>
 
@@ -445,7 +450,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
                 className="csf-node"
                 data-canvas-node=""
                 data-node-id={node.id}
-                data-kind={node.kind}
+                data-tone={nodeKind(node.kind).tone}
                 data-entry={node.id === flow.entryNodeId ? "" : undefined}
                 data-selected={selected ? "" : undefined}
                 data-dimmed={dimmed ? "" : undefined}
@@ -454,7 +459,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
                 aria-pressed={selected}
               >
                 <span className="csf-node-head">
-                  <span className="csf-node-kind">{nodeLabel(node.kind)}</span>
+                  <span className="csf-node-kind">{nodeKind(node.kind).label}</span>
                   {node.id === flow.entryNodeId && <span className="csf-entry-tag">Entry</span>}
                 </span>
                 <span className="csf-node-symbol lt-mono" title={node.symbol}>
@@ -503,7 +508,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
 
             {selectedNode && (
               <div className="csf-inspector" data-inspector-kind="ui-node">
-                <p className="lt-eyebrow">{nodeLabel(selectedNode.kind)}</p>
+                <p className="lt-eyebrow">{nodeKind(selectedNode.kind).label}</p>
                 <h3 className="csf-inspector-symbol lt-mono">{selectedNode.symbol}</h3>
                 <p className="csf-inspector-summary">{selectedNode.summary}</p>
 
