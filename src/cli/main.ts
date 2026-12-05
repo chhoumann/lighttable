@@ -4,6 +4,7 @@ import { build, createServer, preview } from "vite"
 import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
 import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
 import { init } from "./init"
+import { DEFAULT_QA_OUT, qa } from "./qa"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
 import { skill } from "./skill"
 import { verify } from "./verify"
@@ -88,6 +89,19 @@ const COMMANDS: Command[] = [
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, { name: "target-repo", value: "<path>", help: "A clone of the repository under review." }],
     run: verify,
+  },
+  {
+    name: "qa",
+    summary:
+      "Build, serve and screenshot every page and state in light and dark at desktop and mobile size with Google Chrome, and fail on console errors, failed requests, broken images, overflow, low contrast, code-row shift or canvas overlaps. --review checks that review's standalone build; the default, --all, checks the hub.",
+    positionals: [],
+    flags: [
+      DIR_FLAG,
+      REVIEW_FLAG,
+      { name: "all", help: "Check the hub with every packet (the default)." },
+      { name: "out", value: "<screenshotsDir>", help: `Where screenshots and report.json go (default ${DEFAULT_QA_OUT}).` },
+    ],
+    run: qa,
   },
   {
     name: "skill",
