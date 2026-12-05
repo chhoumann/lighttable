@@ -75,7 +75,7 @@ export function PanZoomCanvas({
   boundsRef.current = bounds
   const frame = useRef<HTMLDivElement | null>(null)
   const [height, setHeight] = useState<number>()
-  // The height fit() gave an auto-height frame. A reveal that runs right after a fit,
+  // The inner height fit() gave an auto-height frame. A reveal that runs right after a fit,
   // before that height reaches the DOM, measures against it.
   const fitHeight = useRef<number | null>(null)
 
@@ -96,7 +96,7 @@ export function PanZoomCanvas({
     let frameHeight = el.clientHeight
     if (autoHeight) {
       frameHeight = Math.max(autoHeight.min, Math.round(tall * zoom + above + PADDING))
-      fitHeight.current = frameHeight
+      fitHeight.current = frameHeight - (el.offsetHeight - el.clientHeight)
       setHeight(frameHeight)
     }
     const room = frameHeight - above - PADDING
