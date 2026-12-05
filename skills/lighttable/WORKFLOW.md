@@ -119,7 +119,7 @@ Iterate until `verify` exits `0` with zero `FAIL` lines and confirms the target 
    ```sh
    npx lighttable qa --dir .lighttable --review <slug> --out /tmp/lighttable-qa-pass2
    ```
-   Confirm exit `0` (0 console errors, 0 failed requests, 0 broken images, 0 overflow, 0 contrast violations, 0 px code viewer shift, 0 overlaps, 0 canvases opening clipped or mostly empty) and inspect the pass 2 PNGs to confirm every pass 1 issue is resolved.
+   Confirm exit `0` (every gate total in `summary` is 0: console errors, exceptions, failed requests, broken images, overflow, cut strips, plural counts of one, contrast violations, code viewer shift, overlaps, canvases opening clipped or emptier than they need, selections pushing the drawing out, touch traps) and inspect the pass 2 PNGs to confirm every pass 1 issue is resolved.
 
 ## Step 9: Build a portable static site
 
@@ -287,7 +287,7 @@ Note on `hunks[]`: supply either `code` (exact anchored lines) OR `diff` (unifie
 
 ### `data/architecture-diff.json` (optional)
 
-Required when present: `layers[]`, `nodes[]`, `edges[]`. Optional: `totals` (if set, must match `meta`), `layout`. Nodes lay out left-to-right in array order inside their layer; order connected peers so edges drop vertically or join adjacent siblings cleanly.
+Required when present: `layers[]`, `nodes[]`, `edges[]`. Optional: `totals` (if set, must match `meta`), `layout`. Nodes lay out left-to-right in array order inside their layer; order connected peers so edges drop vertically or join adjacent siblings cleanly. A node card shows `label`, `subtitle` (a path or one-line role) and its file stats; its inspector shows `beforeSummary` (Before and diff views), `afterSummary` (After and diff views), `dataCrossing` and a Code button for `anchors`. Fill them, or the cards and inspector read empty.
 
 ```json
 {
@@ -296,8 +296,34 @@ Required when present: `layers[]`, `nodes[]`, `edges[]`. Optional: `totals` (if 
     { "id": "data", "label": "Storage" }
   ],
   "nodes": [
-    { "id": "n-api", "label": "Refunds handler", "layer": "api", "status": "added", "subsystemId": "refunds-api", "fileCount": 1, "additions": 30, "deletions": 0 },
-    { "id": "n-db", "label": "Orders store", "layer": "data", "status": "modified", "subsystemId": "refunds-api", "fileCount": 1, "additions": 18, "deletions": 4 }
+    {
+      "id": "n-api",
+      "label": "Refunds handler",
+      "subtitle": "src/routes/refunds.ts",
+      "layer": "api",
+      "status": "added",
+      "subsystemId": "refunds-api",
+      "fileCount": 1,
+      "additions": 30,
+      "deletions": 0,
+      "afterSummary": "POST /orders/:id/refunds checks the balance and records the refund.",
+      "anchors": ["222222222:src/routes/refunds.ts:1-30"]
+    },
+    {
+      "id": "n-db",
+      "label": "Orders store",
+      "subtitle": "src/store/orders.ts",
+      "layer": "data",
+      "status": "modified",
+      "subsystemId": "refunds-api",
+      "fileCount": 1,
+      "additions": 18,
+      "deletions": 4,
+      "beforeSummary": "Read an order's balance without a lock.",
+      "afterSummary": "Locks the order row before a refund reads its balance.",
+      "dataCrossing": "Order id in; balance in cents out.",
+      "anchors": ["222222222:src/store/orders.ts:40-57"]
+    }
   ],
   "edges": [
     { "id": "e-1", "source": "n-api", "target": "n-db", "label": "lockOrder()", "status": "added" }
@@ -455,7 +481,7 @@ Pin coordinates are percentages (`0..100`) from the image's top-left corner. Whe
 
 ### `data/database-schema.json` (optional; only for database PRs)
 
-Table, relation and migration ids share one namespace. Put each migration's verbatim SQL in `review-core.json` `hunks[]` and set `migrations[].hunkId` so clicking "Inspect" opens the exact SQL. Keep migration `title` values short (~35 chars) so the timeline pills do not truncate.
+Table, relation and migration ids share one namespace. Put each migration's verbatim SQL in `review-core.json` `hunks[]` and set `migrations[].hunkId` so clicking "Inspect" opens the exact SQL. Keep migration `title` values short (~35 chars) so the timeline pills do not truncate. List each table's indexes in `indexes[]`, the ones the engine creates for a primary key or `UNIQUE` constraint included: a changed index shows in the table card's footer and every index in its inspector.
 
 ```json
 {
@@ -479,6 +505,7 @@ Table, relation and migration ids share one namespace. Put each migration's verb
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "added" },
         { "name": "order_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "orders.id", "status": "added" }
       ],
+      "indexes": [{ "name": "order_refunds_order_id_idx", "columns": ["order_id"], "status": "added", "note": "The order page lists refunds by order." }],
       "touchedByMigrations": ["mig-001"],
       "hunkId": "h-mig-001"
     }

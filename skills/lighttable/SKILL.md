@@ -29,7 +29,7 @@ Every command accepts `--help` / `-h`. Top-level also accepts `--version` / `-v`
 
 | Command | Flags | Behavior |
 | --- | --- | --- |
-| `lighttable init <slug>` | `--dir <reviewsDir>` `--repo <owner/repo>` `--pr <n>` `--title <text>` `--base <sha>` `--head <sha>` | Creates `<reviewsDir>/<slug>/` with `index.tsx`, `README.md` and four empty valid `data/*.json` files. `<slug>` must match `^[a-z0-9][a-z0-9-]*$` and cannot be `"dist"`. Without `--base`/`--head`, writes 40-zero placeholders that `verify` rejects. |
+| `lighttable init <slug>` | `--dir <reviewsDir>` `--repo <owner/repo>` `--pr <n>` `--title <text>` `--base <sha>` `--head <sha>` | Creates `<reviewsDir>/<slug>/` with `index.tsx`, `README.md` and four empty valid `data/*.json` files, and says to gitignore `<reviewsDir>/` when a git repository holds it without ignoring it. `<slug>` must match `^[a-z0-9][a-z0-9-]*$` and cannot be `"dist"`. Without `--base`/`--head`, writes 40-zero placeholders that `verify` rejects. |
 | `lighttable dev` | `--dir <reviewsDir>` `--review <slug>` `--port <n>` | Vite dev server (default port `5173`; strict when `--port` is passed) with hot reload. Adding or removing a packet folder or screen updates without restarting. |
 | `lighttable build` | `--dir <reviewsDir>` `--review <slug>` `--out <distDir>` | Static site with relative `./` base (default `--out <reviewsDir>/dist`). Without `--review`: hub of all packets. With `--review`: standalone bundle holding no other packet's code, data or images. Empties `--out` first (refuses paths that would delete `<reviewsDir>`). |
 | `lighttable preview` | `--dir <reviewsDir>` `--out <distDir>` `--port <n>` | Serves a built site (default `--out <reviewsDir>/dist`, default port `4173`). |
@@ -58,7 +58,7 @@ Chrome lookup order for `qa`: `CHROME_PATH` env var, then `/Applications/Google 
     *.tsx, *.css                    custom interactive components, pages and packet-prefixed CSS
 ```
 
-Keep `<reviewsDir>/` (for example `.lighttable/`) in the reviewed repository's `.gitignore`. Never commit review packets inside the repository under review unless the repository explicitly wants them there.
+When `<reviewsDir>/` sits inside the repository under review (for example `.lighttable/`), add it to that repository's `.gitignore`; `init` says so when a git repository holds the folder without ignoring it. A `<reviewsDir>` outside any repository needs nothing. Never commit review packets inside the repository under review unless the repository explicitly wants them there.
 
 ## `index.tsx` and `defineReview` options
 
@@ -192,7 +192,7 @@ A route is one of `{ page: "overview" }`, `{ page: "implications", dimension? }`
 | `CodeViewer` | Syntax-highlighted verbatim code or unified diff with inline note popovers | `hunk` |
 | `Cite` | Inline prose button that opens a hunk, anchor or specimen in the evidence drawer | `hunk` (+ `line?`), OR `anchor` (+ `title?`), OR `specimen`; requires review shell |
 | `useReview` | Hook for a custom page or playground: the review it renders in | Returns `review` (the packet), `href(route)` (a link right in hub and standalone builds), `navigate(route)`, `openEvidence(target)`; requires review shell |
-| `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }` (content taller than `max` shrinks to fit it down to the minimum zoom, then the frame grows instead), `children` |
+| `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams. A mouse drag pans and Ctrl/Cmd+wheel zooms; on a touchscreen one finger scrolls the page past it and two fingers pan and pinch it | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }` (content taller than `max` shrinks to fit it down to the minimum zoom, then the frame grows instead), `children` |
 | `PageHeader`, `Section`, `Prose` | Page title header, ruled section wrapper, `66ch` prose block | `PageHeader({ eyebrow?, title, lead?, children? })`, `Section({ title, aside?, id?, children })`, `Prose({ children })` |
 | `StatusMark`, `AuditMark` | Colored status dot + label (no pills) | `StatusMark({ status: ChangeStatus, children? })`, `AuditMark({ status: AuditStatus })` |
 
@@ -325,11 +325,15 @@ For each of four viewports (`desktop-light` 1440x900, `desktop-dark` 1440x900, `
 - Full-page PNGs of the hub (`--all` only) and every page in each review's navigation rail.
 - Interactive viewport PNGs of: review switcher (hub only), evidence index, code-note hover/click (`CodeViewer` rows must stay same height and shift <= 0.5 px), every architecture tab and mode (`diff`/`after`/`before` + node click), every database view (`diff`/`after`/`before`, migration step, table inspector, SQL inspect drawer), UI state flow (every flow tab is checked, the first is captured), backend side effects, file tree, first journey (canvas, walkthrough, lightbox), command palette, and every `qaStates` entry.
 
-A capture fails in `report.json` on any:
-- `problems.consoleErrors`, `exceptions`, or `failedRequests` > 0
+A capture fails in `report.json` on any of the gates below. Each `FAIL` line in the terminal names the gates it failed with the element or value at fault (for example `contrast: button.cv-note-dot "1" 2.87:1, needs 4.5:1`), and `report.json`'s `summary` holds a total for each gate.
+- `consoleErrors`, `exceptions` or `failedRequests` > 0 (`problems` in the capture)
 - `brokenImages` > 0 (missing asset or zero `naturalWidth`)
-- `overflow.pass === false` (`documentElement.scrollWidth > window.innerWidth`; inspect `overflow.offenders` to find the offending selector)
-- `contrast.violationCount > 0` (WCAG AA < 4.5:1 normal or < 3:1 large text, form fields' values and visible placeholders included; inspect `contrast.violations` and switch to `lighttable` tokens)
+- `overflowFailures`: `documentElement.scrollWidth > window.innerWidth` (inspect `overflow.offenders` to find the offending selector)
+- `stripsCut`: a tab or segment cut off or hidden by its strip. Strips wrap onto another row when they run out of width; a packet's own strip should too.
+- `pluralCounts`: a count of one with a plural noun, as in `1 files` or `1 of 1 decisions` (a number after a word, like `step 1 runs`, is left alone)
+- `contrastViolations`: WCAG AA < 4.5:1 normal or < 3:1 large text, form fields' values and visible placeholders included; the code-note state opens every note marker in turn, so each annotation kind's colors are checked. Inspect `contrast.violations` and switch to `lighttable` tokens.
 - `codeViewerMaxShiftPx > 0.5`
-- `canvas` overlap: `labelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).
-- `fit` opening view: `canvasesOpenClipped` (every `[data-canvas-node]` and `[data-edge-label]` inside `.lt-canvas` must open whole inside the frame within 0.5 px) or `canvasesOpenEmpty` (the content bounding box must span at least 50% of the frame across or down on open, not mostly empty dot grid). On a 390 px phone the ERD, the architecture map and the UI flow lay out fewer columns to fit the frame's width, and a drawing too tall for its frame at the minimum zoom gets a taller frame rather than smaller text, so every node opens whole.
+- `canvas` overlap: `edgeLabelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).
+- `fit` opening view: `canvasesOpenClipped` (every `[data-canvas-node]` and `[data-edge-label]` inside `.lt-canvas` must open whole inside the frame within 0.5 px) or `canvasesOpenEmpty` (the content bounding box must span at least 50% of the frame across or down on open, unless the canvas could not have done better: its drawing at its maximum zoom in a frame no taller than its `autoHeight.min`, as for a one-table Before view). Each view frames only what it shows, so a Before view with one module opens on that module. On a 390 px phone the ERD, the architecture map and the UI flow lay out fewer columns to fit the frame's width, and a drawing too tall for its frame at the minimum zoom gets a taller frame rather than smaller text, so every node opens whole.
+- `selectionsPushOut`: selecting a map node or ERD table must leave it clear of its inspector and keep in the frame everything the frame showed whole before the click, unless the canvas has zoomed out to its minimum. A whole drawing that does not fit beside the inspector zooms out to fit; on a phone the inspector sits under the canvas and nothing moves.
+- `touchTraps` (phones): on the first canvas in view, a one-finger swipe must scroll the page and leave the drawing still, and a two-finger spread must zoom the drawing without scrolling the page. One finger always belongs to the page; two fingers pan and pinch the drawing. `touchChecked` counts the canvases tried.
