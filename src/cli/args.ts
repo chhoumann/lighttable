@@ -20,7 +20,10 @@ export interface ParsedArgs {
 
 export interface Command {
   name: string
+  /** One line for the command list. */
   summary: string
+  /** More for the command's own --help. */
+  details?: string
   positionals: { name: string; help: string }[]
   flags: FlagSpec[]
   run(args: ParsedArgs): Promise<number>
@@ -84,5 +87,5 @@ export function usage(command: Command): string {
     ...command.positionals.map((positional) => `  ${`<${positional.name}>`.padEnd(width)}  ${positional.help}`),
     ...command.flags.map((flag) => `  ${`--${flag.name}${flag.value ? ` ${flag.value}` : ""}`.padEnd(width)}  ${flag.help}`),
   ]
-  return [`Usage: lighttable ${command.name}${positionals}${flags}`, "", command.summary, ...(rows.length ? ["", ...rows] : [])].join("\n")
+  return [`Usage: lighttable ${command.name}${positionals}${flags}`, "", command.summary, ...(command.details ? [command.details] : []), ...(rows.length ? ["", ...rows] : [])].join("\n")
 }

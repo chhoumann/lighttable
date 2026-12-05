@@ -9,7 +9,7 @@ import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from
 import { skill } from "./skill"
 import { verify } from "./verify"
 
-const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built app goes (default <reviewsDir>/dist)." }
+const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built site goes (default <reviewsDir>/dist)." }
 const PORT_FLAG = { name: "port", value: "<n>", help: "The port to serve on." }
 
 /** Waits for Ctrl-C, then closes the server. */
@@ -24,7 +24,8 @@ function serveUntilInterrupted(close: () => Promise<void>): Promise<number> {
 const COMMANDS: Command[] = [
   {
     name: "init",
-    summary: "Scaffold a review packet: <reviewsDir>/<slug>/ with index.tsx, README.md and empty but valid data/*.json files.",
+    summary: "Scaffold a review packet.",
+    details: "Creates <reviewsDir>/<slug>/ with index.tsx, README.md and empty but valid data/*.json files. Without --base and --head the SHAs are zeros, which verify rejects.",
     positionals: [{ name: "slug", help: "The packet's folder name and id, e.g. acme-api-pr42." }],
     flags: [
       DIR_FLAG,
@@ -38,7 +39,8 @@ const COMMANDS: Command[] = [
   },
   {
     name: "dev",
-    summary: "Serve the reviews with hot reload. Adding or removing a packet updates the hub without a restart.",
+    summary: "Serve the reviews with hot reload.",
+    details: "Adding or removing a packet updates the hub without a restart.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, PORT_FLAG],
     async run(args) {
@@ -54,7 +56,8 @@ const COMMANDS: Command[] = [
   },
   {
     name: "build",
-    summary: "Build a static site. Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images.",
+    summary: "Build a static site.",
+    details: "Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images. The site opens from any path. --out is emptied first.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, OUT_FLAG],
     async run(args) {
@@ -70,9 +73,9 @@ const COMMANDS: Command[] = [
   },
   {
     name: "preview",
-    summary: "Serve a built app.",
+    summary: "Serve a built site.",
     positionals: [],
-    flags: [DIR_FLAG, { ...OUT_FLAG, help: "The built app to serve (default <reviewsDir>/dist)." }, PORT_FLAG],
+    flags: [DIR_FLAG, { ...OUT_FLAG, help: "The built site to serve (default <reviewsDir>/dist)." }, PORT_FLAG],
     async run(args) {
       const dir = reviewsDir(args)
       const outDir = path.resolve(args.get("out") ?? defaultOutDir(dir))
@@ -84,16 +87,18 @@ const COMMANDS: Command[] = [
   },
   {
     name: "verify",
-    summary:
-      "Check packets: schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo, also recount the pinned diff and match every anchor and hunk against git, read-only.",
+    summary: "Check packets against their rules and, with --target-repo, against git.",
+    details:
+      "Checks schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff and matches every anchor and hunk against git, read-only. Without --review it checks every packet. Exits 1 on any failure.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, { name: "target-repo", value: "<path>", help: "A clone of the repository under review." }],
     run: verify,
   },
   {
     name: "qa",
-    summary:
-      "Build, serve and screenshot every page and state in light and dark at desktop and mobile size with Google Chrome, and fail on console errors, failed requests, broken images, overflow, low contrast, code-row shift or canvas overlaps. --review checks that review's standalone build; the default, --all, checks the hub.",
+    summary: "Screenshot and check every page and state in Google Chrome.",
+    details:
+      "Builds, serves and captures every page and state in light and dark at desktop and mobile size, and fails on console errors, failed requests, broken images, overflow, low contrast, code-row shift or canvas overlaps. --review checks that review's standalone build; the default, --all, checks the hub. Set CHROME_PATH to use another Chrome.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -105,7 +110,8 @@ const COMMANDS: Command[] = [
   },
   {
     name: "skill",
-    summary: "Print the bundled agent skill's path and SKILL.md, or copy skills/lighttable/ into a skills directory.",
+    summary: "Print or copy the bundled agent skill.",
+    details: "Prints SKILL.md's path and text, or with --copy copies skills/lighttable/ to <dest>/lighttable.",
     positionals: [],
     flags: [{ name: "copy", value: "<dest>", help: "A skills directory to copy the skill into, as <dest>/lighttable." }],
     run: skill,
@@ -123,7 +129,7 @@ function help(): string {
     "",
     "Usage: lighttable <command> [flags]",
     "",
-    ...COMMANDS.map((command) => `  ${command.name.padEnd(width)}  ${command.summary.split(". ")[0]!.replace(/\.$/, "")}.`),
+    ...COMMANDS.map((command) => `  ${command.name.padEnd(width)}  ${command.summary}`),
     "",
     "Run lighttable <command> --help for its flags.",
   ].join("\n")
