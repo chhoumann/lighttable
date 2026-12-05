@@ -31,10 +31,7 @@ svg {
   max-width: 100%;
 }
 
-button,
-input,
-select,
-textarea {
+:where(button, input, select, textarea) {
   font: inherit;
   color: inherit;
 }
