@@ -16,7 +16,8 @@ import { requirePackets, reviewsDir } from "./reviews"
   review in light and dark, desktop and mobile, plus the interactive states.
   It checks console errors, failed requests, broken images, horizontal
   overflow, CodeViewer row stability, WCAG text contrast, canvas label,
-  marker and node overlap, and edges that cross a node they do not join, and
+  marker and node overlap, edges that cross a node they do not join, and
+  canvases that open clipped by their frame or mostly empty, and
   writes <out>/report.json. It knows no review: the app publishes
   window.lighttable (src/app/qa.ts) with the reviews the build holds, which
   change maps and journeys each has, and each packet's own qaStates.
@@ -34,6 +35,8 @@ const WCAG_NORMAL = 4.5
 const WCAG_LARGE = 3
 /** Row tops are fractional CSS pixels; half a pixel is below what a 2x capture can show moving. */
 const SHIFT_TOLERANCE = 0.5
+/** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
+const MIN_FILL = 0.5
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
@@ -237,6 +240,48 @@ function checkCanvas() {
 
 type CanvasResult = ReturnType<typeof checkCanvas>
 
+/**
+ * A canvas's opening view, right after it fits: every node and edge label
+ * whole inside the frame, and the content spanning at least `minFill` of the
+ * frame across or down, so the frame is not mostly empty dot grid.
+ */
+function checkCanvasFit(minFill: number) {
+  const canvases: { label: string; clipped: string[]; fill: number; pass: boolean }[] = []
+  for (const frame of document.querySelectorAll<HTMLElement>(".lt-canvas")) {
+    if (!frame.getClientRects().length) continue
+    const outer = frame.getBoundingClientRect()
+    const left = outer.left + frame.clientLeft
+    const top = outer.top + frame.clientTop
+    const right = left + frame.clientWidth
+    const bottom = top + frame.clientHeight
+    const items = [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
+      .filter((el) => el.getClientRects().length)
+      .map((el) => ({ el, r: el.getBoundingClientRect() }))
+    if (!items.length) continue
+    const clipped = items
+      .filter(({ r }) => r.left < left - 0.5 || r.top < top - 0.5 || r.right > right + 0.5 || r.bottom > bottom + 0.5)
+      .map(({ el }) => (el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40))
+    const across = Math.min(right, Math.max(...items.map(({ r }) => r.right))) - Math.max(left, Math.min(...items.map(({ r }) => r.left)))
+    const down = Math.min(bottom, Math.max(...items.map(({ r }) => r.bottom))) - Math.max(top, Math.min(...items.map(({ r }) => r.top)))
+    const fill = Math.round(Math.max(across / (right - left), down / (bottom - top)) * 100) / 100
+    canvases.push({ label: frame.getAttribute("aria-label") ?? "canvas", clipped, fill, pass: clipped.length === 0 && fill >= minFill })
+  }
+  return { canvases, pass: canvases.every((canvas) => canvas.pass) }
+}
+
+type FitResult = ReturnType<typeof checkCanvasFit>
+
+/** Names what is wrong with each canvas that fails the opening-view check. */
+function fitProblems(fit: FitResult): string[] {
+  return fit.canvases
+    .filter((canvas) => !canvas.pass)
+    .map((canvas) =>
+      canvas.clipped.length
+        ? `${canvas.label} opens clipped by its frame: ${canvas.clipped.join(", ")}`
+        : `${canvas.label} opens mostly empty: content spans ${Math.round(canvas.fill * 100)}% of the frame`,
+    )
+}
+
 /** Row tops relative to their CodeViewer, so a drawer that scrolls or settles moves nothing; only rows that move inside the code do. */
 function codeRows(scope: string) {
   return [...document.querySelectorAll(`${scope} [data-code-row]`)].map((row) => {
@@ -275,6 +320,7 @@ interface Manifest {
 interface StateResult {
   pass?: boolean
   canvas?: CanvasResult
+  fit?: FitResult
   brokenImages?: string[]
   rows?: number
   rowHeights?: number[]
@@ -371,7 +417,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     for (const mode of ["diff", "after", "before"]) {
       add(`architecture-${mode}`, "architecture", async (tab) => {
         await tab.click(`[data-mode-option="${mode}"]`)
-        return { canvas: await tab.evaluate(checkCanvas) }
+        return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
       })
     }
     add("architecture-node", "architecture", async (tab) => {
@@ -386,7 +432,11 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add(
       "architecture-database",
       "architecture/database",
-      async (tab) => ({ canvas: await tab.evaluate(checkCanvas), pass: await tab.evaluate(() => document.querySelectorAll("[data-erd-table]").length > 0) }),
+      async (tab) => ({
+        canvas: await tab.evaluate(checkCanvas),
+        fit: await tab.evaluate(checkCanvasFit, MIN_FILL),
+        pass: await tab.evaluate(() => document.querySelectorAll("[data-erd-table]").length > 0),
+      }),
       { fullPage: true },
     )
     for (const mode of ["after", "before"]) {
@@ -394,7 +444,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click(attr("data-erd-mode", mode))
         await tab.settle()
         await tab.evaluate(erdShown)
-        return { canvas: await tab.evaluate(checkCanvas) }
+        return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
       })
     }
     if (migration) {
@@ -426,18 +476,24 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.settle()
       const flowTabs = await tab.evaluate(() => [...document.querySelectorAll("[data-flow-tab]")].map((el) => el.getAttribute("data-flow-tab") ?? ""))
       const canvases: Record<string, CanvasResult> = {}
-      if (flowTabs.length === 0) canvases.only = await tab.evaluate(checkCanvas)
+      const fits: FitResult[] = []
+      if (flowTabs.length === 0) {
+        canvases.only = await tab.evaluate(checkCanvas)
+        fits.push(await tab.evaluate(checkCanvasFit, MIN_FILL))
+      }
       for (const flowId of flowTabs) {
         await tab.click(`[data-flow-tab="${flowId}"]`)
         await tab.settle()
         canvases[flowId] = await tab.evaluate(checkCanvas)
+        fits.push(await tab.evaluate(checkCanvasFit, MIN_FILL))
       }
       if (flowTabs[0]) {
         await tab.click(`[data-flow-tab="${flowTabs[0]}"]`)
         await tab.settle()
       }
       const nodes = await tab.evaluate(() => document.querySelectorAll("[data-component-flow] [data-canvas-node]").length)
-      return { flows: Math.max(1, flowTabs.length), canvas: combineCanvases(canvases), pass: nodes > 0 }
+      const fit = { canvases: fits.flatMap((item) => item.canvases), pass: fits.every((item) => item.pass) }
+      return { flows: Math.max(1, flowTabs.length), canvas: combineCanvases(canvases), fit, pass: nodes > 0 }
     })
   }
   if (tabs.includes("side-effects")) {
@@ -459,7 +515,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   if (journey) {
     add("journey-canvas", "journeys", async (tab) => {
       await tab.click('[data-mode-option="canvas"]')
-      return { canvas: await tab.evaluate(checkCanvas) }
+      return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
     })
     add("journey-walkthrough", "journeys", async (tab) => {
       await tab.click('[data-mode-option="walkthrough"]')
@@ -583,6 +639,7 @@ interface Capture {
   overflow: ReturnType<typeof checkOverflow>
   contrast: ReturnType<typeof checkContrast> | null
   canvas?: CanvasResult
+  fit?: FitResult
   brokenImages?: string[]
   pass: boolean
 }
@@ -592,12 +649,13 @@ async function capturePage(tab: Tab, report: Report, { viewport, review, hash, f
   const overflow = await tab.evaluate(checkOverflow)
   const contrast = await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
   const canvas = await tab.evaluate(checkCanvas)
+  const fit = await tab.evaluate(checkCanvasFit, MIN_FILL)
   const broken = await tab.evaluate(brokenImages)
   const problems = tab.takeProblems()
-  const pass = problemCount(problems) === 0 && overflow.pass && contrast.pass && canvas.pass && broken.length === 0
-  report.pages.push({ config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, overflow, contrast, canvas, brokenImages: broken, pass })
+  const pass = problemCount(problems) === 0 && overflow.pass && contrast.pass && canvas.pass && fit.pass && broken.length === 0
+  report.pages.push({ config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, overflow, contrast, canvas, fit, brokenImages: broken, pass })
   console.log(
-    `${pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${hash.padEnd(44)} contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.innerWidth}  problems ${problemCount(problems)}`,
+    `${pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${hash.padEnd(44)} contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.innerWidth}  problems ${problemCount(problems)}  ${fitProblems(fit).join("; ")}`.trimEnd(),
   )
 }
 
@@ -649,12 +707,18 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
         const overflow = await tab.evaluate(checkOverflow)
         const contrast = interaction.id === "architecture-node" ? null : await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
         const problems = tab.takeProblems()
-        const ownPass = result ? result.pass !== false && (!result.canvas || result.canvas.pass) && !result.brokenImages?.length : false
+        const ownPass = result ? result.pass !== false && (!result.canvas || result.canvas.pass) && (!result.fit || result.fit.pass) && !result.brokenImages?.length : false
         const flags = ["drawerOpen", "popoverOpen", "lightbox", "palette", "switcher", "expected"].filter((key) => result && key in result && result[key] === false)
         const pass = !error && ownPass && flags.length === 0 && overflow.pass && (contrast?.pass ?? true) && problemCount(problems) === 0
         report.interactions.push({ config: viewport.id, review: review.id, id: interaction.id, screenshot: shot.file, error, result, overflow, contrast, problems, pass })
         const detail =
-          interaction.id === "code-note" && result ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px` : flags.length ? `failed: ${flags.join(", ")}` : ""
+          interaction.id === "code-note" && result
+            ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px`
+            : flags.length
+              ? `failed: ${flags.join(", ")}`
+              : result?.fit
+                ? fitProblems(result.fit).join("; ")
+                : ""
         console.log(`${pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${review.id} state:${interaction.id.padEnd(28)} ${error ?? detail}`)
       }
     }
@@ -664,6 +728,7 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
   const all = [...report.pages, ...report.interactions]
   const codeNotes = report.interactions.filter((item) => item.id === "code-note")
   const canvasOf = (item: Capture) => item.canvas ?? item.result?.canvas
+  const fitOf = (item: Capture) => item.fit ?? item.result?.fit
   const sum = (count: (item: Capture) => number) => all.reduce((total, item) => total + count(item), 0)
   report.summary = {
     reviews: report.reviews,
@@ -684,6 +749,8 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     markerOverlaps: sum((item) => canvasOf(item)?.markerOverlaps.length ?? 0),
     nodeOverlaps: sum((item) => canvasOf(item)?.nodeOverlaps.length ?? 0),
     edgesThroughNodes: sum((item) => canvasOf(item)?.edgesThroughNodes.length ?? 0),
+    canvasesOpenClipped: sum((item) => fitOf(item)?.canvases.filter((canvas) => canvas.clipped.length).length ?? 0),
+    canvasesOpenEmpty: sum((item) => fitOf(item)?.canvases.filter((canvas) => canvas.fill < MIN_FILL).length ?? 0),
   }
   report.pass = (report.summary.failed as string[]).length === 0
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))
