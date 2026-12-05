@@ -64,6 +64,8 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
   }
 }
 
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+
 /** One cache per reviews dir, outside it and outside this package, so neither gains files. */
 function cacheDir(dir: string): string {
   return path.join(tmpdir(), "lighttable-vite", createHash("sha256").update(dir).digest("hex").slice(0, 16))
@@ -79,7 +81,8 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
     cacheDir: cacheDir(dir),
     logLevel: "warn",
     clearScreen: false,
-    plugins: [react(), packetsPlugin(dir, only)],
+    // dist/ is prebuilt, and Fast Refresh around the shell's entry would re-run it on every packet edit instead of reloading.
+    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only)],
     resolve: {
       alias: [
         { find: /^lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
