@@ -1,0 +1,598 @@
+import { spawnSync } from "node:child_process"
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
+import path from "node:path"
+import {
+  ANNOTATION_KINDS,
+  AUDIT_STATUSES,
+  CHANGE_STATUSES,
+  ERD_CARDINALITIES,
+  MIGRATION_OPERATION_KINDS,
+  RESERVED_ROUTE_IDS,
+  RISK_RATINGS,
+  ROLLBACK_DOORS,
+  ROLLOUT_SECTION_KINDS,
+  SIGN_OFF_STATUSES,
+  SPECIMEN_VIEW_KINDS,
+  TRANSITION_KINDS,
+  VERDICT_STATUSES,
+} from "../types/vocab"
+import { UsageError, type ParsedArgs } from "./args"
+import { requirePackets, reviewsDir, type Packet } from "./reviews"
+
+/*
+  Checks review packets, whatever repo they review.
+
+  Without a target repo it checks structure: the data/*.json files parse, ids
+  are unique, closed vocabularies hold (the same lists the app parses with),
+  every cross reference resolves, file counts agree across review-core.json,
+  architecture-diff.json and the refactor file tree, screenshots exist and
+  match their digests, code notes stay sparse, and no text in the packet
+  holds an em dash, a credential or a real email address. A
+  database-schema.json must name real tables, columns, relations, migrations
+  and hunks wherever it points, and a migration's tables and each table's
+  migrations must agree. With --target-repo it also resolves every
+  <sha>:<path>:<start>-<end> anchor, compares every verbatim hunk byte for
+  byte, and recounts the pinned diff, all through read-only git commands,
+  and it fails if the target repo's HEAD or `git status --short` moved.
+*/
+
+/** Packet JSON is unchecked input. This file is where it gets checked, so it walks it as `any`. */
+type Data = any
+
+const DATA_FILES = ["review-core.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json"] as const
+const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".css", ".html", ".txt", ".svg"])
+const ANCHOR = /^([0-9a-f]{7,40}):([^:\n]+):([1-9]\d*)(?:-([1-9]\d*))?$/
+const EMAIL = /[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
+const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
+const CREDENTIAL =
+  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z\d]{20,}|github_pat_[a-z\d_]{25,}|sk-(?:proj-|ant-)?[a-z\d_-]{24,}|xox[baprs]-[a-z\d-]{20,}|AKIA[A-Z\d]{16}|AIza[\w-]{35})\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/i
+const EM_DASH = String.fromCharCode(0x2014)
+/** A note that only restates its line, e.g. "Returns the value". */
+const FILLER_NOTE = /^(allocate|declare|initialize|define|assign|return|end|close|start|import|call|set|get)s?\b/i
+/** At most one note per this many verbatim lines; more reads as line-by-line narration. */
+const LINES_PER_NOTE = 3
+/** Notes on more consecutive lines than this narrate the code instead of pointing at what matters. */
+const MAX_NOTE_RUN = 3
+const COUNT_KEYS = ["fileCount", "additions", "deletions"] as const
+
+/** Collects one packet's failures and prints each check group's line as it finishes. */
+class Report {
+  failures: string[] = []
+  #reported = 0
+
+  fail(message: string): void {
+    this.failures.push(message)
+  }
+
+  require(condition: unknown, message: string): void {
+    if (!condition) this.fail(message)
+  }
+
+  /** PASS, or FAIL with how many of the failures listed at the end are this group's. */
+  pass(message: string): void {
+    const own = this.failures.length - this.#reported
+    this.#reported = this.failures.length
+    console.log(own ? `FAIL ${message} (${own} problem${own === 1 ? "" : "s"}, listed below)` : `PASS ${message}`)
+  }
+
+  oneOf(allowed: readonly string[], value: unknown, where: string): void {
+    this.require(typeof value === "string" && allowed.includes(value), `${where}: "${value}" is not one of ${allowed.join(", ")}`)
+  }
+
+  index(items: unknown, name: string): Map<string, Data> {
+    const byId = new Map<string, Data>()
+    for (const [i, item] of list(items).entries()) {
+      if (typeof item?.id !== "string" || !item.id) this.fail(`${name}[${i}] has no id`)
+      else if (byId.has(item.id)) this.fail(`${name} id "${item.id}" appears twice`)
+      else byId.set(item.id, item)
+    }
+    return byId
+  }
+
+  refs(ids: unknown, target: Map<string, Data>, where: string): void {
+    for (const id of list(ids)) this.require(target.has(id), `${where} points at "${id}", which does not exist`)
+  }
+}
+
+const list = (value: unknown): Data[] => (Array.isArray(value) ? value : [])
+const isCount = (value: unknown) => Number.isInteger(value) && (value as number) >= 0
+
+function* strings(value: unknown, at = ""): Generator<[string, string]> {
+  if (typeof value === "string") yield [at, value]
+  else if (Array.isArray(value)) for (const [i, item] of value.entries()) yield* strings(item, `${at}[${i}]`)
+  else if (value && typeof value === "object") for (const [key, item] of Object.entries(value)) yield* strings(item, at ? `${at}.${key}` : key)
+}
+
+function walkFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const file = path.join(dir, name)
+    return statSync(file).isDirectory() ? walkFiles(file) : [file]
+  })
+}
+
+interface Ids {
+  subsystems: Map<string, Data>
+  decisions: Map<string, Data>
+  hunks: Map<string, Data>
+  nodes: Map<string, Data>
+  specimens: Map<string, Data>
+  screens: Map<string, Data>
+}
+
+/* Structure */
+
+function checkCore(r: Report, core: Data, ids: Ids): void {
+  const meta = core.meta ?? {}
+  r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
+  r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
+  for (const key of ["base", "head"]) {
+    r.require(typeof meta[key] === "string" && /^[0-9a-f]{7,40}$/.test(meta[key]), `meta.${key} must be a commit SHA`)
+    r.require(!/^0+$/.test(meta[key] ?? ""), `meta.${key} is still the zero placeholder lighttable init wrote`)
+  }
+  for (const key of COUNT_KEYS) r.require(isCount(meta[key]), `meta.${key} must be a count`)
+  if (meta.verdict) {
+    r.oneOf(VERDICT_STATUSES, meta.verdict.status, "meta.verdict.status")
+    r.require(meta.verdict.title && meta.verdict.summary, "meta.verdict needs a title and a summary")
+    r.index(meta.verdict.conditions, "meta.verdict.conditions")
+  }
+  if (meta.stackContext) {
+    const stack = meta.stackContext
+    r.require(Array.isArray(stack.items) && stack.items.length === stack.total, "meta.stackContext.items must list all `total` PRs")
+    r.require(Number.isInteger(stack.position) && stack.position >= 1 && stack.position <= stack.total, "meta.stackContext.position must be within 1..total")
+    r.require(list(stack.items)[stack.position - 1]?.prNumber === meta.pullRequest, "meta.stackContext.position must point at this PR")
+  }
+  for (const [i, subsystem] of list(core.subsystems).entries()) {
+    r.require(typeof subsystem.label === "string" && subsystem.label, `subsystems[${i}] needs a label`)
+    for (const key of COUNT_KEYS) r.require(isCount(subsystem[key]), `subsystems[${i}].${key} must be a count`)
+  }
+  for (const [i, decision] of list(core.decisions).entries()) {
+    r.oneOf(AUDIT_STATUSES, decision.auditStatus, `decisions[${i}].auditStatus`)
+    if (decision.subsystemId) r.refs([decision.subsystemId], ids.subsystems, `decisions[${i}].subsystemId`)
+  }
+  for (const [i, hunk] of list(core.hunks).entries()) {
+    r.require(ANCHOR.test(hunk.anchor ?? ""), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
+    r.require((typeof hunk.code === "string") !== (typeof hunk.diff === "string"), `hunks[${i}] needs exactly one of code or diff`)
+    if (hunk.subsystemId) r.refs([hunk.subsystemId], ids.subsystems, `hunks[${i}].subsystemId`)
+    for (const [j, note] of list(hunk.annotations).entries()) r.oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`)
+  }
+  const proof = core.proof ?? {}
+  for (const key of ["provenByExecution", "independentAudit", "notTestedLiveYet", "openFollowUps", "signOffChecklist"]) r.index(proof[key], `proof.${key}`)
+  for (const [i, item] of list(proof.signOffChecklist).entries()) r.oneOf(SIGN_OFF_STATUSES, item.status, `proof.signOffChecklist[${i}].status`)
+  for (const [i, section] of list(proof.rolloutSections).entries()) r.oneOf(ROLLOUT_SECTION_KINDS, section.kind, `proof.rolloutSections[${i}].kind`)
+}
+
+function checkArchitecture(r: Report, architecture: Data, ids: Ids): void {
+  const layers = r.index(architecture.layers, "architecture.layers")
+  for (const [i, node] of list(architecture.nodes).entries()) {
+    r.oneOf(CHANGE_STATUSES, node.status, `architecture.nodes[${i}].status`)
+    r.refs([node.layer], layers, `architecture.nodes[${i}].layer`)
+    if (node.subsystemId) r.refs([node.subsystemId], ids.subsystems, `architecture.nodes[${i}].subsystemId`)
+  }
+  for (const [i, edge] of list(architecture.edges).entries()) {
+    r.oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`)
+    r.refs([edge.source, edge.target], ids.nodes, `architecture.edges[${i}]`)
+    if (edge.specimenId) r.refs([edge.specimenId], ids.specimens, `architecture.edges[${i}].specimenId`)
+  }
+}
+
+function checkSpecimens(r: Report, specimens: Data, ids: Ids): void {
+  for (const [i, specimen] of list(specimens.specimens).entries()) {
+    if (specimen.subsystemId) r.refs([specimen.subsystemId], ids.subsystems, `specimens[${i}].subsystemId`)
+    for (const [j, scenario] of list(specimen.scenarios).entries()) {
+      if (scenario?.view) r.oneOf(SPECIMEN_VIEW_KINDS, scenario.view.kind, `specimens[${i}].scenarios[${j}].view.kind`)
+    }
+  }
+}
+
+function checkImplications(r: Report, implications: Data, receipts: Set<string>): void {
+  const dimensions = ["alignment", "impact", "verification", "rollbackCost", "errorDetection"]
+  const present = dimensions.filter((key) => implications[key])
+  r.require(present.length === 0 || present.length === dimensions.length, `implications-risk.json has ${present.join(", ")} but needs all five dimensions or none`)
+  for (const key of present) r.oneOf(RISK_RATINGS, implications[key].rating, `${key}.rating`)
+  for (const [at, value] of strings(implications)) {
+    if (/receiptIds\[\d+\]$/.test(at)) r.require(receipts.has(value), `${at} points at "${value}", which no proof item has`)
+  }
+  for (const [i, flow] of list(implications.uiComponentFlow).entries()) {
+    const nodes = r.index(flow.nodes, `uiComponentFlow[${i}].nodes`)
+    r.refs([flow.entryNodeId], nodes, `uiComponentFlow[${i}].entryNodeId`)
+    for (const [j, edge] of list(flow.edges).entries()) r.refs([edge.source, edge.target], nodes, `uiComponentFlow[${i}].edges[${j}]`)
+  }
+  for (const [i, pipeline] of list(implications.backendSideEffectPaths).entries()) {
+    const steps = r.index(pipeline.steps, `backendSideEffectPaths[${i}].steps`)
+    for (const [j, exit] of list(pipeline.failureExits).entries()) r.refs([exit.afterStepId], steps, `backendSideEffectPaths[${i}].failureExits[${j}].afterStepId`)
+  }
+  if (implications.refactorFileTree) checkFileTree(r, implications.refactorFileTree)
+}
+
+/** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
+function checkFileTree(r: Report, node: Data, at = "refactorFileTree"): void {
+  for (const key of COUNT_KEYS) r.require(isCount(node[key]), `${at}.${key} must be a count`)
+  const children = list(node.children)
+  if (children.length && node.directCounts) {
+    const leafChildren = children.filter((child) => typeof child.status === "string")
+    for (const key of COUNT_KEYS) {
+      if (leafChildren.length > 0) {
+        const directSum = leafChildren.reduce((total, child) => total + child[key], 0)
+        r.require(directSum === node.directCounts[key], `${at} (${node.path}) directCounts.${key} is ${node.directCounts[key]}, but its direct file children add up to ${directSum}`)
+        const totalSum = children.reduce((total, child) => total + child[key], 0)
+        r.require(totalSum === node[key], `${at} (${node.path}) ${key} is ${node[key]}, but its children add up to ${totalSum}`)
+      } else {
+        const sum = node.directCounts[key] + children.reduce((total, child) => total + child[key], 0)
+        r.require(sum === node[key], `${at} (${node.path}) ${key} is ${node[key]}, but its direct files and children add up to ${sum}`)
+      }
+    }
+  }
+  children.forEach((child, i) => checkFileTree(r, child, `${at}.children[${i}]`))
+}
+
+function checkJourneys(r: Report, journeys: Data, ids: Ids, packetDir: string): number {
+  const endpoints = r.index(journeys.endpoints, "journeys.endpoints")
+  for (const [i, journey] of list(journeys.journeys).entries()) r.refs(journey.screenIds, ids.screens, `journeys[${i}].screenIds`)
+  for (const [i, transition] of list(journeys.transitions).entries()) {
+    r.oneOf(TRANSITION_KINDS, transition.kind, `journeys.transitions[${i}].kind`)
+    r.refs([transition.source], ids.screens, `journeys.transitions[${i}].source`)
+    r.require(ids.screens.has(transition.target) || endpoints.has(transition.target), `journeys.transitions[${i}].target "${transition.target}" is neither a screen nor an endpoint`)
+  }
+  let files = 0
+  for (const screen of ids.screens.values()) {
+    r.refs(screen.subsystemIds, ids.subsystems, `screen ${screen.id}.subsystemIds`)
+    for (const [file, digest] of [
+      [screen.assetFile, screen.assetSha256],
+      [screen.asset2xFile, screen.asset2xSha256],
+    ]) {
+      if (!file) continue
+      const asset = path.join(packetDir, "screens", file)
+      if (!existsSync(asset)) {
+        r.fail(`screen ${screen.id}: screens/${file} does not exist`)
+        continue
+      }
+      files++
+      if (digest) r.require(createHash("sha256").update(readFileSync(asset)).digest("hex") === digest, `screens/${file} does not match its sha256`)
+    }
+  }
+  return files
+}
+
+/** Tables, foreign keys and migrations: every reference resolves, and the same fact stated from both sides agrees. */
+function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
+  const at = (where: string) => `database-schema.json ${where}`
+  r.require(typeof schema.engine === "string" && schema.engine.trim().length > 0, at("needs an engine"))
+  r.require(typeof schema.summary === "string" && schema.summary.trim().length > 0, at("needs a summary"))
+  const tables = r.index(schema.tables, "database-schema.json tables")
+  const relations = r.index(schema.relations, "database-schema.json relations")
+  const migrations = r.index(schema.migrations, "database-schema.json migrations")
+  // A route points at a table, relation or migration by id alone.
+  for (const [id] of relations) r.require(!tables.has(id), at(`id "${id}" names both a table and a relation`))
+  for (const [id] of migrations) r.require(!tables.has(id) && !relations.has(id), at(`id "${id}" names a migration and a table or relation`))
+  const columns = new Map([...tables].map(([id, table]) => [id, new Set(list(table.columns).map((column) => column.name))]))
+  const hunk = (value: unknown, where: string) => value === undefined || r.require(ids.hunks.has(value as string), at(`${where}.hunkId points at "${value}", which no hunk has`))
+  const anchors = (values: unknown, where: string) => list(values).forEach((anchor, i) => r.require(ANCHOR.test(anchor), at(`${where}.anchors[${i}] must be <sha>:<path>:<start>-<end>`)))
+
+  for (const [i, table] of list(schema.tables).entries()) {
+    const where = `tables[${i}] (${table.id})`
+    r.oneOf(CHANGE_STATUSES, table.status, at(`${where}.status`))
+    const names = list(table.columns).map((column) => column.name)
+    r.require(names.length > 0, at(`${where} has no columns`))
+    r.require(new Set(names).size === names.length, at(`${where} lists a column twice`))
+    for (const [j, column] of list(table.columns).entries()) {
+      r.oneOf(CHANGE_STATUSES, column.status, at(`${where}.columns[${j}].status`))
+      r.require(typeof column.type === "string" && column.type.length > 0, at(`${where}.columns[${j}] needs a type`))
+    }
+    for (const [j, idx] of list(table.indexes).entries()) {
+      r.oneOf(CHANGE_STATUSES, idx.status, at(`${where}.indexes[${j}].status`))
+      for (const name of list(idx.columns)) r.require(columns.get(table.id)?.has(name), at(`${where}.indexes[${j}] covers "${name}", which the table has no column for`))
+    }
+    for (const [j, trigger] of list(table.triggers).entries()) {
+      r.oneOf(CHANGE_STATUSES, trigger.status, at(`${where}.triggers[${j}].status`))
+      anchors(trigger.anchors, `${where}.triggers[${j}]`)
+    }
+    r.refs(table.touchedByMigrations, migrations, at(`${where}.touchedByMigrations`))
+    hunk(table.hunkId, where)
+    anchors(table.anchors, where)
+  }
+
+  for (const [i, relation] of list(schema.relations).entries()) {
+    const where = `relations[${i}] (${relation.id})`
+    r.oneOf(CHANGE_STATUSES, relation.status, at(`${where}.status`))
+    r.oneOf(ERD_CARDINALITIES, relation.cardinality, at(`${where}.cardinality`))
+    for (const [table, column] of [
+      [relation.fromTable, relation.fromColumn],
+      [relation.toTable, relation.toColumn],
+    ]) {
+      if (!tables.has(table)) r.fail(at(`${where} points at table "${table}", which does not exist`))
+      else {
+        const parts = String(column ?? "")
+          .split(",")
+          .map((part) => part.trim())
+          .filter(Boolean)
+        r.require(parts.length > 0, at(`${where} has no column on ${table}`))
+        for (const part of parts) r.require(columns.get(table)?.has(part), at(`${where} points at ${table}.${part}, which is not a column`))
+      }
+    }
+    r.refs(relation.touchedByMigrations, migrations, at(`${where}.touchedByMigrations`))
+  }
+
+  const orders = list(schema.migrations).map((migration) => migration.order)
+  r.require(
+    [...orders].sort((a, b) => a - b).every((order, i) => order === i + 1),
+    at(`migration orders are ${orders.join(", ")}, but must run 1..${orders.length} with no gap or repeat`),
+  )
+  for (const [i, migration] of list(schema.migrations).entries()) {
+    const where = `migrations[${i}] (${migration.id})`
+    r.require(typeof migration.path === "string" && migration.path.length > 0, at(`${where} needs the migration file's path`))
+    r.oneOf(RISK_RATINGS, migration.lockRisk, at(`${where}.lockRisk`))
+    r.oneOf(ROLLBACK_DOORS, migration.rollback?.door, at(`${where}.rollback.door`))
+    for (const [j, operation] of list(migration.operations).entries()) r.oneOf(MIGRATION_OPERATION_KINDS, operation.kind, at(`${where}.operations[${j}].kind`))
+    r.refs(migration.touchedTables, tables, at(`${where}.touchedTables`))
+    r.refs(migration.touchedRelations, relations, at(`${where}.touchedRelations`))
+    hunk(migration.hunkId, where)
+    anchors(migration.anchors, where)
+    for (const id of list(migration.touchedTables)) {
+      r.require(!tables.has(id) || list(tables.get(id).touchedByMigrations).includes(migration.id), at(`${where} touches table ${id}, but that table's touchedByMigrations leaves it out`))
+    }
+    for (const id of list(migration.touchedRelations)) {
+      const relation = relations.get(id)
+      r.require(!relation?.touchedByMigrations || relation.touchedByMigrations.includes(migration.id), at(`${where} touches relation ${id}, but that relation's touchedByMigrations leaves it out`))
+    }
+  }
+  for (const [id, table] of tables) {
+    for (const migrationId of list(table.touchedByMigrations)) {
+      const migration = migrations.get(migrationId)
+      r.require(!migration || list(migration.touchedTables).includes(id), at(`table ${id} lists migration ${migrationId}, whose touchedTables leaves it out`))
+    }
+  }
+  for (const [id, relation] of relations) {
+    for (const migrationId of list(relation.touchedByMigrations)) {
+      const migration = migrations.get(migrationId)
+      r.require(!migration?.touchedRelations || migration.touchedRelations.includes(id), at(`relation ${id} lists migration ${migrationId}, whose touchedRelations leaves it out`))
+    }
+  }
+  return {
+    tables: tables.size,
+    relations: relations.size,
+    migrations: migrations.size,
+    triggers: list(schema.tables).reduce((sum, table) => sum + list(table.triggers).length, 0),
+  }
+}
+
+/** Counts that must agree wherever the packet states them. */
+function checkCounts(r: Report, core: Data, architecture: Data, implications: Data): string[] {
+  const meta = core.meta ?? {}
+  const sources: [string, Data][] = []
+  const subsystems = list(core.subsystems)
+  if (subsystems.length) {
+    sources.push(["subsystems", Object.fromEntries(COUNT_KEYS.map((key) => [key, subsystems.reduce((sum, s) => sum + (s[key] ?? 0), 0)]))])
+  }
+  if (architecture?.totals) sources.push(["architecture-diff.json totals", architecture.totals])
+  if (implications?.refactorFileTree) sources.push(["refactorFileTree", implications.refactorFileTree])
+  for (const [name, counts] of sources) {
+    for (const key of COUNT_KEYS) r.require(counts[key] === meta[key], `${name} ${key} is ${counts[key]}, but review-core.json meta says ${meta[key]}`)
+  }
+  return sources.map(([name]) => name)
+}
+
+/** Sparse, specific notes: inside the excerpt, not one per line, never a restatement of the line. */
+function checkAnnotations(r: Report, hunks: Data[]): number {
+  let notes = 0
+  for (const hunk of hunks) {
+    const match = ANCHOR.exec(hunk.anchor ?? "")
+    if (!match) continue
+    const start = Number(match[3])
+    const end = Number(match[4] ?? match[3])
+    const annotations = list(hunk.annotations)
+    notes += annotations.length
+    const lines = typeof hunk.code === "string" ? hunk.code.replace(/\n$/, "").split("\n").length : end - start + 1
+    if (annotations.length > Math.max(2, Math.ceil(lines / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${lines} lines reads as line-by-line narration`)
+    const noted = [...new Set(annotations.map((note) => note.line))].sort((a, b) => a - b)
+    let run = 1
+    for (let i = 1; i < noted.length; i++) {
+      run = noted[i] === noted[i - 1] + 1 ? run + 1 : 1
+      if (run > MAX_NOTE_RUN) {
+        r.fail(`hunk ${hunk.id}: notes on ${run} consecutive lines around line ${noted[i]}`)
+        break
+      }
+    }
+    for (const note of annotations) {
+      if (typeof hunk.code === "string") r.require(note.line >= start && note.line <= end, `hunk ${hunk.id}: note on line ${note.line} is outside ${start}-${end}`)
+      r.require(typeof note.text === "string" && note.text.trim().length >= 12, `hunk ${hunk.id}: note on line ${note.line} is too short to say anything`)
+      r.require(!FILLER_NOTE.test(note.text ?? ""), `hunk ${hunk.id}: note on line ${note.line} restates the code ("${String(note.text).slice(0, 40)}")`)
+    }
+  }
+  return notes
+}
+
+function checkPrivacy(r: Report, packetDir: string): number {
+  let scanned = 0
+  for (const file of walkFiles(packetDir)) {
+    if (!TEXT_EXTENSIONS.has(path.extname(file))) continue
+    scanned++
+    const name = path.relative(packetDir, file)
+    const text = readFileSync(file, "utf8")
+    const lineOf = (offset: number) => text.slice(0, offset).split("\n").length
+    const dash = text.indexOf(EM_DASH)
+    if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
+    const credential = CREDENTIAL.exec(text)
+    if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
+    for (const match of text.matchAll(EMAIL)) {
+      if (!FICTIONAL_EMAIL.test(match[0])) r.fail(`${name}:${lineOf(match.index)} holds a real-looking email address (...${match[0].slice(match[0].indexOf("@"))})`)
+    }
+  }
+  return scanned
+}
+
+function checkEntry(r: Report, packet: Packet): void {
+  const source = readFileSync(packet.entry, "utf8")
+  r.require(/export const review = defineReview\(/.test(source), `${packet.slug}/index.tsx must export \`review = defineReview(...)\``)
+  for (const match of source.matchAll(/extraRoutes[\s\S]*?id:\s*"([^"]+)"/g)) {
+    r.require(!(RESERVED_ROUTE_IDS as readonly string[]).includes(match[1]!), `extra route "${match[1]}" takes a name the core pages use`)
+  }
+}
+
+/* Provenance against the target repo */
+
+function git(repo: string, args: string[]): string | null {
+  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
+  return result.status === 0 ? result.stdout : null
+}
+
+function checkProvenance(r: Report, repo: string, core: Data, data: Data[]) {
+  const state = () => [git(repo, ["rev-parse", "HEAD"])?.trim(), git(repo, ["status", "--short"])] as const
+  const before = state()
+  if (!before[0]) {
+    r.fail(`${repo} is not a git repository`)
+    return null
+  }
+
+  const meta = core.meta ?? {}
+  const numstat = git(repo, ["diff", "--numstat", "--find-renames=50%", "--diff-algorithm=myers", meta.base, meta.head])
+  if (numstat === null) r.fail(`git diff ${meta.base}..${meta.head} failed in ${repo}`)
+  else {
+    const rows = numstat
+      .split("\n")
+      .filter(Boolean)
+      .map((row) => row.split("\t"))
+    const counted = { fileCount: rows.length, additions: 0, deletions: 0 }
+    for (const [add, del] of rows) {
+      counted.additions += add === "-" ? 0 : Number(add)
+      counted.deletions += del === "-" ? 0 : Number(del)
+    }
+    for (const key of COUNT_KEYS) r.require(counted[key] === meta[key], `pinned diff ${key} is ${counted[key]}, but review-core.json says ${meta[key]}`)
+  }
+
+  const blobs = new Map<string, string[] | null>()
+  const blobLines = (sha: string, file: string) => {
+    const key = `${sha}:${file}`
+    if (!blobs.has(key)) {
+      const text = git(repo, ["show", key])
+      blobs.set(key, text === null ? null : text.replace(/\n$/, "").split("\n"))
+    }
+    return blobs.get(key) ?? null
+  }
+
+  const anchors = new Set<string>()
+  for (const json of data) for (const [, value] of strings(json)) if (ANCHOR.test(value)) anchors.add(value)
+  for (const anchor of anchors) {
+    const [, sha, file, start, end = start] = ANCHOR.exec(anchor)!
+    const lines = blobLines(sha!, file!)
+    if (!lines) r.fail(`anchor ${anchor}: ${sha}:${file} does not exist in the target repo`)
+    else r.require(Number(start) <= Number(end) && Number(end) <= lines.length, `anchor ${anchor}: the file has ${lines.length} lines`)
+  }
+
+  let verbatim = 0
+  for (const hunk of list(core.hunks)) {
+    const match = ANCHOR.exec(hunk.anchor ?? "")
+    if (!match) continue
+    const [, sha, file, start, end = start] = match
+    const lines = blobLines(sha!, file!)
+    if (!lines) continue
+    if (typeof hunk.code === "string") {
+      const expected = lines.slice(Number(start) - 1, Number(end)).join("\n")
+      r.require(hunk.code.replace(/\n$/, "") === expected, `hunk ${hunk.id} differs from ${sha}:${file}:${start}-${end}`)
+    } else if (typeof hunk.diff === "string") {
+      const after = hunk.diff
+        .split("\n")
+        .filter((line: string) => !line.startsWith("@@") && !line.startsWith("-") && line !== "\\ No newline at end of file")
+        .map((line: string) => line.slice(1))
+      const expected = lines.slice(Number(start) - 1, Number(start) - 1 + after.length)
+      r.require(after.join("\n") === expected.join("\n"), `hunk ${hunk.id}: the diff's new side differs from ${sha}:${file} at line ${start}`)
+    }
+    verbatim++
+  }
+
+  const after = state()
+  r.require(before[0] === after[0] && before[1] === after[1], `the target repo's HEAD or git status changed during the check`)
+  return { anchors: anchors.size, blobs: blobs.size, verbatim, head: after[0], statusRows: (after[1] ?? "").split("\n").filter(Boolean).length }
+}
+
+function readJson(r: Report, file: string, name: string): Data {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"))
+  } catch (error) {
+    r.fail(`${name} does not parse: ${(error as Error).message}`)
+    return null
+  }
+}
+
+/** Verifies one packet, printing a line per check group and its failures last. Returns the failure count. */
+function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
+  const r = new Report()
+  const dataDir = path.join(packet.dir, "data")
+  const present = DATA_FILES.filter((name) => existsSync(path.join(dataDir, name)))
+  if (!present.includes("review-core.json")) {
+    console.log(`FAIL ${packet.slug}/data/review-core.json is missing`)
+    return 1
+  }
+  const [core, architecture, specimens, implications, journeys, databaseSchema] = DATA_FILES.map((name) =>
+    present.includes(name) ? readJson(r, path.join(dataDir, name), `${packet.slug}/data/${name}`) : null,
+  )
+  if (!core) {
+    for (const message of r.failures) console.log(`FAIL ${message}`)
+    return r.failures.length
+  }
+
+  checkEntry(r, packet)
+  const ids: Ids = {
+    subsystems: r.index(core.subsystems, "subsystems"),
+    decisions: r.index(core.decisions, "decisions"),
+    hunks: r.index(core.hunks, "hunks"),
+    nodes: r.index(architecture?.nodes, "architecture.nodes"),
+    specimens: r.index(specimens?.specimens, "specimens"),
+    screens: r.index(journeys?.screens, "journeys.screens"),
+  }
+  r.index(architecture?.edges, "architecture.edges")
+  r.pass(`${present.length} data files (${present.join(", ")})`)
+
+  checkCore(r, core, ids)
+  if (architecture) checkArchitecture(r, architecture, ids)
+  if (specimens) checkSpecimens(r, specimens, ids)
+  const proofItems = ["provenByExecution", "independentAudit", "notTestedLiveYet", "openFollowUps"].flatMap((key) => list(core.proof?.[key]))
+  if (implications) checkImplications(r, implications, new Set(proofItems.map((item) => item.id)))
+  for (const [subsystemId, subsystem] of ids.subsystems) {
+    r.refs(subsystem.architectureNodeIds, ids.nodes, `subsystem ${subsystemId}.architectureNodeIds`)
+    r.refs(subsystem.specimenIds, ids.specimens, `subsystem ${subsystemId}.specimenIds`)
+    r.refs(subsystem.decisionIds, ids.decisions, `subsystem ${subsystemId}.decisionIds`)
+    r.refs(subsystem.hunkIds, ids.hunks, `subsystem ${subsystemId}.hunkIds`)
+    r.refs(subsystem.screenIds, ids.screens, `subsystem ${subsystemId}.screenIds`)
+  }
+  const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
+  r.pass(
+    `schema, ids and cross references: ${ids.subsystems.size} subsystems, ${ids.decisions.size} decisions, ${ids.hunks.size} hunks, ${ids.nodes.size} architecture nodes, ${ids.specimens.size} specimens, ${ids.screens.size} screens (${screenFiles} image files)`,
+  )
+  if (databaseSchema) {
+    const schema = checkDatabaseSchema(r, databaseSchema, ids)
+    r.pass(`database schema: ${schema.tables} tables, ${schema.relations} relations, ${schema.migrations} migrations, ${schema.triggers} triggers cross-referenced`)
+  }
+  const counted = checkCounts(r, core, architecture, implications)
+  r.pass(`${core.meta?.fileCount} files, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
+  r.pass(`${checkAnnotations(r, list(core.hunks))} code notes across ${ids.hunks.size} hunks stay sparse and specific`)
+  r.pass(`privacy scan of ${checkPrivacy(r, packet.dir)} text files: no em dash, credential or real email`)
+
+  if (targetRepo) {
+    const result = checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean))
+    if (result) {
+      r.pass(`pinned diff ${String(core.meta?.base).slice(0, 9)}..${String(core.meta?.head).slice(0, 9)} recounted in ${targetRepo}`)
+      r.pass(`${result.anchors} unique anchors resolved across ${result.blobs} blobs, ${result.verbatim} hunks verbatim`)
+      r.pass(`target repo HEAD and git status --short unchanged (${result.head}, ${result.statusRows} status rows)`)
+    } else r.pass(`target repo ${targetRepo}`)
+  }
+  for (const message of r.failures) console.log(`FAIL ${message}`)
+  return r.failures.length
+}
+
+export async function verify(args: ParsedArgs): Promise<number> {
+  const dir = reviewsDir(args)
+  const target = args.get("target-repo")
+  const targetRepo = target === undefined ? undefined : path.resolve(target)
+  if (targetRepo !== undefined && !existsSync(targetRepo)) throw new UsageError(`--target-repo ${targetRepo} does not exist.`)
+  const packets = requirePackets(dir, args.get("review"))
+  let failed = 0
+  for (const packet of packets) {
+    console.log(`\n${packet.slug}`)
+    const failures = verifyPacket(packet, targetRepo)
+    console.log(failures ? `verify ${packet.slug}: ${failures} failure${failures === 1 ? "" : "s"}` : `verify ${packet.slug}: PASS`)
+    if (failures) failed++
+  }
+  if (packets.length > 1) console.log(`\n${failed ? `${failed} of ${packets.length} packets failed` : `All ${packets.length} packets pass`}`)
+  return failed ? 1 : 0
+}

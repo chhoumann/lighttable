@@ -6,6 +6,7 @@ import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
 import { init } from "./init"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
 import { skill } from "./skill"
+import { verify } from "./verify"
 
 const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built app goes (default <reviewsDir>/dist)." }
 const PORT_FLAG = { name: "port", value: "<n>", help: "The port to serve on." }
@@ -79,6 +80,14 @@ const COMMANDS: Command[] = [
       server.printUrls()
       return serveUntilInterrupted(() => server.close())
     },
+  },
+  {
+    name: "verify",
+    summary:
+      "Check packets: schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo, also recount the pinned diff and match every anchor and hunk against git, read-only.",
+    positionals: [],
+    flags: [DIR_FLAG, REVIEW_FLAG, { name: "target-repo", value: "<path>", help: "A clone of the repository under review." }],
+    run: verify,
   },
   {
     name: "skill",
