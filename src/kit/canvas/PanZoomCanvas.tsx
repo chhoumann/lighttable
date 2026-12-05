@@ -24,15 +24,18 @@ export interface PanZoomCanvasProps {
   fitMaxZoom?: number
   fitMinZoom?: number
   /**
-   * Let the frame take the height that shows the content at the width's fit
-   * zoom, within these limits, so a canvas in a page reads like a figure
-   * instead of shrinking to fit a fixed box.
+   * Let the frame take the height that shows the content whole at the fit
+   * zoom, so a canvas in a page reads like a figure instead of shrinking to
+   * fit a fixed box. Content taller than `max` shrinks to fit it, down to the
+   * minimum zoom; below that the frame grows past `max` instead, so text stays
+   * legible and nothing opens cut off.
    */
   autoHeight?: { min: number; max: number }
   /**
    * Hears, on mount and whenever the frame's width changes, the widest
    * content in canvas units that the frame shows whole at the minimum zoom,
-   * so a layout can fit the frame instead of running past its edge.
+   * so a layout can fit the frame instead of running past its edge. With
+   * autoHeight, a layout that answers always opens whole.
    */
   onFitWidth?: (width: number) => void
   className?: string
@@ -81,13 +84,19 @@ export function PanZoomCanvas({
     const tall = Math.max(1, bottom - top)
     const frameWidth = el.clientWidth
     const above = topRoom(el)
-    let zoom = clamp((frameWidth - 2 * PADDING) / width, fitMinZoom, fitMaxZoom)
+    // One rule for both directions: the largest zoom that shows the whole drawing across the frame and within its
+    // height, kept between the zoom limits. An auto-height frame then takes the drawing's height at that zoom, so a
+    // drawing too tall to fit under autoHeight.max without falling below the minimum zoom grows the frame instead.
+    const across = (frameWidth - 2 * PADDING) / width
+    const down = ((autoHeight?.max ?? el.clientHeight) - above - PADDING) / tall
+    let zoom = clamp(Math.min(across, down), fitMinZoom, fitMaxZoom)
     let frameHeight = el.clientHeight
     if (autoHeight) {
-      frameHeight = clamp(Math.round(tall * zoom + above + PADDING), autoHeight.min, autoHeight.max)
+      frameHeight = Math.max(autoHeight.min, Math.round(tall * zoom + above + PADDING))
       setHeight(frameHeight)
     }
     const room = frameHeight - above - PADDING
+    // The frame's height is whole pixels; a frame rounded down takes the drawing a hair smaller to match.
     zoom = Math.max(fitMinZoom, Math.min(zoom, room / tall))
     const x = width * zoom <= frameWidth - 2 * PADDING ? (frameWidth - width * zoom) / 2 - left * zoom : PADDING - left * zoom
     const y = tall * zoom <= room ? above + (room - tall * zoom) / 2 - top * zoom : above - top * zoom
