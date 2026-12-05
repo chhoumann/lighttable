@@ -90,6 +90,10 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   const slug = lighttable(["init", "Acme API"], { cwd })
   assert.equal(slug.code, 2)
   assert.match(slug.stderr, /<slug> must be lowercase letters, digits and dashes/)
+
+  const dist = lighttable(["init", "dist"], { cwd })
+  assert.equal(dist.code, 2)
+  assert.match(dist.stderr, /<slug> cannot be "dist"/)
 })
 
 test("commands that need a packet name the one that is missing", () => {

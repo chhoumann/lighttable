@@ -71,6 +71,7 @@ npx lighttable qa${dirFlag} --review ${slug}
 export async function init(args: ParsedArgs): Promise<number> {
   const slug = args.positionals[0]!
   if (!SLUG.test(slug)) throw new UsageError(`<slug> must be lowercase letters, digits and dashes, e.g. acme-api-pr42, not "${slug}".`)
+  if (slug === "dist") throw new UsageError(`<slug> cannot be "dist": build writes to <reviewsDir>/dist by default and empties it first.`)
   const repo = args.get("repo") ?? "owner/repo"
   if (!REPO.test(repo)) throw new UsageError(`--repo must be owner/repo, not "${repo}".`)
   const prValue = args.get("pr") ?? "1"

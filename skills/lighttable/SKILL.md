@@ -28,7 +28,7 @@ All take `--help`. Unknown commands and flags fail. `<reviewsDir>` defaults to `
 ## Packet layout
 
 ```text
-<reviewsDir>/<slug>/          slug: lowercase letters, digits, dashes; it is the review's id
+<reviewsDir>/<slug>/          slug: lowercase letters, digits, dashes, not "dist"; it is the review's id
   index.tsx                   export const review = defineReview({ ... })
   README.md                   scope and how to check it
   data/review-core.json       required
