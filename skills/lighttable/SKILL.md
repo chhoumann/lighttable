@@ -317,3 +317,4 @@ A capture fails in `report.json` on any:
 - `contrast.violationCount > 0` (WCAG AA < 4.5:1 normal or < 3:1 large text; inspect `contrast.violations` and switch to `lighttable` tokens)
 - `codeViewerMaxShiftPx > 0.5`
 - `canvas` overlap: `labelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ComponentStateFlow`, if a node has 4+ sibling children with back-edges, split into multiple focused flows with <= 3 branches per row; for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).
+- `fit` opening view: `canvasesOpenClipped` (every `[data-canvas-node]` and `[data-edge-label]` inside `.lt-canvas` must open whole inside the frame within 0.5 px) or `canvasesOpenEmpty` (the content bounding box must span at least 50% of the frame across or down on open, not mostly empty dot grid).

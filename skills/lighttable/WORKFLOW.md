@@ -119,7 +119,7 @@ Iterate until `verify` exits `0` with zero `FAIL` lines and confirms the target 
    ```sh
    npx lighttable qa --dir .lighttable --review <slug> --out /tmp/lighttable-qa-pass2
    ```
-   Confirm exit `0` (0 console errors, 0 failed requests, 0 broken images, 0 overflow, 0 contrast violations, 0 px code viewer shift, 0 overlaps) and inspect the pass 2 PNGs to confirm every pass 1 issue is resolved.
+   Confirm exit `0` (0 console errors, 0 failed requests, 0 broken images, 0 overflow, 0 contrast violations, 0 px code viewer shift, 0 overlaps, 0 canvases opening clipped or mostly empty) and inspect the pass 2 PNGs to confirm every pass 1 issue is resolved.
 
 ## Step 9: Build a portable static site
 
