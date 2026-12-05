@@ -127,16 +127,19 @@
   opacity: 0.75;
 }
 
+/* --note-mark draws the stripe and the ring; --note-fill, a text tone, fills an open marker behind its number. */
 .cv-row[data-annotated="security"],
 .cv-row[data-annotated="risk"],
 .cv-note[data-kind="security"],
 .cv-note[data-kind="risk"] {
   --note-mark: var(--removed-mark);
+  --note-fill: var(--removed);
 }
 
 .cv-row[data-annotated="boundary"],
 .cv-note[data-kind="boundary"] {
   --note-mark: var(--modified-mark);
+  --note-fill: var(--modified);
 }
 
 .cv-row[data-active] {
@@ -207,7 +210,8 @@
 
 .cv-row[data-active] .cv-note-dot,
 .cv-note-dot[data-open] {
-  background: var(--note-mark, var(--accent));
+  border-color: var(--note-fill, var(--accent));
+  background: var(--note-fill, var(--accent));
   color: var(--ink-inverse);
 }
 
