@@ -41,8 +41,8 @@ html, body {
 }
 
 .topbar {
-  height: 56px;
-  padding: 0 24px;
+  height: 50px;
+  padding: 0 22px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   display: flex;
@@ -125,10 +125,10 @@ html, body {
   max-width: 1260px;
   width: 100%;
   margin: 0 auto;
-  padding: 18px 24px 24px;
+  padding: 12px 22px 12px;
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
 }
 
 .kpi-strip {
@@ -141,10 +141,10 @@ html, body {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 10px;
-  padding: 12px 14px;
+  padding: 10px 13px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .kpi-label {
@@ -158,7 +158,7 @@ html, body {
 .kpi-value {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.02em;
   color: var(--ink);
@@ -171,8 +171,8 @@ html, body {
 
 .split-grid {
   display: grid;
-  grid-template-columns: 1.18fr 1fr;
-  gap: 16px;
+  grid-template-columns: 1.24fr 1fr;
+  gap: 14px;
   align-items: start;
 }
 
@@ -184,7 +184,7 @@ html, body {
 }
 
 .panel-header {
-  padding: 12px 16px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
@@ -212,18 +212,18 @@ html, body {
 
 .data-table th {
   text-align: left;
-  font-size: 11px;
+  font-size: 10.5px;
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--ink-muted);
-  padding: 9px 14px;
+  padding: 8px 10px;
   border-bottom: 1px solid var(--border);
   background: var(--surface);
 }
 
 .data-table td {
-  padding: 10px 14px;
+  padding: 8px 10px;
   border-bottom: 1px solid #efede7;
   vertical-align: middle;
 }
@@ -253,7 +253,9 @@ html, body {
   font-variant-numeric: tabular-nums;
 }
 
-.num {
+.num,
+.data-table th.num,
+.lines-table th.num {
   text-align: right;
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
@@ -264,6 +266,7 @@ html, body {
   font-size: 12px;
   font-weight: 600;
   color: var(--ink);
+  white-space: nowrap;
 }
 
 .entry-id {
@@ -280,7 +283,7 @@ html, body {
 
 .entry-time {
   font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--ink-muted);
   white-space: nowrap;
 }
@@ -323,17 +326,17 @@ html, body {
 }
 
 .inspector-body {
-  padding: 14px 16px 16px;
+  padding: 12px 14px 14px;
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 10px;
 }
 
 .meta-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
-  padding: 10px 12px;
+  padding: 8px 10px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -378,7 +381,7 @@ html, body {
 }
 
 .lines-table td {
-  padding: 7px 10px;
+  padding: 6px 10px;
   border-bottom: 1px solid #efede7;
   font-size: 12.5px;
 }

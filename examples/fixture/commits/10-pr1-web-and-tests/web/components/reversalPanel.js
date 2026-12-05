@@ -53,7 +53,16 @@ window.AcmeLedger.renderReversalPanel = function renderReversalPanel(entry, mach
         <li class="step done">1. Validated Idempotency-Key &amp; payload fingerprint</li>
         <li class="step done">2. Committed compensating entry + transactional outbox</li>
         <li class="step active">3. Delivering signed webhook to treasury endpoint...</li>
-      </ol>${renderForm(true)}`;
+      </ol>
+      <div class="receipt-grid">
+        <div><span class="meta-label">Reason</span><span class="meta-val">${machine.reasonCode}</span></div>
+        <div><span class="meta-label">Idempotency-Key</span><span class="meta-val">${machine.idempotencyKey}</span></div>
+        <div><span class="meta-label">Amount</span><span class="meta-val">${formatCents(totalCents)}</span></div>
+      </div>
+      <div class="rev-actions">
+        <span class="rev-hint">Controls locked while post-commit webhook completes.</span>
+        <button type="button" class="btn btn-primary" disabled>Committing...</button>
+      </div>`;
   } else if (state === 'succeeded') {
     const r = machine.result;
     bodyHtml = `
