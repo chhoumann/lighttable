@@ -1,0 +1,172 @@
+{
+  "journeys": [
+    {
+      "id": "j1",
+      "title": "An agent refunds part of an order",
+      "actors": [
+        "Support agent"
+      ],
+      "summary": "From the order page to a confirmed refund, and the decline in between.",
+      "screenIds": [
+        "j1-01",
+        "j1-02",
+        "j1-03",
+        "j1-04"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "j1-01",
+      "journeyId": "j1",
+      "title": "Order page",
+      "actor": "Support agent",
+      "route": "/orders/ord_51",
+      "caption": "The Refund button appears for agents only.",
+      "assetFile": "j1-01-order-page.png",
+      "assetSha256": "c3886b38922bf64b973a292f27ca96e69e37b5f43e2f46042ae67da8d266b5ba",
+      "asset2xFile": "j1-01-order-page@2x.png",
+      "asset2xSha256": "7d6ce64cf9e5f69d83f4727023dc0a0aa9cfef48c6583144e62e1fb37ced3a84",
+      "provenance": "Drawn by test/fixtures/make-screens.ts",
+      "subsystemIds": [
+        "refund-ui"
+      ],
+      "pins": [
+        {
+          "id": "p1",
+          "x": 84,
+          "y": 38,
+          "label": "Refund",
+          "explanation": "New. Hidden unless the agent has the refunds permission and refunds_v1 is on."
+        }
+      ]
+    },
+    {
+      "id": "j1-02",
+      "journeyId": "j1",
+      "title": "Refund dialog",
+      "actor": "Support agent",
+      "route": "/orders/ord_51",
+      "caption": "Amount and reason, with the balance as the limit.",
+      "assetFile": "j1-02-refund-dialog.png",
+      "assetSha256": "80f35c796df7ba7775e5838f9bad736ba398302eea26443f9ec6721fd09004df",
+      "asset2xFile": "j1-02-refund-dialog@2x.png",
+      "asset2xSha256": "2553a5d8bad2b7ed32634cc24b4d7b58674b373fe18aa7069441f53586ebad62",
+      "provenance": "Drawn by test/fixtures/make-screens.ts",
+      "subsystemIds": [
+        "refund-ui"
+      ],
+      "pins": [
+        {
+          "id": "p1",
+          "x": 50,
+          "y": 36,
+          "label": "Amount",
+          "explanation": "Defaults to the refundable balance."
+        },
+        {
+          "id": "p2",
+          "x": 64,
+          "y": 74,
+          "label": "Refund",
+          "explanation": "Sends one request id per attempt."
+        }
+      ]
+    },
+    {
+      "id": "j1-03",
+      "journeyId": "j1",
+      "title": "Refund sent",
+      "actor": "Support agent",
+      "route": "/orders/ord_51",
+      "caption": "The provider accepted and the total updates.",
+      "assetFile": "j1-03-refund-sent.png",
+      "assetSha256": "e080a5aa4b381f6973c8093dc092e416fdbde45a2abe918e8ffdad54e88caae7",
+      "asset2xFile": "j1-03-refund-sent@2x.png",
+      "asset2xSha256": "f864dc6eb5e9d8a44093de2b69146af25af528bff30d03a8220afa7e36ece17d",
+      "provenance": "Drawn by test/fixtures/make-screens.ts",
+      "subsystemIds": [
+        "refund-ui"
+      ],
+      "pins": [
+        {
+          "id": "p1",
+          "x": 83,
+          "y": 56,
+          "label": "Refunded",
+          "explanation": "The order query refetches after success."
+        }
+      ]
+    },
+    {
+      "id": "j1-04",
+      "journeyId": "j1",
+      "title": "Provider declined",
+      "actor": "Support agent",
+      "route": "/orders/ord_51",
+      "caption": "The dialog stays open with the reason.",
+      "assetFile": "j1-04-refund-declined.png",
+      "assetSha256": "eaf9acfa932241ece70a7c65841005463af3f523d838cbfdf320daae3444033f",
+      "asset2xFile": "j1-04-refund-declined@2x.png",
+      "asset2xSha256": "ab6da57f7a428fdfc033eba76428d16ecd2fc876ee4151dae6d6a77923614fad",
+      "provenance": "Drawn by test/fixtures/make-screens.ts",
+      "subsystemIds": [
+        "refund-ui"
+      ],
+      "pins": [
+        {
+          "id": "p1",
+          "x": 50,
+          "y": 66,
+          "label": "Reason",
+          "explanation": "The provider's decline reason, shown as is."
+        }
+      ],
+      "scenario": "The card's charge is older than the provider allows"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t1",
+      "source": "j1-01",
+      "target": "j1-02",
+      "kind": "next",
+      "label": "Clicks Refund"
+    },
+    {
+      "id": "t2",
+      "source": "j1-02",
+      "target": "j1-03",
+      "kind": "next",
+      "label": "Provider accepts"
+    },
+    {
+      "id": "t3",
+      "source": "j1-02",
+      "target": "j1-04",
+      "kind": "error",
+      "label": "Provider declines"
+    },
+    {
+      "id": "t4",
+      "source": "j1-04",
+      "target": "j1-02",
+      "kind": "recovery",
+      "label": "Edits the amount"
+    },
+    {
+      "id": "t5",
+      "source": "j1-03",
+      "target": "done",
+      "kind": "exit",
+      "label": "Closes the dialog"
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "done",
+      "journeyId": "j1",
+      "label": "Back on the order page"
+    }
+  ]
+}

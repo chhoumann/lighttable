@@ -1,0 +1,159 @@
+{
+  "layers": [
+    {
+      "id": "client",
+      "label": "Browser"
+    },
+    {
+      "id": "api",
+      "label": "API"
+    },
+    {
+      "id": "data",
+      "label": "Data and providers"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "support-console",
+      "label": "Support console",
+      "subtitle": "web/src/orders",
+      "layer": "client",
+      "status": "modified",
+      "subsystemId": "refund-ui",
+      "fileCount": 3,
+      "additions": 178,
+      "deletions": 4,
+      "beforeSummary": "Shows an order and its payments.",
+      "afterSummary": "Adds a Refund button and dialog for support agents.",
+      "anchors": [
+        "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:web/src/orders/OrderPage.tsx:40-58"
+      ]
+    },
+    {
+      "id": "refunds-api",
+      "label": "Refunds API",
+      "subtitle": "services/api/src/refunds",
+      "layer": "api",
+      "status": "added",
+      "subsystemId": "refunds-api",
+      "fileCount": 3,
+      "additions": 326,
+      "deletions": 0,
+      "beforeSummary": null,
+      "afterSummary": "Validates, locks, calls the provider and records each refund.",
+      "dataCrossing": "Order id, amount in cents, reason, request id"
+    },
+    {
+      "id": "orders-service",
+      "label": "Order repository",
+      "subtitle": "services/api/src/orders",
+      "layer": "api",
+      "status": "modified",
+      "subsystemId": "refunds-api",
+      "fileCount": 1,
+      "additions": 24,
+      "deletions": 6,
+      "beforeSummary": "Reads and writes orders.",
+      "afterSummary": "Also locks an order for refund and reports its refundable balance."
+    },
+    {
+      "id": "payments-client",
+      "label": "Payments client",
+      "subtitle": "packages/payments",
+      "layer": "api",
+      "status": "modified",
+      "subsystemId": "payments-client",
+      "fileCount": 2,
+      "additions": 14,
+      "deletions": 11,
+      "beforeSummary": "Charges cards.",
+      "afterSummary": "Charges and refunds, with an idempotency key on refunds."
+    },
+    {
+      "id": "checkout",
+      "label": "Checkout",
+      "subtitle": "services/api/src/checkout",
+      "layer": "api",
+      "status": "unchanged",
+      "beforeSummary": "Charges the card at checkout.",
+      "afterSummary": "Unchanged."
+    },
+    {
+      "id": "postgres",
+      "label": "Postgres",
+      "subtitle": "db/migrations",
+      "layer": "data",
+      "status": "modified",
+      "subsystemId": "orders-schema",
+      "fileCount": 3,
+      "additions": 48,
+      "deletions": 0,
+      "beforeSummary": "orders, payments, customers.",
+      "afterSummary": "Adds refunds and payments.refunded_cents."
+    },
+    {
+      "id": "provider",
+      "label": "Payment provider",
+      "subtitle": "external",
+      "layer": "data",
+      "status": "unchanged",
+      "beforeSummary": "Takes charges.",
+      "afterSummary": "Also takes refunds."
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-console-api",
+      "source": "support-console",
+      "target": "refunds-api",
+      "label": "POST /refunds",
+      "status": "added",
+      "afterNote": "Sent once per attempt with a request id.",
+      "specimenId": "refund-request"
+    },
+    {
+      "id": "e-api-orders",
+      "source": "refunds-api",
+      "target": "orders-service",
+      "label": "lock order",
+      "status": "added"
+    },
+    {
+      "id": "e-api-client",
+      "source": "refunds-api",
+      "target": "payments-client",
+      "label": "refund()",
+      "status": "added"
+    },
+    {
+      "id": "e-orders-db",
+      "source": "orders-service",
+      "target": "postgres",
+      "label": "FOR UPDATE",
+      "status": "modified",
+      "beforeNote": "Plain reads.",
+      "afterNote": "Row lock during a refund."
+    },
+    {
+      "id": "e-client-provider",
+      "source": "payments-client",
+      "target": "provider",
+      "label": "HTTPS",
+      "status": "modified",
+      "specimenId": "provider-response"
+    },
+    {
+      "id": "e-checkout-client",
+      "source": "checkout",
+      "target": "payments-client",
+      "label": "charge()",
+      "status": "unchanged"
+    }
+  ],
+  "totals": {
+    "fileCount": 12,
+    "additions": 590,
+    "deletions": 21
+  }
+}

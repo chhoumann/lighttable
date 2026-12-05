@@ -1,0 +1,89 @@
+{
+  "meta": {
+    "repository": "acme/billing",
+    "pullRequest": 7,
+    "title": "Retry failed invoice emails with backoff",
+    "base": "0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5",
+    "head": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b",
+    "baseShort": "0c1d2e3f4",
+    "headShort": "5e4d3c2b1",
+    "fileCount": 3,
+    "additions": 93,
+    "deletions": 7,
+    "pullRequestUrl": "https://github.com/acme/billing/pull/7",
+    "verdict": {
+      "status": "APPROVE",
+      "title": "Safe to merge",
+      "summary": "Retries are bounded and idempotent; a send that keeps failing lands in the dead-letter table."
+    }
+  },
+  "subsystems": [
+    {
+      "id": "invoice-mailer",
+      "label": "Invoice mailer",
+      "summary": "Sends an invoice email once, retrying a failed send with backoff.",
+      "fileCount": 3,
+      "additions": 93,
+      "deletions": 7,
+      "hunkIds": [
+        "retry-loop"
+      ],
+      "specimenIds": [
+        "send-attempts"
+      ],
+      "decisionIds": [
+        "d-backoff"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-backoff",
+      "title": "Exponential backoff capped at five attempts",
+      "subsystemId": "invoice-mailer",
+      "whatShips": "Attempts wait 1, 2, 4 and 8 minutes, then the send goes to dead_letters.",
+      "statedRationale": "The mail provider rate-limits bursts; five attempts cover its longest documented outage.",
+      "auditStatus": "CONFIRMED_IN_CODE",
+      "anchors": [
+        "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b:services/billing/src/retry.ts:12-27"
+      ]
+    }
+  ],
+  "hunks": [
+    {
+      "id": "retry-loop",
+      "subsystemId": "invoice-mailer",
+      "title": "The retry loop",
+      "anchor": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b:services/billing/src/retry.ts:12-27",
+      "code": "export async function sendWithRetry(job: InvoiceJob, send: Send, wait: Wait): Promise<SendResult> {\n  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {\n    const result = await send(job.invoiceId, { idempotencyKey: job.id })\n    if (result.ok) return result\n    if (!result.retryable) break\n    await wait(BASE_DELAY_MS * 2 ** (attempt - 1))\n  }\n  await deadLetters.insert({ jobId: job.id, invoiceId: job.invoiceId })\n  return { ok: false, retryable: false }\n}\n\nconst MAX_ATTEMPTS = 5\nconst BASE_DELAY_MS = 60_000\n\nexport type Wait = (ms: number) => Promise<void>\nexport type Send = (invoiceId: string, options: { idempotencyKey: string }) => Promise<SendResult>",
+      "annotations": [
+        {
+          "line": 14,
+          "kind": "contract",
+          "text": "The job id is the idempotency key, so a retry after a lost response cannot email twice."
+        },
+        {
+          "line": 16,
+          "kind": "boundary",
+          "text": "A 4xx from the provider is final: retrying a bad address only delays the dead letter."
+        },
+        {
+          "line": 19,
+          "kind": "invariant",
+          "text": "Every job ends sent or dead-lettered; none is dropped silently."
+        }
+      ]
+    }
+  ],
+  "proof": {
+    "provenByExecution": [
+      {
+        "id": "T01",
+        "code": "T01",
+        "where": "npm test -- retry",
+        "result": "6 tests pass, including a provider that fails four times then succeeds.",
+        "executed_head": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b"
+      }
+    ]
+  }
+}

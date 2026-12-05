@@ -1,0 +1,52 @@
+.acme-race {
+  display: grid;
+  gap: 12px;
+}
+
+.acme-race-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.acme-race-stage {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.acme-race-stage div {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.acme-race-stage dt {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+
+.acme-race-stage dd {
+  margin: 4px 0 0;
+  color: var(--ink);
+}
+
+.acme-timeline-lane {
+  position: absolute;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 42px;
+  white-space: nowrap;
+}
+
+.acme-timeline-lane[data-held] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}

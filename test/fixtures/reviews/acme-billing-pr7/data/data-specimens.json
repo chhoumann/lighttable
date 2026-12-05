@@ -1,0 +1,50 @@
+{
+  "specimens": [
+    {
+      "id": "send-attempts",
+      "title": "A job that succeeds on the third try",
+      "subsystemId": "invoice-mailer",
+      "scenarios": [
+        {
+          "id": "attempts",
+          "label": "Attempts",
+          "view": {
+            "kind": "table",
+            "table": "send_attempts",
+            "columns": [
+              "attempt",
+              "waited",
+              "result"
+            ],
+            "rows": [
+              {
+                "change": "inserted",
+                "cells": {
+                  "attempt": 1,
+                  "waited": "0 min",
+                  "result": "503"
+                }
+              },
+              {
+                "change": "inserted",
+                "cells": {
+                  "attempt": 2,
+                  "waited": "1 min",
+                  "result": "503"
+                }
+              },
+              {
+                "change": "inserted",
+                "cells": {
+                  "attempt": 3,
+                  "waited": "2 min",
+                  "result": "202"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

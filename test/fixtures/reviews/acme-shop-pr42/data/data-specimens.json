@@ -1,0 +1,191 @@
+{
+  "specimens": [
+    {
+      "id": "refund-request",
+      "title": "The refund request",
+      "summary": "What the dialog sends and what comes back.",
+      "subsystemId": "refunds-api",
+      "provenance": "Fictional values in the shape refunds.test.ts uses.",
+      "scenarios": [
+        {
+          "id": "accepted",
+          "label": "Accepted",
+          "view": {
+            "kind": "http",
+            "request": {
+              "line": "POST /orders/ord_51/refunds",
+              "headers": {
+                "content-type": "application/json"
+              },
+              "body": {
+                "amountCents": 2000,
+                "reason": "Damaged item",
+                "requestId": "req_7f3a"
+              }
+            },
+            "response": {
+              "line": "HTTP/1.1 201 Created",
+              "body": {
+                "id": "rf_19",
+                "amountCents": 2000,
+                "providerRef": "re_8Ks2"
+              }
+            }
+          }
+        },
+        {
+          "id": "over",
+          "label": "Over the balance",
+          "view": {
+            "kind": "http",
+            "request": {
+              "line": "POST /orders/ord_51/refunds",
+              "body": {
+                "amountCents": 9000,
+                "reason": "Goodwill",
+                "requestId": "req_7f3b"
+              }
+            },
+            "response": {
+              "line": "HTTP/1.1 409 Conflict",
+              "body": {
+                "error": "At most 4000 cents of this order can be refunded."
+              }
+            }
+          },
+          "note": "The balance is read under the order lock."
+        }
+      ],
+      "takeaways": [
+        {
+          "path": "response.body.providerRef",
+          "text": "The provider's id is stored unique, so a retry cannot record twice."
+        }
+      ]
+    },
+    {
+      "id": "refund-row",
+      "title": "A refund row",
+      "subsystemId": "refunds-api",
+      "scenarios": [
+        {
+          "id": "row",
+          "label": "After the request",
+          "view": {
+            "kind": "table",
+            "table": "refunds",
+            "columns": [
+              "id",
+              "order_id",
+              "amount_cents",
+              "provider_ref"
+            ],
+            "rows": [
+              {
+                "change": "inserted",
+                "cells": {
+                  "id": "rf_19",
+                  "order_id": "ord_51",
+                  "amount_cents": 2000,
+                  "provider_ref": "re_8Ks2"
+                }
+              },
+              {
+                "change": "unchanged",
+                "cells": {
+                  "id": "rf_11",
+                  "order_id": "ord_48",
+                  "amount_cents": 500,
+                  "provider_ref": "re_2Jd9"
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "payment-backfill",
+      "title": "A payment through the backfill",
+      "subsystemId": "orders-schema",
+      "scenarios": [
+        {
+          "id": "before-after",
+          "label": "Before and after 0043",
+          "view": {
+            "kind": "compare",
+            "beforeLabel": "Before",
+            "afterLabel": "After",
+            "before": {
+              "id": "pay_88",
+              "amount_cents": 6000
+            },
+            "after": {
+              "id": "pay_88",
+              "amount_cents": 6000,
+              "refunded_cents": 1500
+            }
+          }
+        },
+        {
+          "id": "updated-row",
+          "label": "As a table",
+          "view": {
+            "kind": "table",
+            "table": "payments",
+            "columns": [
+              "id",
+              "amount_cents",
+              "refunded_cents"
+            ],
+            "rows": [
+              {
+                "change": "updated",
+                "cells": {
+                  "id": "pay_88",
+                  "amount_cents": 6000,
+                  "refunded_cents": 1500
+                },
+                "changedColumns": [
+                  "refunded_cents"
+                ]
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "provider-response",
+      "title": "The provider's answer",
+      "subsystemId": "payments-client",
+      "scenarios": [
+        {
+          "id": "accepted",
+          "label": "Accepted",
+          "view": {
+            "kind": "json",
+            "label": "POST /refunds response",
+            "value": {
+              "id": "re_8Ks2",
+              "status": "succeeded",
+              "amount": 2000,
+              "currency": "eur"
+            }
+          }
+        },
+        {
+          "id": "declined",
+          "label": "Declined",
+          "view": {
+            "kind": "json",
+            "value": {
+              "status": "declined",
+              "reason": "charge_too_old"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

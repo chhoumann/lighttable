@@ -1,0 +1,314 @@
+{
+  "engine": "PostgreSQL 16",
+  "summary": "A refunds table, a refunded_cents column on payments with a backfill, and an index for the order page.",
+  "tables": [
+    {
+      "id": "customers",
+      "name": "customers",
+      "group": "orders",
+      "status": "unchanged",
+      "summary": "Who placed the order.",
+      "touchedByMigrations": [],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "status": "unchanged"
+        },
+        {
+          "name": "email",
+          "type": "text",
+          "status": "unchanged"
+        }
+      ]
+    },
+    {
+      "id": "orders",
+      "name": "orders",
+      "group": "orders",
+      "status": "modified",
+      "summary": "One row per order; refunds now point at it.",
+      "beforeSummary": "Nothing referenced it but payments.",
+      "afterSummary": "refunds references it with ON DELETE RESTRICT.",
+      "touchedByMigrations": [
+        "m0042"
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "status": "unchanged"
+        },
+        {
+          "name": "customer_id",
+          "type": "uuid",
+          "isForeignKey": true,
+          "references": "customers.id",
+          "status": "unchanged"
+        },
+        {
+          "name": "total_cents",
+          "type": "integer",
+          "status": "unchanged"
+        }
+      ]
+    },
+    {
+      "id": "payments",
+      "name": "payments",
+      "group": "money",
+      "status": "modified",
+      "summary": "One row per charge; now tracks what was refunded.",
+      "touchedByMigrations": [
+        "m0043"
+      ],
+      "hunkId": "migration-0043",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "status": "unchanged"
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "isForeignKey": true,
+          "references": "orders.id",
+          "status": "unchanged"
+        },
+        {
+          "name": "amount_cents",
+          "type": "integer",
+          "status": "unchanged"
+        },
+        {
+          "name": "refunded_cents",
+          "type": "integer",
+          "defaultValue": "0",
+          "status": "added",
+          "note": "Backfilled from manual_refunds."
+        }
+      ],
+      "triggers": [
+        {
+          "name": "payments_audit",
+          "timing": "AFTER UPDATE",
+          "status": "unchanged",
+          "summary": "Writes each change to the audit log, so the backfill adds 312 audit rows."
+        }
+      ]
+    },
+    {
+      "id": "refunds",
+      "name": "refunds",
+      "group": "money",
+      "status": "added",
+      "summary": "Every refund the provider accepted.",
+      "touchedByMigrations": [
+        "m0042",
+        "m0044"
+      ],
+      "hunkId": "migration-0042",
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "status": "added"
+        },
+        {
+          "name": "order_id",
+          "type": "uuid",
+          "isForeignKey": true,
+          "references": "orders.id",
+          "status": "added"
+        },
+        {
+          "name": "amount_cents",
+          "type": "integer",
+          "status": "added"
+        },
+        {
+          "name": "reason",
+          "type": "text",
+          "status": "added"
+        },
+        {
+          "name": "provider_ref",
+          "type": "text",
+          "status": "added",
+          "note": "Unique."
+        },
+        {
+          "name": "created_by",
+          "type": "uuid",
+          "status": "added"
+        },
+        {
+          "name": "created_at",
+          "type": "timestamptz",
+          "status": "added"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "refunds_order_created",
+          "columns": [
+            "order_id",
+            "created_at"
+          ],
+          "status": "added"
+        },
+        {
+          "name": "refunds_provider_ref_key",
+          "columns": [
+            "provider_ref"
+          ],
+          "unique": true,
+          "status": "added"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "fk-orders-customer",
+      "fromTable": "orders",
+      "fromColumn": "customer_id",
+      "toTable": "customers",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "unchanged",
+      "onDeleteBefore": "RESTRICT",
+      "onDeleteAfter": "RESTRICT"
+    },
+    {
+      "id": "fk-payments-order",
+      "fromTable": "payments",
+      "fromColumn": "order_id",
+      "toTable": "orders",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "unchanged",
+      "onDeleteBefore": "CASCADE",
+      "onDeleteAfter": "CASCADE"
+    },
+    {
+      "id": "fk-refunds-order",
+      "fromTable": "refunds",
+      "fromColumn": "order_id",
+      "toTable": "orders",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "added",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "refunds_order_id_fkey",
+      "touchedByMigrations": [
+        "m0042"
+      ]
+    }
+  ],
+  "migrations": [
+    {
+      "id": "m0042",
+      "order": 1,
+      "title": "Create refunds",
+      "path": "db/migrations/0042_create_refunds.sql",
+      "summary": "A new table with a foreign key to orders.",
+      "touchedTables": [
+        "refunds",
+        "orders"
+      ],
+      "touchedRelations": [
+        "fk-refunds-order"
+      ],
+      "operations": [
+        {
+          "kind": "create-table",
+          "target": "refunds",
+          "detail": "Seven columns, provider_ref unique."
+        },
+        {
+          "kind": "alter-fk",
+          "target": "refunds.order_id",
+          "detail": "References orders.id ON DELETE RESTRICT."
+        }
+      ],
+      "lockLevel": "SHARE ROW EXCLUSIVE on orders, briefly",
+      "lockRisk": "low",
+      "rollback": {
+        "door": "two-way",
+        "note": "DROP TABLE refunds while it is empty."
+      },
+      "hunkId": "migration-0042"
+    },
+    {
+      "id": "m0043",
+      "order": 2,
+      "title": "Add refunded_cents and backfill",
+      "path": "db/migrations/0043_payments_refunded_cents.sql",
+      "summary": "A new column with a default, then a backfill from manual_refunds.",
+      "touchedTables": [
+        "payments"
+      ],
+      "operations": [
+        {
+          "kind": "add-column",
+          "target": "payments.refunded_cents",
+          "detail": "integer NOT NULL DEFAULT 0."
+        },
+        {
+          "kind": "backfill-data",
+          "target": "payments",
+          "detail": "Copies manual refund amounts."
+        }
+      ],
+      "lockLevel": "ROW EXCLUSIVE on payments for the backfill",
+      "lockRisk": "medium",
+      "backfill": {
+        "summary": "A payment refunded by hand gets its amount.",
+        "beforeRow": {
+          "id": "pay_88",
+          "amount_cents": 6000
+        },
+        "afterRow": {
+          "id": "pay_88",
+          "amount_cents": 6000,
+          "refunded_cents": 1500
+        }
+      },
+      "rollback": {
+        "door": "one-way",
+        "note": "Dropping the column loses the backfilled amounts."
+      },
+      "hunkId": "migration-0043"
+    },
+    {
+      "id": "m0044",
+      "order": 3,
+      "title": "Index refunds by order",
+      "path": "db/migrations/0044_refunds_order_index.sql",
+      "summary": "Built concurrently for the order page's refund list.",
+      "touchedTables": [
+        "refunds"
+      ],
+      "operations": [
+        {
+          "kind": "add-index",
+          "target": "refunds_order_created",
+          "detail": "(order_id, created_at DESC), concurrently."
+        }
+      ],
+      "lockLevel": "SHARE UPDATE EXCLUSIVE",
+      "lockRisk": "low",
+      "rollback": {
+        "door": "two-way",
+        "note": "DROP INDEX CONCURRENTLY."
+      },
+      "hunkId": "migration-0044"
+    }
+  ]
+}
