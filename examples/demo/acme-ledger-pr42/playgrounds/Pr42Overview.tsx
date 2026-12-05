@@ -1,19 +1,13 @@
-import { Cite, PageHeader, Section, StatusMark, type ImplicationsAssessment, type ReviewMeta, type SubsystemEntry } from "lighttable"
+import { Cite, PageHeader, Section, StatusMark, useReview, type ImplicationsAssessment } from "lighttable"
 import { ArrowRight } from "lucide-react"
 import "./pr42.css"
 
 /*
   Hand-written overview for PR #42. Surfaces the four concrete merge blockers
-  with inline code citations, links directly to the ERD and both interactive
-  instruments, and keeps links working in both hub (#/r/<slug>/) and standalone (#/) builds.
+  with inline code citations and links directly to the ERD and both
+  interactive instruments. useReview's href makes each link right in both
+  hub (#/r/<slug>/) and standalone (#/) builds.
 */
-
-function reviewHref(subpath: string): string {
-  const hash = typeof window !== "undefined" ? window.location.hash : ""
-  const match = /^#\/r\/([^/]+)/.exec(hash)
-  const prefix = match ? `#/r/${match[1]}` : "#"
-  return subpath ? `${prefix}/${subpath}` : `${prefix}/`
-}
 
 const DIMENSIONS: { key: keyof Omit<ImplicationsAssessment, "frameworkUrl">; label: string }[] = [
   { key: "alignment", label: "Alignment" },
@@ -23,15 +17,10 @@ const DIMENSIONS: { key: keyof Omit<ImplicationsAssessment, "frameworkUrl">; lab
   { key: "errorDetection", label: "Error detection" },
 ]
 
-export function Pr42Overview({
-  meta,
-  subsystems,
-  implications,
-}: {
-  meta: ReviewMeta
-  subsystems: SubsystemEntry[]
-  implications: ImplicationsAssessment
-}) {
+export function Pr42Overview() {
+  const { review, href } = useReview()
+  const { meta, subsystems } = review
+  const implications = review.implications!
   const verdict = meta.verdict!
 
   return (
@@ -150,10 +139,10 @@ export function Pr42Overview({
           <span>Inspect the Before → After ERD, lock timeline, and verbatim SQL before looking at application code.</span>
         </div>
         <div className="pr42-callout-actions">
-          <a className="lt-button" data-variant="solid" href={reviewHref("architecture/database")}>
+          <a className="lt-button" data-variant="solid" href={href({ page: "architecture", tab: "database" })}>
             Open ERD &amp; migrations
           </a>
-          <a className="lt-button" href={reviewHref("journeys")}>
+          <a className="lt-button" href={href({ page: "journeys" })}>
             View 9 UI captures
           </a>
         </div>
@@ -165,7 +154,7 @@ export function Pr42Overview({
             const dim = implications[key]
             const status = dim.rating === "high" ? "removed" : dim.rating === "medium" ? "modified" : "added"
             return (
-              <a key={key} className="pr42-risk-card" href={reviewHref(`implications/${key}`)}>
+              <a key={key} className="pr42-risk-card" href={href({ page: "implications", dimension: key })}>
                 <span className="pr42-risk-card-head">
                   <span className="pr42-risk-name">{label}</span>
                   <StatusMark status={status}>{dim.rating}</StatusMark>
@@ -179,7 +168,7 @@ export function Pr42Overview({
 
       <Section title="Interactive review instruments" aside="Probe the two hardest behaviors directly">
         <div className="pr42-instruments">
-          <a className="pr42-instrument-card" href={reviewHref("subsystem/reversals-core")}>
+          <a className="pr42-instrument-card" href={href({ page: "subsystem", id: "reversals-core" })}>
             <span className="lt-eyebrow">Subsystem: Reversal rules, service &amp; store</span>
             <span className="pr42-instrument-title">Idempotency &amp; Double-Entry Lab</span>
             <span className="pr42-instrument-desc">
@@ -189,7 +178,7 @@ export function Pr42Overview({
               Open lab <ArrowRight aria-hidden="true" />
             </span>
           </a>
-          <a className="pr42-instrument-card" href={reviewHref("subsystem/http-webhooks")}>
+          <a className="pr42-instrument-card" href={href({ page: "subsystem", id: "http-webhooks" })}>
             <span className="lt-eyebrow">Subsystem: HTTP API &amp; signed webhooks</span>
             <span className="pr42-instrument-title">Commit-to-Webhook Fault Simulator</span>
             <span className="pr42-instrument-desc">
@@ -206,7 +195,7 @@ export function Pr42Overview({
         <ul className="pr42-subsystems">
           {subsystems.map((sub) => (
             <li key={sub.id}>
-              <a className="pr42-sub-row" href={reviewHref(`subsystem/${sub.id}`)}>
+              <a className="pr42-sub-row" href={href({ page: "subsystem", id: sub.id })}>
                 <span className="pr42-sub-name">{sub.label}</span>
                 <span className="pr42-sub-summary">{sub.summary}</span>
                 <span className="pr42-sub-stats">

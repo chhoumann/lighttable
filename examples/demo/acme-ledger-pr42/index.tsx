@@ -9,16 +9,10 @@ import { CommitWebhookSimulator } from "./playgrounds/CommitWebhookSimulator"
 import { IdempotencyLab } from "./playgrounds/IdempotencyLab"
 import { Pr42Overview } from "./playgrounds/Pr42Overview"
 
-const data = fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema })
-
-function Overview() {
-  return <Pr42Overview meta={data.meta} subsystems={data.subsystems} implications={data.implications!} />
-}
-
 export const review = defineReview({
-  ...data,
+  ...fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema }),
   pages: {
-    overview: Overview,
+    overview: Pr42Overview,
   },
   subsystemPlaygrounds: {
     "reversals-core": <IdempotencyLab />,
