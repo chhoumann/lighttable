@@ -1,0 +1,137 @@
+import assert from "node:assert/strict"
+import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { before, test } from "node:test"
+import { FIXTURES, ROOT, run, runAsync, tempDir } from "../helpers.ts"
+
+/*
+  The package as a user gets it: packed, installed from the tarball alone
+  into a fresh directory outside this repo, once with npm and once with
+  pnpm's strict layout, then driven through npx.
+*/
+
+const BASE = "a".repeat(40)
+const HEAD = "b".repeat(40)
+
+let tarball = ""
+let packed: { path: string; size: number }[] = []
+
+before(() => {
+  const dest = tempDir("pack")
+  const pack = run("npm", ["pack", "--json", "--pack-destination", dest])
+  assert.equal(pack.code, 0, pack.output)
+  // npm prints prepack's build output before the JSON report.
+  const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
+  assert.equal(report.filename, "lighttable-0.1.0.tgz")
+  tarball = path.join(dest, report.filename)
+  packed = report.files
+  console.log(`packed ${report.filename}: ${report.size} bytes, ${report.unpackedSize} unpacked, ${report.files.length} files`)
+})
+
+test("the tarball holds dist, the skill, README, LICENSE and package.json, and no sources, tests, examples or maps", () => {
+  const files = packed.map((file) => file.path)
+  for (const required of [
+    "package.json",
+    "README.md",
+    "LICENSE",
+    "skills/lighttable/SKILL.md",
+    "skills/lighttable/WORKFLOW.md",
+    "dist/cli.js",
+    "dist/index.js",
+    "dist/styles.css",
+    "dist/app/index.html",
+    "dist/app/main.js",
+    "dist/types/index.d.ts",
+    "dist/fonts/inter-LICENSE.txt",
+  ]) {
+    assert.ok(files.includes(required), `the tarball lacks ${required}`)
+  }
+  for (const file of files) {
+    assert.ok(!/^(?:src|test|examples|scripts)\//.test(file), `the tarball holds ${file}`)
+    assert.ok(!file.endsWith(".map"), `the tarball holds the source map ${file}`)
+  }
+})
+
+test("the unpacked tarball passes the clean scan and names no local path", () => {
+  const dir = tempDir("unpacked")
+  const untar = run("tar", ["xzf", tarball, "-C", dir])
+  assert.equal(untar.code, 0, untar.output)
+  const scan = run(process.execPath, [path.join(ROOT, "scripts", "check-clean.ts"), "--dir", path.join(dir, "package")])
+  assert.equal(scan.code, 0, scan.output)
+  const home = path.dirname(path.dirname(ROOT))
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
+  for (const file of walk(path.join(dir, "package")).filter((name) => /\.(?:js|ts|css|html|json|md)$/.test(name))) {
+    assert.ok(!readFileSync(file, "utf8").includes(home), `${path.relative(dir, file)} names ${home}`)
+  }
+})
+
+/** Files a user would have had to write for a hand-made Vite app. */
+function configLeftovers(dir: string): string[] {
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true }).flatMap((entry) =>
+      entry.name === "node_modules" ? [] : entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.relative(dir, path.join(at, entry.name))],
+    )
+  return walk(dir).filter((file) => /(?:^|\/)(?:vite\.config\.[cm]?[jt]s|index\.html|main\.tsx)$/.test(file))
+}
+
+function builtText(dir: string): string {
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
+  return walk(dir)
+    .filter((file) => /\.(?:html|js|css)$/.test(file))
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n")
+}
+
+async function consumerFlow(manager: "npm" | "pnpm") {
+  const consumer = tempDir(`consumer-${manager}`)
+  const out = tempDir(`out-${manager}`)
+  assert.ok(!consumer.startsWith(ROOT), "the consumer must sit outside this repo")
+  writeFileSync(path.join(consumer, "package.json"), JSON.stringify({ name: `consumer-${manager}`, private: true }, null, 2))
+  const install = manager === "npm" ? run("npm", ["install", "--no-audit", "--no-fund", tarball], { cwd: consumer }) : run("pnpm", ["add", tarball], { cwd: consumer })
+  assert.equal(install.code, 0, install.output)
+  const pkg = JSON.parse(readFileSync(path.join(consumer, "package.json"), "utf8"))
+  assert.deepEqual(Object.keys(pkg.dependencies), ["lighttable"])
+  if (manager === "pnpm") assert.ok(!existsSync(path.join(consumer, "node_modules", "react")), "pnpm's strict layout must not hoist react next to the consumer")
+
+  const npx = (args: string[]) => run(manager === "npm" ? "npx" : "pnpm", manager === "npm" ? ["lighttable", ...args] : ["exec", "lighttable", ...args], { cwd: consumer })
+
+  const init = npx(["init", "acme-api-pr3", "--repo", "acme/api", "--pr", "3", "--base", BASE, "--head", HEAD])
+  assert.equal(init.code, 0, init.output)
+  const verify = npx(["verify"])
+  assert.equal(verify.code, 0, verify.output)
+  assert.match(verify.stdout, /verify acme-api-pr3: PASS/)
+
+  cpSync(path.join(FIXTURES, "acme-billing-pr7"), path.join(consumer, ".lighttable", "acme-billing-pr7"), { recursive: true })
+  const hub = npx(["build", "--out", path.join(out, "hub")])
+  assert.equal(hub.code, 0, hub.output)
+  assert.ok(existsSync(path.join(out, "hub", "index.html")))
+  const hubText = builtText(path.join(out, "hub"))
+  assert.ok(hubText.includes("acme/api #3") && hubText.includes("Retry failed invoice emails with backoff"), "the hub lacks a packet")
+
+  const alone = npx(["build", "--review", "acme-api-pr3", "--out", path.join(out, "alone")])
+  assert.equal(alone.code, 0, alone.output)
+  const aloneText = builtText(path.join(out, "alone"))
+  assert.ok(aloneText.includes("acme/api #3"))
+  for (const text of ["Retry failed invoice emails with backoff", "acme/billing", "Fail every attempt"]) assert.ok(!aloneText.includes(text), `the standalone build holds "${text}"`)
+
+  assert.deepEqual(configLeftovers(consumer), [])
+
+  // A real browser: the billing playground keeps React state and cites code, which fails unless it shares one React and one lighttable with the shell.
+  const qa = await runAsync(manager === "npm" ? "npx" : "pnpm", [...(manager === "npm" ? [] : ["exec"]), "lighttable", "qa", "--review", "acme-billing-pr7", "--out", path.join(out, "qa")], { cwd: consumer })
+  assert.equal(qa.code, 0, qa.output)
+  const report = JSON.parse(readFileSync(path.join(out, "qa", "report.json"), "utf8"))
+  assert.equal(report.pass, true)
+  assert.equal(report.summary.consoleErrors, 0)
+  assert.ok(report.interactions.some((item: { id: string; pass: boolean; result?: { expected?: boolean } }) => item.id === "backoff-exhausted" && item.pass && item.result?.expected === true))
+  console.log(`${manager}: qa ${report.summary.passed}/${report.summary.screenshots} captures pass`)
+}
+
+test("installed from the tarball with npm, init, verify, build and qa work with no config", async () => {
+  await consumerFlow("npm")
+})
+
+test("installed from the tarball with pnpm's strict layout, init, verify, build and qa work with no config", async () => {
+  await consumerFlow("pnpm")
+})
