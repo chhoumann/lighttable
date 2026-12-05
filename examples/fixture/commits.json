@@ -4,7 +4,15 @@
     "name": "Acme Ledger Bot",
     "email": "ledger-bot@acme.example"
   },
-  "prs": [],
+  "prs": [
+    {
+      "number": 42,
+      "title": "feat(reversals): add idempotent journal entry reversals with webhook notifications",
+      "branch": "feature/journal-reversals",
+      "baseBranch": "main",
+      "descriptionFile": "prs/42.md"
+    }
+  ],
   "commits": [
     {
       "id": "01-init-schema",
@@ -53,6 +61,56 @@
       "date": "2026-10-07T09:30:00+00:00",
       "message": "feat(web): add static ledger explorer console\n\nAdds an offline-ready treasury console under web/ with embedded sample\ndata and URL state parameters for overview, entry-detail, and accounts.",
       "overlay": "commits/05-web-console",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "06-pr1-migrations",
+      "branch": "feature/journal-reversals",
+      "parent": "05-web-console",
+      "date": "2026-10-08T09:15:00+00:00",
+      "message": "feat(db): add journal_reversals schema, lifecycle backfill, and constraints\n\nAdds migrations 004-006 introducing journal_reversals, backfilling\nlifecycle_state on journal_entries, tightening entry_lines to ON DELETE\nRESTRICT, and adding query indexes.",
+      "overlay": "commits/06-pr1-migrations",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "07-pr1-domain-storage",
+      "branch": "feature/journal-reversals",
+      "parent": "06-pr1-migrations",
+      "date": "2026-10-08T13:40:00+00:00",
+      "message": "feat(reversals): add reversal domain rules and transactional store support\n\nImplements reversal reason validation, SHA-256 request fingerprinting,\ncompensating line generation, and unique reversal indexing in ledgerStore.",
+      "overlay": "commits/07-pr1-domain-storage",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "08-pr1-service-webhooks",
+      "branch": "feature/journal-reversals",
+      "parent": "07-pr1-domain-storage",
+      "date": "2026-10-09T10:20:00+00:00",
+      "message": "feat(reversals): implement reversal service and post-commit webhook dispatcher\n\nAdds atomic transaction handling with scoped idempotency, transactional\noutbox enqueueing, HMAC-SHA256 webhook signing, and deferred delivery\nretry without rolling back committed ledger state.",
+      "overlay": "commits/08-pr1-service-webhooks",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "09-pr1-http-routes",
+      "branch": "feature/journal-reversals",
+      "parent": "08-pr1-service-webhooks",
+      "date": "2026-10-09T15:05:00+00:00",
+      "message": "feat(http): add reversal and webhook retry endpoints\n\nExposes POST /v1/entries/:id/reverse, GET /v1/reversals, GET\n/v1/reversals/:id, and POST /v1/reversals/:id/retry-webhook with domain\nerror HTTP status mappings.",
+      "overlay": "commits/09-pr1-http-routes",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "10-pr1-web-and-tests",
+      "branch": "feature/journal-reversals",
+      "parent": "09-pr1-http-routes",
+      "date": "2026-10-10T11:10:00+00:00",
+      "message": "feat(web): add reversal workflow state machine and end-to-end tests\n\nAdds an explicit reversal state machine and workflow panel in web/ with\nURL-addressable states and end-to-end reversal tests.",
+      "overlay": "commits/10-pr1-web-and-tests",
       "renames": [],
       "deletes": []
     }
