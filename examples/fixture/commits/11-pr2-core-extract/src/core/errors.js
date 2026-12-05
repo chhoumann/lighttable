@@ -1,0 +1,38 @@
+export class LedgerError extends Error {
+  constructor(code, message, details = null) {
+    super(message);
+    this.name = 'LedgerError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const HTTP_STATUS_BY_CODE = Object.freeze({
+  INVALID_JSON: 400,
+  INVALID_ACCOUNT: 400,
+  INVALID_ACCOUNT_CODE: 400,
+  INVALID_ACCOUNT_NAME: 400,
+  INVALID_ACCOUNT_TYPE: 400,
+  INVALID_ACCOUNT_STATUS: 400,
+  INVALID_CURRENCY: 400,
+  INSUFFICIENT_LINES: 400,
+  INVALID_LINE: 400,
+  INVALID_AMOUNT: 400,
+  INVALID_REFERENCE: 400,
+  INVALID_DESCRIPTION: 400,
+  UNBALANCED_ENTRY: 422,
+  CURRENCY_MISMATCH: 422,
+  ACCOUNT_INACTIVE: 422,
+  UNKNOWN_CLIENT: 401,
+  FORBIDDEN: 403,
+  ACCOUNT_NOT_FOUND: 404,
+  ENTRY_NOT_FOUND: 404,
+  DUPLICATE_ACCOUNT_CODE: 409,
+  DUPLICATE_ACCOUNT_ID: 409,
+  DUPLICATE_REFERENCE: 409,
+  PAYLOAD_TOO_LARGE: 413,
+});
+
+export function httpStatusForError(code) {
+  return HTTP_STATUS_BY_CODE[code] ?? 400;
+}

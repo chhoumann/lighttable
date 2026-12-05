@@ -11,6 +11,13 @@
       "branch": "feature/journal-reversals",
       "baseBranch": "main",
       "descriptionFile": "prs/42.md"
+    },
+    {
+      "number": 57,
+      "title": "refactor(core): split ledger store and relocate transport layer",
+      "branch": "refactor/modularize-ledger-core",
+      "baseBranch": "main",
+      "descriptionFile": "prs/57.md"
     }
   ],
   "commits": [
@@ -112,6 +119,63 @@
       "message": "feat(web): add reversal workflow state machine and end-to-end tests\n\nAdds an explicit reversal state machine and workflow panel in web/ with\nURL-addressable states and end-to-end reversal tests.",
       "overlay": "commits/10-pr1-web-and-tests",
       "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "11-pr2-core-extract",
+      "branch": "refactor/modularize-ledger-core",
+      "parent": "05-web-console",
+      "date": "2026-10-12T09:00:00+00:00",
+      "message": "refactor(core): extract domain errors and relocate bookkeeping module\n\nMoves LedgerError and HTTP status mapping into src/core/errors.js and\nrelocates src/domain/ledger.js and its tests to src/core/bookkeeping.js.",
+      "overlay": "commits/11-pr2-core-extract",
+      "renames": [
+        ["src/domain/ledger.js", "src/core/bookkeeping.js"],
+        ["test/domain.test.js", "test/core/bookkeeping.test.js"]
+      ],
+      "deletes": []
+    },
+    {
+      "id": "12-pr2-storage-split",
+      "branch": "refactor/modularize-ledger-core",
+      "parent": "11-pr2-core-extract",
+      "date": "2026-10-12T11:25:00+00:00",
+      "message": "refactor(storage): split monolithic ledger store into repositories\n\nSplits src/storage/ledgerStore.js into accountRepo, journalRepo,\neventLogRepo, and a unitOfWork transaction facade preserving the store API.",
+      "overlay": "commits/12-pr2-storage-split",
+      "renames": [],
+      "deletes": [
+        "src/storage/ledgerStore.js"
+      ]
+    },
+    {
+      "id": "13-pr2-transport-move",
+      "branch": "refactor/modularize-ledger-core",
+      "parent": "12-pr2-storage-split",
+      "date": "2026-10-12T14:10:00+00:00",
+      "message": "refactor(transport): move http layer to transport and remove legacy helpers\n\nMoves src/http/* into src/transport/*, folds response helpers into\nhttpJson.js and core/errors.js, and removes src/http/responseHelpers.js.",
+      "overlay": "commits/13-pr2-transport-move",
+      "renames": [
+        ["src/http/router.js", "src/transport/router.js"],
+        ["src/http/json.js", "src/transport/httpJson.js"],
+        ["src/http/handlers/accounts.js", "src/transport/handlers/accounts.js"],
+        ["src/http/handlers/entries.js", "src/transport/handlers/entries.js"],
+        ["src/http/handlers/health.js", "src/transport/handlers/health.js"],
+        ["src/http/handlers/outbox.js", "src/transport/handlers/outbox.js"]
+      ],
+      "deletes": [
+        "src/http/responseHelpers.js"
+      ]
+    },
+    {
+      "id": "14-pr2-events-move",
+      "branch": "refactor/modularize-ledger-core",
+      "parent": "13-pr2-transport-move",
+      "date": "2026-10-12T16:00:00+00:00",
+      "message": "refactor(events): move outbox dispatcher to events module\n\nRelocates src/outbox/dispatcher.js to src/events/outboxWorker.js and\nmoves its tests to test/events/outboxWorker.test.js.",
+      "overlay": "commits/14-pr2-events-move",
+      "renames": [
+        ["src/outbox/dispatcher.js", "src/events/outboxWorker.js"],
+        ["test/outbox.test.js", "test/events/outboxWorker.test.js"]
+      ],
       "deletes": []
     }
   ]
