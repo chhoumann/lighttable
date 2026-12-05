@@ -160,9 +160,17 @@ export class Tab {
     await this.settle()
   }
 
-  /** Fonts loaded, the app mounted, images decoded and diagrams drawn, then two frames and a beat for transitions. */
+  /** Fonts loaded, the app mounted, images decoded and diagrams drawn, then two frames and a beat for transitions. A page that never settles fails with what it logged. */
   async settle() {
-    await waitFor(
+    await this.#settled().catch((error: Error) => {
+      const reported = [...this.problems.exceptions, ...this.problems.consoleErrors].slice(0, 3)
+      throw new Error(reported.length ? `${error.message}. The page reported: ${reported.join(" | ")}` : error.message)
+    })
+    await this.evaluate(frames)
+  }
+
+  #settled() {
+    return waitFor(
       () =>
         this.evaluate(() =>
           Boolean(
@@ -174,7 +182,6 @@ export class Tab {
         ),
       { what: "the page to settle" },
     )
-    await this.evaluate(frames)
   }
 
   async screenshot(file: string, { fullPage }: { fullPage: boolean }) {
