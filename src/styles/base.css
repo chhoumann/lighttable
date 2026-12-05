@@ -258,9 +258,10 @@ p {
   --status-mark: var(--accent);
 }
 
-/* Buttons: quiet by default, one solid variant for the primary action. */
+/* Buttons: quiet by default, one solid variant for the primary action. A plain <button> with no class of its own looks the same. */
 
-.lt-button {
+.lt-button,
+:where(button:not([class], [data-slot])) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -276,7 +277,8 @@ p {
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.lt-button:hover {
+.lt-button:hover,
+:where(button:not([class], [data-slot])):hover {
   background: var(--surface-2);
 }
 
@@ -328,6 +330,42 @@ p {
 .lt-link-button svg {
   width: 14px;
   height: 14px;
+}
+
+/*
+  Native fields take the same tokens, so a packet's own <input>, <select>
+  and <textarea> match the kit in both themes with no CSS of their own.
+  :where() keeps these rules at zero specificity, so any class still wins.
+*/
+
+:root {
+  accent-color: var(--accent);
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"]), select, textarea) {
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="image"]), select) {
+  height: 30px;
+}
+
+:where(textarea) {
+  padding: 6px 8px;
+}
+
+:where(input, textarea)::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+
+:where(input, select, textarea, button:not([class], [data-slot])):disabled {
+  background: var(--surface-2);
+  color: var(--ink-3);
+  cursor: not-allowed;
 }
 
 /* Segmented control and tabs from @ui-sdk/react, styled from their state attributes. */
