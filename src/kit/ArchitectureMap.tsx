@@ -283,8 +283,14 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
     // visibleIds and visibleEdges derive from graph and mode.
   }, [layout, graph, mode, fontsReady])
 
+  // Nodes keep their place in every view; a layer with no node in this view is not in this picture, and the camera frames the ones that are.
+  const bands = layout.bands.filter((band) => visibleNodes.some((node) => node.layer === band.id))
   const bounds = boundsOf(
-    [...layout.boxes.values(), ...layout.bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })), ...[...routes.values()].map((route) => route.extent)],
+    [
+      ...visibleNodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
+      ...bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })),
+      ...[...routes.values()].map((route) => route.extent),
+    ],
     8,
   )
   const connected = (edge: ArchitectureEdge) => selected === edge.id || selected === edge.source || selected === edge.target
@@ -326,7 +332,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
 
       <div className="lt-canvas-stage">
         <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={mode} className="am-canvas" autoHeight={{ min: 420, max: 900 }} onFitWidth={setFitWidth}>
-          {layout.bands.map((band) => (
+          {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
           ))}
           <svg className="lt-edges" width={layout.width} height={bounds.bottom} aria-hidden="true">
@@ -365,7 +371,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               )
             })}
           </svg>
-          {layout.bands.map((band) => (
+          {bands.map((band) => (
             <span key={band.id} className="am-band-label" style={{ top: band.y + 10, left: 12 }}>
               {band.label}
             </span>
