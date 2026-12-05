@@ -1,0 +1,77 @@
+/*
+  Builds the package into dist/:
+
+    dist/index.js, dist/chunks/   the public API (src/index.ts)
+    dist/app/main.js, index.html  the app shell the CLI serves as Vite's root
+    dist/styles.css, dist/fonts/  every style the kit needs, fonts included
+    dist/types/                   declarations for the public API
+
+  index.js and app/main.js share their chunks, so a packet importing
+  "lighttable" and the shell rendering it run one copy of the review context.
+  Dependencies stay bare imports; the CLI resolves them from this package.
+*/
+import react from "@vitejs/plugin-react"
+import { spawnSync } from "node:child_process"
+import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { createRequire } from "node:module"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { build, type Plugin } from "vite"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { dependencies: Record<string, string> }
+const dependencies = Object.keys(pkg.dependencies)
+const isDependency = (id: string) => dependencies.some((name) => id === name || id.startsWith(`${name}/`))
+const dist = path.join(ROOT, "dist")
+
+/** Emits src/app/index.html next to app/main.js; it is the root page Vite serves and builds from. */
+function appHtml(): Plugin {
+  return {
+    name: "lighttable:app-html",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName: "app/index.html", source: readFileSync(path.join(ROOT, "src/app/index.html"), "utf8") })
+    },
+  }
+}
+
+rmSync(dist, { recursive: true, force: true })
+
+await build({
+  configFile: false,
+  root: ROOT,
+  // Relative, so dist/styles.css points at ./fonts/ wherever the package sits.
+  base: "./",
+  logLevel: "warn",
+  plugins: [react(), appHtml()],
+  build: {
+    outDir: dist,
+    emptyOutDir: false,
+    target: "es2023",
+    minify: false,
+    cssCodeSplit: false,
+    copyPublicDir: false,
+    rolldownOptions: {
+      input: { index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx") },
+      preserveEntrySignatures: "strict",
+      external: (id) => id === "virtual:lighttable/packets" || id === "lighttable/styles.css" || isDependency(id),
+      output: {
+        format: "es",
+        entryFileNames: "[name].js",
+        chunkFileNames: "chunks/kit-[hash].js",
+        assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "styles.css" : "fonts/[name][extname]"),
+      },
+    },
+  },
+})
+
+
+const tscBin = path.join(path.dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc")
+const tsc = spawnSync(process.execPath, [tscBin, "-p", path.join(ROOT, "tsconfig.build.json")], { stdio: "inherit" })
+if (tsc.status !== 0) process.exit(tsc.status ?? 1)
+
+// The fonts ship inside dist/fonts, so their licenses ship beside them.
+mkdirSync(path.join(dist, "fonts"), { recursive: true })
+for (const font of ["inter", "jetbrains-mono"]) {
+  copyFileSync(path.join(ROOT, "node_modules/@fontsource-variable", font, "LICENSE"), path.join(dist, "fonts", `${font}-LICENSE.txt`))
+}
+console.log("Built dist/")

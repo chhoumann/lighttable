@@ -1,0 +1,39 @@
+import { architectureTabs } from "../kit/pages/architectureTabs"
+import { reviewBase } from "../kit/router"
+import type { ReviewDefinition } from "../types/review"
+
+/** The first migration in run order, a changed table, and the first migration whose source the review carries. */
+function databaseTargets(review: ReviewDefinition) {
+  const schema = review.databaseSchema!
+  const migrations = [...schema.migrations].sort((a, b) => a.order - b.order)
+  const hunks = new Set(review.hunks?.map((hunk) => hunk.id))
+  return {
+    migration: migrations[0]?.id ?? null,
+    table: schema.tables.find((table) => table.status !== "unchanged")?.id ?? schema.tables[0]?.id ?? null,
+    inspectMigration: migrations.find((migration) => (migration.hunkId && hunks.has(migration.hunkId)) || migration.anchors?.length)?.id ?? null,
+  }
+}
+
+/**
+ * What `lighttable qa` reads from `window.lighttable` to reach every review,
+ * change map and packet QA state without knowing any review itself.
+ */
+export function qaManifest(reviews: ReviewDefinition[], standalone: string | null) {
+  return {
+    standalone,
+    reviews: reviews.map((review) => {
+      const firstJourney = review.journeys?.journeys.find((journey) => journey.screenIds.length > 0)
+      return {
+        id: review.id,
+        base: reviewBase(review.id, standalone !== null),
+        architectureTabs: architectureTabs(review).map((tab) => tab.id),
+        journey: firstJourney ? { journeyId: firstJourney.id, screenId: firstJourney.screenIds[0] } : null,
+        hasEvidence: (review.hunks?.length ?? 0) > 0 || (review.specimens?.length ?? 0) > 0,
+        annotatedHunk: review.hunks?.find((hunk) => hunk.annotations?.length)?.id ?? null,
+        searchText: (review.subsystems[0]?.label ?? review.meta.title).split(" ")[0]?.toLowerCase() ?? "",
+        database: review.databaseSchema ? databaseTargets(review) : null,
+        qaStates: review.qaStates ?? [],
+      }
+    }),
+  }
+}
