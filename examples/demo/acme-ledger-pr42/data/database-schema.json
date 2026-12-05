@@ -1,0 +1,358 @@
+{
+  "engine": "PostgreSQL / standard ANSI SQL (migrations 001-006; runtime store is in-memory)",
+  "summary": "PR #42 adds journal_reversals with client-scoped idempotency, links journal_entries to its compensating entry and lifecycle_state, tightens entry_lines from ON DELETE CASCADE to RESTRICT, backfills lifecycle_state, and immediately drops journal_entries.status in migration 006 despite the PR description claiming status stays for rolling deploys.",
+  "tables": [
+    {
+      "id": "api_clients",
+      "name": "api_clients",
+      "group": "identity",
+      "status": "unchanged",
+      "summary": "Service callers authenticated via X-Client-Id. Roles (admin, operator, readonly) gate writes and reversals; webhook_url determines whether post-commit reversal webhooks run or are skipped.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "name", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "role", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "CHECK IN ('admin', 'operator', 'readonly')" },
+        { "name": "status", "type": "TEXT", "nullable": false, "defaultValue": "'active'", "status": "unchanged" },
+        { "name": "webhook_url", "type": "TEXT", "nullable": true, "status": "unchanged", "note": "When NULL, reversals record webhook_status = 'skipped'" },
+        { "name": "created_at", "type": "TEXT", "nullable": false, "status": "unchanged" }
+      ],
+      "touchedByMigrations": [],
+      "anchors": ["5ead60774:db/migrations/001_init_accounts_and_clients.sql:4-13"]
+    },
+    {
+      "id": "accounts",
+      "name": "accounts",
+      "group": "core",
+      "status": "unchanged",
+      "summary": "Chart of accounts with normal balance types and active/frozen/closed status. Schema is untouched by PR #42; reversalService blocks reversals when any touched account is frozen or closed.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "code", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "UNIQUE 4-digit account code" },
+        { "name": "name", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "account_type", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "currency", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "status", "type": "TEXT", "nullable": false, "defaultValue": "'active'", "status": "unchanged", "note": "active | frozen | closed" },
+        { "name": "created_at", "type": "TEXT", "nullable": false, "status": "unchanged" }
+      ],
+      "indexes": [
+        { "name": "idx_accounts_type_status", "columns": ["account_type", "status"], "status": "unchanged" }
+      ],
+      "touchedByMigrations": [],
+      "anchors": ["5ead60774:db/migrations/001_init_accounts_and_clients.sql:15-30"]
+    },
+    {
+      "id": "journal_entries",
+      "name": "journal_entries",
+      "group": "core",
+      "status": "modified",
+      "summary": "Append-only journal entry headers. Adds reversed_by_entry_id and lifecycle_state ('posted', 'reversed', 'reversal'), backfills existing rows, and drops the legacy status column in migration 006.",
+      "beforeSummary": "Carried status TEXT NOT NULL DEFAULT 'posted' with CHECK (status IN ('posted')) and no pointer to compensating entries.",
+      "afterSummary": "Carries lifecycle_state TEXT NOT NULL DEFAULT 'posted' and nullable self-FK reversed_by_entry_id; legacy status column and chk_journal_entries_status are dropped.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "reference", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "UNIQUE; reversals synthesize REV-<original.reference>" },
+        { "name": "description", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "currency", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "status", "type": "TEXT", "nullable": false, "defaultValue": "'posted'", "status": "removed", "note": "Dropped in 006 despite PR #42 description claiming it remains for rolling deploys" },
+        { "name": "lifecycle_state", "type": "TEXT", "nullable": false, "defaultValue": "'posted'", "status": "added", "note": "Added nullable in 004, backfilled in 005, NOT NULL + CHECK ('posted','reversed','reversal') in 006" },
+        { "name": "reversed_by_entry_id", "type": "TEXT", "nullable": true, "isForeignKey": true, "references": "journal_entries.id", "status": "added", "note": "Self-FK ON DELETE SET NULL linking a reversed entry to its compensating entry" },
+        { "name": "posted_at", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "created_by_client_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "api_clients.id", "status": "unchanged" }
+      ],
+      "indexes": [
+        { "name": "idx_journal_entries_posted_at", "columns": ["posted_at"], "status": "unchanged" },
+        { "name": "idx_journal_entries_lifecycle_posted", "columns": ["lifecycle_state", "posted_at"], "status": "added", "note": "Built without CONCURRENTLY in migration 006" }
+      ],
+      "touchedByMigrations": ["mig-004", "mig-005", "mig-006"],
+      "hunkId": "mig-006",
+      "anchors": [
+        "5ead60774:db/migrations/002_journal_entries_and_lines.sql:4-16",
+        "5ead60774:db/migrations/004_create_journal_reversals.sql:39-43",
+        "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-21"
+      ]
+    },
+    {
+      "id": "entry_lines",
+      "name": "entry_lines",
+      "group": "core",
+      "status": "modified",
+      "summary": "Balanced debit and credit lines belonging to each journal entry. Columns are unchanged, but fk_entry_lines_entry tightens from ON DELETE CASCADE to ON DELETE RESTRICT in migration 004.",
+      "beforeSummary": "Deleting a journal_entries row cascaded deletes to its entry_lines rows.",
+      "afterSummary": "fk_entry_lines_entry enforces ON DELETE RESTRICT to protect append-only audit integrity at the schema layer.",
+      "columns": [
+        { "name": "entry_id", "type": "TEXT", "isPrimaryKey": true, "isForeignKey": true, "references": "journal_entries.id", "status": "unchanged" },
+        { "name": "line_no", "type": "INTEGER", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "account_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "accounts.id", "status": "unchanged" },
+        { "name": "direction", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "debit | credit" },
+        { "name": "amount_cents", "type": "INTEGER", "nullable": false, "status": "unchanged", "note": "CHECK (amount_cents > 0)" },
+        { "name": "memo", "type": "TEXT", "nullable": false, "defaultValue": "''", "status": "unchanged" }
+      ],
+      "indexes": [
+        { "name": "idx_entry_lines_account_entry", "columns": ["account_id", "entry_id"], "status": "unchanged" }
+      ],
+      "touchedByMigrations": ["mig-004"],
+      "hunkId": "mig-004",
+      "anchors": [
+        "5ead60774:db/migrations/002_journal_entries_and_lines.sql:18-35",
+        "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50"
+      ]
+    },
+    {
+      "id": "journal_reversals",
+      "name": "journal_reversals",
+      "group": "reversals",
+      "status": "added",
+      "summary": "Links each reversed original entry 1:1 to its compensating entry, binds (requested_by_client_id, idempotency_key) to request_fingerprint, and tracks webhook_status.",
+      "afterSummary": "Enforces one reversal per original entry and client-scoped idempotency at the schema level. Missing an index on (webhook_status, created_at) for deferred webhook sweeps.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "added" },
+        { "name": "original_entry_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "journal_entries.id", "status": "added", "note": "UNIQUE uq_reversals_original_entry prevents double-reversal" },
+        { "name": "reversal_entry_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "journal_entries.id", "status": "added", "note": "UNIQUE uq_reversals_reversal_entry" },
+        { "name": "idempotency_key", "type": "TEXT", "nullable": false, "status": "added", "note": "UNIQUE with requested_by_client_id" },
+        { "name": "reason_code", "type": "TEXT", "nullable": false, "status": "added", "note": "CHECK IN 5 allowed reason codes" },
+        { "name": "reason_note", "type": "TEXT", "nullable": false, "defaultValue": "''", "status": "added" },
+        { "name": "requested_by_client_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "api_clients.id", "status": "added" },
+        { "name": "request_fingerprint", "type": "TEXT", "nullable": false, "status": "added", "note": "SHA-256 hex of {clientId, entryId, reasonCode, reasonNote}" },
+        { "name": "webhook_status", "type": "TEXT", "nullable": false, "defaultValue": "'pending'", "status": "added", "note": "pending | delivered | deferred | skipped; no index added in 006" },
+        { "name": "created_at", "type": "TEXT", "nullable": false, "status": "added" }
+      ],
+      "indexes": [
+        { "name": "uq_reversals_original_entry", "columns": ["original_entry_id"], "unique": true, "status": "added" },
+        { "name": "uq_reversals_reversal_entry", "columns": ["reversal_entry_id"], "unique": true, "status": "added" },
+        { "name": "uq_reversals_client_idempotency", "columns": ["requested_by_client_id", "idempotency_key"], "unique": true, "status": "added" },
+        { "name": "idx_reversals_client_created", "columns": ["requested_by_client_id", "created_at"], "status": "added", "note": "Indexes client listings, not webhook_status = 'deferred' sweeps" }
+      ],
+      "touchedByMigrations": ["mig-004", "mig-006"],
+      "hunkId": "mig-004",
+      "anchors": [
+        "5ead60774:db/migrations/004_create_journal_reversals.sql:5-37",
+        "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:23-24"
+      ]
+    },
+    {
+      "id": "outbox_events",
+      "name": "outbox_events",
+      "group": "events",
+      "status": "unchanged",
+      "summary": "Transactional outbox written inside the ledger transaction. Schema is untouched; PR #42 writes event_type = 'journal.entry.reversed' with aggregate_type = 'journal_reversal'.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "event_type", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "aggregate_type", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "aggregate_id", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "payload_json", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "status", "type": "TEXT", "nullable": false, "defaultValue": "'pending'", "status": "unchanged" },
+        { "name": "created_at", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "published_at", "type": "TEXT", "nullable": true, "status": "unchanged" }
+      ],
+      "indexes": [
+        { "name": "idx_outbox_status_created", "columns": ["status", "created_at"], "status": "unchanged" }
+      ],
+      "touchedByMigrations": [],
+      "anchors": ["5ead60774:db/migrations/003_outbox_and_audit.sql:4-16"]
+    },
+    {
+      "id": "audit_logs",
+      "name": "audit_logs",
+      "group": "events",
+      "status": "unchanged",
+      "summary": "Compliance audit log. Schema is untouched; PR #42 adds five action strings in auditLog.js, though IDEMPOTENCY_CONFLICT writes no row.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
+        { "name": "actor_client_id", "type": "TEXT", "nullable": true, "isForeignKey": true, "references": "api_clients.id", "status": "unchanged" },
+        { "name": "action", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "resource_type", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "resource_id", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "metadata_json", "type": "TEXT", "nullable": false, "status": "unchanged" },
+        { "name": "created_at", "type": "TEXT", "nullable": false, "status": "unchanged" }
+      ],
+      "indexes": [
+        { "name": "idx_audit_resource", "columns": ["resource_type", "resource_id", "created_at"], "status": "unchanged" }
+      ],
+      "touchedByMigrations": [],
+      "anchors": ["5ead60774:db/migrations/003_outbox_and_audit.sql:18-30"]
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel-entries-client",
+      "fromTable": "journal_entries",
+      "fromColumn": "created_by_client_id",
+      "toTable": "api_clients",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "unchanged",
+      "onDeleteBefore": "RESTRICT",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_journal_entries_client"
+    },
+    {
+      "id": "rel-entries-reversed-by",
+      "fromTable": "journal_entries",
+      "fromColumn": "reversed_by_entry_id",
+      "toTable": "journal_entries",
+      "toColumn": "id",
+      "cardinality": "1:1",
+      "status": "added",
+      "onDeleteAfter": "SET NULL",
+      "label": "reversed by",
+      "touchedByMigrations": ["mig-004"],
+      "note": "Self-referencing pointer from original entry to its compensating entry."
+    },
+    {
+      "id": "rel-lines-entry",
+      "fromTable": "entry_lines",
+      "fromColumn": "entry_id",
+      "toTable": "journal_entries",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "modified",
+      "onDeleteBefore": "CASCADE",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_entry_lines_entry",
+      "touchedByMigrations": ["mig-004"],
+      "note": "Tightened from CASCADE to RESTRICT in migration 004 via DROP/ADD CONSTRAINT."
+    },
+    {
+      "id": "rel-lines-account",
+      "fromTable": "entry_lines",
+      "fromColumn": "account_id",
+      "toTable": "accounts",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "unchanged",
+      "onDeleteBefore": "RESTRICT",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_entry_lines_account"
+    },
+    {
+      "id": "rel-reversals-original",
+      "fromTable": "journal_reversals",
+      "fromColumn": "original_entry_id",
+      "toTable": "journal_entries",
+      "toColumn": "id",
+      "cardinality": "1:1",
+      "status": "added",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_reversals_original_entry",
+      "label": "original",
+      "touchedByMigrations": ["mig-004"]
+    },
+    {
+      "id": "rel-reversals-entry",
+      "fromTable": "journal_reversals",
+      "fromColumn": "reversal_entry_id",
+      "toTable": "journal_entries",
+      "toColumn": "id",
+      "cardinality": "1:1",
+      "status": "added",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_reversals_reversal_entry",
+      "label": "compensating",
+      "touchedByMigrations": ["mig-004"]
+    },
+    {
+      "id": "rel-reversals-client",
+      "fromTable": "journal_reversals",
+      "fromColumn": "requested_by_client_id",
+      "toTable": "api_clients",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "added",
+      "onDeleteAfter": "RESTRICT",
+      "constraintName": "fk_reversals_client",
+      "touchedByMigrations": ["mig-004"]
+    },
+    {
+      "id": "rel-audit-actor",
+      "fromTable": "audit_logs",
+      "fromColumn": "actor_client_id",
+      "toTable": "api_clients",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "unchanged",
+      "onDeleteBefore": "SET NULL",
+      "onDeleteAfter": "SET NULL",
+      "constraintName": "fk_audit_logs_actor"
+    }
+  ],
+  "migrations": [
+    {
+      "id": "mig-004",
+      "order": 1,
+      "title": "Create journal_reversals & RESTRICT FK",
+      "path": "db/migrations/004_create_journal_reversals.sql",
+      "summary": "Creates journal_reversals with unique original/reversal/client-key constraints, adds nullable reversed_by_entry_id and lifecycle_state to journal_entries, and replaces fk_entry_lines_entry from CASCADE to RESTRICT without NOT VALID.",
+      "touchedTables": ["journal_reversals", "journal_entries", "entry_lines"],
+      "touchedRelations": [
+        "rel-reversals-original",
+        "rel-reversals-entry",
+        "rel-reversals-client",
+        "rel-entries-reversed-by",
+        "rel-lines-entry"
+      ],
+      "operations": [
+        { "kind": "create-table", "target": "journal_reversals", "detail": "New table with 3 UNIQUE constraints, 2 CHECK constraints, and 3 RESTRICT foreign keys." },
+        { "kind": "add-column", "target": "journal_entries.reversed_by_entry_id", "detail": "Nullable self-FK REFERENCES journal_entries (id) ON DELETE SET NULL." },
+        { "kind": "add-column", "target": "journal_entries.lifecycle_state", "detail": "Nullable TEXT column staged for migration 005 backfill." },
+        { "kind": "alter-fk", "target": "entry_lines.fk_entry_lines_entry", "detail": "Drops ON DELETE CASCADE and re-adds ON DELETE RESTRICT directly without NOT VALID." }
+      ],
+      "lockLevel": "ACCESS EXCLUSIVE on entry_lines and journal_entries during DROP/ADD FK",
+      "lockRisk": "high",
+      "rollback": {
+        "door": "two-way",
+        "note": "Reversible while no reversal rows exist: swap fk_entry_lines_entry back to CASCADE, drop reversed_by_entry_id and lifecycle_state, and drop journal_reversals."
+      },
+      "hunkId": "mig-004",
+      "anchors": ["5ead60774:db/migrations/004_create_journal_reversals.sql:1-50"]
+    },
+    {
+      "id": "mig-005",
+      "order": 2,
+      "title": "Backfill lifecycle_state",
+      "path": "db/migrations/005_backfill_entry_lifecycle_state.sql",
+      "summary": "Populates lifecycle_state across every journal_entries row where lifecycle_state IS NULL in a single unbatched UPDATE statement.",
+      "touchedTables": ["journal_entries"],
+      "touchedRelations": [],
+      "operations": [
+        { "kind": "backfill-data", "target": "journal_entries.lifecycle_state", "detail": "Single UPDATE setting 'reversed' when reversed_by_entry_id IS NOT NULL else 'posted'." }
+      ],
+      "lockLevel": "ROW EXCLUSIVE (locks every existing row of journal_entries in one transaction)",
+      "lockRisk": "medium",
+      "backfill": {
+        "summary": "Every pre-PR posted entry moves from NULL lifecycle_state to 'posted' (or 'reversed' if reversed_by_entry_id was populated).",
+        "beforeRow": { "id": "je_1004", "reference": "INV-2026-0891", "status": "posted", "lifecycle_state": null, "reversed_by_entry_id": null },
+        "afterRow": { "id": "je_1004", "reference": "INV-2026-0891", "status": "posted", "lifecycle_state": "posted", "reversed_by_entry_id": null }
+      },
+      "rollback": {
+        "door": "two-way",
+        "note": "Idempotent UPDATE; leaves legacy status untouched until migration 006 runs."
+      },
+      "hunkId": "mig-005",
+      "anchors": ["5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:1-10"]
+    },
+    {
+      "id": "mig-006",
+      "order": 3,
+      "title": "Enforce lifecycle & drop status",
+      "path": "db/migrations/006_enforce_lifecycle_and_webhook_index.sql",
+      "summary": "Sets lifecycle_state NOT NULL DEFAULT 'posted' with CHECK, immediately drops chk_journal_entries_status and journal_entries.status (contradicting the PR description), and adds two non-concurrent indexes while omitting any webhook_status index.",
+      "touchedTables": ["journal_entries", "journal_reversals"],
+      "touchedRelations": [],
+      "operations": [
+        { "kind": "alter-table", "target": "journal_entries.lifecycle_state", "detail": "SET DEFAULT 'posted', SET NOT NULL, and ADD CONSTRAINT chk_journal_entries_lifecycle without NOT VALID." },
+        { "kind": "drop-column", "target": "journal_entries.status", "detail": "Drops chk_journal_entries_status and column status immediately in the same deploy." },
+        { "kind": "add-index", "target": "idx_journal_entries_lifecycle_posted", "detail": "CREATE INDEX (not CONCURRENTLY) on journal_entries (lifecycle_state, posted_at DESC)." },
+        { "kind": "add-index", "target": "idx_reversals_client_created", "detail": "CREATE INDEX (not CONCURRENTLY) on journal_reversals (requested_by_client_id, created_at DESC); omits webhook_status." }
+      ],
+      "lockLevel": "ACCESS EXCLUSIVE (SET NOT NULL, CHECK, DROP COLUMN) + SHARE (non-concurrent CREATE INDEX)",
+      "lockRisk": "high",
+      "rollback": {
+        "door": "one-way",
+        "note": "Dropping journal_entries.status breaks any pre-PR binary during rolling deploy or rollback. Recovery requires re-adding status, backfilling 'posted', re-adding chk_journal_entries_status, and deciding how to treat lifecycle_state = 'reversal' rows."
+      },
+      "hunkId": "mig-006",
+      "anchors": ["5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:1-24"]
+    }
+  ]
+}

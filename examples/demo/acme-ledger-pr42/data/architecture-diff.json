@@ -1,0 +1,275 @@
+{
+  "layers": [
+    { "id": "ui", "label": "Treasury Console (web/)" },
+    { "id": "api", "label": "HTTP Transport (src/http/)" },
+    { "id": "core", "label": "Domain, Reversal Service & Webhooks" },
+    { "id": "data", "label": "Storage, SQL Migrations & Outbox" }
+  ],
+  "nodes": [
+    {
+      "id": "web-console",
+      "label": "Journal Explorer & Inspector",
+      "subtitle": "web/app.js, journalTable, entryInspector",
+      "layer": "ui",
+      "status": "modified",
+      "subsystemId": "treasury-console",
+      "fileCount": 5,
+      "additions": 123,
+      "deletions": 33,
+      "beforeSummary": "Read-only journal table and entry inspector showing static status='posted' and an append-only notice.",
+      "afterSummary": "Displays lifecycleState badges (posted, reversed, reversal), swaps out the read-only notice for ReversalPanel, and wires URL-preset state updates.",
+      "dataCrossing": "In-memory sampleData entries + ReversalMachine preset state",
+      "anchors": ["5ead60774:web/app.js:1-58", "5ead60774:web/components/entryInspector.js:38-112"]
+    },
+    {
+      "id": "web-reversal-panel",
+      "label": "Reversal Workflow UI",
+      "subtitle": "web/reversalMachine.js, reversalPanel.js",
+      "layer": "ui",
+      "status": "added",
+      "subsystemId": "treasury-console",
+      "fileCount": 3,
+      "additions": 230,
+      "deletions": 0,
+      "beforeSummary": null,
+      "afterSummary": "Explicit 7-state machine (idle, validating, submitting, succeeded, failed, conflict, deferred) and renderer for form, stepper, receipts, and error banners.",
+      "dataCrossing": "URL ?state= presets and local DOM click handlers (no live fetch)",
+      "anchors": ["5ead60774:web/reversalMachine.js:4-88", "5ead60774:web/components/reversalPanel.js:3-113"]
+    },
+    {
+      "id": "web-accounts-view",
+      "label": "Accounts View",
+      "subtitle": "web/components/accountsView.js",
+      "layer": "ui",
+      "status": "unchanged",
+      "beforeSummary": "Renders Chart of Accounts table with debits, credits, and computed normal balances.",
+      "afterSummary": "Untouched by PR #42; displays the newly seeded frozen 1050 and closed 1090 accounts automatically from sampleData.js.",
+      "anchors": ["5ead60774:web/components/accountsView.js:1-71"]
+    },
+    {
+      "id": "http-router-entries",
+      "label": "App Wiring & Entries API",
+      "subtitle": "src/app.js, handlers/entries.js, responseHelpers.js",
+      "layer": "api",
+      "status": "modified",
+      "subsystemId": "http-webhooks",
+      "fileCount": 4,
+      "additions": 36,
+      "deletions": 6,
+      "beforeSummary": "Mounted accounts, entries, outbox, audit, and health routes with 23 domain error status mappings.",
+      "afterSummary": "Wires reversalService and webhookDispatcher, adds 4 reversal routes, adds lifecycleState query filtering on GET /v1/entries, and maps 11 new error codes.",
+      "dataCrossing": "HTTP JSON requests, X-Client-Id header, error status map",
+      "anchors": ["5ead60774:src/app.js:16-55", "5ead60774:src/http/handlers/entries.js:7-12", "5ead60774:src/http/responseHelpers.js:16-37"]
+    },
+    {
+      "id": "http-reversals-handler",
+      "label": "Reversals HTTP Handler",
+      "subtitle": "src/http/handlers/reversals.js",
+      "layer": "api",
+      "status": "added",
+      "subsystemId": "http-webhooks",
+      "fileCount": 2,
+      "additions": 194,
+      "deletions": 0,
+      "beforeSummary": null,
+      "afterSummary": "Handles POST /v1/entries/:id/reverse (201 vs 200 X-Idempotent-Replay: true), GET /v1/reversals, GET /v1/reversals/:id, and POST /v1/reversals/:id/retry-webhook.",
+      "dataCrossing": "X-Client-Id, Idempotency-Key, JSON reasonCode/reasonNote",
+      "anchors": ["5ead60774:src/http/handlers/reversals.js:4-65"]
+    },
+    {
+      "id": "http-unchanged-handlers",
+      "label": "Unchanged HTTP Layer",
+      "subtitle": "accounts.js, health.js, outbox.js, router.js, json.js",
+      "layer": "api",
+      "status": "unchanged",
+      "beforeSummary": "Account CRUD, trial balance, healthz, outbox/audit reads, path router, and 128 KiB JSON parser.",
+      "afterSummary": "Untouched by PR #42. Trial balance stays balanced because compensating entries swap debits and credits identically.",
+      "anchors": ["5ead60774:src/http/handlers/health.js:4-21", "5ead60774:src/http/handlers/accounts.js:6-50"]
+    },
+    {
+      "id": "webhook-pipeline",
+      "label": "HMAC Signer & Webhook Dispatcher",
+      "subtitle": "src/webhooks/signer.js, webhookDispatcher.js",
+      "layer": "core",
+      "status": "added",
+      "subsystemId": "http-webhooks",
+      "fileCount": 2,
+      "additions": 75,
+      "deletions": 0,
+      "beforeSummary": null,
+      "afterSummary": "Signs journal.entry.reversed JSON with HMAC-SHA256 (t=...,v1=...) and delivers with 4000ms AbortSignal timeout; falls back to hardcoded demo signing key when unconfigured.",
+      "dataCrossing": "Signed POST to client.webhookUrl (X-Acme-Signature, X-Acme-Delivery-Id)",
+      "anchors": ["5ead60774:src/webhooks/signer.js:3-23", "5ead60774:src/webhooks/webhookDispatcher.js:4-52"]
+    },
+    {
+      "id": "reversal-service",
+      "label": "Reversal Orchestration Service",
+      "subtitle": "src/services/reversalService.js",
+      "layer": "core",
+      "status": "added",
+      "subsystemId": "reversals-core",
+      "fileCount": 1,
+      "additions": 217,
+      "deletions": 0,
+      "beforeSummary": null,
+      "afterSummary": "Enforces client auth, scoped idempotency, account status gates, single-transaction ledger+outbox commit, post-commit audit, webhook delivery, and manual retry.",
+      "dataCrossing": "Atomic store transaction -> post-commit audit -> async webhook call",
+      "anchors": ["5ead60774:src/services/reversalService.js:29-216"]
+    },
+    {
+      "id": "domain-rules",
+      "label": "Bookkeeping & Reversal Rules",
+      "subtitle": "src/domain/ledger.js, reversalRules.js",
+      "layer": "core",
+      "status": "modified",
+      "subsystemId": "reversals-core",
+      "fileCount": 2,
+      "additions": 64,
+      "deletions": 0,
+      "beforeSummary": "Validated currencies, accounts, balanced debit/credit lines, and trial balances.",
+      "afterSummary": "Exports ENTRY_LIFECYCLE_STATES plus pure reversal validators, SHA-256 request fingerprinting, and debit/credit inversion in buildCompensatingLines.",
+      "dataCrossing": "Pure domain value objects and LedgerError exceptions",
+      "anchors": ["5ead60774:src/domain/ledger.js:11-11", "5ead60774:src/domain/reversalRules.js:19-63"]
+    },
+    {
+      "id": "sql-migrations",
+      "label": "SQL Migrations 004-006",
+      "subtitle": "db/migrations/004..006 + migrations.test.js",
+      "layer": "data",
+      "status": "added",
+      "subsystemId": "schema-migrations",
+      "fileCount": 4,
+      "additions": 124,
+      "deletions": 0,
+      "beforeSummary": "Three base migrations (001-003) defining clients, accounts, journal_entries, entry_lines, outbox_events, and audit_logs.",
+      "afterSummary": "Adds journal_reversals, backfills lifecycle_state, tightens entry_lines FK to RESTRICT, and drops journal_entries.status in 006. Tested by regex only.",
+      "dataCrossing": "Forward DDL scripts loaded by src/storage/migrations.js",
+      "anchors": ["5ead60774:db/migrations/004_create_journal_reversals.sql:5-50", "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-24"]
+    },
+    {
+      "id": "ledger-store-audit",
+      "label": "In-Memory Store & Audit Log",
+      "subtitle": "ledgerStore.js, auditLog.js, seed.js, storage.test.js",
+      "layer": "data",
+      "status": "modified",
+      "subsystemId": "reversals-core",
+      "fileCount": 4,
+      "additions": 124,
+      "deletions": 17,
+      "beforeSummary": "Stored entries with status='posted' and no reversal tables; seed had 7 active accounts.",
+      "afterSummary": "Switches entry.status to lifecycleState + reversedByEntryId, adds reversal maps and listDeferredReversals, adds 5 audit actions, freezes acct_1050, and adds closed acct_1090.",
+      "dataCrossing": "structuredClone snapshot transactions over in-memory Maps",
+      "anchors": ["5ead60774:src/storage/ledgerStore.js:157-297", "5ead60774:src/audit/auditLog.js:1-9"]
+    },
+    {
+      "id": "outbox-dispatcher",
+      "label": "Outbox Dispatcher",
+      "subtitle": "src/outbox/dispatcher.js",
+      "layer": "data",
+      "status": "unchanged",
+      "beforeSummary": "Flushes pending rows from outbox_events via injected publish callback.",
+      "afterSummary": "Untouched by PR #42. Publishes new journal.entry.reversed rows generically, independent of direct post-commit webhook delivery.",
+      "anchors": ["5ead60774:src/outbox/dispatcher.js:1-25"]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-console-entries",
+      "source": "web-console",
+      "target": "http-router-entries",
+      "label": "lifecycleState badges",
+      "status": "modified",
+      "beforeNote": "Rendered entry.status = 'posted'.",
+      "afterNote": "Renders posted, reversed, and reversal badges matching entry.lifecycleState."
+    },
+    {
+      "id": "e-panel-reversals",
+      "source": "web-reversal-panel",
+      "target": "http-reversals-handler",
+      "label": "POST /reverse contract",
+      "status": "added",
+      "afterNote": "UI models the 7 API states locally via presets; no live HTTP calls are issued from web/.",
+      "specimenId": "spec-reversal-http"
+    },
+    {
+      "id": "e-accounts-unchanged",
+      "source": "web-accounts-view",
+      "target": "http-unchanged-handlers",
+      "label": "Account balances",
+      "status": "unchanged"
+    },
+    {
+      "id": "e-router-reversals",
+      "source": "http-router-entries",
+      "target": "http-reversals-handler",
+      "label": "Routes & error map",
+      "status": "modified",
+      "afterNote": "Mounts 4 /v1/reversals routes and maps 11 new reversal error codes to HTTP 400, 404, 409, and 422."
+    },
+    {
+      "id": "e-reversals-service",
+      "source": "http-reversals-handler",
+      "target": "reversal-service",
+      "label": "reverseEntry / retry",
+      "status": "added",
+      "afterNote": "Returns 201 on new commit and 200 + X-Idempotent-Replay: true on exact replay.",
+      "specimenId": "spec-reversal-http"
+    },
+    {
+      "id": "e-unchanged-domain",
+      "source": "http-unchanged-handlers",
+      "target": "domain-rules",
+      "label": "Trial balance check",
+      "status": "unchanged"
+    },
+    {
+      "id": "e-service-rules",
+      "source": "reversal-service",
+      "target": "domain-rules",
+      "label": "Fingerprint & line flip",
+      "status": "added",
+      "afterNote": "Validates key/reason, hashes canonical payload, and inverts debits and credits."
+    },
+    {
+      "id": "e-service-webhook",
+      "source": "reversal-service",
+      "target": "webhook-pipeline",
+      "label": "Post-commit webhook",
+      "status": "added",
+      "afterNote": "Fires after store.transaction() commits; HTTP 5xx or timeout sets webhook_status='deferred'.",
+      "specimenId": "spec-webhook-payload"
+    },
+    {
+      "id": "e-service-store",
+      "source": "reversal-service",
+      "target": "ledger-store-audit",
+      "label": "Atomic tx + outbox",
+      "status": "added",
+      "afterNote": "Commits reversal entry, original entry update, reversal record, and outbox event in one transaction.",
+      "specimenId": "spec-ledger-rows"
+    },
+    {
+      "id": "e-store-migrations",
+      "source": "ledger-store-audit",
+      "target": "sql-migrations",
+      "label": "Schema 004-006",
+      "status": "modified",
+      "beforeNote": "In-memory entries carried status='posted' matching 002.",
+      "afterNote": "In-memory store replaces status with lifecycleState matching 006's column drop."
+    },
+    {
+      "id": "e-store-outbox",
+      "source": "ledger-store-audit",
+      "target": "outbox-dispatcher",
+      "label": "Pending outbox events",
+      "status": "unchanged",
+      "afterNote": "Outbox dispatcher flushes journal.entry.reversed alongside journal.entry.posted.",
+      "specimenId": "spec-outbox-event"
+    }
+  ],
+  "totals": {
+    "fileCount": 27,
+    "additions": 1187,
+    "deletions": 56
+  }
+}

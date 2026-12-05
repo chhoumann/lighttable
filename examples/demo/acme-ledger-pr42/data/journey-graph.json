@@ -1,0 +1,428 @@
+{
+  "provenance": {
+    "capturedFrom": "Real headless Google Chrome captures of web/index.html at 1280x840 (1x and 2x) exported via git archive from base 921bd6616 and head 5ead60774."
+  },
+  "journeys": [
+    {
+      "id": "j-happy",
+      "title": "Happy path & deferred retry",
+      "actors": ["Treasury operator"],
+      "summary": "Follows an operator reversing duplicate settlement je_1004 ($14,250.00), comparing the read-only base console to PR #42's Reversal Workflow and tracing both HTTP 200 delivery and HTTP 504 deferred recovery.",
+      "screenIds": ["s-base", "s-idle", "s-submitting", "s-succeeded", "s-deferred"]
+    },
+    {
+      "id": "j-guards",
+      "title": "Validation, conflict & frozen guards",
+      "actors": ["Treasury operator"],
+      "summary": "Verifies every rejection boundary in the console: client-side key/note checks, 409 IDEMPOTENCY_CONFLICT key reuse, and 422 ACCOUNT_FROZEN refusal tied to the updated Chart of Accounts.",
+      "screenIds": ["s-validating", "s-conflict", "s-failed", "s-accounts"]
+    }
+  ],
+  "screens": [
+    {
+      "id": "s-base",
+      "journeyId": "j-happy",
+      "title": "Base console (before PR #42)",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=overview",
+      "scenario": "base 921bd6616",
+      "caption": "Before PR #42, the entry inspector displays a static Append-only record notice with no way to reverse a posted entry.",
+      "assetFile": "base-overview.png",
+      "assetSha256": "bc8a89ed79108146b4bb57daf1af64690c80a98b65450ee6f7346903bbe43d97",
+      "asset2xFile": "base-overview@2x.png",
+      "asset2xSha256": "f051cc3e6efcb155e68ebc65a570cd84ca0917f97e53024131dae0ec4a4c97a7",
+      "provenance": "Headless Chrome capture of git archive 921bd6616:web/index.html?state=overview at 1280x840",
+      "sourceComponents": ["web/app.js", "web/components/entryInspector.js", "web/components/journalTable.js"],
+      "subsystemIds": ["treasury-console"],
+      "pins": [
+        {
+          "id": "p-base-cash",
+          "x": 14,
+          "y": 19.4,
+          "label": "Operating Cash before reversal",
+          "explanation": "Operating Cash (1010) starts at $1,056,300.00 across 5 posted entries, including the $14,250.00 duplicate receipt je_1004.",
+          "region": { "x": 2.5, "y": 7.4, "w": 23, "h": 10.3 },
+          "target": { "x": 14, "y": 12.5 }
+        },
+        {
+          "id": "p-base-notice",
+          "x": 98,
+          "y": 59,
+          "label": "Static read-only notice",
+          "explanation": "Base entryInspector.js renders a passive append-only banner here; PR #42 replaces this slot with renderReversalPanel().",
+          "region": { "x": 56.7, "y": 54.8, "w": 39.6, "h": 7.2 },
+          "target": { "x": 76.5, "y": 58.4 }
+        }
+      ]
+    },
+    {
+      "id": "s-idle",
+      "journeyId": "j-happy",
+      "title": "Reversal form ready (idle)",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=idle",
+      "scenario": "head 5ead60774",
+      "caption": "PR #42 embeds the Reversal Workflow panel inside the inspector, pre-populated with reasonCode, Idempotency-Key, audit note, and compensating total.",
+      "assetFile": "rev-idle.png",
+      "assetSha256": "2820a7c7c3ddf4e095dd63305ac4d5cadacce4e7be1e8bdffbcdb28172d1ec64",
+      "asset2xFile": "rev-idle@2x.png",
+      "asset2xSha256": "ee21780f845617064d93ad673ed9c6da1d740ab1b9e35c6855746b396f6bd6d8",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=idle at 1280x840",
+      "sourceComponents": ["web/components/reversalPanel.js", "web/reversalMachine.js"],
+      "subsystemIds": ["treasury-console"],
+      "pins": [
+        {
+          "id": "p-idle-panel",
+          "x": 54.5,
+          "y": 60,
+          "label": "Reversal Workflow panel",
+          "explanation": "Collects one of five REVERSAL_REASON_CODES, an 8-128 char Idempotency-Key, and an audit note before posting to /v1/entries/je_1004/reverse.",
+          "region": { "x": 56.7, "y": 54.8, "w": 39.6, "h": 24.1 },
+          "target": { "x": 66, "y": 64 }
+        },
+        {
+          "id": "p-idle-submit",
+          "x": 91.3,
+          "y": 81,
+          "label": "Post Reversal action",
+          "explanation": "Submits the compensating $14,250.00 entry with swapped debits and credits; in this static console web/app.js transitions locally via presets.",
+          "region": { "x": 87.1, "y": 73.9, "w": 8.3, "h": 3.5 },
+          "target": { "x": 91.3, "y": 75.7 }
+        }
+      ]
+    },
+    {
+      "id": "s-submitting",
+      "journeyId": "j-happy",
+      "title": "Post-commit webhook in flight",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=submitting",
+      "scenario": "head 5ead60774",
+      "caption": "Three-step stepper locks controls after the ledger transaction commits while the post-commit HMAC-signed webhook call runs.",
+      "assetFile": "rev-submitting.png",
+      "assetSha256": "e7b4dae9a4fe5f4f5eea4d571fe461bf956189882a03fc00e497780b2f1611e4",
+      "asset2xFile": "rev-submitting@2x.png",
+      "asset2xSha256": "05ae3db8474b2687e34cb4dc8420e6b3cbf609006acaaefdce8f9852f4a7bc14",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=submitting at 1280x840",
+      "sourceComponents": ["web/components/reversalPanel.js"],
+      "subsystemIds": ["treasury-console", "http-webhooks"],
+      "pins": [
+        {
+          "id": "p-sub-stepper",
+          "x": 54.5,
+          "y": 65,
+          "label": "Commit vs webhook boundary",
+          "explanation": "Steps 1 and 2 are already durable in the ledger and outbox; step 3 waits up to 4000ms on the downstream webhook endpoint.",
+          "region": { "x": 57.7, "y": 60.6, "w": 37.7, "h": 9.3 },
+          "target": { "x": 70, "y": 65.3 }
+        },
+        {
+          "id": "p-sub-lock",
+          "x": 91.2,
+          "y": 85.2,
+          "label": "Locked submit control",
+          "explanation": "Disables double-click submission while the HTTP request waits for webhook completion.",
+          "region": { "x": 87, "y": 78.1, "w": 8.4, "h": 3.5 },
+          "target": { "x": 91.2, "y": 79.8 }
+        }
+      ]
+    },
+    {
+      "id": "s-succeeded",
+      "journeyId": "j-happy",
+      "title": "Reversal committed and delivered",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=succeeded",
+      "scenario": "head 5ead60774",
+      "caption": "Compensating entry REV-INV-2026-0891 (je_1007) prepends to the journal, je_1004 flips to reversed, Operating Cash drops by $14,250.00, and the webhook reports HTTP 200.",
+      "assetFile": "rev-succeeded.png",
+      "assetSha256": "8a6024795c540ce6bbae8412b96eae9cc0c3644391ba659f22518a0d1ed92411",
+      "asset2xFile": "rev-succeeded@2x.png",
+      "asset2xSha256": "fbeadcf1938583458f40619c73e258da4ce7f391abc1f5724a2d2e1ce946139d",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=succeeded at 1280x840",
+      "sourceComponents": ["web/app.js", "web/components/journalTable.js", "web/components/reversalPanel.js"],
+      "subsystemIds": ["treasury-console", "reversals-core"],
+      "pins": [
+        {
+          "id": "p-ok-cash",
+          "x": 14,
+          "y": 19.4,
+          "label": "Operating Cash reconciled",
+          "explanation": "Recomputing account 1010 across all 6 entries reduces cash by exactly $14,250.00 to $1,042,050.00 while Trial Balance Delta remains $0.00.",
+          "region": { "x": 2.5, "y": 7.4, "w": 23, "h": 10.3 },
+          "target": { "x": 14, "y": 12.5 }
+        },
+        {
+          "id": "p-ok-row",
+          "x": 55.2,
+          "y": 34.4,
+          "label": "New compensating entry",
+          "explanation": "REV-INV-2026-0891 (je_1007) carries lifecycleState='reversal' while original je_1004 moves to 'reversed' two rows below.",
+          "region": { "x": 2.6, "y": 29.9, "w": 51.8, "h": 9 },
+          "target": { "x": 49, "y": 34.4 }
+        },
+        {
+          "id": "p-ok-receipt",
+          "x": 98,
+          "y": 68,
+          "label": "Commit & webhook receipt",
+          "explanation": "Confirms reversal rev_1006, compensating entry je_1007, outbox evt_1008, and webhook delivered (HTTP 200).",
+          "region": { "x": 57.7, "y": 60.6, "w": 37.7, "h": 12.8 },
+          "target": { "x": 86, "y": 68 }
+        }
+      ]
+    },
+    {
+      "id": "s-deferred",
+      "journeyId": "j-happy",
+      "title": "Committed; webhook deferred (HTTP 504)",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=deferred",
+      "scenario": "head 5ead60774",
+      "caption": "When the webhook returns HTTP 504, the ledger entry and outbox stay committed and the UI surfaces Retry Webhook Delivery instead of asking the operator to repost.",
+      "assetFile": "rev-deferred.png",
+      "assetSha256": "14be1e7595953c5de0b6796550cf4653bc2123957f9f49cb98ebb0b5ec727406",
+      "asset2xFile": "rev-deferred@2x.png",
+      "asset2xSha256": "6db2c8b6767d3b1bda0bf29a1247bbf6a7badef787f5b6f889a3d7eab76e4af8",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=deferred at 1280x840",
+      "sourceComponents": ["web/components/reversalPanel.js", "web/app.js"],
+      "subsystemIds": ["treasury-console", "http-webhooks"],
+      "pins": [
+        {
+          "id": "p-def-banner",
+          "x": 54.5,
+          "y": 64,
+          "label": "Durable commit notice",
+          "explanation": "Tells the operator not to resubmit the reversal because je_1007 and evt_1008 are already durable despite the HTTP 504.",
+          "region": { "x": 57.7, "y": 60.6, "w": 37.7, "h": 7.6 },
+          "target": { "x": 66, "y": 64.4 }
+        },
+        {
+          "id": "p-def-retry",
+          "x": 88.8,
+          "y": 75.5,
+          "label": "Retry Webhook Delivery",
+          "explanation": "Maps to POST /v1/reversals/:id/retry-webhook. Note that the backend does not prevent calling retry again once delivered.",
+          "region": { "x": 82.3, "y": 69.3, "w": 13.1, "h": 3.5 },
+          "target": { "x": 88.8, "y": 71 }
+        }
+      ]
+    },
+    {
+      "id": "s-validating",
+      "journeyId": "j-guards",
+      "title": "Client-side validation warning",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=validating",
+      "scenario": "head 5ead60774",
+      "caption": "Short Idempotency-Key (rev-1) and blank audit note trigger an amber validation list and disable Post Reversal.",
+      "assetFile": "rev-validating.png",
+      "assetSha256": "c4214fbb339373995f1a20185dd3b1333de7e5f8e365eba69e8dc68deadf668d",
+      "asset2xFile": "rev-validating@2x.png",
+      "asset2xSha256": "b22f133d4ab05b10b3f19c8d7ea37f1b992eab8155e5cb9a2b90f880a1ea280f",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=validating at 1280x840",
+      "sourceComponents": ["web/components/reversalPanel.js", "web/app.js"],
+      "subsystemIds": ["treasury-console"],
+      "pins": [
+        {
+          "id": "p-val-errors",
+          "x": 54.5,
+          "y": 64.7,
+          "label": "Validation contract drift",
+          "explanation": "UI requires a non-empty audit note, whereas backend validateReversalInput() permits empty reasonNote (defaulting to '').",
+          "region": { "x": 57.7, "y": 60.6, "w": 37.7, "h": 8.1 },
+          "target": { "x": 66, "y": 64.7 }
+        },
+        {
+          "id": "p-val-stuck",
+          "x": 91.3,
+          "y": 89.2,
+          "label": "Disabled without input listener",
+          "explanation": "reversalPanel disables Post Reversal while validationErrors is non-empty, and web/app.js binds no input listener to clear errors as the user edits.",
+          "region": { "x": 87.1, "y": 82.9, "w": 8.3, "h": 3.5 },
+          "target": { "x": 91.3, "y": 84.6 }
+        }
+      ]
+    },
+    {
+      "id": "s-conflict",
+      "journeyId": "j-guards",
+      "title": "409 IDEMPOTENCY_CONFLICT",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=conflict",
+      "scenario": "head 5ead60774",
+      "caption": "Reusing idem-rev-je1004-01 with wrong_account instead of duplicate_posting surfaces the conflicting stored vs submitted reasons and offers Generate Fresh Key.",
+      "assetFile": "rev-conflict.png",
+      "assetSha256": "55c96d465e3b83829d580478b87328b955640a3af50cdebb9f6a06deff528e7c",
+      "asset2xFile": "rev-conflict@2x.png",
+      "asset2xSha256": "f5fe022cb72be21285e9e18f633050d139e774845cc7798d71451c8a69b2c615",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=conflict at 1280x840",
+      "sourceComponents": ["web/components/reversalPanel.js", "web/reversalMachine.js"],
+      "subsystemIds": ["treasury-console", "reversals-core"],
+      "pins": [
+        {
+          "id": "p-conf-diff",
+          "x": 54.5,
+          "y": 68,
+          "label": "Bound vs submitted mismatch",
+          "explanation": "Compares stored reason duplicate_posting on rev_1006 against submitted wrong_account. Backend throws 409 without recording an audit_logs row.",
+          "region": { "x": 57.7, "y": 60.6, "w": 37.7, "h": 12.8 },
+          "target": { "x": 70, "y": 70.2 }
+        },
+        {
+          "id": "p-conf-reset",
+          "x": 89.9,
+          "y": 80.5,
+          "label": "Generate Fresh Key",
+          "explanation": "Resets the machine to idle with a new key (idem-rev-je1004-02) so distinct intent never reuses a bound key.",
+          "region": { "x": 84.3, "y": 74.4, "w": 11, "h": 3.5 },
+          "target": { "x": 89.9, "y": 76.1 }
+        }
+      ]
+    },
+    {
+      "id": "s-failed",
+      "journeyId": "j-guards",
+      "title": "422 ACCOUNT_FROZEN refusal",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=failed",
+      "scenario": "head 5ead60774",
+      "caption": "Attempting to reverse je_1005 fails before any write because line 1 touches frozen account 1050 (Settlement Clearing).",
+      "assetFile": "rev-failed.png",
+      "assetSha256": "81a0dbf93e421a4a8193aafd77486dad91dad7a542d0bd8c105c91713f364a74",
+      "asset2xFile": "rev-failed@2x.png",
+      "asset2xSha256": "28ddb74f5c76b6b0f93035a0f2f15107ab9f3e30b0dbcdba46f058ffdb747b43",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=failed at 1280x840",
+      "sourceComponents": ["web/components/entryInspector.js", "web/components/reversalPanel.js"],
+      "subsystemIds": ["treasury-console", "reversals-core"],
+      "pins": [
+        {
+          "id": "p-fail-pill",
+          "x": 76.5,
+          "y": 35.5,
+          "label": "Frozen account indicator",
+          "explanation": "PR #42 adds inline non-active status badges on entry lines so operators can see why account 1050 blocks reversal.",
+          "region": { "x": 69.8, "y": 39.4, "w": 4, "h": 2.4 },
+          "target": { "x": 71.8, "y": 40.6 }
+        },
+        {
+          "id": "p-fail-alert",
+          "x": 54.5,
+          "y": 63.6,
+          "label": "Atomic 422 refusal",
+          "explanation": "Transaction rolls back before postJournalEntry; zero compensating lines, reversal rows, or outbox events are written.",
+          "region": { "x": 57.7, "y": 60.8, "w": 37.7, "h": 5.6 },
+          "target": { "x": 68, "y": 63.6 }
+        }
+      ]
+    },
+    {
+      "id": "s-accounts",
+      "journeyId": "j-guards",
+      "title": "Chart of Accounts (frozen and closed)",
+      "actor": "Treasury operator",
+      "route": "web/index.html?state=accounts",
+      "scenario": "head 5ead60774",
+      "caption": "Updated seed data shows 8 accounts: 1050 Settlement Clearing is frozen and 1090 Legacy Escrow is closed.",
+      "assetFile": "head-accounts.png",
+      "assetSha256": "b64a948f5c3f8a9870ea3f9b1393ca4958013f38a9cd4233e2614ab22e56dcf0",
+      "asset2xFile": "head-accounts@2x.png",
+      "asset2xSha256": "7cf850fe0028314668db7250629988106d0daf0e58bba03d8176e09adbbc26e5",
+      "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=accounts at 1280x840",
+      "sourceComponents": ["web/components/accountsView.js", "web/sampleData.js"],
+      "subsystemIds": ["treasury-console"],
+      "pins": [
+        {
+          "id": "p-acct-frozen",
+          "x": 38,
+          "y": 35.5,
+          "label": "Frozen clearing account (1050)",
+          "explanation": "Frozen after je_1005 was posted in seed.js; triggers 422 ACCOUNT_FROZEN during reversal.",
+          "region": { "x": 2.6, "y": 38.7, "w": 94.8, "h": 4.4 },
+          "target": { "x": 44, "y": 40.9 }
+        },
+        {
+          "id": "p-acct-closed",
+          "x": 58,
+          "y": 51.5,
+          "label": "Closed escrow account (1090)",
+          "explanation": "Added in PR #42 seed data to represent closed accounts (422 ACCOUNT_CLOSED), though no automated test in test/reversals.test.js exercises ACCOUNT_CLOSED.",
+          "region": { "x": 2.6, "y": 43.1, "w": 94.8, "h": 4.4 },
+          "target": { "x": 44, "y": 45.3 }
+        }
+      ]
+    }
+  ],
+  "endpoints": [
+    {
+      "id": "ep-fresh-key",
+      "journeyId": "j-guards",
+      "label": "Returns to idle with fresh Idempotency-Key"
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t-base-idle",
+      "source": "s-base",
+      "target": "s-idle",
+      "kind": "next",
+      "label": "PR #42 adds Reversal Panel"
+    },
+    {
+      "id": "t-idle-sub",
+      "source": "s-idle",
+      "target": "s-submitting",
+      "kind": "next",
+      "label": "Click Post Reversal"
+    },
+    {
+      "id": "t-sub-ok",
+      "source": "s-submitting",
+      "target": "s-succeeded",
+      "kind": "next",
+      "label": "Webhook HTTP 200"
+    },
+    {
+      "id": "t-sub-def",
+      "source": "s-submitting",
+      "target": "s-deferred",
+      "kind": "error",
+      "label": "Webhook HTTP 504"
+    },
+    {
+      "id": "t-def-ok",
+      "source": "s-deferred",
+      "target": "s-succeeded",
+      "kind": "recovery",
+      "label": "Retry Webhook Delivery"
+    },
+    {
+      "id": "t-val-conf",
+      "source": "s-validating",
+      "target": "s-conflict",
+      "kind": "error",
+      "label": "Reuse key with new reason"
+    },
+    {
+      "id": "t-val-fail",
+      "source": "s-validating",
+      "target": "s-failed",
+      "kind": "branch",
+      "label": "Select je_1005 (frozen acct)"
+    },
+    {
+      "id": "t-fail-accts",
+      "source": "s-failed",
+      "target": "s-accounts",
+      "kind": "branch",
+      "label": "Open Accounts tab"
+    },
+    {
+      "id": "t-conf-exit",
+      "source": "s-conflict",
+      "target": "ep-fresh-key",
+      "kind": "exit",
+      "label": "Generate Fresh Key"
+    }
+  ]
+}

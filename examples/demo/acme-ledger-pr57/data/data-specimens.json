@@ -1,0 +1,75 @@
+{
+  "specimens": [
+    {
+      "id": "spec-pr57-surface",
+      "title": "Public factory surface before vs after split",
+      "summary": "Direct comparison executed at base 921bd6616 and head 53270279f proving createLedgerStore() and createApp() expose the exact same keys while internal module paths changed.",
+      "subsystemId": "storage-repos",
+      "provenance": "Measured by importing createLedgerStore and createApp from git archive exports of 921bd6616 and 53270279f.",
+      "anchors": [
+        "53270279f:src/storage/unitOfWork.js:44-51",
+        "53270279f:src/app.js:63-64"
+      ],
+      "scenarios": [
+        {
+          "id": "factory-compare",
+          "label": "Exported runtime keys (base vs head)",
+          "note": "All 16 store methods and 4 app keys are identical. Only internal file paths changed.",
+          "view": {
+            "kind": "compare",
+            "beforeLabel": "Base 921bd6616 (monolithic ledgerStore.js)",
+            "afterLabel": "Head 53270279f (unitOfWork.js + 3 repos)",
+            "before": {
+              "storeImportPath": "src/storage/ledgerStore.js",
+              "storeMethods": [
+                "appendAuditLog",
+                "createAccount",
+                "enqueueOutboxEvent",
+                "findAccountById",
+                "findClientById",
+                "findEntryById",
+                "insertClient",
+                "listAccounts",
+                "listAllLines",
+                "listAuditLogs",
+                "listClients",
+                "listEntries",
+                "listOutboxEvents",
+                "postJournalEntry",
+                "transaction",
+                "updateOutboxStatus"
+              ],
+              "appKeys": ["auditLog", "handleRequest", "outboxDispatcher", "store"]
+            },
+            "after": {
+              "storeImportPath": "src/storage/unitOfWork.js",
+              "storeMethods": [
+                "appendAuditLog",
+                "createAccount",
+                "enqueueOutboxEvent",
+                "findAccountById",
+                "findClientById",
+                "findEntryById",
+                "insertClient",
+                "listAccounts",
+                "listAllLines",
+                "listAuditLogs",
+                "listClients",
+                "listEntries",
+                "listOutboxEvents",
+                "postJournalEntry",
+                "transaction",
+                "updateOutboxStatus"
+              ],
+              "appKeys": ["auditLog", "handleRequest", "outboxDispatcher", "store"]
+            }
+          }
+        }
+      ],
+      "takeaways": [
+        { "path": "after.storeImportPath", "text": "Direct imports of src/storage/ledgerStore.js break, but package.json is private with src/server.js -> src/app.js as the sole entrypoint." },
+        { "path": "after.storeMethods", "text": "All 16 methods keep identical names, argument shapes, and structuredClone snapshot rollback semantics." }
+      ]
+    }
+  ]
+}

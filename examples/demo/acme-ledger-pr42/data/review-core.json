@@ -1,0 +1,1576 @@
+{
+  "meta": {
+    "repository": "acme/ledger",
+    "pullRequest": 42,
+    "title": "Add idempotent journal entry reversals with webhook notifications",
+    "base": "921bd6616305c7dd315a339c96a2728ab68d6158",
+    "head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+    "baseShort": "921bd6616",
+    "headShort": "5ead60774",
+    "fileCount": 27,
+    "additions": 1187,
+    "deletions": 56,
+    "pullRequestUrl": "https://github.com/acme/ledger/pull/42",
+    "verdict": {
+      "status": "HOLD",
+      "title": "Hold merge until migration 006 preserves status, adds the deferred-webhook index, and hardens webhook signing and retry guards",
+      "summary": "The core reversal math, client-scoped idempotency fingerprint, single-transaction outbox commit, and 7-state Treasury Console are clean and pass all 22 Node tests. Four concrete issues block a safe deploy: migration 006 drops journal_entries.status in contradiction to the PR description, omits the deferred-webhook index while taking full-table locks, leaves a hardcoded default HMAC signing key and unguarded cross-client webhook retry, and misses audit logging on IDEMPOTENCY_CONFLICT.",
+      "conditions": [
+        {
+          "id": "cond-keep-status",
+          "code": "C1",
+          "title": "Remove DROP COLUMN status from migration 006 (or ship a two-release expand/contract plan)",
+          "summary": "Keep journal_entries.status and entry.status serialization populated alongside lifecycle_state until all running pods stop reading status, matching the rolling-deploy claim in the PR description.",
+          "verification": "Confirm migration 006 no longer drops status and an older binary reading journal_entries.status passes smoke queries.",
+          "anchors": [
+            "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
+            "5ead60774:src/storage/ledgerStore.js:159-168"
+          ]
+        },
+        {
+          "id": "cond-webhook-index-locks",
+          "code": "C2",
+          "title": "Add partial/composite webhook_status index and make migrations 004-006 lock-safe",
+          "summary": "Add an index on journal_reversals (webhook_status, created_at) for listDeferredReversals(), validate constraints with NOT VALID + VALIDATE CONSTRAINT, batch migration 005, and build indexes CONCURRENTLY.",
+          "verification": "Execute migrations 001 through 006 against a real PostgreSQL instance and verify EXPLAIN uses the deferred-webhook index.",
+          "anchors": [
+            "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50",
+            "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:5-10",
+            "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:20-24"
+          ]
+        },
+        {
+          "id": "cond-security-retry",
+          "code": "C3",
+          "title": "Remove hardcoded fallback HMAC secret, enforce retry ownership/state guards, and audit IDEMPOTENCY_CONFLICT",
+          "summary": "Require webhookSigningKey from environment/config in createApp() (refuse demo fallback outside tests), reject retry-webhook when webhookStatus === 'delivered' or caller does not own the reversal (unless admin), add timestamp replay-window checking in verifyWebhookSignature, and record an audit row on IDEMPOTENCY_CONFLICT.",
+          "verification": "Add tests in test/reversals.test.js covering ACCOUNT_CLOSED, delivered-retry rejection, cross-client retry denial, and IDEMPOTENCY_CONFLICT audit emission.",
+          "anchors": [
+            "5ead60774:src/webhooks/webhookDispatcher.js:4-7",
+            "5ead60774:src/webhooks/signer.js:9-23",
+            "5ead60774:src/services/reversalService.js:126-137",
+            "5ead60774:src/services/reversalService.js:191-214"
+          ]
+        },
+        {
+          "id": "cond-pending-sweeper",
+          "code": "C4",
+          "title": "Cover post-commit crash recovery for webhook_status = 'pending'",
+          "summary": "Include stale 'pending' reversals (older than a short lease window) in deferred sweep queries or drive webhook dispatch from the transactional outbox so a crash between commit and status update never strands notifications.",
+          "verification": "Simulate a crash after store.transaction() returns and verify the retry sweep picks up the stranded 'pending' reversal.",
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:101-171",
+            "5ead60774:src/storage/ledgerStore.js:291-297"
+          ]
+        }
+      ]
+    }
+  },
+  "subsystems": [
+    {
+      "id": "schema-migrations",
+      "label": "Database schema & migrations",
+      "summary": "Forward SQL migrations 004-006 adding journal_reversals, backfilling lifecycle_state, tightening entry_lines to RESTRICT, and prematurely dropping journal_entries.status.",
+      "fileCount": 4,
+      "additions": 124,
+      "deletions": 0,
+      "architectureNodeIds": [
+        "sql-migrations"
+      ],
+      "specimenIds": [],
+      "decisionIds": [
+        "dec-drop-status",
+        "dec-webhook-index",
+        "dec-sql-migrations-unexecuted"
+      ],
+      "hunkIds": [
+        "mig-004",
+        "mig-005",
+        "mig-006"
+      ],
+      "explainer": {
+        "shift": {
+          "before": "journal_entries carried a single status='posted' column, entry_lines cascaded deletes from journal_entries, and no reversal table or idempotency constraint existed.",
+          "after": "journal_reversals enforces one reversal per entry and client-scoped idempotency keys, entry_lines refuses parent deletes (RESTRICT), and journal_entries replaces status with lifecycle_state and reversed_by_entry_id."
+        },
+        "doesNotTouch": {
+          "summary": "Base migrations 001-003 and the tables api_clients, accounts, outbox_events, and audit_logs are untouched, as is the sequential file loader in src/storage/migrations.js.",
+          "paths": [
+            "db/migrations/001_init_accounts_and_clients.sql",
+            "db/migrations/002_journal_entries_and_lines.sql",
+            "db/migrations/003_outbox_and_audit.sql",
+            "src/storage/migrations.js"
+          ]
+        },
+        "primer": {
+          "eyebrow": "Concept primer",
+          "title": "Expand-and-contract migrations and PostgreSQL table locks",
+          "defaultOpen": false,
+          "intro": [
+            "In a rolling deploy, old and new application containers talk to the same database at the same time. Dropping or renaming a column in the same release that switches the code guarantees errors on every old container still serving requests.",
+            "Separately, some ALTER TABLE commands in PostgreSQL scan the entire table while holding an ACCESS EXCLUSIVE lock, blocking every read and write until the scan completes."
+          ],
+          "goldenRule": {
+            "label": "Safe rolling schema rule",
+            "text": "Release 1 expands (add nullable columns, dual-write, backfill in batches, add NOT VALID constraints and CONCURRENT indexes). Release 2 contracts (drop the legacy column only after zero old code reads it)."
+          },
+          "groups": [
+            {
+              "title": "Why each migration in PR #42 takes heavy locks",
+              "items": [
+                {
+                  "title": "Migration 004: DROP + ADD FOREIGN KEY without NOT VALID",
+                  "meta": "ACCESS EXCLUSIVE on entry_lines",
+                  "body": "Re-adding fk_entry_lines_entry validates every existing line row while holding locks on entry_lines and journal_entries. Adding it NOT VALID first and running VALIDATE CONSTRAINT afterwards downgrades the scan lock."
+                },
+                {
+                  "title": "Migration 005: Unbatched full-table UPDATE",
+                  "meta": "ROW EXCLUSIVE across all rows",
+                  "body": "Updating every row of journal_entries in one transaction holds row locks and writes heavy WAL volume proportional to table size."
+                },
+                {
+                  "title": "Migration 006: SET NOT NULL, CHECK, DROP COLUMN, and non-concurrent indexes",
+                  "meta": "One-way door + write outage",
+                  "body": "Dropping status immediately breaks rolling deploys and rollback. Both CREATE INDEX statements also omit CONCURRENTLY, blocking writes while building."
+                }
+              ]
+            }
+          ]
+        },
+        "sections": [
+          {
+            "id": "sm-004",
+            "title": "Reversal table and entry_lines RESTRICT tightening",
+            "symbol": "004_create_journal_reversals.sql",
+            "body": "Migration 004 creates journal_reversals with three UNIQUE constraints: original_entry_id (at most one reversal per entry), reversal_entry_id (1:1 compensating link), and (requested_by_client_id, idempotency_key) (client-scoped replay/conflict enforcement). It adds nullable reversed_by_entry_id and lifecycle_state to journal_entries, then swaps fk_entry_lines_entry from ON DELETE CASCADE to ON DELETE RESTRICT.",
+            "points": [
+              {
+                "label": "Referential integrity",
+                "detail": "All three foreign keys on journal_reversals use ON DELETE RESTRICT so historical audit pairs cannot be orphaned or silently deleted."
+              },
+              {
+                "label": "Lock risk",
+                "detail": "Lines 45-50 drop and re-add fk_entry_lines_entry directly rather than using NOT VALID + VALIDATE CONSTRAINT."
+              }
+            ],
+            "refs": [
+              {
+                "label": "Migration 004 SQL",
+                "hunkId": "mig-004",
+                "line": 45
+              }
+            ]
+          },
+          {
+            "id": "sm-005",
+            "title": "Lifecycle backfill before enforcement",
+            "symbol": "005_backfill_entry_lifecycle_state.sql",
+            "body": "Migration 005 runs a single UPDATE setting lifecycle_state to 'reversed' when reversed_by_entry_id IS NOT NULL and 'posted' otherwise for every NULL row. Ordering 005 before 006 prevents NULL violations on existing entries, though production tables need chunked batching by primary key or posted_at.",
+            "refs": [
+              {
+                "label": "Migration 005 SQL",
+                "hunkId": "mig-005",
+                "line": 5
+              }
+            ]
+          },
+          {
+            "id": "sm-006",
+            "title": "Premature status drop and missing deferred-webhook index",
+            "symbol": "006_enforce_lifecycle_and_webhook_index.sql",
+            "body": "Migration 006 enforces NOT NULL DEFAULT 'posted' and chk_journal_entries_lifecycle, then immediately drops chk_journal_entries_status and journal_entries.status on lines 14-18. That directly contradicts examples/fixture/prs/42.md, which states status stays for rolling deploys. Lines 20-24 add idx_journal_entries_lifecycle_posted and idx_reversals_client_created, leaving listDeferredReversals() (filtering webhook_status = 'deferred' ORDER BY created_at ASC) unindexed.",
+            "refs": [
+              {
+                "label": "DROP COLUMN status",
+                "hunkId": "mig-006",
+                "line": 17
+              },
+              {
+                "label": "Missing webhook index",
+                "hunkId": "mig-006",
+                "line": 23
+              }
+            ]
+          }
+        ],
+        "edgeCases": [
+          {
+            "condition": "Rolling deploy with pre-PR pods still reading journal_entries.status",
+            "outcome": "Immediate SQL column-not-found errors as soon as migration 006 executes.",
+            "tone": "bad",
+            "refs": [
+              {
+                "label": "Migration 006 lines 14-18",
+                "hunkId": "mig-006",
+                "line": 17
+              }
+            ]
+          },
+          {
+            "condition": "Deferred webhook sweep via GET /v1/reversals?webhookStatus=deferred at high volume",
+            "outcome": "Sequential scan over journal_reversals because migration 006 indexes requested_by_client_id rather than webhook_status.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "Migration 006 indexes",
+                "hunkId": "mig-006",
+                "line": 23
+              },
+              {
+                "label": "listDeferredReversals()",
+                "hunkId": "store-tx-reversals",
+                "line": 291
+              }
+            ]
+          },
+          {
+            "condition": "Executing SQL migrations against a real database engine",
+            "outcome": "Not yet tested: test/migrations.test.js only matches regexes against raw .sql strings.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "test/migrations.test.js",
+                "anchors": [
+                  "5ead60774:test/migrations.test.js:26-39"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "reversals-core",
+      "label": "Reversal rules, service & store",
+      "summary": "Pure validation, SHA-256 request fingerprinting, debit/credit inversion, single-transaction ledger+outbox commits, and audit logging.",
+      "fileCount": 7,
+      "additions": 405,
+      "deletions": 17,
+      "architectureNodeIds": [
+        "domain-rules",
+        "reversal-service",
+        "ledger-store-audit"
+      ],
+      "specimenIds": [
+        "spec-ledger-rows",
+        "spec-outbox-event"
+      ],
+      "decisionIds": [
+        "dec-compensating-entry",
+        "dec-scoped-idempotency",
+        "dec-transactional-outbox"
+      ],
+      "hunkIds": [
+        "reversal-rules",
+        "reversal-tx",
+        "store-tx-reversals"
+      ],
+      "explainer": {
+        "shift": {
+          "before": "Journal entries were immutable posted records with no compensating workflow; store entries carried status='posted' and no reversal indexes.",
+          "after": "reversalService.reverseEntry atomically validates client-scoped idempotency and account status, posts a debit/credit-flipped compensating entry, links original -> reversal, and enqueues journal.entry.reversed in the outbox."
+        },
+        "doesNotTouch": {
+          "summary": "Core double-entry math (validateBalancedLines, computeAccountBalanceCents, computeTrialBalance) and the outbox publisher loop in src/outbox/dispatcher.js are unchanged.",
+          "paths": [
+            "src/domain/ledger.js",
+            "src/outbox/dispatcher.js"
+          ]
+        },
+        "primer": {
+          "eyebrow": "Concept primer",
+          "title": "Double-entry reversals, idempotency keys, and the transactional outbox",
+          "defaultOpen": false,
+          "intro": [
+            "An accounting ledger never edits or deletes a posted transaction. If $14,250.00 was captured twice, erasing the row destroys the audit trail and breaks historical reconciliations. Instead, the ledger appends a compensating entry that swaps every debit to a credit and every credit to a debit for the exact same cent amounts, netting the account balances back to where they belong while keeping total debits equal to total credits.",
+            "Because HTTP clients retry timed-out requests, every reversal carries a client-chosen Idempotency-Key. Hashing the request parameters (requestFingerprint) lets the server tell a safe network retry (return the stored 200 result) apart from a bug reusing an old key for different intent (reject with 409 IDEMPOTENCY_CONFLICT).",
+            "Finally, writing the outbox event inside the exact same database transaction as the compensating entry guarantees that either both the ledger change and the event commit together, or neither does."
+          ],
+          "goldenRule": {
+            "label": "Ledger invariant",
+            "text": "Never mutate historical lines. One original entry gets at most one compensating entry, one scoped idempotency binding, and one atomic outbox event."
+          },
+          "walkthrough": {
+            "title": "How reversing je_1004 ($14,250.00) preserves trial balance",
+            "steps": [
+              {
+                "title": "Original entry je_1004 (stays untouched)",
+                "meta": "Debit 1010 $14,250 / Credit 1020 $14,250",
+                "body": "Operating Cash (1010) rose by $14,250 and Customer Receivables (1020) fell by $14,250. Its lines stay immutable forever; only lifecycle_state moves to 'reversed'."
+              },
+              {
+                "title": "Compensating entry je_1011 (appended atomically)",
+                "meta": "Credit 1010 $14,250 / Debit 1020 $14,250",
+                "body": "buildCompensatingLines swaps debit and credit on every line and re-runs validateBalancedLines. Operating Cash drops back to $1,042,050.00 and Trial Balance Delta stays $0.00."
+              }
+            ]
+          }
+        },
+        "sections": [
+          {
+            "id": "rc-rules",
+            "title": "Pure validation, fingerprinting, and debit/credit flip",
+            "symbol": "src/domain/reversalRules.js",
+            "body": "validateIdempotencyKey enforces 8 to 128 URL-safe characters. validateReversalInput checks reasonCode against the five allowed codes and trims reasonNote (<=500 chars, empty allowed). computeRequestFingerprint hashes canonical JSON of { clientId, entryId, reasonCode, reasonNote } with SHA-256. buildCompensatingLines swaps debit/credit directions, prefixes memos with 'Reversal of <ref>', and re-validates balance.",
+            "refs": [
+              {
+                "label": "reversalRules.js",
+                "hunkId": "reversal-rules",
+                "line": 50
+              }
+            ]
+          },
+          {
+            "id": "rc-tx",
+            "title": "Single-transaction commit boundary",
+            "symbol": "src/services/reversalService.js",
+            "body": "reverseEntry checks client role outside the transaction, then enters store.transaction(). Inside one snapshot: (1) check (clientId, idempotencyKey) for replay or 409 IDEMPOTENCY_CONFLICT, (2) verify entry exists, is 'posted', and touches no frozen or closed account, (3) call store.postJournalEntry with lifecycleState='reversal', reference='REV-<ref>', and skipOutbox: true, (4) mark original entry reversed, (5) insert journal_reversals, and (6) enqueue 'journal.entry.reversed' into outbox_events.",
+            "points": [
+              {
+                "label": "Nested clone cost",
+                "detail": "store.postJournalEntry calls transaction() internally too, triggering two full structuredClone(state) copies per reversal."
+              },
+              {
+                "label": "Unaudited conflict",
+                "detail": "The catch block at lines 126-137 writes entry.reversal_conflict only for ALREADY_REVERSED, silently skipping IDEMPOTENCY_CONFLICT."
+              }
+            ],
+            "refs": [
+              {
+                "label": "Atomic transaction",
+                "hunkId": "reversal-tx",
+                "line": 42
+              },
+              {
+                "label": "Catch block blind spot",
+                "hunkId": "reversal-tx",
+                "line": 127
+              }
+            ]
+          },
+          {
+            "id": "rc-store",
+            "title": "Store maps, lifecycle rename, and deferred query",
+            "symbol": "src/storage/ledgerStore.js",
+            "body": "ledgerStore replaces entry.status with lifecycleState and reversedByEntryId, maintains reversalByOriginal and reversalByClientKey lookup maps, and exposes listDeferredReversals(limit) sorted oldest-first. seed.js also adds closed acct_1090 and freezes acct_1050 after seeding je_1005.",
+            "refs": [
+              {
+                "label": "Reversal store methods",
+                "hunkId": "store-tx-reversals",
+                "line": 247
+              }
+            ]
+          }
+        ],
+        "edgeCases": [
+          {
+            "condition": "Client reuses an Idempotency-Key with altered reasonCode or reasonNote",
+            "outcome": "Rolls back and returns 409 IDEMPOTENCY_CONFLICT, but writes zero audit_logs rows (unlike ALREADY_REVERSED).",
+            "tone": "bad",
+            "refs": [
+              {
+                "label": "Missing conflict audit",
+                "hunkId": "reversal-tx",
+                "line": 127
+              }
+            ]
+          },
+          {
+            "condition": "Original entry touches a frozen (1050) or closed (1090) account",
+            "outcome": "Refused atomically before posting with 422 ACCOUNT_FROZEN or 422 ACCOUNT_CLOSED; zero rows written. ACCOUNT_CLOSED has no test in test/reversals.test.js.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "Account status gate",
+                "hunkId": "reversal-tx",
+                "line": 70
+              }
+            ]
+          },
+          {
+            "condition": "Entry reference 'REV-<original.reference>' already exists in the ledger",
+            "outcome": "postJournalEntry rejects with 409 DUPLICATE_REFERENCE and rolls back cleanly, though POST /v1/entries does not reserve the REV- prefix.",
+            "tone": "info",
+            "refs": [
+              {
+                "label": "Synthesized REV- reference",
+                "hunkId": "reversal-tx",
+                "line": 83
+              }
+            ]
+          },
+          {
+            "condition": "Querying GET /v1/audit?resourceId=je_1004 after reversing je_1004",
+            "outcome": "Returns only entry.posted because reversalService logs entry.reversed under resourceType='journal_reversal', resourceId=reversal.id.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "Post-commit audit log",
+                "hunkId": "reversal-post-commit",
+                "line": 148
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "http-webhooks",
+      "label": "HTTP API & signed webhooks",
+      "summary": "Four reversal endpoints, 11 new error-code mappings, HMAC-SHA256 webhook signing, post-commit delivery, and manual webhook retries.",
+      "fileCount": 8,
+      "additions": 305,
+      "deletions": 6,
+      "architectureNodeIds": [
+        "http-router-entries",
+        "http-reversals-handler",
+        "webhook-pipeline"
+      ],
+      "specimenIds": [
+        "spec-reversal-http",
+        "spec-webhook-payload"
+      ],
+      "decisionIds": [
+        "dec-post-commit-webhook"
+      ],
+      "hunkIds": [
+        "http-reversals",
+        "reversal-post-commit",
+        "webhook-signer",
+        "webhook-dispatcher"
+      ],
+      "explainer": {
+        "shift": {
+          "before": "HTTP layer exposed accounts, entries (no lifecycleState filter), outbox, audit, and health routes with no outbound webhook delivery.",
+          "after": "Adds 4 reversal routes, lifecycleState filtering on GET /v1/entries, 200 + X-Idempotent-Replay: true on exact replays, and post-commit HMAC-SHA256 webhook delivery with 504 deferral and manual retry."
+        },
+        "doesNotTouch": {
+          "summary": "Router matching, 128 KiB JSON body parsing, accounts/health/outbox handlers, and src/server.js are untouched (note: leaving src/server.js untouched is why webhookSigningKey defaults to the hardcoded demo secret).",
+          "paths": [
+            "src/http/router.js",
+            "src/http/json.js",
+            "src/http/handlers/accounts.js",
+            "src/http/handlers/health.js",
+            "src/http/handlers/outbox.js",
+            "src/server.js"
+          ]
+        },
+        "primer": {
+          "eyebrow": "Concept primer",
+          "title": "Post-commit webhooks and why slow endpoints must not hold DB transactions",
+          "defaultOpen": false,
+          "intro": [
+            "Calling a remote HTTP webhook inside a database transaction ties up row locks for up to 4 seconds per timeout and forces a terrible choice: roll back valid bookkeeping because a downstream receiver was down, or hold locks until the database stalls.",
+            "PR #42 runs webhook delivery after the ledger transaction commits. If the receiver returns HTTP 504 or times out, the reversal stays durable and webhook_status moves to 'deferred'."
+          ],
+          "goldenRule": {
+            "label": "Post-commit boundary rule",
+            "text": "Never do external network I/O inside a DB transaction, and always handle the crash window between commit and the post-commit status update."
+          }
+        },
+        "sections": [
+          {
+            "id": "hw-routes",
+            "title": "Reversal HTTP routes and replay headers",
+            "symbol": "src/http/handlers/reversals.js",
+            "body": "POST /v1/entries/:id/reverse extracts X-Client-Id and Idempotency-Key, returning HTTP 201 for fresh commits and HTTP 200 with X-Idempotent-Replay: true for exact replays. GET /v1/reversals routes webhookStatus=deferred (without clientId) to store.listDeferredReversals(limit), which sorts oldest-first for FIFO retry sweeps.",
+            "points": [
+              {
+                "label": "Replay shape drift",
+                "detail": "On 200 replay, reversalService omits outboxEvent, so reversals.js line 48 returns outboxEventId: null instead of the stored outbox ID."
+              }
+            ],
+            "refs": [
+              {
+                "label": "reversals.js handler",
+                "hunkId": "http-reversals",
+                "line": 40
+              }
+            ]
+          },
+          {
+            "id": "hw-signer",
+            "title": "HMAC-SHA256 signing and hardcoded default secret",
+            "symbol": "src/webhooks/signer.js & webhookDispatcher.js",
+            "body": "signWebhookPayload computes HMAC-SHA256 over '<unix_seconds>.<raw_json>' and formats X-Acme-Signature as 't=<ts>,v1=<hex>'. verifyWebhookSignature uses crypto.timingSafeEqual. However, webhookDispatcher.js line 4 defines DEFAULT_SIGNING_KEY = 'acme-ledger-webhook-demo-hmac-v1', and src/server.js calls createApp() without injecting a key.",
+            "points": [
+              {
+                "label": "No replay window",
+                "detail": "verifyWebhookSignature never checks whether parts.t is within a freshness tolerance (e.g. 5 minutes)."
+              },
+              {
+                "label": "Key exposure",
+                "detail": "createWebhookDispatcher returns signingKey on its public object (line 51) for test convenience."
+              }
+            ],
+            "refs": [
+              {
+                "label": "Hardcoded signing key",
+                "hunkId": "webhook-dispatcher",
+                "line": 4
+              },
+              {
+                "label": "Signature verifier",
+                "hunkId": "webhook-signer",
+                "line": 9
+              }
+            ]
+          },
+          {
+            "id": "hw-retry",
+            "title": "Post-commit deferral, crash window, and unguarded retry",
+            "symbol": "src/services/reversalService.js",
+            "body": "After store.transaction() returns, reversalService writes entry.reversed to audit_logs, delivers the webhook with a 4000ms AbortSignal timeout, and updates webhook_status to 'delivered' or 'deferred'. Manual retry (retryWebhook) checks only that the caller is an active non-readonly client and that the reversal's owner has a webhookUrl.",
+            "points": [
+              {
+                "label": "Duplicate retry bug",
+                "detail": "retryWebhook does not reject webhookStatus === 'delivered', and allows any non-readonly client (e.g. cli_admin_01) to re-fire another client's webhook."
+              },
+              {
+                "label": "Stranded 'pending' gap",
+                "detail": "A crash between commit (line 125) and updateReversalWebhookStatus (line 170) leaves webhook_status = 'pending', which listDeferredReversals() never returns."
+              }
+            ],
+            "refs": [
+              {
+                "label": "Post-commit delivery",
+                "hunkId": "reversal-post-commit",
+                "line": 165
+              },
+              {
+                "label": "Unguarded retryWebhook",
+                "hunkId": "reversal-post-commit",
+                "line": 191
+              }
+            ]
+          }
+        ],
+        "edgeCases": [
+          {
+            "condition": "Process starts via npm start (src/server.js) without webhookSigningKey",
+            "outcome": "Every outbound webhook is signed with the committed literal 'acme-ledger-webhook-demo-hmac-v1'.",
+            "tone": "bad",
+            "refs": [
+              {
+                "label": "DEFAULT_SIGNING_KEY",
+                "hunkId": "webhook-dispatcher",
+                "line": 4
+              }
+            ]
+          },
+          {
+            "condition": "Any operator/admin calls POST /v1/reversals/:id/retry-webhook on an already-delivered reversal",
+            "outcome": "Re-delivers a second signed webhook to the reversal owner's URL and returns 200 OK (confirmed by execution at 5ead60774).",
+            "tone": "bad",
+            "refs": [
+              {
+                "label": "retryWebhook()",
+                "hunkId": "reversal-post-commit",
+                "line": 191
+              }
+            ]
+          },
+          {
+            "condition": "Reversal requested by a client with webhookUrl = null (cli_admin_01)",
+            "outcome": "Commits with webhook_status = 'skipped' and returns 201 immediately without outbound HTTP I/O.",
+            "tone": "good",
+            "refs": [
+              {
+                "label": "Skip branch",
+                "hunkId": "reversal-post-commit",
+                "line": 161
+              }
+            ]
+          },
+          {
+            "condition": "Server crashes after store.transaction() commits and before webhook status updates",
+            "outcome": "Ledger and outbox stay consistent, but webhook_status remains 'pending' forever and never appears in ?webhookStatus=deferred.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "Update after await",
+                "hunkId": "reversal-post-commit",
+                "line": 170
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "treasury-console",
+      "label": "Treasury console UI",
+      "summary": "Static zero-dependency console adding a 7-state URL-driven Reversal Workflow panel, lifecycle badges, and frozen-account indicators.",
+      "fileCount": 8,
+      "additions": 353,
+      "deletions": 33,
+      "architectureNodeIds": [
+        "web-console",
+        "web-reversal-panel"
+      ],
+      "specimenIds": [],
+      "decisionIds": [
+        "dec-ui-state-machine"
+      ],
+      "hunkIds": [
+        "web-machine",
+        "web-panel-actions"
+      ],
+      "screenIds": [
+        "s-base",
+        "s-idle",
+        "s-submitting",
+        "s-succeeded",
+        "s-deferred",
+        "s-validating",
+        "s-conflict",
+        "s-failed",
+        "s-accounts"
+      ],
+      "explainer": {
+        "shift": {
+          "before": "Static explorer listed 5 posted entries with a read-only 'Append-only record' notice in the inspector and 7 active accounts.",
+          "after": "Replaces the read-only notice with a 7-state Reversal Workflow panel reachable via ?state=..., adds posted/reversed/reversal badges, flags frozen accounts inline on entry lines, and recomputes KPIs when reversals commit."
+        },
+        "doesNotTouch": {
+          "summary": "web/components/accountsView.js is unchanged; it renders the newly seeded frozen (1050) and closed (1090) accounts directly from updated sampleData.js.",
+          "paths": [
+            "web/components/accountsView.js"
+          ]
+        },
+        "sections": [
+          {
+            "id": "tc-machine",
+            "title": "Explicit 7-state reversal machine and URL presets",
+            "symbol": "web/reversalMachine.js",
+            "body": "Defines STATES = ['idle', 'validating', 'submitting', 'succeeded', 'failed', 'conflict', 'deferred'] and a pure TRANSITIONS table. createPreset(stateName) constructs deterministic fixtures so every state renders directly from file:// with zero backend or network calls.",
+            "refs": [
+              {
+                "label": "State machine & presets",
+                "hunkId": "web-machine",
+                "line": 4
+              }
+            ]
+          },
+          {
+            "id": "tc-panel",
+            "title": "Panel rendering and client-vs-backend contract drifts",
+            "symbol": "web/components/reversalPanel.js & web/app.js",
+            "body": "renderReversalPanel renders distinct views per state: form inputs (idle/validating), locked 3-step progress stepper (submitting), commit receipt (succeeded), durable-commit HTTP 504 warning with Retry Webhook Delivery (deferred), 409 comparison table with Generate Fresh Key (conflict), and 422 frozen-account banner (failed). Review spotted three UI/backend drifts worth fixing before wiring live fetch().",
+            "points": [
+              {
+                "label": "Validation lockup",
+                "detail": "reversalPanel.js disables Post Reversal whenever validationErrors.length > 0, and web/app.js binds no input listener to clear errors after the operator types."
+              },
+              {
+                "label": "Required note mismatch",
+                "detail": "web/app.js line 101 requires a non-empty audit note, whereas backend validateReversalInput allows blank reasonNote."
+              },
+              {
+                "label": "Audit resourceId mismatch",
+                "detail": "web/app.js line 52 stamps resourceId = target.id so entryInspector displays entry.reversed, whereas backend reversalService logs resourceId = reversal.id."
+              }
+            ],
+            "refs": [
+              {
+                "label": "Click handlers in web/app.js",
+                "hunkId": "web-panel-actions",
+                "line": 98
+              }
+            ]
+          }
+        ],
+        "edgeCases": [
+          {
+            "condition": "Operator triggers client validation error (short key or blank note) and then fixes the inputs",
+            "outcome": "Post Reversal button remains disabled because no input event listener clears validationErrors.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "bindReversalHandlers",
+                "hunkId": "web-panel-actions",
+                "line": 98
+              }
+            ]
+          },
+          {
+            "condition": "Operator clicks the newly prepended reversal row (je_1007) in the journal table",
+            "outcome": "web/app.js resets machine to idle and renders an active Post Reversal form on a reversal entry, even though the backend rejects it with 422 CANNOT_REVERSE_REVERSAL.",
+            "tone": "info",
+            "refs": [
+              {
+                "label": "Row click handler",
+                "anchors": [
+                  "5ead60774:web/app.js:145-151"
+                ]
+              }
+            ]
+          },
+          {
+            "condition": "Special characters in reasonNote or API errorMessage if wired to live HTTP later",
+            "outcome": "reversalPanel.js interpolates values directly into template-string innerHTML without HTML escaping.",
+            "tone": "warn",
+            "refs": [
+              {
+                "label": "reversalPanel.js templates",
+                "anchors": [
+                  "5ead60774:web/components/reversalPanel.js:38-41"
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "id": "dec-drop-status",
+      "title": "Drop journal_entries.status in migration 006 instead of deferring to a follow-up deploy",
+      "subsystemId": "schema-migrations",
+      "whatShips": "db/migrations/006_enforce_lifecycle_and_webhook_index.sql drops chk_journal_entries_status and journal_entries.status immediately, and ledgerStore.js stops emitting entry.status.",
+      "statedRationale": "PR #42 description claims journal_entries.status is left in place alongside lifecycle_state to keep rolling deploys safe and allow clean rollback.",
+      "alternativesExplored": "Two-release expand/contract: keep status populated in this PR and drop it in a follow-up PR after zero running pods read status.",
+      "auditStatus": "CONTRADICTED_IN_CODE",
+      "auditNote": "Direct mismatch with examples/fixture/prs/42.md line 7. Migration 006 lines 14-18 drop the column in this PR, turning rollback into a one-way door.",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary, bullet 1"
+        ]
+      },
+      "anchors": [
+        "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
+        "5ead60774:src/storage/ledgerStore.js:159-168"
+      ]
+    },
+    {
+      "id": "dec-webhook-index",
+      "title": "Index journal_reversals for deferred webhook retry sweeps",
+      "subsystemId": "schema-migrations",
+      "whatShips": "Migration 006 (named 006_enforce_lifecycle_and_webhook_index.sql) adds idx_reversals_client_created on (requested_by_client_id, created_at DESC) but creates no index on webhook_status.",
+      "statedRationale": "Supports operational queries including GET /v1/reversals?webhookStatus=deferred (listDeferredReversals).",
+      "alternativesExplored": "Partial index CREATE INDEX CONCURRENTLY idx_reversals_deferred_created ON journal_reversals (created_at ASC) WHERE webhook_status = 'deferred'.",
+      "auditStatus": "CONTRADICTED_IN_CODE",
+      "auditNote": "Despite the filename containing webhook_index, neither migration 004 nor 006 indexes webhook_status. Deferred retry sweeps will full-scan journal_reversals.",
+      "origin": {
+        "kind": "Migration filename & store query",
+        "references": [
+          "006_enforce_lifecycle_and_webhook_index.sql",
+          "ledgerStore.js:listDeferredReversals"
+        ]
+      },
+      "anchors": [
+        "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:20-24",
+        "5ead60774:src/storage/ledgerStore.js:291-297"
+      ]
+    },
+    {
+      "id": "dec-compensating-entry",
+      "title": "Model reversals as immutable compensating entries with inverted debits and credits",
+      "subsystemId": "reversals-core",
+      "whatShips": "buildCompensatingLines flips debit <-> credit on every original line, posts a new REV-<ref> entry with lifecycleState='reversal', and links original.reversedByEntryId to it.",
+      "statedRationale": "Preserves append-only bookkeeping audit history and guarantees trial balance stays $0.00 before and after reversals.",
+      "alternativesExplored": "Mutating or soft-deleting historical entry_lines (rejected: breaks double-entry immutability and historical account balance audits).",
+      "auditStatus": "CONFIRMED_IN_CODE",
+      "auditNote": "Verified in reversalRules.js:55-63, reversalService.js:81-92, and test/reversals.test.js:43-66.",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary"
+        ]
+      },
+      "anchors": [
+        "5ead60774:src/domain/reversalRules.js:55-63",
+        "5ead60774:src/services/reversalService.js:81-92"
+      ]
+    },
+    {
+      "id": "dec-scoped-idempotency",
+      "title": "Scope idempotency keys per client with SHA-256 parameter fingerprinting",
+      "subsystemId": "reversals-core",
+      "whatShips": "Unique constraint on (requested_by_client_id, idempotency_key) paired with SHA-256 fingerprint of {clientId, entryId, reasonCode, reasonNote}; exact replay returns 200 + X-Idempotent-Replay: true, altered payload returns 409 IDEMPOTENCY_CONFLICT.",
+      "statedRationale": "Prevents duplicate compensating entries on network retries without letting clients collide across tenants or silently reuse keys for different parameters.",
+      "auditStatus": "PARTIALLY_MATCHES",
+      "auditNote": "Replay and 409 rejection work as described, but IDEMPOTENCY_CONFLICT writes zero audit_logs rows (unlike ALREADY_REVERSED) and 200 replay returns outboxEventId: null.",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary, bullets 1-2"
+        ]
+      },
+      "anchors": [
+        "5ead60774:src/domain/reversalRules.js:50-53",
+        "5ead60774:src/services/reversalService.js:43-57",
+        "5ead60774:src/services/reversalService.js:126-146"
+      ]
+    },
+    {
+      "id": "dec-transactional-outbox",
+      "title": "Enqueue journal.entry.reversed inside the reversal store transaction",
+      "subsystemId": "reversals-core",
+      "whatShips": "reversalService passes skipOutbox: true to postJournalEntry and calls store.enqueueOutboxEvent('journal.entry.reversed') inside the same store.transaction() block.",
+      "statedRationale": "Guarantees every committed reversal produces exactly one journal.entry.reversed outbox event and never emits a spurious journal.entry.posted event.",
+      "auditStatus": "CONFIRMED_IN_CODE",
+      "auditNote": "Confirmed in reversalService.js:82-125 and ledgerStore.js:181-189.",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary, bullet 2"
+        ]
+      },
+      "anchors": [
+        "5ead60774:src/services/reversalService.js:82-118",
+        "5ead60774:src/storage/ledgerStore.js:181-189"
+      ]
+    },
+    {
+      "id": "dec-post-commit-webhook",
+      "title": "Deliver HMAC-signed webhooks post-commit with HTTP 504 deferral and manual retry",
+      "subsystemId": "http-webhooks",
+      "whatShips": "Calls webhookDispatcher.deliverReversalWebhook() after store.transaction() returns; non-2xx or timeout sets webhook_status = 'deferred' without rolling back the ledger; exposes POST /v1/reversals/:id/retry-webhook.",
+      "statedRationale": "Keeps external HTTP latency and downstream outages isolated from ledger commits while allowing safe operator retries.",
+      "alternativesExplored": "Asynchronous worker consuming outbox_events (avoids holding HTTP request threads for 4000ms and closes the post-commit crash window).",
+      "auditStatus": "PARTIALLY_MATCHES",
+      "auditNote": "Deferral works in tests, but three flaws ship: hardcoded DEFAULT_SIGNING_KEY when server.js invokes createApp(), no ownership or already-delivered guard in retryWebhook, and post-commit crashes leave webhook_status='pending' outside listDeferredReversals().",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary, bullet 3"
+        ]
+      },
+      "anchors": [
+        "5ead60774:src/webhooks/webhookDispatcher.js:4-51",
+        "5ead60774:src/services/reversalService.js:161-214"
+      ]
+    },
+    {
+      "id": "dec-sql-migrations-unexecuted",
+      "title": "Verify forward migrations 001-006 through regex tests instead of a SQL database",
+      "subsystemId": "schema-migrations",
+      "whatShips": "test/migrations.test.js loads SQL files via loadMigrations() and matches regexes for UNIQUE, RESTRICT, UPDATE, SET NOT NULL, and index names.",
+      "statedRationale": "Keeps zero external dependencies in package.json.",
+      "auditStatus": "UNVERIFIED_LIVE",
+      "auditNote": "Because no PostgreSQL or SQLite engine runs the DDL, syntax, lock duration, and rollback SQL remain unverified against a live database.",
+      "origin": {
+        "kind": "Test suite",
+        "references": [
+          "test/migrations.test.js"
+        ]
+      },
+      "anchors": [
+        "5ead60774:test/migrations.test.js:9-40"
+      ]
+    },
+    {
+      "id": "dec-ui-state-machine",
+      "title": "Model all seven UI workflow states via offline URL presets in Treasury Console",
+      "subsystemId": "treasury-console",
+      "whatShips": "web/reversalMachine.js and web/components/reversalPanel.js render idle, validating, submitting, succeeded, failed, conflict, and deferred directly from file://?state=....",
+      "statedRationale": "Enables deterministic offline review and state inspection without running a backend server.",
+      "auditStatus": "PARTIALLY_MATCHES",
+      "auditNote": "All 7 states render cleanly offline, but web/app.js never calls fetch(), requires a non-empty audit note unlike the backend, leaves Post Reversal permanently disabled after validation failure, and filters audit logs by entry.id instead of reversal.id.",
+      "origin": {
+        "kind": "PR description",
+        "references": [
+          "PR #42 Summary, bullet 4"
+        ]
+      },
+      "anchors": [
+        "5ead60774:web/reversalMachine.js:4-86",
+        "5ead60774:web/app.js:97-118"
+      ]
+    }
+  ],
+  "hunks": [
+    {
+      "id": "mig-004",
+      "title": "Migration 004: journal_reversals table and entry_lines FK tightening",
+      "subsystemId": "schema-migrations",
+      "anchor": "5ead60774:db/migrations/004_create_journal_reversals.sql:1-50",
+      "language": "sql",
+      "code": "-- 004_create_journal_reversals.sql\n-- Introduces journal_reversals, links reversed entries, and tightens\n-- entry_lines foreign-key deletion semantics to RESTRICT.\n\nCREATE TABLE journal_reversals (\n  id TEXT PRIMARY KEY,\n  original_entry_id TEXT NOT NULL,\n  reversal_entry_id TEXT NOT NULL,\n  idempotency_key TEXT NOT NULL,\n  reason_code TEXT NOT NULL,\n  reason_note TEXT NOT NULL DEFAULT '',\n  requested_by_client_id TEXT NOT NULL,\n  request_fingerprint TEXT NOT NULL,\n  webhook_status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT NOT NULL,\n  CONSTRAINT uq_reversals_original_entry UNIQUE (original_entry_id),\n  CONSTRAINT uq_reversals_reversal_entry UNIQUE (reversal_entry_id),\n  CONSTRAINT uq_reversals_client_idempotency UNIQUE (requested_by_client_id, idempotency_key),\n  CONSTRAINT chk_reversals_reason_code CHECK (\n    reason_code IN (\n      'duplicate_posting',\n      'wrong_account',\n      'customer_refund',\n      'settlement_failed',\n      'manual_adjustment'\n    )\n  ),\n  CONSTRAINT chk_reversals_webhook_status CHECK (\n    webhook_status IN ('pending', 'delivered', 'deferred', 'skipped')\n  ),\n  CONSTRAINT fk_reversals_original_entry\n    FOREIGN KEY (original_entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT,\n  CONSTRAINT fk_reversals_reversal_entry\n    FOREIGN KEY (reversal_entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT,\n  CONSTRAINT fk_reversals_client\n    FOREIGN KEY (requested_by_client_id) REFERENCES api_clients (id) ON DELETE RESTRICT\n);\n\nALTER TABLE journal_entries\n  ADD COLUMN reversed_by_entry_id TEXT REFERENCES journal_entries (id) ON DELETE SET NULL;\n\nALTER TABLE journal_entries\n  ADD COLUMN lifecycle_state TEXT;\n\nALTER TABLE entry_lines\n  DROP CONSTRAINT fk_entry_lines_entry;\n\nALTER TABLE entry_lines\n  ADD CONSTRAINT fk_entry_lines_entry\n    FOREIGN KEY (entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT;",
+      "annotations": [
+        {
+          "line": 16,
+          "kind": "invariant",
+          "text": "Enforces at most one reversal per original journal entry at the schema layer."
+        },
+        {
+          "line": 18,
+          "kind": "contract",
+          "text": "Client-scoped idempotency key uniqueness prevents cross-client collisions."
+        },
+        {
+          "line": 40,
+          "kind": "note",
+          "text": "Nullable self-FK allows gradual rollout before migration 005 backfill."
+        },
+        {
+          "line": 45,
+          "kind": "risk",
+          "text": "Dropping and re-adding fk_entry_lines_entry without NOT VALID takes ACCESS EXCLUSIVE while scanning entry_lines."
+        }
+      ]
+    },
+    {
+      "id": "mig-005",
+      "title": "Migration 005: unbatched lifecycle_state backfill",
+      "subsystemId": "schema-migrations",
+      "anchor": "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:1-10",
+      "language": "sql",
+      "code": "-- 005_backfill_entry_lifecycle_state.sql\n-- Populates lifecycle_state on existing journal_entries rows prior to\n-- enforcing NOT NULL and CHECK constraints in migration 006.\n\nUPDATE journal_entries\nSET lifecycle_state = CASE\n  WHEN reversed_by_entry_id IS NOT NULL THEN 'reversed'\n  ELSE 'posted'\nEND\nWHERE lifecycle_state IS NULL;",
+      "annotations": [
+        {
+          "line": 5,
+          "kind": "risk",
+          "text": "Single unbatched UPDATE locks every existing journal_entries row in one transaction; batch by primary key for large tables."
+        },
+        {
+          "line": 7,
+          "kind": "invariant",
+          "text": "Preserves 'reversed' for any entry already linked via reversed_by_entry_id."
+        }
+      ]
+    },
+    {
+      "id": "mig-006",
+      "title": "Migration 006: lifecycle enforcement, premature status drop, and indexes",
+      "subsystemId": "schema-migrations",
+      "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:1-24",
+      "language": "sql",
+      "code": "-- 006_enforce_lifecycle_and_webhook_index.sql\n-- Enforces lifecycle_state invariants, adds query indexes, and removes\n-- the superseded status column from journal_entries.\n\nALTER TABLE journal_entries\n  ALTER COLUMN lifecycle_state SET DEFAULT 'posted',\n  ALTER COLUMN lifecycle_state SET NOT NULL;\n\nALTER TABLE journal_entries\n  ADD CONSTRAINT chk_journal_entries_lifecycle CHECK (\n    lifecycle_state IN ('posted', 'reversed', 'reversal')\n  );\n\nALTER TABLE journal_entries\n  DROP CONSTRAINT chk_journal_entries_status;\n\nALTER TABLE journal_entries\n  DROP COLUMN status;\n\nCREATE INDEX idx_journal_entries_lifecycle_posted\n  ON journal_entries (lifecycle_state, posted_at DESC);\n\nCREATE INDEX idx_reversals_client_created\n  ON journal_reversals (requested_by_client_id, created_at DESC);",
+      "annotations": [
+        {
+          "line": 7,
+          "kind": "risk",
+          "text": "Enforcing NOT NULL and CHECK without a pre-validated constraint scans journal_entries under ACCESS EXCLUSIVE."
+        },
+        {
+          "line": 17,
+          "kind": "risk",
+          "text": "Contradicts PR #42 description: drops legacy status immediately, breaking rolling deploys and fast rollback."
+        },
+        {
+          "line": 20,
+          "kind": "risk",
+          "text": "Missing CONCURRENTLY blocks writes on journal_entries during index creation."
+        },
+        {
+          "line": 23,
+          "kind": "risk",
+          "text": "Indexes (requested_by_client_id, created_at) but omits webhook_status needed by listDeferredReversals()."
+        }
+      ]
+    },
+    {
+      "id": "reversal-rules",
+      "title": "Pure idempotency, input validation, fingerprint, and line inversion",
+      "subsystemId": "reversals-core",
+      "anchor": "5ead60774:src/domain/reversalRules.js:19-63",
+      "language": "javascript",
+      "code": "export function validateIdempotencyKey(raw) {\n  if (typeof raw !== 'string') {\n    throw new LedgerError('INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key header is required');\n  }\n  const key = raw.trim();\n  if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {\n    throw new LedgerError(\n      'INVALID_IDEMPOTENCY_KEY',\n      'Idempotency-Key must be 8 to 128 URL-safe characters'\n    );\n  }\n  return key;\n}\n\nexport function validateReversalInput(input) {\n  if (!input || typeof input !== 'object') {\n    throw new LedgerError('INVALID_REVERSAL', 'Reversal payload must be an object');\n  }\n  if (!REVERSAL_REASON_CODES.includes(input.reasonCode)) {\n    throw new LedgerError(\n      'INVALID_REASON_CODE',\n      `Unsupported reversal reasonCode: ${input.reasonCode}`\n    );\n  }\n  const note = typeof input.reasonNote === 'string' ? input.reasonNote.trim() : '';\n  if (note.length > 500) {\n    throw new LedgerError('INVALID_REASON_NOTE', 'reasonNote must not exceed 500 characters');\n  }\n  return { reasonCode: input.reasonCode, reasonNote: note };\n}\n\nexport function computeRequestFingerprint({ clientId, entryId, reasonCode, reasonNote }) {\n  const canonical = JSON.stringify({ clientId, entryId, reasonCode, reasonNote });\n  return crypto.createHash('sha256').update(canonical).digest('hex');\n}\n\nexport function buildCompensatingLines(originalLines, originalRef) {\n  const flipped = originalLines.map((line) => ({\n    accountId: line.accountId,\n    direction: line.direction === 'debit' ? 'credit' : 'debit',\n    amountCents: line.amountCents,\n    memo: line.memo ? `Reversal of ${originalRef}: ${line.memo}` : `Reversal of ${originalRef}`,\n  }));\n  return validateBalancedLines(flipped);\n}",
+      "annotations": [
+        {
+          "line": 24,
+          "kind": "contract",
+          "text": "Idempotency-Key must be 8 to 128 URL-safe characters matching [A-Za-z0-9._:-]."
+        },
+        {
+          "line": 43,
+          "kind": "note",
+          "text": "Empty reasonNote is accepted here, whereas the static console UI requires a non-empty note."
+        },
+        {
+          "line": 51,
+          "kind": "invariant",
+          "text": "Canonical JSON SHA-256 fingerprint binds clientId, entryId, reasonCode, and reasonNote together."
+        },
+        {
+          "line": 58,
+          "kind": "invariant",
+          "text": "Flips debit <-> credit while keeping exact accountId and positive integer amountCents, preserving trial balance."
+        }
+      ]
+    },
+    {
+      "id": "reversal-tx",
+      "title": "Reversal service atomic transaction and conflict catch block",
+      "subsystemId": "reversals-core",
+      "anchor": "5ead60774:src/services/reversalService.js:29-137",
+      "language": "javascript",
+      "code": "  async function reverseEntry({ clientId, entryId, idempotencyKey, reasonCode, reasonNote }) {\n    const client = requireWriteClient(clientId, entryId);\n    const key = validateIdempotencyKey(idempotencyKey);\n    const validated = validateReversalInput({ reasonCode, reasonNote });\n    const fingerprint = computeRequestFingerprint({\n      clientId: client.id,\n      entryId,\n      reasonCode: validated.reasonCode,\n      reasonNote: validated.reasonNote,\n    });\n\n    let txResult;\n    try {\n      txResult = store.transaction(() => {\n        const existing = store.findReversalByClientKey(client.id, key);\n        if (existing) {\n          if (existing.requestFingerprint === fingerprint) {\n            return {\n              replayed: true,\n              reversal: existing,\n              reversalEntry: store.findEntryById(existing.reversalEntryId),\n            };\n          }\n          throw new LedgerError(\n            'IDEMPOTENCY_CONFLICT',\n            'Idempotency-Key was previously used with different reversal parameters',\n            { existingReversalId: existing.id, existingEntryId: existing.originalEntryId }\n          );\n        }\n\n        const original = store.findEntryById(entryId);\n        if (!original) throw new LedgerError('ENTRY_NOT_FOUND', `Journal entry ${entryId} was not found`);\n        if (original.lifecycleState === 'reversed') {\n          throw new LedgerError('ALREADY_REVERSED', `Entry ${entryId} has already been reversed`, {\n            reversedByEntryId: original.reversedByEntryId,\n          });\n        }\n        if (original.lifecycleState === 'reversal') {\n          throw new LedgerError('CANNOT_REVERSE_REVERSAL', `Entry ${entryId} is itself a reversal`);\n        }\n\n        for (const line of original.lines) {\n          const account = store.findAccountById(line.accountId);\n          if (!account) throw new LedgerError('ACCOUNT_NOT_FOUND', `Account ${line.accountId} does not exist`);\n          if (account.status === 'closed') {\n            throw new LedgerError('ACCOUNT_CLOSED', `Account ${account.code} is closed and cannot receive reversals`);\n          }\n          if (account.status === 'frozen') {\n            throw new LedgerError('ACCOUNT_FROZEN', `Account ${account.code} is frozen; unfreeze before reversing ${entryId}`);\n          }\n        }\n\n        const compensating = buildCompensatingLines(original.lines, original.reference);\n        const posted = store.postJournalEntry({\n          reference: `REV-${original.reference}`,\n          description: `Reversal of ${original.reference} (${validated.reasonCode})`,\n          currency: original.currency,\n          lifecycleState: 'reversal',\n          createdByClientId: client.id,\n          lines: compensating.lines,\n          skipOutbox: true,\n        });\n\n        store.markEntryReversed(original.id, posted.entry.id);\n        const reversal = store.createReversalRecord({\n          originalEntryId: original.id,\n          reversalEntryId: posted.entry.id,\n          idempotencyKey: key,\n          reasonCode: validated.reasonCode,\n          reasonNote: validated.reasonNote,\n          requestedByClientId: client.id,\n          requestFingerprint: fingerprint,\n          webhookStatus: client.webhookUrl ? 'pending' : 'skipped',\n        });\n\n        const outboxEvent = store.enqueueOutboxEvent({\n          eventType: 'journal.entry.reversed',\n          aggregateType: 'journal_reversal',\n          aggregateId: reversal.id,\n          payload: {\n            reversalId: reversal.id,\n            originalEntryId: original.id,\n            reversalEntryId: posted.entry.id,\n            reasonCode: reversal.reasonCode,\n            amountCents: compensating.totalCents,\n            currency: original.currency,\n          },\n          createdAt: reversal.createdAt,\n        });\n\n        return {\n          replayed: false,\n          reversal,\n          reversalEntry: { ...posted.entry, lines: posted.lines },\n          outboxEvent,\n        };\n      });\n    } catch (err) {\n      if (err instanceof LedgerError && err.code === 'ALREADY_REVERSED') {\n        auditLog.record({\n          actorClientId: client.id,\n          action: AUDIT_ACTIONS.ENTRY_REVERSAL_CONFLICT,\n          resourceType: 'journal_entry',\n          resourceId: entryId,\n          metadata: { reasonCode: validated.reasonCode, idempotencyKey: key },\n        });\n      }\n      throw err;\n    }",
+      "annotations": [
+        {
+          "line": 42,
+          "kind": "boundary",
+          "text": "Opens outer store.transaction() (clone #1); postJournalEntry below opens a nested clone #2."
+        },
+        {
+          "line": 52,
+          "kind": "contract",
+          "text": "Rejects same (clientId, key) with altered parameters via 409 IDEMPOTENCY_CONFLICT."
+        },
+        {
+          "line": 73,
+          "kind": "invariant",
+          "text": "ACCOUNT_CLOSED check is implemented here but never exercised by test/reversals.test.js."
+        },
+        {
+          "line": 89,
+          "kind": "contract",
+          "text": "skipOutbox suppresses journal.entry.posted so only journal.entry.reversed enters the outbox."
+        },
+        {
+          "line": 101,
+          "kind": "boundary",
+          "text": "Writes webhookStatus='pending' inside the tx; a crash before line 170 strands it outside deferred queries."
+        },
+        {
+          "line": 127,
+          "kind": "risk",
+          "text": "Only ALREADY_REVERSED writes an audit record; IDEMPOTENCY_CONFLICT is rethrown with zero audit trail."
+        }
+      ]
+    },
+    {
+      "id": "reversal-post-commit",
+      "title": "Post-commit replay, audit log, webhook dispatch, and manual retry",
+      "subsystemId": "http-webhooks",
+      "anchor": "5ead60774:src/services/reversalService.js:139-214",
+      "language": "javascript",
+      "code": "    if (txResult.replayed) {\n      return {\n        replayed: true,\n        reversal: txResult.reversal,\n        reversalEntry: txResult.reversalEntry,\n        webhookDelivery: { status: txResult.reversal.webhookStatus, replayed: true },\n      };\n    }\n\n    auditLog.record({\n      actorClientId: client.id,\n      action: AUDIT_ACTIONS.ENTRY_REVERSED,\n      resourceType: 'journal_reversal',\n      resourceId: txResult.reversal.id,\n      metadata: {\n        originalEntryId: entryId,\n        reversalEntryId: txResult.reversalEntry.id,\n        reasonCode: txResult.reversal.reasonCode,\n        idempotencyKey: key,\n      },\n    });\n\n    if (!client.webhookUrl) {\n      return { ...txResult, outboxEventId: txResult.outboxEvent.id, webhookDelivery: { status: 'skipped' } };\n    }\n\n    const delivery = await webhookDispatcher.deliverReversalWebhook({\n      url: client.webhookUrl,\n      reversal: txResult.reversal,\n      reversalEntry: txResult.reversalEntry,\n    });\n    const updatedReversal = store.updateReversalWebhookStatus(txResult.reversal.id, delivery.status);\n\n    if (delivery.status === 'deferred') {\n      auditLog.record({\n        actorClientId: client.id,\n        action: AUDIT_ACTIONS.WEBHOOK_DEFERRED,\n        resourceType: 'journal_reversal',\n        resourceId: updatedReversal.id,\n        metadata: { deliveryId: delivery.deliveryId, error: delivery.error },\n      });\n    }\n\n    return {\n      replayed: false,\n      reversal: updatedReversal,\n      reversalEntry: txResult.reversalEntry,\n      outboxEventId: txResult.outboxEvent.id,\n      webhookDelivery: delivery,\n    };\n  }\n\n  async function retryWebhook({ clientId, reversalId }) {\n    const actor = requireWriteClient(clientId, reversalId);\n    const reversal = store.findReversalById(reversalId);\n    if (!reversal) throw new LedgerError('REVERSAL_NOT_FOUND', `Reversal ${reversalId} was not found`);\n    const owner = store.findClientById(reversal.requestedByClientId);\n    if (!owner?.webhookUrl) {\n      throw new LedgerError('WEBHOOK_NOT_CONFIGURED', `Client ${reversal.requestedByClientId} has no webhook URL`);\n    }\n    const reversalEntry = store.findEntryById(reversal.reversalEntryId);\n    const delivery = await webhookDispatcher.deliverReversalWebhook({\n      url: owner.webhookUrl,\n      reversal,\n      reversalEntry,\n    });\n    const updated = store.updateReversalWebhookStatus(reversal.id, delivery.status);\n    auditLog.record({\n      actorClientId: actor.id,\n      action: AUDIT_ACTIONS.WEBHOOK_RETRIED,\n      resourceType: 'journal_reversal',\n      resourceId: reversal.id,\n      metadata: { status: delivery.status, deliveryId: delivery.deliveryId },\n    });\n    return { reversal: updated, webhookDelivery: delivery };\n  }",
+      "annotations": [
+        {
+          "line": 140,
+          "kind": "note",
+          "text": "Replay response omits outboxEvent, causing the HTTP handler to return outboxEventId: null."
+        },
+        {
+          "line": 151,
+          "kind": "note",
+          "text": "Logs entry.reversed under resourceId = reversal.id, whereas web/entryInspector queries by entry.id."
+        },
+        {
+          "line": 165,
+          "kind": "boundary",
+          "text": "Outbound webhook HTTP call runs after commit so 504 timeouts never roll back the ledger."
+        },
+        {
+          "line": 191,
+          "kind": "security",
+          "text": "Missing ownership check: any active operator or admin can retry another client's reversal webhook."
+        },
+        {
+          "line": 200,
+          "kind": "risk",
+          "text": "No guard against webhookStatus === 'delivered'; calling retry again fires duplicate webhooks."
+        }
+      ]
+    },
+    {
+      "id": "store-tx-reversals",
+      "title": "Store reversal records, webhook status updates, and deferred sweep",
+      "subsystemId": "reversals-core",
+      "anchor": "5ead60774:src/storage/ledgerStore.js:237-297",
+      "language": "javascript",
+      "code": "  function findReversalByClientKey(clientId, idempotencyKey) {\n    const revId = state.reversalByClientKey.get(`${clientId}::${idempotencyKey}`);\n    return revId ? structuredClone(state.reversals.get(revId)) : null;\n  }\n\n  function findReversalById(id) {\n    const rev = state.reversals.get(id);\n    return rev ? structuredClone(rev) : null;\n  }\n\n  function createReversalRecord(input) {\n    if (state.reversalByOriginal.has(input.originalEntryId)) {\n      throw new LedgerError('ALREADY_REVERSED', `Entry ${input.originalEntryId} is already reversed`);\n    }\n    const compositeKey = `${input.requestedByClientId}::${input.idempotencyKey}`;\n    if (state.reversalByClientKey.has(compositeKey)) {\n      throw new LedgerError('IDEMPOTENCY_CONFLICT', 'Idempotency key already bound to another request');\n    }\n    const id = input.id ?? nextId('rev');\n    const record = {\n      id,\n      originalEntryId: input.originalEntryId,\n      reversalEntryId: input.reversalEntryId,\n      idempotencyKey: input.idempotencyKey,\n      reasonCode: input.reasonCode,\n      reasonNote: input.reasonNote ?? '',\n      requestedByClientId: input.requestedByClientId,\n      requestFingerprint: input.requestFingerprint,\n      webhookStatus: input.webhookStatus ?? 'pending',\n      createdAt: input.createdAt ?? now(),\n    };\n    state.reversals.set(id, record);\n    state.reversalByOriginal.set(record.originalEntryId, id);\n    state.reversalByClientKey.set(compositeKey, id);\n    return structuredClone(record);\n  }\n\n  function updateReversalWebhookStatus(id, webhookStatus) {\n    const record = state.reversals.get(id);\n    if (!record) throw new LedgerError('REVERSAL_NOT_FOUND', `Reversal ${id} was not found`);\n    if (!WEBHOOK_STATUSES.includes(webhookStatus)) {\n      throw new LedgerError('INVALID_WEBHOOK_STATUS', `Unsupported webhook status: ${webhookStatus}`);\n    }\n    record.webhookStatus = webhookStatus;\n    return structuredClone(record);\n  }\n\n  function listReversals(filters = {}) {\n    let items = Array.from(state.reversals.values());\n    if (filters.clientId) items = items.filter((r) => r.requestedByClientId === filters.clientId);\n    if (filters.webhookStatus) items = items.filter((r) => r.webhookStatus === filters.webhookStatus);\n    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map((r) => structuredClone(r));\n  }\n\n  function listDeferredReversals(limit = 50) {\n    return Array.from(state.reversals.values())\n      .filter((r) => r.webhookStatus === 'deferred')\n      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))\n      .slice(0, limit)\n      .map((r) => structuredClone(r));\n  }",
+      "annotations": [
+        {
+          "line": 248,
+          "kind": "invariant",
+          "text": "Mirrors SQL uq_reversals_original_entry and uq_reversals_client_idempotency in memory."
+        },
+        {
+          "line": 291,
+          "kind": "risk",
+          "text": "Filters webhookStatus === 'deferred' oldest-first; misses 'pending' rows stranded by post-commit crash and lacks a matching SQL index in 006."
+        }
+      ]
+    },
+    {
+      "id": "webhook-signer",
+      "title": "HMAC-SHA256 webhook signing and timing-safe verification",
+      "subsystemId": "http-webhooks",
+      "anchor": "5ead60774:src/webhooks/signer.js:1-23",
+      "language": "javascript",
+      "code": "import crypto from 'node:crypto';\n\nexport function signWebhookPayload(payloadString, timestamp, signingKey) {\n  const material = `${timestamp}.${payloadString}`;\n  const digest = crypto.createHmac('sha256', signingKey).update(material).digest('hex');\n  return `t=${timestamp},v1=${digest}`;\n}\n\nexport function verifyWebhookSignature(payloadString, headerValue, signingKey) {\n  if (typeof headerValue !== 'string') return false;\n  const parts = Object.fromEntries(\n    headerValue.split(',').map((segment) => {\n      const idx = segment.indexOf('=');\n      return idx === -1 ? [segment, ''] : [segment.slice(0, idx), segment.slice(idx + 1)];\n    })\n  );\n  if (!parts.t || !parts.v1) return false;\n  const expected = signWebhookPayload(payloadString, parts.t, signingKey);\n  const actualBuf = Buffer.from(headerValue, 'utf8');\n  const expectedBuf = Buffer.from(expected, 'utf8');\n  if (actualBuf.length !== expectedBuf.length) return false;\n  return crypto.timingSafeEqual(actualBuf, expectedBuf);\n}",
+      "annotations": [
+        {
+          "line": 4,
+          "kind": "security",
+          "text": "Binds Unix timestamp to raw payload string before computing HMAC-SHA256."
+        },
+        {
+          "line": 17,
+          "kind": "security",
+          "text": "No timestamp freshness tolerance checked; captured signatures remain valid indefinitely against replay."
+        },
+        {
+          "line": 22,
+          "kind": "security",
+          "text": "Uses crypto.timingSafeEqual after length check to avoid signature timing leaks."
+        }
+      ]
+    },
+    {
+      "id": "webhook-dispatcher",
+      "title": "Webhook HTTP transport, hardcoded default key, and deferral handling",
+      "subsystemId": "http-webhooks",
+      "anchor": "5ead60774:src/webhooks/webhookDispatcher.js:1-52",
+      "language": "javascript",
+      "code": "import crypto from 'node:crypto';\nimport { signWebhookPayload } from './signer.js';\n\nconst DEFAULT_SIGNING_KEY = 'acme-ledger-webhook-demo-hmac-v1';\n\nexport function createWebhookDispatcher(options = {}) {\n  const signingKey = options.signingKey ?? DEFAULT_SIGNING_KEY;\n  const timeoutMs = options.timeoutMs ?? 4000;\n  const now = options.now ?? (() => new Date().toISOString());\n  const transport = options.transport ?? (async (url, request) => {\n    const res = await fetch(url, {\n      method: 'POST',\n      headers: request.headers,\n      body: request.body,\n      signal: AbortSignal.timeout(timeoutMs),\n    });\n    return { ok: res.ok, status: res.status };\n  });\n\n  async function deliverReversalWebhook({ url, reversal, reversalEntry }) {\n    const deliveryId = `dlv_${crypto.createHash('sha256').update(`${reversal.id}:${now()}`).digest('hex').slice(0, 12)}`;\n    const timestamp = String(Math.floor(Date.parse(now()) / 1000));\n    const body = JSON.stringify({\n      event: 'journal.entry.reversed',\n      deliveryId,\n      reversal: {\n        id: reversal.id,\n        originalEntryId: reversal.originalEntryId,\n        reversalEntryId: reversal.reversalEntryId,\n        reasonCode: reversal.reasonCode,\n      },\n      entry: { id: reversalEntry.id, reference: reversalEntry.reference, currency: reversalEntry.currency },\n    });\n    const headers = {\n      'content-type': 'application/json; charset=utf-8',\n      'x-acme-event': 'journal.entry.reversed',\n      'x-acme-delivery-id': deliveryId,\n      'x-acme-signature': signWebhookPayload(body, timestamp, signingKey),\n    };\n\n    try {\n      const response = await transport(url, { headers, body });\n      if (response?.ok) return { status: 'delivered', deliveryId, httpStatus: response.status ?? 200 };\n      const code = response?.status ?? 502;\n      return { status: 'deferred', deliveryId, httpStatus: code, error: `Endpoint returned HTTP ${code}` };\n    } catch (err) {\n      return { status: 'deferred', deliveryId, httpStatus: null, error: err instanceof Error ? err.message : 'Transport error' };\n    }\n  }\n\n  return { deliverReversalWebhook, signingKey };\n}",
+      "annotations": [
+        {
+          "line": 4,
+          "kind": "security",
+          "text": "Hardcoded fallback secret used whenever src/server.js calls createApp() without webhookSigningKey."
+        },
+        {
+          "line": 15,
+          "kind": "boundary",
+          "text": "4000ms AbortSignal timeout bounds how long POST /reverse can stall on a slow webhook receiver."
+        },
+        {
+          "line": 44,
+          "kind": "boundary",
+          "text": "Converts non-2xx responses and network errors into status='deferred' without throwing or logging."
+        },
+        {
+          "line": 51,
+          "kind": "security",
+          "text": "Exposes raw signingKey on the returned dispatcher object."
+        }
+      ]
+    },
+    {
+      "id": "http-reversals",
+      "title": "HTTP handlers for /v1/reversals and /v1/entries/:id/reverse",
+      "subsystemId": "http-webhooks",
+      "anchor": "5ead60774:src/http/handlers/reversals.js:1-65",
+      "language": "javascript",
+      "code": "import { readJsonBody, sendJson } from '../json.js';\nimport { parseLimit, sendNotFound } from '../responseHelpers.js';\n\nexport function createReversalHandlers({ store, reversalService }) {\n  function list(_req, res, { searchParams }) {\n    const webhookStatus = searchParams.get('webhookStatus') || undefined;\n    const clientId = searchParams.get('clientId') || undefined;\n    const limit = parseLimit(searchParams.get('limit'), 50);\n\n    const reversals =\n      webhookStatus === 'deferred' && !clientId\n        ? store.listDeferredReversals(limit)\n        : store.listReversals({ webhookStatus, clientId }).slice(0, limit);\n\n    sendJson(res, 200, { reversals });\n  }\n\n  function getById(_req, res, { params }) {\n    const reversal = store.findReversalById(params.id);\n    if (!reversal) {\n      sendNotFound(res, 'reversal', params.id);\n      return;\n    }\n    sendJson(res, 200, { reversal });\n  }\n\n  async function reverse(req, res, { params }) {\n    const clientId = req.headers['x-client-id'];\n    const idempotencyKey = req.headers['idempotency-key'];\n    const body = await readJsonBody(req);\n\n    const result = await reversalService.reverseEntry({\n      clientId,\n      entryId: params.id,\n      idempotencyKey,\n      reasonCode: body.reasonCode,\n      reasonNote: body.reasonNote,\n    });\n\n    const statusCode = result.replayed ? 200 : 201;\n    const headers = result.replayed ? { 'x-idempotent-replay': 'true' } : {};\n    sendJson(\n      res,\n      statusCode,\n      {\n        reversal: result.reversal,\n        reversalEntry: result.reversalEntry,\n        outboxEventId: result.outboxEventId ?? null,\n        webhookDelivery: result.webhookDelivery,\n      },\n      headers\n    );\n  }\n\n  async function retryWebhook(req, res, { params }) {\n    const clientId = req.headers['x-client-id'];\n    const result = await reversalService.retryWebhook({\n      clientId,\n      reversalId: params.id,\n    });\n    sendJson(res, 200, result);\n  }\n\n  return { list, getById, reverse, retryWebhook };\n}",
+      "annotations": [
+        {
+          "line": 11,
+          "kind": "note",
+          "text": "Routes webhookStatus=deferred (without clientId) to oldest-first FIFO listDeferredReversals()."
+        },
+        {
+          "line": 40,
+          "kind": "contract",
+          "text": "Distinguishes first commit (201 Created) from exact retry (200 OK + X-Idempotent-Replay: true)."
+        },
+        {
+          "line": 48,
+          "kind": "note",
+          "text": "Coalesces missing replay outboxEventId to null, diverging from the 201 payload."
+        }
+      ]
+    },
+    {
+      "id": "web-machine",
+      "title": "Treasury Console 7-state reversal machine and presets",
+      "subsystemId": "treasury-console",
+      "anchor": "5ead60774:web/reversalMachine.js:4-86",
+      "language": "javascript",
+      "code": "  const STATES = Object.freeze(['idle', 'validating', 'submitting', 'succeeded', 'failed', 'conflict', 'deferred']);\n\n  const TRANSITIONS = Object.freeze({\n    idle: { SUBMIT: 'validating' },\n    validating: { VALID: 'submitting', INVALID: 'validating', EDIT: 'idle' },\n    submitting: { COMMIT_OK: 'succeeded', WEBHOOK_DEFERRED: 'deferred', CONFLICT: 'conflict', REJECTED: 'failed' },\n    failed: { EDIT: 'idle' },\n    conflict: { RESET_KEY: 'idle' },\n    deferred: { RETRY_OK: 'succeeded', RETRY_DEFERRED: 'deferred' },\n    succeeded: {},\n  });\n\n  function transition(current, event) {\n    return (TRANSITIONS[current] && TRANSITIONS[current][event]) || current;\n  }\n\n  const RESULT_BASE = {\n    reversalId: 'rev_1006',\n    reversalEntryId: 'je_1007',\n    reversalRef: 'REV-INV-2026-0891',\n    outboxEventId: 'evt_1008',\n    auditLogId: 'aud_1009',\n    deliveryId: 'dlv_9a4c21e0f18b',\n  };\n\n  function createPreset(stateName) {\n    const state = STATES.includes(stateName) ? stateName : 'idle';\n    const base = {\n      state,\n      entryId: 'je_1004',\n      reasonCode: 'duplicate_posting',\n      reasonNote: 'Duplicate capture from batch #891 confirmed by treasury ops',\n      idempotencyKey: 'idem-rev-je1004-01',\n      validationErrors: [],\n      errorCode: null,\n      errorMessage: null,\n      conflictDetail: null,\n      result: null,\n    };\n\n    const overrides = {\n      validating: {\n        reasonNote: '',\n        idempotencyKey: 'rev-1',\n        validationErrors: [\n          'Idempotency-Key must be at least 8 URL-safe characters.',\n          'Provide a concise reason note for the audit trail.',\n        ],\n      },\n      succeeded: {\n        result: { ...RESULT_BASE, webhookStatus: 'delivered', webhookHttpStatus: 200 },\n      },\n      failed: {\n        entryId: 'je_1005',\n        reasonCode: 'settlement_failed',\n        reasonNote: 'Clear interim hold after settlement timeout',\n        idempotencyKey: 'idem-rev-je1005-01',\n        errorCode: 'ACCOUNT_FROZEN',\n        errorMessage: 'Account 1050 (Settlement Clearing) is frozen; unfreeze before reversing entry je_1005.',\n      },\n      conflict: {\n        reasonCode: 'wrong_account',\n        reasonNote: 'Re-allocating to merchant payables',\n        errorCode: 'IDEMPOTENCY_CONFLICT',\n        errorMessage: 'Idempotency-Key idem-rev-je1004-01 is already bound to a different reversal payload.',\n        conflictDetail: {\n          existingReversalId: 'rev_1006',\n          storedReason: 'duplicate_posting',\n          submittedReason: 'wrong_account',\n        },\n      },\n      deferred: {\n        result: {\n          ...RESULT_BASE,\n          webhookStatus: 'deferred',\n          webhookHttpStatus: 504,\n          webhookError: 'Endpoint https://hooks.acme.example/treasury/ledger returned HTTP 504',\n        },\n      },\n    };\n\n    return { ...base, ...(overrides[state] || {}) };\n  }",
+      "annotations": [
+        {
+          "line": 6,
+          "kind": "contract",
+          "text": "Explicit finite transition table keeps succeeded terminal and routes deferred through RETRY_OK."
+        },
+        {
+          "line": 45,
+          "kind": "note",
+          "text": "Preset requires non-empty reasonNote, stricter than backend reversalRules.js line 43."
+        },
+        {
+          "line": 64,
+          "kind": "contract",
+          "text": "Conflict preset highlights bound vs submitted reason so operators know not to reuse the key."
+        }
+      ]
+    },
+    {
+      "id": "web-panel-actions",
+      "title": "Local click handlers in Treasury Console (offline preset simulation)",
+      "subsystemId": "treasury-console",
+      "anchor": "5ead60774:web/app.js:97-118",
+      "language": "javascript",
+      "code": "  function bindReversalHandlers(content) {\n    content.querySelector('[data-action=\"submit-reversal\"]')?.addEventListener('click', () => {\n      const key = (document.getElementById('rev-key')?.value || '').trim();\n      const note = (document.getElementById('rev-note')?.value || '').trim();\n      const next = key.length < 8 || !note ? 'validating' : uiState.selectedEntryId === 'je_1005' ? 'failed' : 'succeeded';\n      uiState.machine = ns.ReversalMachine.createPreset(next);\n      if (next !== 'failed') uiState.machine.entryId = uiState.selectedEntryId;\n      render();\n    });\n    content.querySelector('[data-action=\"retry-webhook\"]')?.addEventListener('click', () => {\n      uiState.machine = ns.ReversalMachine.createPreset('succeeded');\n      render();\n    });\n    content.querySelector('[data-action=\"reset-key\"]')?.addEventListener('click', () => {\n      uiState.machine = { ...ns.ReversalMachine.createPreset('idle'), idempotencyKey: 'idem-rev-je1004-02' };\n      render();\n    });\n    content.querySelector('[data-action=\"edit-reversal\"]')?.addEventListener('click', () => {\n      uiState.machine = { ...ns.ReversalMachine.createPreset('idle'), entryId: uiState.selectedEntryId };\n      render();\n    });\n  }",
+      "annotations": [
+        {
+          "line": 98,
+          "kind": "boundary",
+          "text": "Transitions local preset state without issuing live HTTP fetch() requests to the backend."
+        },
+        {
+          "line": 101,
+          "kind": "risk",
+          "text": "Blank note forces validating state, and no input listener re-enables the disabled submit button."
+        }
+      ]
+    }
+  ],
+  "proof": {
+    "provenByExecution": [
+      {
+        "id": "exec-unit-suite",
+        "code": "T01",
+        "where": "node --test --test-reporter=spec (exported head)",
+        "result": "22/22 tests passed across 6 suites (domain, http, migrations, outbox, reversals, storage) in 78 ms.",
+        "observed_output": "tests 22 | suites 6 | pass 22 | fail 0 | duration_ms 77.9705",
+        "executed_head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+        "anchors": [
+          "5ead60774:test/reversals.test.js:1-129",
+          "5ead60774:test/migrations.test.js:1-40"
+        ]
+      },
+      {
+        "id": "exec-base-suite",
+        "code": "T02",
+        "where": "node --test --test-reporter=spec (exported base main)",
+        "result": "15/15 base tests passed across 4 suites in 75 ms, establishing clean baseline before PR #42.",
+        "observed_output": "tests 15 | suites 4 | pass 15 | fail 0 | duration_ms 74.503292",
+        "executed_head": "921bd6616305c7dd315a339c96a2728ab68d6158",
+        "anchors": [
+          "921bd6616:test/http.test.js:1-114",
+          "921bd6616:test/storage.test.js:1-101"
+        ]
+      },
+      {
+        "id": "exec-probe-replay-conflict",
+        "code": "T03",
+        "where": "Targeted probe against reversalService.reverseEntry at 5ead60774",
+        "result": "Confirmed exact replay returns outboxEventId: null without firing a second webhook, IDEMPOTENCY_CONFLICT adds 0 audit rows, and entry.reversed logs under resourceId = rev_1012 instead of je_1004.",
+        "observed_output": "replay: { replayed: true, outboxEventId: null, deliveries: 1 } | idempotencyConflict: { code: 'IDEMPOTENCY_CONFLICT', auditsAdded: 0 } | auditForEntryJe1004: ['entry.posted']",
+        "executed_head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:126-159"
+        ]
+      },
+      {
+        "id": "exec-probe-retry-guard",
+        "code": "T04",
+        "where": "Targeted probe against reversalService.retryWebhook at 5ead60774",
+        "result": "Confirmed default signing key is hardcoded and cli_admin_01 can trigger a second webhook delivery on cli_treasury_01's already-delivered reversal rev_1012.",
+        "observed_output": "defaultSigningKey: acme-ledger-webhook-demo-hmac-v1 | retryAlreadyDeliveredByOtherClient: { webhookStatus: 'delivered', deliveries: 2, deliveryId: 'dlv_4e3ba2fc9e74' }",
+        "executed_head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:191-214",
+          "5ead60774:src/webhooks/webhookDispatcher.js:4-7"
+        ]
+      },
+      {
+        "id": "exec-probe-closed-acct",
+        "code": "T05",
+        "where": "Targeted probe reversing an entry on a closed account at 5ead60774",
+        "result": "Confirmed reversalService enforces 422 ACCOUNT_CLOSED even though test/reversals.test.js lacks a test case for it.",
+        "observed_output": "closedAccountError: { code: 'ACCOUNT_CLOSED', message: 'Account 1095 is closed and cannot receive reversals' }",
+        "executed_head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:73-75"
+        ]
+      },
+      {
+        "id": "exec-probe-chrome-ui",
+        "code": "T06",
+        "where": "Headless Google Chrome capture of web/index.html?state=... at 1280x840",
+        "result": "All 9 states (base overview + head idle, validating, submitting, succeeded, deferred, failed, conflict, accounts) rendered cleanly offline with 840 px scrollHeight and zero console/network errors.",
+        "observed_output": "9/9 screens captured at 1x and 2x; sha256 digests verified in data/journey-graph.json",
+        "executed_head": "5ead607745f5f81875622f77ef5593122ab12bc2",
+        "anchors": [
+          "5ead60774:web/app.js:5-17",
+          "5ead60774:web/reversalMachine.js:29-86"
+        ]
+      }
+    ],
+    "independentAudit": [
+      {
+        "id": "audit-drop-status",
+        "code": "A01",
+        "title": "Migration 006 drops journal_entries.status in contradiction to PR #42 description",
+        "summary": "examples/fixture/prs/42.md promises status stays for safe rolling deploys, but 006 lines 14-18 drop chk_journal_entries_status and status immediately, and ledgerStore.js stops writing status.",
+        "verification": "Line-by-line diff review of 006_enforce_lifecycle_and_webhook_index.sql and src/storage/ledgerStore.js.",
+        "next_step": "Defer DROP COLUMN status to a follow-up PR and keep status populated during rollout.",
+        "anchors": [
+          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18"
+        ]
+      },
+      {
+        "id": "audit-missing-webhook-idx",
+        "code": "A02",
+        "title": "Missing SQL index for deferred webhook sweeps",
+        "summary": "Migration 006 indexes (requested_by_client_id, created_at DESC) but adds no index on (webhook_status, created_at) despite listDeferredReversals() filtering webhook_status = 'deferred'.",
+        "verification": "Compared 004 and 006 DDL against src/storage/ledgerStore.js:291-297 and src/http/handlers/reversals.js:10-12.",
+        "next_step": "Add partial index WHERE webhook_status = 'deferred' (or IN ('pending', 'deferred')) built CONCURRENTLY.",
+        "anchors": [
+          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:23-24",
+          "5ead60774:src/storage/ledgerStore.js:291-297"
+        ]
+      },
+      {
+        "id": "audit-lock-hazards",
+        "code": "A03",
+        "title": "Blocking DDL locks in migrations 004, 005, and 006",
+        "summary": "004 alters fk_entry_lines_entry without NOT VALID; 005 updates every journal_entries row in one transaction; 006 runs SET NOT NULL, CHECK, and non-concurrent CREATE INDEX.",
+        "verification": "Static lock analysis of migrations 004-006 against PostgreSQL DDL lock levels.",
+        "next_step": "Switch FK/CHECK additions to NOT VALID + VALIDATE CONSTRAINT, batch 005, and add CONCURRENTLY to index builds.",
+        "anchors": [
+          "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50",
+          "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:5-10",
+          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-24"
+        ]
+      },
+      {
+        "id": "audit-default-hmac-key",
+        "code": "A04",
+        "title": "Hardcoded fallback HMAC signing key and missing timestamp replay window",
+        "summary": "webhookDispatcher.js falls back to 'acme-ledger-webhook-demo-hmac-v1' when src/server.js calls createApp() without options; signer.js checks no timestamp freshness window.",
+        "verification": "Code inspection of src/server.js, src/webhooks/webhookDispatcher.js, and src/webhooks/signer.js.",
+        "next_step": "Require process.env.WEBHOOK_SIGNING_KEY at startup and enforce a 300s timestamp tolerance in verifyWebhookSignature.",
+        "anchors": [
+          "5ead60774:src/server.js:6-6",
+          "5ead60774:src/webhooks/webhookDispatcher.js:4-7",
+          "5ead60774:src/webhooks/signer.js:9-23"
+        ]
+      },
+      {
+        "id": "audit-pending-crash",
+        "code": "A05",
+        "title": "Post-commit crash leaves webhook_status = 'pending' invisible to deferred retries",
+        "summary": "If the process terminates after store.transaction() commits and before updateReversalWebhookStatus runs, the row stays 'pending' and is skipped by listDeferredReversals().",
+        "verification": "Control-flow audit of src/services/reversalService.js:101-171 and src/storage/ledgerStore.js:291-297.",
+        "next_step": "Sweep stale 'pending' rows older than 30s alongside 'deferred', or dispatch webhooks from outbox_events.",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:101-171"
+        ]
+      },
+      {
+        "id": "audit-ui-drift",
+        "code": "A06",
+        "title": "Static console drifts from backend contract on reasonNote, audit resourceId, and form recovery",
+        "summary": "web/app.js requires a non-empty audit note (backend allows blank), leaves submit disabled in validating with no input listener, and filters audit logs by entry.id while backend logs entry.reversed under reversal.id.",
+        "verification": "Cross-checked web/app.js, web/components/reversalPanel.js, and web/components/entryInspector.js against backend handlers.",
+        "next_step": "Bind input listeners to clear validation errors, align reasonNote validation, and escape interpolated strings before wiring live HTTP.",
+        "anchors": [
+          "5ead60774:web/app.js:97-118",
+          "5ead60774:web/components/entryInspector.js:45-45"
+        ]
+      }
+    ],
+    "notTestedLiveYet": [
+      {
+        "id": "gap-sql-engine",
+        "code": "G01",
+        "title": "Migrations 001-006 never executed against PostgreSQL or SQLite",
+        "summary": "test/migrations.test.js validates migration filenames and regexes only; runtime persistence uses in-memory JS Maps.",
+        "next_step": "Run 001-006 in an ephemeral PostgreSQL container in CI and verify constraints, backfill, and rollback SQL.",
+        "anchors": [
+          "5ead60774:test/migrations.test.js:9-40"
+        ]
+      },
+      {
+        "id": "gap-real-network-webhook",
+        "code": "G02",
+        "title": "Real fetch() + AbortSignal.timeout(4000) transport path untested",
+        "summary": "test/reversals.test.js injects an in-memory webhookTransport mock; real HTTP timeouts, redirects, and TLS errors have not run.",
+        "next_step": "Add a local loopback HTTP server timeout test exercising the default fetch() transport with a short timeoutMs.",
+        "anchors": [
+          "5ead60774:src/webhooks/webhookDispatcher.js:10-18"
+        ]
+      },
+      {
+        "id": "gap-concurrent-races",
+        "code": "G03",
+        "title": "Concurrent multi-connection double-reversal races untested",
+        "summary": "In-memory store.transaction() is synchronous on one JS thread, so real SQL serialization/unique-violation retries under concurrent callers are untested.",
+        "next_step": "Add parallel Promise.all stress tests once a SQL store adapter replaces the in-memory store.",
+        "anchors": [
+          "5ead60774:src/storage/ledgerStore.js:37-47"
+        ]
+      },
+      {
+        "id": "gap-account-closed-suite",
+        "code": "G04",
+        "title": "ACCOUNT_CLOSED and duplicate retry-webhook absent from automated test suite",
+        "summary": "Both paths were probed manually during review, but test/reversals.test.js does not assert them yet.",
+        "next_step": "Add automated regression tests for ACCOUNT_CLOSED, delivered-retry rejection, and IDEMPOTENCY_CONFLICT auditing.",
+        "anchors": [
+          "5ead60774:test/reversals.test.js:86-128"
+        ]
+      }
+    ],
+    "rolloutSections": [
+      {
+        "kind": "table",
+        "id": "rollout-lock-matrix",
+        "title": "Migration lock and deploy-safety matrix",
+        "aside": "Assessed for PostgreSQL 16 semantics against db/migrations/004-006",
+        "columns": [
+          {
+            "id": "mig",
+            "label": "Migration"
+          },
+          {
+            "id": "lock",
+            "label": "Strongest lock"
+          },
+          {
+            "id": "rolling",
+            "label": "Rolling deploy safe?"
+          },
+          {
+            "id": "fix",
+            "label": "Required change before prod"
+          }
+        ],
+        "rows": [
+          {
+            "id": "row-004",
+            "cells": {
+              "mig": {
+                "text": "Migration 004",
+                "eyebrow": "Step 1",
+                "detail": "create_journal_reversals.sql"
+              },
+              "lock": {
+                "text": "ACCESS EXCLUSIVE",
+                "detail": "DROP/ADD fk_entry_lines_entry scans entry_lines"
+              },
+              "rolling": "Yes (additive columns)",
+              "fix": "Add RESTRICT FK as NOT VALID, then VALIDATE CONSTRAINT in a separate statement."
+            }
+          },
+          {
+            "id": "row-005",
+            "cells": {
+              "mig": {
+                "text": "Migration 005",
+                "eyebrow": "Step 2",
+                "detail": "backfill_entry_lifecycle_state.sql"
+              },
+              "lock": {
+                "text": "ROW EXCLUSIVE (all rows)",
+                "detail": "Single unbatched UPDATE on journal_entries"
+              },
+              "rolling": "Yes (idempotent)",
+              "fix": "Batch UPDATE in chunks of 5,000 rows by id/posted_at to bound lock and WAL spikes."
+            }
+          },
+          {
+            "id": "row-006",
+            "cells": {
+              "mig": {
+                "text": "Migration 006",
+                "eyebrow": "Step 3",
+                "detail": "enforce_lifecycle_and_webhook_index.sql"
+              },
+              "lock": {
+                "text": "ACCESS EXCLUSIVE + SHARE",
+                "detail": "SET NOT NULL, DROP COLUMN, non-concurrent indexes"
+              },
+              "rolling": "NO - breaks old pods",
+              "fix": "Remove DROP COLUMN status, use CONCURRENTLY, and add partial index on webhook_status."
+            }
+          }
+        ],
+        "anchors": [
+          "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50",
+          "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:5-10",
+          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-24"
+        ],
+        "anchorsLabel": "Inspect migrations 004-006"
+      },
+      {
+        "kind": "rules",
+        "id": "rollout-rules",
+        "title": "Deploy sequence once blocking conditions are fixed",
+        "aside": "Two-release expand and contract",
+        "rules": [
+          {
+            "id": "rule-expand",
+            "code": "R01",
+            "title": "Ship additive migrations 004-006a (keeping status) before app rollout",
+            "summary": "Run lock-safe 004, batched 005, and 006a (NOT NULL lifecycle_state + concurrent indexes including deferred webhook index, without dropping status).",
+            "verification": "Confirm pre-PR pods continue posting and reading entries with zero errors."
+          },
+          {
+            "id": "rule-secrets",
+            "code": "R02",
+            "title": "Configure WEBHOOK_SIGNING_KEY before enabling /v1/entries/:id/reverse",
+            "summary": "Inject a per-environment HMAC secret into createApp() and verify receiver validation before sending traffic to hooks.acme.example.",
+            "verification": "Assert startup fails fast if WEBHOOK_SIGNING_KEY is unset in production."
+          },
+          {
+            "id": "rule-contract",
+            "code": "R03",
+            "title": "Drop journal_entries.status only in a follow-up PR",
+            "summary": "Once 100% of API consumers and pods read lifecycleState and zero queries reference status, run migration 007 to drop chk_journal_entries_status and status."
+          }
+        ]
+      }
+    ],
+    "openFollowUps": [
+      {
+        "id": "fu-outbox-worker",
+        "code": "F01",
+        "title": "Move webhook delivery to an async worker driven by outbox_events",
+        "summary": "Decoupling HTTP requests from 4000ms webhook timeouts eliminates request latency spikes and closes the post-commit crash window where webhook_status remains 'pending'.",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:165-171",
+          "5ead60774:src/outbox/dispatcher.js:5-22"
+        ]
+      },
+      {
+        "id": "fu-audit-resource",
+        "code": "F02",
+        "title": "Standardize audit resourceId linking between entries and reversals",
+        "summary": "Either expose GET /v1/audit?entryId=... joining originalEntryId metadata or write an entry-scoped audit pointer so the inspector shows reversal events from real backend queries.",
+        "anchors": [
+          "5ead60774:src/services/reversalService.js:148-159",
+          "5ead60774:web/components/entryInspector.js:45-45"
+        ]
+      },
+      {
+        "id": "fu-nested-clone",
+        "code": "F03",
+        "title": "Avoid nested full-state structuredClone inside ledgerStore.transaction()",
+        "summary": "Track transaction nesting depth in ledgerStore.js so postJournalEntry inside reverseEntry reuses the active outer snapshot instead of cloning the entire ledger twice.",
+        "anchors": [
+          "5ead60774:src/storage/ledgerStore.js:37-47",
+          "5ead60774:src/storage/ledgerStore.js:157-158"
+        ]
+      }
+    ],
+    "signOffChecklist": [
+      {
+        "id": "so-tests",
+        "completion": "All 22 Node tests pass at pinned head 5ead60774 and 15/15 at base 921bd6616",
+        "status": "done"
+      },
+      {
+        "id": "so-ui-shots",
+        "completion": "All 9 console UI states captured and inspected in Chrome",
+        "status": "done"
+      },
+      {
+        "id": "so-mig-006",
+        "completion": "Remove DROP COLUMN status from migration 006 and add deferred-webhook index",
+        "status": "open"
+      },
+      {
+        "id": "so-sec",
+        "completion": "Require injected webhookSigningKey, guard retryWebhook, and audit IDEMPOTENCY_CONFLICT",
+        "status": "open"
+      },
+      {
+        "id": "so-pg-run",
+        "completion": "Execute migrations 001-006 against real PostgreSQL and add ACCOUNT_CLOSED test",
+        "status": "open"
+      }
+    ]
+  }
+}
