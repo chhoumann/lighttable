@@ -1,0 +1,110 @@
+import react from "@vitejs/plugin-react"
+import { createHash } from "node:crypto"
+import { existsSync, readdirSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import type { InlineConfig, Plugin, ViteDevServer } from "vite"
+import { UsageError } from "./args"
+import { selectPackets } from "./reviews"
+
+/*
+  The Vite app the CLI runs, with no config in the reviews dir. Vite's root
+  is this package's dist/app, so the shell and its dependencies resolve from
+  this package wherever it is installed. Packets live outside that root and
+  reach the app through one virtual module that lists them. "lighttable"
+  and its stylesheet are aliased to this package's own dist, and React and
+  @ui-sdk are deduped to the copies beside it, so the shell and every packet
+  share one React and one lighttable module whatever the install layout.
+*/
+
+/** The package root: dist/cli.js sits one level below it. */
+export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const APP_ROOT = path.join(PACKAGE_ROOT, "dist", "app")
+const VIRTUAL = "virtual:lighttable/packets"
+const RESOLVED = `\0${VIRTUAL}`
+const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg)$/i
+/** Imports a packet may make that must resolve to the copy the shell uses. */
+const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-react"]
+
+/** The virtual module's source: each packet's index.tsx and its screens/ images, as imports. */
+function packetsModule(dir: string, only: string | undefined): string {
+  const lines: string[] = []
+  const entries: string[] = []
+  selectPackets(dir, only).forEach((packet, i) => {
+    lines.push(`import * as p${i} from ${JSON.stringify(packet.entry)}`)
+    const screensDir = path.join(packet.dir, "screens")
+    const screens = existsSync(screensDir) ? readdirSync(screensDir).filter((file) => SCREEN.test(file)).sort() : []
+    screens.forEach((file, j) => lines.push(`import p${i}s${j} from ${JSON.stringify(path.join(screensDir, file))}`))
+    const urls = screens.map((file, j) => `${JSON.stringify(file)}: p${i}s${j}`).join(", ")
+    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} } }`)
+  })
+  return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
+}
+
+/** Serves the packet list, and in dev rebuilds it when a packet or a screen comes or goes. */
+function packetsPlugin(dir: string, only: string | undefined): Plugin {
+  return {
+    name: "lighttable:packets",
+    resolveId: (id) => (id === VIRTUAL ? RESOLVED : undefined),
+    load: (id) => (id === RESOLVED ? packetsModule(dir, only) : undefined),
+    configureServer(server: ViteDevServer) {
+      server.watcher.add(dir)
+      const changed = (file: string) => {
+        const parts = path.relative(dir, file).split(path.sep)
+        if (parts[0] === ".." || path.isAbsolute(parts[0] ?? "")) return
+        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && parts[1] === "screens")
+        if (!listed) return
+        const module = server.moduleGraph.getModuleById(RESOLVED)
+        if (module) server.moduleGraph.invalidateModule(module)
+        server.ws.send({ type: "full-reload" })
+      }
+      for (const event of ["add", "unlink", "addDir", "unlinkDir"] as const) server.watcher.on(event, changed)
+    },
+  }
+}
+
+/** One cache per reviews dir, outside it and outside this package, so neither gains files. */
+function cacheDir(dir: string): string {
+  return path.join(tmpdir(), "lighttable-vite", createHash("sha256").update(dir).digest("hex").slice(0, 16))
+}
+
+export function appConfig({ dir, only, outDir }: { dir: string; only: string | undefined; outDir?: string }): InlineConfig {
+  if (!existsSync(path.join(APP_ROOT, "index.html"))) throw new Error(`${APP_ROOT}/index.html is missing. Build lighttable first.`)
+  return {
+    configFile: false,
+    root: APP_ROOT,
+    base: "./",
+    publicDir: false,
+    cacheDir: cacheDir(dir),
+    logLevel: "warn",
+    clearScreen: false,
+    plugins: [react(), packetsPlugin(dir, only)],
+    resolve: {
+      alias: [
+        { find: /^lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
+        { find: /^lighttable\/styles\.css$/, replacement: path.join(PACKAGE_ROOT, "dist", "styles.css") },
+      ],
+      dedupe: SHARED,
+    },
+    optimizeDeps: { entries: [path.join(APP_ROOT, "index.html")] },
+    server: { fs: { allow: [PACKAGE_ROOT, dir] } },
+    // A packet author cannot shrink the kit, so a chunk-size warning would only be noise.
+    build: { outDir, emptyOutDir: true, target: "es2023", reportCompressedSize: false, chunkSizeWarningLimit: Number.POSITIVE_INFINITY },
+  }
+}
+
+/** Refuses an output dir whose emptying would delete the reviews dir or the working directory. */
+export function checkOutDir(outDir: string, dir: string): void {
+  const inside = (child: string, parent: string) => {
+    const relative = path.relative(parent, child)
+    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+  }
+  if (inside(dir, outDir) || inside(process.cwd(), outDir)) {
+    throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${inside(dir, outDir) ? `the reviews dir ${dir}` : "the working directory"}.`)
+  }
+}
+
+export function defaultOutDir(dir: string): string {
+  return path.join(dir, "dist")
+}

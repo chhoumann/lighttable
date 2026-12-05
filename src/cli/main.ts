@@ -1,0 +1,145 @@
+import { existsSync, readFileSync } from "node:fs"
+import path from "node:path"
+import { build, createServer, preview } from "vite"
+import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
+import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
+import { init } from "./init"
+import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
+import { skill } from "./skill"
+
+const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built app goes (default <reviewsDir>/dist)." }
+const PORT_FLAG = { name: "port", value: "<n>", help: "The port to serve on." }
+
+/** Waits for Ctrl-C, then closes the server. */
+function serveUntilInterrupted(close: () => Promise<void>): Promise<number> {
+  return new Promise((resolve) => {
+    const stop = () => void close().then(() => resolve(0))
+    process.once("SIGINT", stop)
+    process.once("SIGTERM", stop)
+  })
+}
+
+const COMMANDS: Command[] = [
+  {
+    name: "init",
+    summary: "Scaffold a review packet: <reviewsDir>/<slug>/ with index.tsx, README.md and empty but valid data/*.json files.",
+    positionals: [{ name: "slug", help: "The packet's folder name and id, e.g. acme-api-pr42." }],
+    flags: [
+      DIR_FLAG,
+      { name: "repo", value: "<owner/repo>", help: "The repository under review." },
+      { name: "pr", value: "<n>", help: "The pull request number." },
+      { name: "title", value: "<text>", help: "The review's title (default <owner/repo> #<n>)." },
+      { name: "base", value: "<sha>", help: "The pinned base commit." },
+      { name: "head", value: "<sha>", help: "The pinned head commit." },
+    ],
+    run: init,
+  },
+  {
+    name: "dev",
+    summary: "Serve the reviews with hot reload. Adding or removing a packet updates the hub without a restart.",
+    positionals: [],
+    flags: [DIR_FLAG, REVIEW_FLAG, PORT_FLAG],
+    async run(args) {
+      const dir = reviewsDir(args)
+      const only = args.get("review")
+      selectPackets(dir, only)
+      const config = appConfig({ dir, only })
+      const server = await createServer({ ...config, logLevel: "info", server: { ...config.server, port: portArg(args) ?? 5173, strictPort: args.has("port") } })
+      await server.listen()
+      server.printUrls()
+      return serveUntilInterrupted(() => server.close())
+    },
+  },
+  {
+    name: "build",
+    summary: "Build a static site. Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images.",
+    positionals: [],
+    flags: [DIR_FLAG, REVIEW_FLAG, OUT_FLAG],
+    async run(args) {
+      const dir = reviewsDir(args)
+      const only = args.get("review")
+      requirePackets(dir, only)
+      const outDir = path.resolve(args.get("out") ?? defaultOutDir(dir))
+      checkOutDir(outDir, dir)
+      await build(appConfig({ dir, only, outDir }))
+      console.log(`Built ${only ? `${only} alone` : "the hub"} into ${outDir}. Open ${path.join(outDir, "index.html")} or run lighttable preview.`)
+      return 0
+    },
+  },
+  {
+    name: "preview",
+    summary: "Serve a built app.",
+    positionals: [],
+    flags: [DIR_FLAG, { ...OUT_FLAG, help: "The built app to serve (default <reviewsDir>/dist)." }, PORT_FLAG],
+    async run(args) {
+      const dir = reviewsDir(args)
+      const outDir = path.resolve(args.get("out") ?? defaultOutDir(dir))
+      if (!existsSync(path.join(outDir, "index.html"))) throw new UsageError(`Nothing built at ${outDir}. Run lighttable build first.`)
+      const server = await preview({ configFile: false, root: outDir, base: "./", logLevel: "info", build: { outDir }, preview: { port: portArg(args) ?? 4173, strictPort: args.has("port") } })
+      server.printUrls()
+      return serveUntilInterrupted(() => server.close())
+    },
+  },
+  {
+    name: "skill",
+    summary: "Print the bundled agent skill's path and SKILL.md, or copy skills/lighttable/ into a skills directory.",
+    positionals: [],
+    flags: [{ name: "copy", value: "<dest>", help: "A skills directory to copy the skill into, as <dest>/lighttable." }],
+    run: skill,
+  },
+]
+
+function version(): string {
+  return (JSON.parse(readFileSync(path.join(PACKAGE_ROOT, "package.json"), "utf8")) as { version: string }).version
+}
+
+function help(): string {
+  const width = Math.max(...COMMANDS.map((command) => command.name.length))
+  return [
+    `lighttable ${version()}: a visual, proof-backed review of a pull request.`,
+    "",
+    "Usage: lighttable <command> [flags]",
+    "",
+    ...COMMANDS.map((command) => `  ${command.name.padEnd(width)}  ${command.summary.split(". ")[0]!.replace(/\.$/, "")}.`),
+    "",
+    "Run lighttable <command> --help for its flags.",
+  ].join("\n")
+}
+
+async function main(argv: string[]): Promise<number> {
+  const [name, ...rest] = argv
+  if (name === undefined || name === "--help" || name === "-h" || name === "help") {
+    console.log(help())
+    return name === undefined ? 2 : 0
+  }
+  if (name === "--version" || name === "-v") {
+    console.log(version())
+    return 0
+  }
+  const command = COMMANDS.find((item) => item.name === name)
+  if (!command) {
+    console.error(`Unknown command "${name}".\n\n${help()}`)
+    return 2
+  }
+  if (rest.includes("--help") || rest.includes("-h")) {
+    console.log(usage(command))
+    return 0
+  }
+  try {
+    return await command.run(parseArgs(command, rest))
+  } catch (error) {
+    if (!(error instanceof UsageError)) throw error
+    console.error(`${error.message}\nRun lighttable ${command.name} --help for usage.`)
+    return 2
+  }
+}
+
+main(process.argv.slice(2)).then(
+  (code) => {
+    process.exitCode = code
+  },
+  (error: unknown) => {
+    console.error(error instanceof Error ? (error.stack ?? error.message) : error)
+    process.exitCode = 1
+  },
+)

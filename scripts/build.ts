@@ -5,6 +5,7 @@
     dist/app/main.js, index.html  the app shell the CLI serves as Vite's root
     dist/styles.css, dist/fonts/  every style the kit needs, fonts included
     dist/types/                   declarations for the public API
+    dist/cli.js                   the lighttable command
 
   index.js and app/main.js share their chunks, so a packet importing
   "lighttable" and the shell rendering it run one copy of the review context.
@@ -12,8 +13,8 @@
 */
 import react from "@vitejs/plugin-react"
 import { spawnSync } from "node:child_process"
-import { copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
-import { createRequire } from "node:module"
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
+import { builtinModules, createRequire } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { build, type Plugin } from "vite"
@@ -64,6 +65,23 @@ await build({
   },
 })
 
+await build({
+  configFile: false,
+  root: ROOT,
+  logLevel: "warn",
+  build: {
+    outDir: dist,
+    emptyOutDir: false,
+    target: "node22",
+    minify: false,
+    ssr: path.join(ROOT, "src/cli/main.ts"),
+    rolldownOptions: {
+      external: (id) => id.startsWith("node:") || builtinModules.includes(id) || isDependency(id),
+      output: { format: "es", entryFileNames: "cli.js", banner: "#!/usr/bin/env node" },
+    },
+  },
+})
+chmodSync(path.join(dist, "cli.js"), 0o755)
 
 const tscBin = path.join(path.dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc")
 const tsc = spawnSync(process.execPath, [tscBin, "-p", path.join(ROOT, "tsconfig.build.json")], { stdio: "inherit" })
