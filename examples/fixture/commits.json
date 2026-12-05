@@ -1,0 +1,60 @@
+{
+  "defaultBranch": "main",
+  "author": {
+    "name": "Acme Ledger Bot",
+    "email": "ledger-bot@acme.example"
+  },
+  "prs": [],
+  "commits": [
+    {
+      "id": "01-init-schema",
+      "branch": "main",
+      "parent": null,
+      "date": "2026-10-05T09:00:00+00:00",
+      "message": "chore(repo): initialize acme/ledger project and base SQL schema\n\nAdds package metadata and initial forward SQL migrations covering\napi_clients, accounts, journal_entries, entry_lines, outbox_events,\nand audit_logs.",
+      "overlay": "commits/01-init-schema",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "02-domain-and-storage",
+      "branch": "main",
+      "parent": "01-init-schema",
+      "date": "2026-10-05T11:30:00+00:00",
+      "message": "feat(core): add double-entry domain rules and in-memory ledger store\n\nImplements balanced line validation, normal account balance math,\natomic transactional store with snapshot rollback, outbox dispatcher,\nand audit log.",
+      "overlay": "commits/02-domain-and-storage",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "03-http-api",
+      "branch": "main",
+      "parent": "02-domain-and-storage",
+      "date": "2026-10-06T10:15:00+00:00",
+      "message": "feat(http): expose accounts, journal entries, and health endpoints\n\nWires lightweight HTTP router, JSON body parsing, domain error mapping,\nand integration tests covering posting and trial balance endpoints.",
+      "overlay": "commits/03-http-api",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "04-seed-and-fixtures",
+      "branch": "main",
+      "parent": "03-http-api",
+      "date": "2026-10-06T14:45:00+00:00",
+      "message": "chore(seed): add sample chart of accounts and journal entries\n\nSeeds realistic USD treasury accounts and balanced entries on startup\nand adds outbox flush and audit filter tests.",
+      "overlay": "commits/04-seed-and-fixtures",
+      "renames": [],
+      "deletes": []
+    },
+    {
+      "id": "05-web-console",
+      "branch": "main",
+      "parent": "04-seed-and-fixtures",
+      "date": "2026-10-07T09:30:00+00:00",
+      "message": "feat(web): add static ledger explorer console\n\nAdds an offline-ready treasury console under web/ with embedded sample\ndata and URL state parameters for overview, entry-detail, and accounts.",
+      "overlay": "commits/05-web-console",
+      "renames": [],
+      "deletes": []
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>acme/ledger - Treasury Console</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">AL</span>
+        <div class="brand-copy">
+          <span class="brand-title">acme/ledger</span>
+          <span class="brand-sub">Double-Entry Treasury Console</span>
+        </div>
+      </div>
+      <nav class="nav-tabs" aria-label="Primary views">
+        <button type="button" class="nav-tab" data-nav="journal">Journal</button>
+        <button type="button" class="nav-tab" data-nav="accounts">Accounts</button>
+      </nav>
+      <div class="topbar-meta">
+        <span class="pill pill-emerald">Trial Balance: Balanced</span>
+        <span class="pill pill-neutral">USD Ledger</span>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section id="kpi-strip" class="kpi-strip" aria-label="Ledger summary"></section>
+      <section id="main-content" class="content-area"></section>
+    </main>
+  </div>
+
+  <script defer src="./sampleData.js"></script>
+  <script defer src="./components/journalTable.js"></script>
+  <script defer src="./components/entryInspector.js"></script>
+  <script defer src="./components/accountsView.js"></script>
+  <script defer src="./app.js"></script>
+</body>
+</html>
