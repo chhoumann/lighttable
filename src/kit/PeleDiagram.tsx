@@ -1,4 +1,4 @@
-import type { Mounted } from "pele/lazy"
+import { mountAsync, type Mounted } from "pele/lazy"
 import { useEffect, useRef, useState } from "react"
 import "./PeleDiagram.css"
 
@@ -12,9 +12,10 @@ export interface PeleDiagramProps {
 }
 
 /*
-  Pele loads lazily, so pages without a diagram never download it. Colors and
-  fonts come from the --pele-* tokens in tokens.css, so a theme switch
-  repaints a diagram without laying it out again.
+  pele/lazy loads each diagram type's renderer on first use, so pages without
+  a diagram download only its small core. Colors and fonts come from the
+  --pele-* tokens in tokens.css, so a theme switch repaints a diagram without
+  laying it out again.
 */
 export function PeleDiagram({ source, title, caption, onNodeClick }: PeleDiagramProps) {
   const host = useRef<HTMLDivElement>(null)
@@ -28,23 +29,20 @@ export function PeleDiagram({ source, title, caption, onNodeClick }: PeleDiagram
     let alive = true
     let mounted: Mounted | undefined
     setError(null)
-    import("pele/lazy")
-      .then(({ mountAsync }) =>
-        mountAsync(el, source, {
-          autoDirection: true,
-          directionBreakpoint: 640,
-          zoom: false,
-          monospace: ["attributes", "messages", "members", "files"],
-          onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)),
-          onRender: () => {
-            for (const node of el.querySelectorAll<SVGGElement>(".pele-node[data-id]")) {
-              if (!clicks.current) continue
-              node.style.cursor = "pointer"
-              node.addEventListener("click", () => clicks.current?.(node.dataset.id ?? ""))
-            }
-          },
-        }),
-      )
+    mountAsync(el, source, {
+      autoDirection: true,
+      directionBreakpoint: 640,
+      zoom: false,
+      monospace: ["attributes", "messages", "members", "files"],
+      onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)),
+      onRender: () => {
+        for (const node of el.querySelectorAll<SVGGElement>(".pele-node[data-id]")) {
+          if (!clicks.current) continue
+          node.style.cursor = "pointer"
+          node.addEventListener("click", () => clicks.current?.(node.dataset.id ?? ""))
+        }
+      },
+    })
       .then((result) => {
         if (alive) mounted = result
         else result.destroy()
