@@ -1,0 +1,46 @@
+import { spawn, spawnSync } from "node:child_process"
+import { mkdtempSync, realpathSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+
+export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+export const CLI = path.join(ROOT, "dist", "cli.js")
+export const FIXTURES = path.join(ROOT, "test", "fixtures", "reviews")
+
+export interface Run {
+  code: number | null
+  stdout: string
+  stderr: string
+  /** stdout and stderr together, for asserting on a message wherever it went. */
+  output: string
+}
+
+export function run(command: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Run {
+  const result = spawnSync(command, args, { cwd: options.cwd ?? ROOT, env: options.env ?? process.env, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 })
+  if (result.error) throw result.error
+  return { code: result.status, stdout: result.stdout, stderr: result.stderr, output: result.stdout + result.stderr }
+}
+
+/** The built lighttable CLI, as a user runs it. */
+export function lighttable(args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv } = {}): Run {
+  return run(process.execPath, [CLI, ...args], options)
+}
+
+/** Like run, but async, so a test can wait on several long commands without blocking the event loop. */
+export function runAsync(command: string, args: string[], options: { cwd?: string } = {}): Promise<Run> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, { cwd: options.cwd ?? ROOT, env: process.env })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (chunk) => (stdout += chunk))
+    child.stderr.on("data", (chunk) => (stderr += chunk))
+    child.on("error", reject)
+    child.on("close", (code) => resolve({ code, stdout, stderr, output: stdout + stderr }))
+  })
+}
+
+/** A fresh directory under the OS temp dir, by its real path (macOS links /var to /private/var). */
+export function tempDir(prefix: string): string {
+  return realpathSync(mkdtempSync(path.join(tmpdir(), `lighttable-test-${prefix}-`)))
+}
