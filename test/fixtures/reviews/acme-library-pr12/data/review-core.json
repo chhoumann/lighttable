@@ -1,0 +1,112 @@
+{
+  "meta": {
+    "repository": "acme/library",
+    "pullRequest": 12,
+    "title": "Hold queue for books on loan",
+    "base": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
+    "head": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1",
+    "baseShort": "3c4d5e6f7",
+    "headShort": "8e9fa0b1c",
+    "fileCount": 4,
+    "additions": 64,
+    "deletions": 6,
+    "pullRequestUrl": "https://github.com/acme/library/pull/12",
+    "verdict": {
+      "status": "HOLD",
+      "title": "Hold for a queue limit decision",
+      "summary": "Holds queue in order under a row lock; the cap of 20 holds per book has no product sign-off yet."
+    }
+  },
+  "subsystems": [
+    {
+      "id": "holds",
+      "label": "Holds",
+      "summary": "Members queue for a book on loan and are told when it is theirs.",
+      "fileCount": 4,
+      "additions": 64,
+      "deletions": 6,
+      "hunkIds": [
+        "place-hold",
+        "migration-0012"
+      ],
+      "specimenIds": [
+        "hold-rows"
+      ],
+      "decisionIds": [
+        "d-row-lock"
+      ]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-row-lock",
+      "title": "A row lock on the book orders the queue",
+      "subsystemId": "holds",
+      "whatShips": "placeHold locks the book row, counts its holds and inserts the next position in one transaction.",
+      "statedRationale": "Two members asking at once must not share a position.",
+      "auditStatus": "CONFIRMED_IN_CODE",
+      "anchors": [
+        "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:services/library/src/holds.ts:1-16"
+      ]
+    }
+  ],
+  "hunks": [
+    {
+      "id": "place-hold",
+      "subsystemId": "holds",
+      "title": "Placing a hold",
+      "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:services/library/src/holds.ts:1-16",
+      "code": "export async function placeHold(db: Db, bookId: string, memberId: string): Promise<Hold> {\n  return db.transaction(async (tx) => {\n    const book = await tx.books.lockById(bookId)\n    if (!book) throw new NotFound(`book ${bookId}`)\n    const queued = await tx.holds.countFor(bookId)\n    if (queued >= MAX_HOLDS) throw new QueueFull(bookId)\n    const hold = await tx.holds.insert({ bookId, memberId, position: queued + 1 })\n    await notices.enqueue({ memberId, bookId, kind: \"hold-placed\" })\n    return hold\n  })\n}\n\nexport async function nextInLine(db: Db, bookId: string): Promise<Hold | null> {\n  return db.holds.first({ bookId, orderBy: \"position\" })\n}\nconst MAX_HOLDS = 20",
+      "annotations": [
+        {
+          "line": 1,
+          "kind": "contract",
+          "text": "Callers get the hold with its position, or an error; nothing is queued half way."
+        },
+        {
+          "line": 3,
+          "kind": "invariant",
+          "text": "The row lock on the book serializes holds, so two members never share a position."
+        },
+        {
+          "line": 4,
+          "kind": "boundary",
+          "text": "An unknown book id is a 404 at the API, not an empty queue."
+        },
+        {
+          "line": 6,
+          "kind": "risk",
+          "text": "A full queue rejects the hold, and the cap of 20 has no product sign-off."
+        },
+        {
+          "line": 8,
+          "kind": "security",
+          "text": "The notice carries ids only; the notices worker looks up the member's address."
+        },
+        {
+          "line": 13,
+          "kind": "note",
+          "text": "Read outside the transaction, so it may miss a hold that is about to commit."
+        }
+      ]
+    },
+    {
+      "id": "migration-0012",
+      "subsystemId": "holds",
+      "title": "Migration 0012",
+      "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:db/migrations/0012_holds.sql:1-10",
+      "code": "CREATE TABLE holds (\n  book_id uuid NOT NULL REFERENCES books (id) ON DELETE CASCADE,\n  position integer NOT NULL,\n  member_id uuid NOT NULL,\n  PRIMARY KEY (book_id, position),\n  UNIQUE (book_id, member_id)\n);\n\nDROP INDEX books_reserved_by_idx;\nALTER TABLE books DROP COLUMN reserved_by, ALTER COLUMN due_at TYPE timestamptz;"
+    }
+  ],
+  "proof": {
+    "provenByExecution": [
+      {
+        "id": "T01",
+        "code": "T01",
+        "where": "npm test -- holds",
+        "result": "4 tests pass, including two members placing a hold on one book at once.",
+        "executed_head": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1"
+      }
+    ]
+  }
+}

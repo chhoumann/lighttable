@@ -139,6 +139,9 @@ export function PanZoomCanvas({
     // Refit only when the frame, the content key or the bounds' size change.
   }, [fitKey, bounds.right - bounds.left, bounds.bottom - bounds.top])
 
+  // The fit's limits, for lighttable qa to tell a drawing shown as large as it may be from one shown too small.
+  const zoomLimits = { "data-min-zoom": fitMinZoom, "data-max-zoom": fitMaxZoom }
+
   return usePart(
     handle,
     "root",
@@ -146,7 +149,8 @@ export function PanZoomCanvas({
     {
       ref: frame,
       className: ["lt-canvas", className].filter(Boolean).join(" "),
-      style: autoHeight ? { height: height ?? autoHeight.min } : undefined,
+      style: autoHeight ? { height: height ?? autoHeight.min, minHeight: autoHeight.min } : undefined,
+      ...zoomLimits,
       "aria-label": label,
       "aria-roledescription": "canvas",
       children: (

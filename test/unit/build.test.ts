@@ -27,12 +27,13 @@ function assets(dir: string): string[] {
 const SHOP = ["Refund part or all of a paid order", "acme/shop", "refund-walkthrough", "Two refunds of one order"]
 const BILLING = ["Retry failed invoice emails with backoff", "acme/billing", "Fail every attempt"]
 
-test("both fixture packets pass verify", () => {
+test("every fixture packet passes verify", () => {
   const result = lighttable(["verify", "--dir", FIXTURES])
   assert.equal(result.code, 0, result.output)
   assert.match(result.stdout, /verify acme-billing-pr7: PASS/)
+  assert.match(result.stdout, /verify acme-library-pr12: PASS/)
   assert.match(result.stdout, /verify acme-shop-pr42: PASS/)
-  assert.match(result.stdout, /All 2 packets pass/)
+  assert.match(result.stdout, /All 3 packets pass/)
 })
 
 test("build makes the hub of every packet, and --review one review that holds no other packet", () => {

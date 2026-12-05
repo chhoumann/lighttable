@@ -1,0 +1,136 @@
+{
+  "engine": "PostgreSQL 16",
+  "summary": "A holds table queues members per book; books loses its single reservation.",
+  "tables": [
+    {
+      "id": "holds",
+      "name": "holds",
+      "status": "added",
+      "summary": "One row per member waiting for a book, in queue order.",
+      "touchedByMigrations": [
+        "m0012"
+      ],
+      "hunkId": "migration-0012",
+      "columns": [
+        {
+          "name": "book_id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "isForeignKey": true,
+          "references": "books.id",
+          "status": "added"
+        },
+        {
+          "name": "position",
+          "type": "integer",
+          "isPrimaryKey": true,
+          "status": "added"
+        },
+        {
+          "name": "member_id",
+          "type": "uuid",
+          "status": "added"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "holds_book_id_member_id_key",
+          "columns": [
+            "book_id",
+            "member_id"
+          ],
+          "unique": true,
+          "status": "added"
+        }
+      ]
+    },
+    {
+      "id": "books",
+      "name": "books",
+      "status": "modified",
+      "summary": "One row per copy in the catalog.",
+      "beforeSummary": "A copy on loan held at most one reservation.",
+      "afterSummary": "Reservations moved to holds.",
+      "touchedByMigrations": [
+        "m0012"
+      ],
+      "columns": [
+        {
+          "name": "id",
+          "type": "uuid",
+          "isPrimaryKey": true,
+          "status": "unchanged"
+        },
+        {
+          "name": "due_at",
+          "type": "timestamptz",
+          "status": "modified"
+        },
+        {
+          "name": "reserved_by",
+          "type": "uuid",
+          "status": "removed"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "books_reserved_by_idx",
+          "columns": [
+            "reserved_by"
+          ],
+          "status": "removed"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "id": "fk-holds-book",
+      "fromTable": "holds",
+      "fromColumn": "book_id",
+      "toTable": "books",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "added",
+      "onDeleteAfter": "CASCADE",
+      "touchedByMigrations": [
+        "m0012"
+      ]
+    }
+  ],
+  "migrations": [
+    {
+      "id": "m0012",
+      "order": 1,
+      "title": "Create holds, drop reserved_by",
+      "path": "db/migrations/0012_holds.sql",
+      "summary": "Creates the queue table and drops the single reservation it replaces.",
+      "touchedTables": [
+        "holds",
+        "books"
+      ],
+      "touchedRelations": [
+        "fk-holds-book"
+      ],
+      "operations": [
+        {
+          "kind": "create-table",
+          "target": "holds",
+          "detail": "Primary key on book and position; one hold per member per book."
+        },
+        {
+          "kind": "drop-column",
+          "target": "books.reserved_by",
+          "detail": "Its index goes first."
+        }
+      ],
+      "lockLevel": "ACCESS EXCLUSIVE on books for the column drop",
+      "lockRisk": "medium",
+      "rollback": {
+        "door": "one-way",
+        "note": "Dropping reserved_by loses the reservations it held."
+      },
+      "hunkId": "migration-0012"
+    }
+  ]
+}

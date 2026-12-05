@@ -1,0 +1,27 @@
+{
+  "specimens": [
+    {
+      "id": "hold-rows",
+      "title": "The queue after a return",
+      "summary": "Ada's copy comes back: her hold is fulfilled and everyone behind her moves up.",
+      "subsystemId": "holds",
+      "scenarios": [
+        {
+          "id": "after-return",
+          "label": "After the return",
+          "view": {
+            "kind": "table",
+            "table": "holds",
+            "columns": ["book_id", "position", "member_id"],
+            "rows": [
+              { "change": "removed", "cells": { "book_id": "bk_7", "position": 1, "member_id": "mb_ada" } },
+              { "change": "updated", "cells": { "book_id": "bk_7", "position": 1, "member_id": "mb_bea" }, "changedColumns": ["position"] },
+              { "change": "inserted", "cells": { "book_id": "bk_7", "position": 2, "member_id": "mb_cy" } },
+              { "change": "unchanged", "cells": { "book_id": "bk_9", "position": 1, "member_id": "mb_dee" } }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

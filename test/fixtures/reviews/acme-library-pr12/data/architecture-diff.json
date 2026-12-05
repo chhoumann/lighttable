@@ -1,0 +1,76 @@
+{
+  "layers": [
+    {
+      "id": "api",
+      "label": "API"
+    },
+    {
+      "id": "loans",
+      "label": "Loans"
+    },
+    {
+      "id": "notices",
+      "label": "Notices"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "holds-api",
+      "label": "Holds endpoint",
+      "subtitle": "services/library/src/routes/holds.ts",
+      "layer": "api",
+      "status": "added",
+      "subsystemId": "holds",
+      "fileCount": 1,
+      "additions": 12,
+      "deletions": 0,
+      "afterSummary": "POST /books/:id/holds answers 201 with the position, or 409 when the queue is full."
+    },
+    {
+      "id": "loans",
+      "label": "Loans service",
+      "subtitle": "services/library/src/holds.ts",
+      "layer": "loans",
+      "status": "modified",
+      "subsystemId": "holds",
+      "fileCount": 1,
+      "additions": 30,
+      "deletions": 6,
+      "beforeSummary": "A book on loan could be reserved by one member.",
+      "afterSummary": "Members queue for a book in arrival order."
+    },
+    {
+      "id": "hold-notices",
+      "label": "Hold notices",
+      "subtitle": "services/library/src/notices.ts",
+      "layer": "notices",
+      "status": "added",
+      "subsystemId": "holds",
+      "fileCount": 1,
+      "additions": 12,
+      "deletions": 0,
+      "afterSummary": "Tells a member their hold is placed and when the book is theirs."
+    }
+  ],
+  "edges": [
+    {
+      "id": "api-loans",
+      "source": "holds-api",
+      "target": "loans",
+      "label": "Place hold",
+      "status": "added"
+    },
+    {
+      "id": "loans-notices",
+      "source": "loans",
+      "target": "hold-notices",
+      "label": "Hold placed",
+      "status": "added"
+    }
+  ],
+  "totals": {
+    "fileCount": 4,
+    "additions": 64,
+    "deletions": 6
+  }
+}

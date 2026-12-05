@@ -238,6 +238,24 @@ export class Tab {
     await sleep(120)
   }
 
+  /**
+   * Moves each finger in a straight line across a touchscreen, one step a
+   * frame, rests them, then lifts them all. The rest leaves no speed to fling
+   * with, so no scroll is still running when the next touch lands.
+   */
+  async touch(fingers: { from: { x: number; y: number }; to: { x: number; y: number } }[], steps = 12) {
+    const at = (t: number) => fingers.map(({ from, to }, id) => ({ id, x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }))
+    await this.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) })
+    for (let step = 1; step <= steps; step++) {
+      await this.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(step / steps) })
+      await sleep(16)
+    }
+    await sleep(150)
+    await this.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(1) })
+    await this.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    await this.evaluate(frames)
+  }
+
   async key(key: string, code: string, keyCode: number, modifiers = 0) {
     for (const type of ["rawKeyDown", "keyUp"]) {
       await this.send("Input.dispatchKeyEvent", { type, key, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode, modifiers })

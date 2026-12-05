@@ -6,6 +6,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
 import { UsageError, type ParsedArgs } from "./args"
+import { countOf } from "../kit/count"
 import { appConfig } from "./app"
 import { Cdp, sleep, Tab, waitFor, type Problems, type Viewport } from "./cdp"
 import { requirePackets, reviewsDir } from "./reviews"
@@ -15,10 +16,14 @@ import { requirePackets, reviewsDir } from "./reviews"
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
   It checks console errors, failed requests, broken images, horizontal
-  overflow, CodeViewer row stability, WCAG text contrast (form fields'
-  values and placeholders included), canvas label, marker and node
-  overlap, edges that cross a node they do not join, and canvases that
-  open clipped by their frame or mostly empty, and writes
+  overflow, tabs and segments cut off by their strip, counts of one with a
+  plural noun, CodeViewer row stability, WCAG text contrast (form fields'
+  values and placeholders and every code note marker included), canvas
+  label, marker and node overlap, edges that cross a node they do not
+  join, canvases that open clipped by their frame or emptier than their
+  zoom limits require, selections that push the drawing out of the frame
+  or sit under the inspector, and, on a phone, that a finger on a canvas
+  scrolls the page while two fingers zoom the drawing. It writes
   <out>/report.json. It knows no review: the app publishes
   window.lighttable (src/app/qa.ts) with the reviews the build holds, which
   change maps and journeys each has, and each packet's own qaStates.
@@ -190,6 +195,20 @@ function checkContrast(normal: number, large: number) {
   return { checked, skipped, violations: violations.slice(0, 25), violationCount: violations.length, pass: violations.length === 0 }
 }
 
+type ContrastResult = ReturnType<typeof checkContrast>
+
+/** Several contrast checks of one capture as one: every check counted, each violation once. */
+function mergeContrast(results: ContrastResult[]): ContrastResult {
+  const violations = [...new Map(results.flatMap((result) => result.violations).map((v) => [JSON.stringify(v), v])).values()]
+  return {
+    checked: results.reduce((sum, result) => sum + result.checked, 0),
+    skipped: results.reduce((sum, result) => sum + result.skipped, 0),
+    violations: violations.slice(0, 25),
+    violationCount: Math.max(violations.length, ...results.map((result) => result.violationCount)),
+    pass: results.every((result) => result.pass),
+  }
+}
+
 function checkCanvas() {
   const rects = (sel: string) =>
     [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length).map((el) => ({ el, r: el.getBoundingClientRect() }))
@@ -254,10 +273,13 @@ type CanvasResult = ReturnType<typeof checkCanvas>
 /**
  * A canvas's opening view, right after it fits: every node and edge label
  * whole inside the frame, and the content spanning at least `minFill` of the
- * frame across or down, so the frame is not mostly empty dot grid.
+ * frame across or down, so the frame is not mostly empty dot grid. A
+ * canvas may open emptier only when it could not have done better: its
+ * drawing at the largest zoom it allows, in a frame no taller than its
+ * minimum height.
  */
 function checkCanvasFit(minFill: number) {
-  const canvases: { label: string; clipped: string[]; fill: number; pass: boolean }[] = []
+  const canvases: { label: string; clipped: string[]; fill: number; zoom: number; empty: boolean; pass: boolean }[] = []
   for (const frame of document.querySelectorAll<HTMLElement>(".lt-canvas")) {
     if (!frame.getClientRects().length) continue
     const outer = frame.getBoundingClientRect()
@@ -275,7 +297,11 @@ function checkCanvasFit(minFill: number) {
     const across = Math.min(right, Math.max(...items.map(({ r }) => r.right))) - Math.max(left, Math.min(...items.map(({ r }) => r.left)))
     const down = Math.min(bottom, Math.max(...items.map(({ r }) => r.bottom))) - Math.max(top, Math.min(...items.map(({ r }) => r.top)))
     const fill = Math.round(Math.max(across / (right - left), down / (bottom - top)) * 100) / 100
-    canvases.push({ label: frame.getAttribute("aria-label") ?? "canvas", clipped, fill, pass: clipped.length === 0 && fill >= minFill })
+    const world = frame.querySelector(".lt-canvas-world")
+    const zoom = world ? new DOMMatrix(getComputedStyle(world).transform).a : NaN
+    const atBest = zoom >= Number(frame.dataset.maxZoom) - 0.001 && frame.offsetHeight <= parseFloat(getComputedStyle(frame).minHeight) + 1
+    const empty = fill < minFill && !atBest
+    canvases.push({ label: frame.getAttribute("aria-label") ?? "canvas", clipped, fill, zoom: Math.round(zoom * 1000) / 1000, empty, pass: clipped.length === 0 && !empty })
   }
   return { canvases, pass: canvases.every((canvas) => canvas.pass) }
 }
@@ -289,8 +315,83 @@ function fitProblems(fit: FitResult): string[] {
     .map((canvas) =>
       canvas.clipped.length
         ? `${canvas.label} opens clipped by its frame: ${canvas.clipped.join(", ")}`
-        : `${canvas.label} opens mostly empty: content spans ${Math.round(canvas.fill * 100)}% of the frame`,
+        : `${canvas.label} opens mostly empty: content spans ${Math.round(canvas.fill * 100)}% of the frame at zoom ${canvas.zoom}, below its zoom limit or in a frame taller than its minimum`,
     )
+}
+
+/** The canvas nodes and edge labels each frame shows whole now, as "<frame index>:<node id or text>". */
+function wholeOnCanvas() {
+  return [...document.querySelectorAll<HTMLElement>(".lt-canvas")].flatMap((frame, index) => {
+    const outer = frame.getBoundingClientRect()
+    const left = outer.left + frame.clientLeft
+    const top = outer.top + frame.clientTop
+    return [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.left >= left - 0.5 && r.top >= top - 0.5 && r.right <= left + frame.clientWidth + 0.5 && r.bottom <= top + frame.clientHeight + 0.5
+      })
+      .map((el) => `${index}:${(el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40)}`)
+  })
+}
+
+/**
+ * After a click selects a canvas node: the node is clear of its inspector,
+ * and nothing the frame showed whole before the click left it, unless the
+ * canvas already zoomed out to its minimum to keep it.
+ */
+function checkSelection(before: string[]) {
+  const selected = document.querySelector<HTMLElement>("[data-canvas-node][data-selected]")
+  const frame = selected?.closest<HTMLElement>(".lt-canvas")
+  if (!selected || !frame) return { selected: null, underInspector: false, pushedOut: [] as string[], pass: false }
+  const index = [...document.querySelectorAll(".lt-canvas")].indexOf(frame)
+  const node = selected.getBoundingClientRect()
+  const inspector = frame.parentElement?.querySelector(":scope > [data-inspector]")?.getBoundingClientRect()
+  const underInspector = Boolean(inspector && node.left < inspector.right && inspector.left < node.right && node.top < inspector.bottom && inspector.top < node.bottom)
+  const outer = frame.getBoundingClientRect()
+  const left = outer.left + frame.clientLeft
+  const top = outer.top + frame.clientTop
+  const nowWhole = new Set(
+    [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect()
+        return r.width > 0 && r.left >= left - 0.5 && r.top >= top - 0.5 && r.right <= left + frame.clientWidth + 0.5 && r.bottom <= top + frame.clientHeight + 0.5
+      })
+      .map((el) => `${index}:${(el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40)}`),
+  )
+  const pushedOut = before.filter((id) => id.startsWith(`${index}:`) && !nowWhole.has(id)).map((id) => id.slice(id.indexOf(":") + 1))
+  const world = frame.querySelector(".lt-canvas-world")
+  const atMinZoom = world ? new DOMMatrix(getComputedStyle(world).transform).a <= Number(frame.dataset.minZoom) + 0.001 : false
+  return { selected: selected.getAttribute("data-node-id"), underInspector, pushedOut, pass: !underInspector && (pushedOut.length === 0 || atMinZoom) }
+}
+
+type SelectionResult = ReturnType<typeof checkSelection>
+
+/** Tabs and segments a strip cuts off or hides at rest: a reader cannot tell they are there, or what they say. */
+function checkStrips() {
+  const cut: string[] = []
+  for (const strip of document.querySelectorAll<HTMLElement>('[role="tablist"], [role="radiogroup"]')) {
+    if (!strip.getClientRects().length || strip.closest("[hidden], [inert]")) continue
+    const outer = strip.getBoundingClientRect()
+    const left = outer.left + strip.clientLeft
+    const right = left + strip.clientWidth
+    for (const control of strip.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]')) {
+      const r = control.getBoundingClientRect()
+      if (r.width > 0 && (r.left < left - 0.5 || r.right > right + 0.5)) cut.push((control.textContent ?? "").trim().slice(0, 40))
+    }
+  }
+  return cut
+}
+
+/** A count of one with a plural noun, as in "1 files" or "1 of 1 decisions". An ordinal ("step 1 runs") is left alone. */
+function checkCounts() {
+  const found = new Set<string>()
+  for (const el of document.querySelectorAll("body *")) {
+    if (el.closest("code, pre, [data-code-viewer], script, style, [hidden]")) continue
+    if (![...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim())) continue
+    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim()
+    for (const match of text.matchAll(/(?:^|[·(:,;]\s*|\bof )1 ((?:[a-z]+ )?[a-z]+[^isu\W]s)\b/g)) found.add(`1 ${match[1]}`)
+  }
+  return [...found]
 }
 
 /** Row tops relative to their CodeViewer, so a drawer that scrolls or settles moves nothing; only rows that move inside the code do. */
@@ -336,6 +437,9 @@ interface StateResult {
   rows?: number
   rowHeights?: number[]
   maxShiftPx?: number
+  /** Contrast checked inside the state, on top of the check after it. */
+  contrast?: ContrastResult
+  selection?: SelectionResult
   [flag: string]: unknown
 }
 
@@ -407,6 +511,24 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const before = await tab.evaluate(codeRows, scope)
       await tab.hover(`${scope} [data-annotated]`)
       const hovered = await tab.evaluate(codeRows, scope)
+      // Every other note marker lit in turn, by focusing its note under the code, so contrast sees each kind's colors.
+      // This runs before a note opens: on a phone an open note is a sheet that keeps focus to itself.
+      const noteCount = await tab.evaluate((s: string) => document.querySelectorAll(`${s} .cv-note`).length, scope)
+      const markers: ContrastResult[] = []
+      let markersShown = true
+      for (let index = 1; index < noteCount; index++) {
+        await tab.evaluate((s: string, i: number) => document.querySelectorAll<HTMLElement>(`${s} .cv-note`)[i]?.focus({ preventScroll: true }), scope, index)
+        await tab.evaluate(settleFrames)
+        markersShown &&= await tab.evaluate(
+          (s: string, i: number) => Boolean(document.querySelectorAll(`${s} [data-annotated]`)[i]?.matches("[data-active]:has([data-note-dot])")),
+          scope,
+          index,
+        )
+        markers.push(await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE))
+      }
+      await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await tab.settle()
+      // The first marker, open: the capture shows it, and the contrast check after the state measures it.
       await tab.click(`${scope} [data-note-dot]`)
       const after = await tab.evaluate(codeRows, scope)
       const popover = await tab.evaluate(() => Boolean(document.querySelector(".cv-popover[data-open]")))
@@ -420,6 +542,9 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         rowHeights: heights,
         popoverOpen: popover,
         maxShiftPx: Math.round(maxShift * 1000) / 1000,
+        markers: noteCount,
+        markersShown,
+        contrast: markers.length ? mergeContrast(markers) : undefined,
         pass: before.length > 0 && popover && maxShift <= SHIFT_TOLERANCE && heights.length === 1,
       }
     })
@@ -432,8 +557,10 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       })
     }
     add("architecture-node", "architecture", async (tab) => {
+      const before = await tab.evaluate(wholeOnCanvas)
       await tab.click('.am-node:is([data-status="modified"], [data-status="added"])')
-      return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null) }
+      const selection = await tab.evaluate(checkSelection, before)
+      return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null), selection, pass: selection.pass }
     })
   }
   if (tabs.includes("database") && review.database) {
@@ -469,9 +596,11 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     }
     if (table) {
       add("architecture-database-table", "architecture/database", async (tab) => {
+        const before = await tab.evaluate(wholeOnCanvas)
         await clickCanvasNode(tab, attr("data-erd-table", table))
         const inspector = await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null)
-        return { inspector, canvas: await tab.evaluate(checkCanvas), pass: inspector === "table" }
+        const selection = await tab.evaluate(checkSelection, before)
+        return { inspector, selection, canvas: await tab.evaluate(checkCanvas), pass: inspector === "table" && selection.pass }
       })
     }
     if (inspectMigration) {
@@ -564,6 +693,74 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   return states
 }
 
+/**
+ * On a phone a finger that lands on a canvas scrolls the page past it, and
+ * two fingers spread on it zoom the drawing instead of the page. Real touch
+ * input over the DevTools protocol, on the first canvas the page shows at
+ * rest; a canvas under an overlay, or a page too short to scroll, is skipped.
+ */
+async function checkTouch(tab: Tab) {
+  const start = await tab.evaluate(() => {
+    const frame = [...document.querySelectorAll<HTMLElement>(".lt-canvas")].find((el) => el.getClientRects().length)
+    if (!frame) return null
+    // The frame's top a quarter of the way down the screen, so a thumb lands on it with page left to scroll either way.
+    window.scrollBy(0, frame.getBoundingClientRect().top - innerHeight / 4)
+    const r = frame.getBoundingClientRect()
+    const top = Math.max(r.top, 0)
+    const point = { x: r.left + r.width / 2, y: top + (Math.min(r.bottom, innerHeight) - top) / 2 }
+    const hit = document.elementFromPoint(point.x, point.y)
+    return {
+      label: frame.getAttribute("aria-label") ?? "canvas",
+      point,
+      onCanvas: Boolean(hit && frame.contains(hit)),
+      below: document.documentElement.scrollHeight - innerHeight - scrollY,
+      above: scrollY,
+      screen: innerHeight,
+    }
+  })
+  if (!start?.onCanvas) return null
+  // A third of the screen: a reading swipe, short enough to start on the canvas and end on the screen.
+  const distance = Math.round(start.screen / 3)
+  const up = start.below >= distance
+  if (!up && start.above < distance) return null
+  const view = () =>
+    tab.evaluate(() => {
+      const frame = [...document.querySelectorAll<HTMLElement>(".lt-canvas")].find((el) => el.getClientRects().length)!
+      return { scrollY, transform: getComputedStyle(frame.querySelector(".lt-canvas-world")!).transform }
+    })
+  const zoomOf = (transform: string) => Number(transform.match(/matrix\(([^,]+)/)?.[1] ?? NaN)
+  const { x, y } = start.point
+  const before = await view()
+  await tab.touch([
+    { from: { x: x - 20, y }, to: { x: x - 80, y } },
+    { from: { x: x + 20, y }, to: { x: x + 80, y } },
+  ])
+  const pinched = await view()
+  await tab.touch([{ from: { x, y }, to: { x, y: up ? y - distance : y + distance } }])
+  const swiped = await view()
+  const scrolled = (swiped.scrollY - pinched.scrollY) * (up ? 1 : -1)
+  const result = {
+    canvas: start.label,
+    swipe: { fingerPx: up ? -distance : distance, pageScrolledPx: Math.round(scrolled), drawingMoved: swiped.transform !== pinched.transform },
+    pinch: { zoomBefore: zoomOf(before.transform), zoomAfter: zoomOf(pinched.transform), pageScrolledPx: Math.round(pinched.scrollY - before.scrollY) },
+  }
+  return { ...result, pass: scrolled > 0 && !result.swipe.drawingMoved && result.pinch.zoomAfter > result.pinch.zoomBefore && result.pinch.pageScrolledPx === 0 }
+}
+
+type TouchResult = NonNullable<Awaited<ReturnType<typeof checkTouch>>>
+
+/** checkTouch in a tab of its own: Chrome drops touch input in a tab that has already loaded a page now and then (measured in Chrome 158), never in a fresh one. */
+async function touchInFreshTab(cdp: Cdp, viewport: Viewport, url: string) {
+  const tab = await Tab.open(cdp)
+  try {
+    await tab.configure(viewport)
+    await tab.load(url)
+    return await checkTouch(tab)
+  } finally {
+    await cdp.send("Target.closeTarget", { targetId: tab.targetId })
+  }
+}
+
 const problemCount = (problems: Problems) => problems.consoleErrors.length + problems.exceptions.length + problems.failedRequests.length
 
 interface Session {
@@ -648,26 +845,102 @@ interface Capture {
   result?: StateResult
   problems: Problems
   overflow: ReturnType<typeof checkOverflow>
-  contrast: ReturnType<typeof checkContrast> | null
+  contrast: ContrastResult | null
   canvas?: CanvasResult
   fit?: FitResult
   brokenImages?: string[]
+  /** Tabs and segments cut off by their strip. */
+  stripsCut: string[]
+  /** Counts of one with a plural noun. */
+  pluralCounts: string[]
+  /** Phones only: touch on the first canvas in view. */
+  touch?: TouchResult | null
   pass: boolean
 }
 
-async function capturePage(tab: Tab, report: Report, { viewport, review, hash, file }: { viewport: Viewport; review: string | null; hash: string; file: string }) {
+/**
+ * Checks every capture takes after its screenshot, a page and a state alike.
+ * On a phone, the first capture of each route that shows a canvas also tries
+ * touch on that route at rest.
+ */
+async function commonChecks(tab: Tab, viewport: Viewport, url: string, touched: Set<string>) {
+  const checks = { overflow: await tab.evaluate(checkOverflow), stripsCut: await tab.evaluate(checkStrips), pluralCounts: await tab.evaluate(checkCounts) }
+  if (!viewport.mobile || touched.has(url) || !(await tab.evaluate(() => [...document.querySelectorAll(".lt-canvas")].some((el) => el.getClientRects().length)))) return checks
+  touched.add(url)
+  return { ...checks, touch: await touchInFreshTab(tab.cdp, viewport, url) }
+}
+
+const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected"]
+
+/** Each gate a capture fails, with the element or value that fails it. */
+function reasons(capture: Capture): string[] {
+  const { problems, overflow, contrast, result } = capture
+  const out: string[] = []
+  if (capture.error) out.push(`error: ${capture.error}`)
+  out.push(...problems.exceptions.map((text) => `exception: ${text}`), ...problems.consoleErrors.map((text) => `console error: ${text}`), ...problems.failedRequests.map((text) => `failed request: ${text}`))
+  if (!overflow.pass) out.push(`overflow: page ${overflow.scrollWidth}px wide in ${overflow.innerWidth}px${overflow.offenders[0] ? `, ${overflow.offenders[0]}` : ""}`)
+  if (contrast && !contrast.pass) {
+    out.push(...contrast.violations.slice(0, 3).map((v) => `contrast: ${v.selector} "${v.text}" ${v.ratio}:1, needs ${v.needed}:1`))
+    if (contrast.violationCount > 3) out.push(`contrast: ${contrast.violationCount - 3} more`)
+  }
+  out.push(...(capture.brokenImages ?? result?.brokenImages ?? []).map((src) => `broken image: ${src}`))
+  const canvas = capture.canvas ?? result?.canvas
+  if (canvas) {
+    out.push(
+      ...canvas.labelOverlaps.map((text) => `edge labels overlap: ${text}`),
+      ...canvas.labelsOnNodes.map((text) => `edge label on a node: ${text}`),
+      ...canvas.unmaskedLabels.map((text) => `edge label without a background: ${text}`),
+      ...canvas.nodeOverlaps.map((text) => `nodes overlap: ${text}`),
+      ...canvas.edgesThroughNodes.map((text) => `edge through a node: ${text}`),
+      ...canvas.markerOverlaps.map((text) => `markers overlap: ${text}`),
+    )
+  }
+  const fit = capture.fit ?? result?.fit
+  if (fit) out.push(...fitProblems(fit).map((text) => `fit: ${text}`))
+  const selection = result?.selection
+  if (selection && !selection.pass) {
+    if (!selection.selected) out.push("selection: no canvas node is selected")
+    if (selection.underInspector) out.push(`selection: ${selection.selected} sits under its inspector`)
+    if (selection.pushedOut.length) out.push(`selection: selecting ${selection.selected} pushed out of the frame ${selection.pushedOut.join(", ")}`)
+  }
+  out.push(...capture.stripsCut.map((label) => `strip: "${label}" is cut off by its strip`))
+  out.push(...capture.pluralCounts.map((text) => `count: "${text}"`))
+  const touch = capture.touch
+  if (touch && !touch.pass) {
+    if (touch.swipe.pageScrolledPx <= 0) out.push(`touch: a finger swiped ${Math.abs(touch.swipe.fingerPx)}px on ${touch.canvas} and the page did not scroll`)
+    if (touch.swipe.drawingMoved) out.push(`touch: a one-finger swipe moved the drawing of ${touch.canvas}`)
+    if (touch.pinch.zoomAfter <= touch.pinch.zoomBefore) out.push(`touch: two fingers spread on ${touch.canvas} and its zoom stayed ${touch.pinch.zoomBefore}`)
+    if (touch.pinch.pageScrolledPx !== 0) out.push(`touch: two fingers on ${touch.canvas} scrolled the page ${touch.pinch.pageScrolledPx}px`)
+  }
+  if (result && capture.id === "code-note" && result.pass === false) {
+    out.push(`code rows: ${result.rows} rows, heights ${result.rowHeights?.join("/")}px, max shift ${result.maxShiftPx}px (at most ${SHIFT_TOLERANCE}px)`)
+  }
+  out.push(...FLAGS.filter((key) => result && key in result && result[key] === false).map((key) => `state: ${key} is false`))
+  if (!out.length && result?.pass === false) out.push("state: its own check failed")
+  if (!out.length && !result && capture.id) out.push("state: it returned no result")
+  return out
+}
+
+function logCapture(capture: Capture, viewport: Viewport, label: string, detail: string) {
+  const text = capture.pass ? detail : reasons(capture).join("; ")
+  console.log(`${capture.pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${label}  ${text}`.trimEnd())
+}
+
+const commonPass = (checks: { overflow: { pass: boolean }; stripsCut: string[]; pluralCounts: string[]; touch?: TouchResult | null }) =>
+  checks.overflow.pass && !checks.stripsCut.length && !checks.pluralCounts.length && (checks.touch?.pass ?? true)
+
+async function capturePage(tab: Tab, report: Report, touched: Set<string>, { viewport, review, hash, file, url }: { viewport: Viewport; review: string | null; hash: string; file: string; url: string }) {
   const shot = await tab.screenshot(file, { fullPage: true })
-  const overflow = await tab.evaluate(checkOverflow)
   const contrast = await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
   const canvas = await tab.evaluate(checkCanvas)
   const fit = await tab.evaluate(checkCanvasFit, MIN_FILL)
   const broken = await tab.evaluate(brokenImages)
+  const checks = await commonChecks(tab, viewport, url, touched)
   const problems = tab.takeProblems()
-  const pass = problemCount(problems) === 0 && overflow.pass && contrast.pass && canvas.pass && fit.pass && broken.length === 0
-  report.pages.push({ config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, overflow, contrast, canvas, fit, brokenImages: broken, pass })
-  console.log(
-    `${pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${hash.padEnd(44)} contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.innerWidth}  problems ${problemCount(problems)}  ${fitProblems(fit).join("; ")}`.trimEnd(),
-  )
+  const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0
+  const capture: Capture = { config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, contrast, canvas, fit, brokenImages: broken, ...checks, pass }
+  report.pages.push(capture)
+  logCapture(capture, viewport, hash.padEnd(44), `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.innerWidth}  problems ${problemCount(problems)}`)
 }
 
 /** Visits every page and state in every viewport, then writes report.json and prints the summary. Returns whether all passed. */
@@ -685,10 +958,11 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     report.standalone = manifest.standalone
     report.reviews = manifest.reviews.map((review) => review.id)
     tab.takeProblems()
+    const touched = new Set<string>()
 
     if (!manifest.standalone) {
       await tab.load(base + "#/")
-      await capturePage(tab, report, { viewport, review: null, hash: "#/", file: path.join(out, `${viewport.id}--hub.png`) })
+      await capturePage(tab, report, touched, { viewport, review: null, hash: "#/", file: path.join(out, `${viewport.id}--hub.png`), url: base + "#/" })
     }
 
     for (const review of manifest.reviews) {
@@ -701,7 +975,7 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
       for (const hash of railRoutes.get(review.id) ?? [hashFor(review, "")]) {
         const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "overview"
         await tab.load(base + hash)
-        await capturePage(tab, report, { viewport, review: review.id, hash, file: path.join(out, `${viewport.id}--${review.id}--${id}.png`) })
+        await capturePage(tab, report, touched, { viewport, review: review.id, hash, file: path.join(out, `${viewport.id}--${review.id}--${id}.png`), url: base + hash })
       }
 
       for (const interaction of interactionsFor(review, manifest)) {
@@ -715,22 +989,22 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
           error = String((cause as Error).message ?? cause)
         }
         const shot = await tab.screenshot(path.join(out, `${viewport.id}--${review.id}--state-${interaction.id}.png`), { fullPage: Boolean(interaction.fullPage) })
-        const overflow = await tab.evaluate(checkOverflow)
-        const contrast = interaction.id === "architecture-node" ? null : await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
+        const after = interaction.id === "architecture-node" ? null : await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
+        const contrast = after && result?.contrast ? mergeContrast([after, result.contrast]) : after
+        const checks = await commonChecks(tab, viewport, base + hashFor(review, interaction.route), touched)
         const problems = tab.takeProblems()
         const ownPass = result ? result.pass !== false && (!result.canvas || result.canvas.pass) && (!result.fit || result.fit.pass) && !result.brokenImages?.length : false
-        const flags = ["drawerOpen", "popoverOpen", "lightbox", "palette", "switcher", "expected"].filter((key) => result && key in result && result[key] === false)
-        const pass = !error && ownPass && flags.length === 0 && overflow.pass && (contrast?.pass ?? true) && problemCount(problems) === 0
-        report.interactions.push({ config: viewport.id, review: review.id, id: interaction.id, screenshot: shot.file, error, result, overflow, contrast, problems, pass })
+        const flagged = FLAGS.some((key) => result && key in result && result[key] === false)
+        const pass = !error && ownPass && !flagged && commonPass(checks) && (contrast?.pass ?? true) && problemCount(problems) === 0
+        const capture: Capture = { config: viewport.id, review: review.id, id: interaction.id, screenshot: shot.file, error, result, contrast, problems, ...checks, pass }
+        report.interactions.push(capture)
         const detail =
           interaction.id === "code-note" && result
-            ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px`
-            : flags.length
-              ? `failed: ${flags.join(", ")}`
-              : result?.fit
-                ? fitProblems(result.fit).join("; ")
-                : ""
-        console.log(`${pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${review.id} state:${interaction.id.padEnd(28)} ${error ?? detail}`)
+            ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
+            : result?.fit
+              ? `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
+              : ""
+        logCapture(capture, viewport, `${review.id} state:${interaction.id.padEnd(28)}`, detail)
       }
     }
     await cdp.send("Target.closeTarget", { targetId: tab.targetId })
@@ -747,21 +1021,28 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     screenshots: all.length,
     passed: all.filter((item) => item.pass).length,
     failed: all.filter((item) => !item.pass).map((item) => `${item.config} ${item.route ?? `${item.review} state:${item.id}`}`),
-    consoleErrors: sum((item) => item.problems.consoleErrors.length + item.problems.exceptions.length),
+    consoleErrors: sum((item) => item.problems.consoleErrors.length),
+    exceptions: sum((item) => item.problems.exceptions.length),
     failedRequests: sum((item) => item.problems.failedRequests.length),
     brokenImages: sum((item) => (item.brokenImages ?? item.result?.brokenImages ?? []).length),
     overflowFailures: all.filter((item) => !item.overflow.pass).length,
+    stripsCut: sum((item) => item.stripsCut.length),
+    pluralCounts: sum((item) => item.pluralCounts.length),
     contrastChecked: sum((item) => item.contrast?.checked ?? 0),
     contrastViolations: sum((item) => item.contrast?.violationCount ?? 0),
     contrastSkipped: sum((item) => item.contrast?.skipped ?? 0),
     codeViewerMaxShiftPx: codeNotes.length ? Math.max(0, ...codeNotes.map((item) => item.result?.maxShiftPx ?? Infinity)) : null,
     edgeLabelOverlaps: sum((item) => canvasOf(item)?.labelOverlaps.length ?? 0),
     labelsOnNodes: sum((item) => canvasOf(item)?.labelsOnNodes.length ?? 0),
+    unmaskedLabels: sum((item) => canvasOf(item)?.unmaskedLabels.length ?? 0),
     markerOverlaps: sum((item) => canvasOf(item)?.markerOverlaps.length ?? 0),
     nodeOverlaps: sum((item) => canvasOf(item)?.nodeOverlaps.length ?? 0),
     edgesThroughNodes: sum((item) => canvasOf(item)?.edgesThroughNodes.length ?? 0),
     canvasesOpenClipped: sum((item) => fitOf(item)?.canvases.filter((canvas) => canvas.clipped.length).length ?? 0),
-    canvasesOpenEmpty: sum((item) => fitOf(item)?.canvases.filter((canvas) => canvas.fill < MIN_FILL).length ?? 0),
+    canvasesOpenEmpty: sum((item) => fitOf(item)?.canvases.filter((canvas) => canvas.empty).length ?? 0),
+    selectionsPushOut: all.filter((item) => item.result?.selection && !item.result.selection.pass).length,
+    touchChecked: all.filter((item) => item.touch).length,
+    touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
   }
   report.pass = (report.summary.failed as string[]).length === 0
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))
