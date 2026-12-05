@@ -13,6 +13,11 @@ import type { Box, Point } from "../canvas/geometry"
   channels and cross a column only through a gap between its tables, so no
   edge passes through a table. Positions come from the Before -> After
   picture, which is the tallest, so switching views never moves a table.
+
+  When the depth columns are wider than the frame can show, neighbouring
+  depths share a column, deeper tables stacked under shallower ones, until
+  the drawing fits. On a phone that is one column of tables, with every edge
+  in the channel to its right.
 */
 
 export type ErdMode = "diff" | "after" | "before"
@@ -193,9 +198,22 @@ export interface ErdLayout {
   linked: Map<string, Set<string>>
 }
 
-export function layoutSchema(schema: DatabaseSchemaDiff, measure: (text: string) => number): ErdLayout {
+/**
+ * Lays the schema out in as many depth columns as fit `maxWidth` canvas
+ * units, down to one. Fewer columns merge neighbouring depths, so a parent
+ * still stands left of or above its children.
+ */
+export function layoutSchema(schema: DatabaseSchemaDiff, measure: (text: string) => number, maxWidth = Infinity): ErdLayout {
+  const depths = tableColumns(schema)
+  for (let count = depths.length; ; count--) {
+    const columns = Array.from({ length: count }, (_, k) => depths.slice(Math.floor((k * depths.length) / count), Math.floor(((k + 1) * depths.length) / count)).flat())
+    const layout = placeColumns(schema, columns, measure)
+    if (count <= 1 || layout.channels.at(-1)!.right <= maxWidth) return layout
+  }
+}
+
+function placeColumns(schema: DatabaseSchemaDiff, columns: string[][], measure: (text: string) => number): ErdLayout {
   const linked = linkedColumns(schema)
-  const columns = tableColumns(schema)
   const column = new Map(columns.flatMap((ids, k) => ids.map((id) => [id, k] as const)))
   const tableById = new Map(schema.tables.map((table) => [table.id, table]))
 

@@ -348,8 +348,9 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
   const select = (id: string | undefined) => (onSelect ? onSelect(id) : setOwnSelection(id))
   const fontsReady = useFontsReady()
   const canvas = useRef<PanZoomCanvasHandle>(null)
+  const [fitWidth, setFitWidth] = useState(Infinity)
 
-  const layout = useMemo(() => layoutSchema(schema, measureLabel), [schema, fontsReady])
+  const layout = useMemo(() => layoutSchema(schema, measureLabel, fitWidth), [schema, fontsReady, fitWidth])
   const routes = useMemo(() => routeRelations(schema, layout, mode, measureLabel), [schema, layout, mode])
   const tables = schema.tables.filter((table) => VISIBLE[mode].has(table.status))
   const relations = new Map(schema.relations.map((relation) => [relation.id, relation]))
@@ -418,7 +419,7 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
       )}
 
       <div className="lt-canvas-stage">
-        <PanZoomCanvas ref={canvas} label="Entity-relationship diagram" bounds={bounds} fitKey={mode} className="erd-canvas" autoHeight={{ min: 360, max: maxHeight }}>
+        <PanZoomCanvas ref={canvas} label="Entity-relationship diagram" bounds={bounds} fitKey={mode} className="erd-canvas" autoHeight={{ min: 360, max: maxHeight }} onFitWidth={setFitWidth}>
           <svg className="lt-edges" width={bounds.right} height={bounds.bottom} aria-hidden="true">
             {routes.map((route) => {
               const relation = relations.get(route.id)!

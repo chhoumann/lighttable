@@ -2,7 +2,7 @@ import type { CanvasRect } from "@ui-sdk/core"
 import { usePart, usePrimitive } from "@ui-sdk/react/primitive"
 import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
 import { Maximize2, Minus, Plus } from "lucide-react"
-import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react"
+import { useImperativeHandle, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react"
 import { canvasViewport } from "../behaviors/viewport"
 import "./PanZoomCanvas.css"
 
@@ -29,6 +29,12 @@ export interface PanZoomCanvasProps {
    * instead of shrinking to fit a fixed box.
    */
   autoHeight?: { min: number; max: number }
+  /**
+   * Hears, on mount and whenever the frame's width changes, the widest
+   * content in canvas units that the frame shows whole at the minimum zoom,
+   * so a layout can fit the frame instead of running past its edge.
+   */
+  onFitWidth?: (width: number) => void
   className?: string
   children: ReactNode
   /** Extra controls placed beside the zoom buttons. */
@@ -55,6 +61,7 @@ export function PanZoomCanvas({
   fitMaxZoom = 1,
   fitMinZoom = 0.45,
   autoHeight,
+  onFitWidth,
   className,
   children,
   controls,
@@ -101,14 +108,17 @@ export function PanZoomCanvas({
     },
   }))
 
-  useEffect(() => {
+  // A layout effect, so a layout that answers onFitWidth is in place before the first paint.
+  useLayoutEffect(() => {
     const el = frame.current
     if (!el) return
-    fit()
     let width = el.clientWidth
+    onFitWidth?.((width - 2 * PADDING) / fitMinZoom)
+    fit()
     const observer = new ResizeObserver(() => {
       if (Math.abs(el.clientWidth - width) < 1) return
       width = el.clientWidth
+      onFitWidth?.((width - 2 * PADDING) / fitMinZoom)
       fit()
     })
     observer.observe(el)
