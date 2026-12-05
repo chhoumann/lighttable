@@ -60,7 +60,7 @@ test("qa passes every gate in all four viewports over both fixture packets", asy
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/implications", "#/r/acme-shop-pr42/journeys", "#/r/acme-shop-pr42/refund-walkthrough"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked"]) {
+  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The backend-only packet drops what it has no data for.

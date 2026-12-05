@@ -161,7 +161,8 @@
   background: var(--modified-mark);
 }
 
-.ds-json-line[data-highlight] {
+.ds-json-line[data-highlight],
+.ds-http-headers div[data-highlight] {
   background: var(--code-row-active);
   box-shadow: inset 3px 0 0 var(--accent);
 }
@@ -217,6 +218,8 @@
   display: flex;
   gap: 8px;
   min-width: 0;
+  margin: 0 -12px;
+  padding: 0 12px;
 }
 
 .ds-http-headers dt {

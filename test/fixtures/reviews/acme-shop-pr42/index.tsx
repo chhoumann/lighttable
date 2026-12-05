@@ -75,5 +75,12 @@ export const review = defineReview({
       steps: [{ click: '[data-race-mode="unlocked"]' }, { click: '[data-stepper] .st-track li:nth-child(2) button' }],
       expect: '[data-race-outcome="double"]',
     },
+    {
+      // Pointing at a takeaway lights its field in the http view, as it does in the compare and json views.
+      id: "specimen-takeaway",
+      route: "subsystem/refunds-api",
+      steps: [{ click: '[data-specimen="refund-request"] .ds-takeaways li' }],
+      expect: '[data-specimen="refund-request"] .ds-http .ds-json-line[data-highlight]',
+    },
   ],
 })

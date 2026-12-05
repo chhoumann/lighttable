@@ -68,6 +68,23 @@ function matchesPath(linePath: string, wanted: string): boolean {
   return linePath === wanted || linePath.startsWith(`${wanted}.`) || linePath.startsWith(`${wanted}[`)
 }
 
+const SIDES = ["before", "after"]
+const MESSAGES = ["request", "response"]
+const MESSAGE_PARTS = ["headers", "body"]
+
+/**
+ * A takeaway path within one part of a view. Each part takes its own name as
+ * an optional prefix, as in `after.status` or `response.body.id`; a path with
+ * no prefix applies to every part, and one that names another part matches
+ * nothing here.
+ */
+function within(path: string | null, part: string, parts: readonly string[]): string | null {
+  if (path === null) return null
+  const named = parts.find((name) => matchesPath(path, name))
+  if (!named) return path
+  return named === part ? path.slice(part.length + 1) : null
+}
+
 function JsonBlock({
   value,
   label,
@@ -79,15 +96,10 @@ function JsonBlock({
   label?: string
   side?: "before" | "after"
   changes?: Map<string, Change>
+  /** A path into `value`; the lines at and under it are highlighted. */
   highlight?: string | null
 }) {
   const lines = useMemo(() => jsonLines(value), [value])
-  const sideHighlight =
-    highlight && side && (highlight.startsWith(`${side}.`) || highlight.startsWith(`${side}[`))
-      ? highlight.slice(side.length + 1)
-      : highlight && !highlight.startsWith("before") && !highlight.startsWith("after")
-        ? highlight
-        : null
   return (
     <div className="ds-json" data-side={side}>
       {label && <div className="ds-json-label">{label}</div>}
@@ -100,7 +112,7 @@ function JsonBlock({
                 key={index}
                 className="ds-json-line"
                 data-change={change}
-                data-highlight={sideHighlight !== null && matchesPath(line.path, sideHighlight) ? "" : undefined}
+                data-highlight={highlight != null && matchesPath(line.path, highlight) ? "" : undefined}
                 style={{ paddingLeft: 28 + line.depth * 16 }}
               >
                 {line.key !== undefined && (
@@ -132,7 +144,10 @@ function statusTone(line: string): "good" | "bad" | undefined {
   return status.startsWith("2") || status.startsWith("3") ? "good" : status.startsWith("4") || status.startsWith("5") ? "bad" : undefined
 }
 
-function HttpBlock({ message, role }: { message: HttpMessage; role: "Request" | "Response" }) {
+/** `highlight` is a takeaway path: an optional `request.` or `response.`, then a header by name or a path into the body, each with an optional `headers.` or `body.`. */
+function HttpBlock({ message, role, highlight }: { message: HttpMessage; role: "Request" | "Response"; highlight: string | null }) {
+  const path = within(highlight, role.toLowerCase(), MESSAGES)
+  const header = within(path, "headers", MESSAGE_PARTS)?.toLowerCase()
   return (
     <div className="ds-http">
       <div className="ds-http-role">{role}</div>
@@ -142,14 +157,14 @@ function HttpBlock({ message, role }: { message: HttpMessage; role: "Request" | 
       {message.headers && (
         <dl className="ds-http-headers">
           {Object.entries(message.headers).map(([name, value]) => (
-            <div key={name}>
+            <div key={name} data-highlight={header === name.toLowerCase() ? "" : undefined}>
               <dt>{name}</dt>
               <dd>{value}</dd>
             </div>
           ))}
         </dl>
       )}
-      {message.body !== undefined && <JsonBlock value={message.body} />}
+      {message.body !== undefined && <JsonBlock value={message.body} highlight={within(path, "body", MESSAGE_PARTS)} />}
     </div>
   )
 }
@@ -210,15 +225,15 @@ function ViewBody({ view, highlight }: { view: SpecimenView; highlight: string |
     case "compare":
       return (
         <div className="ds-compare">
-          <JsonBlock value={view.before} label={view.beforeLabel ?? "Before"} side="before" changes={changes?.before} highlight={highlight} />
-          <JsonBlock value={view.after} label={view.afterLabel ?? "After"} side="after" changes={changes?.after} highlight={highlight} />
+          <JsonBlock value={view.before} label={view.beforeLabel ?? "Before"} side="before" changes={changes?.before} highlight={within(highlight, "before", SIDES)} />
+          <JsonBlock value={view.after} label={view.afterLabel ?? "After"} side="after" changes={changes?.after} highlight={within(highlight, "after", SIDES)} />
         </div>
       )
     case "http":
       return (
         <div className="ds-compare">
-          <HttpBlock message={view.request} role="Request" />
-          <HttpBlock message={view.response} role="Response" />
+          <HttpBlock message={view.request} role="Request" highlight={highlight} />
+          <HttpBlock message={view.response} role="Response" highlight={highlight} />
         </div>
       )
     case "table":
