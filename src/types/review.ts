@@ -229,6 +229,8 @@ export interface ArchitectureGraph {
   nodes: ArchitectureNode[]
   edges: ArchitectureEdge[]
   layout?: { nodeWidth: number; nodeHeight: number }
+  /** The PR's file and line counts as this map counts them. `lighttable verify` fails when they differ from meta. */
+  totals?: { fileCount: number; additions: number; deletions: number }
 }
 
 /* User journeys */
@@ -264,7 +266,10 @@ export interface JourneyScreen {
   scenario?: string | null
   caption: string
   assetFile: string
+  /** sha256 of the file in screens/, hex. `lighttable verify` fails when the file does not match. */
+  assetSha256?: string
   asset2xFile?: string | null
+  asset2xSha256?: string
   provenance?: string
   sourceComponents?: string[]
   subsystemIds?: string[]
