@@ -1,0 +1,125 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { createServer } from "node:net"
+import path from "node:path"
+import { test } from "node:test"
+import { CLI, FIXTURES, lighttable, tempDir } from "../helpers.ts"
+
+/*
+  The fixture packets, run from this checkout with the reviews dir inside
+  the repo: the layout where "lighttable" must resolve to this package.
+*/
+
+function builtText(dir: string): string {
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
+  return walk(dir)
+    .filter((file) => /\.(?:html|js|css)$/.test(file))
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n")
+}
+
+function assets(dir: string): string[] {
+  return readdirSync(path.join(dir, "assets"))
+}
+
+const SHOP = ["Refund part or all of a paid order", "acme/shop", "refund-walkthrough", "Two refunds of one order"]
+const BILLING = ["Retry failed invoice emails with backoff", "acme/billing", "Fail every attempt"]
+
+test("both fixture packets pass verify", () => {
+  const result = lighttable(["verify", "--dir", FIXTURES])
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /verify acme-billing-pr7: PASS/)
+  assert.match(result.stdout, /verify acme-shop-pr42: PASS/)
+  assert.match(result.stdout, /All 2 packets pass/)
+})
+
+test("build makes the hub of every packet, and --review one review that holds no other packet", () => {
+  const out = tempDir("build")
+  const hub = lighttable(["build", "--dir", FIXTURES, "--out", path.join(out, "hub")])
+  assert.equal(hub.code, 0, hub.output)
+  const hubText = builtText(path.join(out, "hub"))
+  for (const text of [...SHOP, ...BILLING]) assert.ok(hubText.includes(text), `the hub lacks "${text}"`)
+  assert.match(readFileSync(path.join(out, "hub", "index.html"), "utf8"), /src="\.\/assets\/index-[\w-]+\.js"/, "the hub's base must be relative")
+
+  const billing = lighttable(["build", "--dir", FIXTURES, "--review", "acme-billing-pr7", "--out", path.join(out, "billing")])
+  assert.equal(billing.code, 0, billing.output)
+  const billingText = builtText(path.join(out, "billing"))
+  for (const text of BILLING) assert.ok(billingText.includes(text), `the billing build lacks "${text}"`)
+  for (const text of SHOP) assert.ok(!billingText.includes(text), `the billing build holds the shop packet's "${text}"`)
+  assert.deepEqual(
+    assets(path.join(out, "billing")).filter((file) => file.endsWith(".png")),
+    [],
+  )
+
+  const shop = lighttable(["build", "--dir", FIXTURES, "--review", "acme-shop-pr42", "--out", path.join(out, "shop")])
+  assert.equal(shop.code, 0, shop.output)
+  const shopText = builtText(path.join(out, "shop"))
+  for (const text of BILLING) assert.ok(!shopText.includes(text), `the shop build holds the billing packet's "${text}"`)
+  // Every screen is keyed by its file name; Vite inlines the small 1x ones as data URLs and emits the 2x ones as files.
+  for (const screen of ["j1-01-order-page", "j1-02-refund-dialog", "j1-03-refund-sent", "j1-04-refund-declined"]) {
+    assert.ok(shopText.includes(`"${screen}.png"`) && shopText.includes(`"${screen}@2x.png"`), `the shop build lacks screen ${screen}`)
+    assert.ok(assets(path.join(out, "shop")).some((file) => file.startsWith(`${screen}@2x-`) && file.endsWith(".png")), `the shop build lacks ${screen}@2x as a file`)
+  }
+  assert.ok(!billingText.includes("j1-01-order-page"), "the billing build holds the shop packet's screens")
+  rmSync(out, { recursive: true, force: true })
+})
+
+function freePort(): Promise<number> {
+  return new Promise((resolve) => {
+    const server = createServer().listen(0, "127.0.0.1", () => {
+      const address = server.address()
+      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
+    })
+  })
+}
+
+async function waitFor<T>(what: string, check: () => Promise<T | undefined>): Promise<T> {
+  const deadline = Date.now() + 30_000
+  for (;;) {
+    const value = await check().catch(() => undefined)
+    if (value !== undefined) return value
+    if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+  }
+}
+
+test("dev serves the packets and picks up a packet added or removed while it runs", async () => {
+  const reviews = tempDir("dev")
+  cpSync(path.join(FIXTURES, "acme-billing-pr7"), path.join(reviews, "acme-billing-pr7"), { recursive: true })
+  const port = await freePort()
+  const dev = spawn(process.execPath, [CLI, "dev", "--dir", reviews, "--port", String(port)], { stdio: ["ignore", "pipe", "pipe"] })
+  let log = ""
+  dev.stdout.on("data", (chunk) => (log += chunk))
+  dev.stderr.on("data", (chunk) => (log += chunk))
+  const base = `http://localhost:${port}/`
+  /** The packet slugs the dev server's virtual module lists right now. */
+  const listed = async () => {
+    const source = await (await fetch(`${base}@id/__x00__virtual:lighttable/packets`)).text()
+    return [...source.matchAll(/\bid: "([^"]+)"/g)].map((match) => match[1]).sort()
+  }
+  try {
+    const html = await waitFor("the dev server", async () => {
+      const response = await fetch(base)
+      return response.ok ? response.text() : undefined
+    })
+    assert.match(html, /<title>lighttable<\/title>/)
+    assert.deepEqual(await listed(), ["acme-billing-pr7"])
+
+    const init = lighttable(["init", "acme-api-pr5", "--dir", reviews])
+    assert.equal(init.code, 0, init.output)
+    await waitFor("the new packet", async () => ((await listed()).includes("acme-api-pr5") ? true : undefined))
+    assert.deepEqual(await listed(), ["acme-api-pr5", "acme-billing-pr7"])
+    const entry = await fetch(`${base}@fs${path.join(reviews, "acme-api-pr5", "index.tsx")}`)
+    assert.equal(entry.status, 200, "the new packet's index.tsx is served")
+
+    rmSync(path.join(reviews, "acme-api-pr5"), { recursive: true })
+    await waitFor("the removed packet to drop out", async () => ((await listed()).includes("acme-api-pr5") ? undefined : true))
+    assert.deepEqual(await listed(), ["acme-billing-pr7"])
+  } finally {
+    dev.kill("SIGINT")
+    await new Promise((resolve) => dev.once("exit", resolve))
+  }
+  assert.ok(!existsSync(path.join(reviews, "node_modules")), `dev wrote into the reviews dir\n${log}`)
+})
