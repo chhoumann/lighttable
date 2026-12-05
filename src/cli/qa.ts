@@ -514,6 +514,12 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       // Every other note marker lit in turn, by focusing its note under the code, so contrast sees each kind's colors.
       // This runs before a note opens: on a phone an open note is a sheet that keeps focus to itself.
       const noteCount = await tab.evaluate((s: string) => document.querySelectorAll(`${s} .cv-note`).length, scope)
+      // Focusing a note scrolls the drawer (measured on a phone), so the pointer leaves the code first, or a row that scrolls
+      // under it would take the hover from the focused note, and every scroll goes back where it was afterwards.
+      await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
+      await tab.evaluate(() => {
+        ;(window as unknown as { ltScrolls: [Element, number, number][] }).ltScrolls = [...document.querySelectorAll("*")].map((el) => [el, el.scrollTop, el.scrollLeft])
+      })
       const markers: ContrastResult[] = []
       let markersShown = true
       for (let index = 1; index < noteCount; index++) {
@@ -526,7 +532,13 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         )
         markers.push(await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE))
       }
-      await tab.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await tab.evaluate(() => {
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        for (const [el, top, left] of (window as unknown as { ltScrolls: [Element, number, number][] }).ltScrolls) {
+          if (el.scrollTop !== top) el.scrollTop = top
+          if (el.scrollLeft !== left) el.scrollLeft = left
+        }
+      })
       await tab.settle()
       // The first marker, open: the capture shows it, and the contrast check after the state measures it.
       await tab.click(`${scope} [data-note-dot]`)
