@@ -273,6 +273,7 @@ p {
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 500;
+  text-decoration: none;
   white-space: nowrap;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
