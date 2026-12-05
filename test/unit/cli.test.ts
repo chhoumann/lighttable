@@ -132,3 +132,9 @@ test("skill prints the bundled SKILL.md and copies the skill folder", () => {
   assert.equal(again.code, 2)
   assert.match(again.stderr, /already exists/)
 })
+
+test("qa without Chrome fails with how to point it at one", () => {
+  const result = lighttable(["qa", "--dir", path.join(ROOT, "test", "fixtures", "reviews")], { env: { ...process.env, CHROME_PATH: "/nonexistent/chrome" } })
+  assert.equal(result.code, 2)
+  assert.match(result.stderr, /Google Chrome not found at \/nonexistent\/chrome\. Install Google Chrome, or set CHROME_PATH/)
+})
