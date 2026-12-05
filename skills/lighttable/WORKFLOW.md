@@ -93,7 +93,7 @@ Form your overall `meta.verdict` (`APPROVE`, `HOLD`, or `BLOCK`) strictly from e
 
 - Build 1-2 real interactive instruments under `playgrounds/` for the behaviors hardest to verify mentally. Make them answer a concrete reviewer question where changing controls or stepping forward genuinely redraws what is shown (not passive slideshows).
 - Mount them in `index.tsx` via `subsystemPlaygrounds` or as standalone pages via `extraRoutes`. Replace `pages.overview` only if a hand-written overview tells the story better than the default.
-- Style with packet-prefixed CSS classes and `lighttable` tokens (see [SKILL.md](SKILL.md)), explicitly styling `<input>` and `<select>` for dark mode, and register `qaStates` in `index.tsx` covering every meaningful interactive state.
+- Style with packet-prefixed CSS classes and `lighttable` tokens (see [SKILL.md](SKILL.md)), and register `qaStates` in `index.tsx` covering every meaningful interactive state.
 
 ## Step 7: Verify structurally and against git
 
@@ -113,7 +113,7 @@ Iterate until `verify` exits `0` with zero `FAIL` lines and confirms the target 
    # or --all for a multi-packet hub
    ```
 2. Read `/tmp/lighttable-qa-pass1/report.json` to inspect every gate failure.
-3. **Open and visually inspect the PNGs** (every page in desktop light, plus at least overview, database view, each playground, journey canvas, one explainer and implications across desktop dark, mobile light and mobile dark). Record every visual or editorial weakness: clipped tab/pill labels, cramped tables, overlapping pins over text, diagonal edge tangles, double-numbered headings, tall walls of text, unstyled dark-mode inputs, or unclear playground states.
+3. **Open and visually inspect the PNGs** (every page in desktop light, plus at least overview, database view, each playground, journey canvas, one explainer and implications across desktop dark, mobile light and mobile dark). Record every visual or editorial weakness: clipped tab/pill labels, cramped tables, overlapping pins over text, diagonal edge tangles, double-numbered headings, tall walls of text, or unclear playground states.
 4. **Fix every item** without weakening checks, hiding content or dropping evidence.
 5. **Pass 2**: re-run QA to a fresh folder:
    ```sh
@@ -370,7 +370,7 @@ The five dimensions (`alignment`, `impact`, `verification`, `rollbackCost`, `err
 **Important quirks for `implications-risk.json`:**
 - `rollbackCost.areas[].classification`: `"two-way-door"` renders under Two-way doors; any other string (e.g. `"one-way-door"`) renders under One-way doors.
 - `verification.methods[]`: a group where EVERY item's `status` starts with `"not-"` renders as a gap card.
-- `uiComponentFlow`: keep each flow focused (`<= 3` sibling children per node) or split into multiple tabbed flows so back-edges do not wrap across siblings.
+- `uiComponentFlow`: keep each flow to one state machine, and split unrelated machines into separate tabbed flows. A row holds up to three siblings (fewer on a narrow screen); more wrap onto the next row, and back-edges route around the wrapped rows.
 - `refactorFileTree`: root must have `path: "."` and counts equal to `meta`. When a directory lists leaf files (`status` string set, e.g. `"A"`, `"M"`, `"D"`, `"R095"` with `oldPath`) AND subdirectories in `children[]`, `directCounts` must equal the sum of the direct leaf children, and the directory's own counts must equal the sum of all children (leaves + subdirectories). When a directory omits leaf files and only summarizes them in `directCounts`, its counts must equal `directCounts + sum(children)`.
 
 ### `data/data-specimens.json` (optional)
@@ -403,7 +403,7 @@ Each specimen has `id`, `title`, optional `subsystemId`, `summary`, `provenance`
 }
 ```
 
-In `compare` and `json` views, hovering a takeaway highlights matching JSON lines (`before.status`, `after.lifecycleState`, `payload.items[0].amount`). Keep scenario labels short so tabs do not crowd the `View in code` button.
+Hovering a takeaway highlights what its `path` names in every view but `table`. In `json` the path runs into the value (`payload.items[0].amount`). In `compare` an optional `before.` or `after.` picks a side (`after.lifecycleState`). In `http` an optional `request.` or `response.` picks a message, then the path names a header or runs into the body, optionally after `headers.` or `body.` (`response.body.providerRef`, `x-acme-signature`). A path without a side or message prefix applies to both. Keep scenario labels short so tabs do not crowd the `View in code` button.
 
 ### `data/journey-graph.json` (optional; pair with `screens/`)
 

@@ -112,7 +112,7 @@ export const review = defineReview({
 | --- | --- | --- |
 | `meta`, `subsystems`, `implications`, `architecture`, `uiComponentFlows`, `backendSideEffectPaths`, `fileTree`, `databaseSchema`, `journeys`, `specimens`, `decisions`, `hunks`, `proof` | data model | Returned by `fromDataPack({ core, architecture?, implications?, specimens?, journeys?, databaseSchema? })`. `fromDataPack` validates every closed vocabulary and throws on typos. |
 | `id` | `string` | Optional; must match the packet folder name when set. |
-| `pages` | `Partial<Record<"overview" \| "implications" \| "architecture" \| "journeys" \| "decisions" \| "proof", ComponentType>>` | Replaces a built-in core page. Note: `useReview` is internal and not exported, so pass packet `data` via closure and compute cross-page links with the hub/standalone helper below. |
+| `pages` | `Partial<Record<"overview" \| "implications" \| "architecture" \| "journeys" \| "decisions" \| "proof", ComponentType>>` | Replaces a built-in core page. Inside it, `useReview()` returns the packet as `review` and `href(route)` for links (see below). |
 | `subsystemExplainers` | `Record<subsystemId, ReactNode>` | Replaces the JSON `subsystems[].explainer` rendered at the top of that subsystem page. |
 | `subsystemIntros` | `Record<subsystemId, ReactNode>` | Extra prose or a `<ConceptPrimer>` rendered under the explainer (measured to `66ch`). |
 | `subsystemPlaygrounds` | `Record<subsystemId, ReactNode>` | Full-width bespoke interactive component rendered on that subsystem page. |
@@ -145,15 +145,29 @@ In a hub build, `#/` is the review hub and each review lives under `#/r/<slug>/`
 - `proof[/<itemId>]`
 - `<extraRouteId>`
 
-If you build a custom `pages.overview` or cross-page link in a playground, build hrefs so they work in both hub and standalone builds:
+In a custom page or a playground, `useReview()` returns the packet as `review` and `href(route)`, which builds a link that works in both hub and standalone builds (`navigate(route)` goes there from code):
 
-```ts
-function reviewHref(subpath: string): string {
-  const match = /^#\/r\/([^/]+)/.exec(window.location.hash)
-  const prefix = match ? `#/r/${match[1]}` : "#"
-  return subpath ? `${prefix}/${subpath}` : `${prefix}/`
+```tsx
+import { useReview } from "lighttable"
+
+export function Overview() {
+  const { review, href } = useReview()
+  return (
+    <ul>
+      {review.subsystems.map((subsystem) => (
+        <li key={subsystem.id}>
+          <a href={href({ page: "subsystem", id: subsystem.id })}>{subsystem.label}</a>
+        </li>
+      ))}
+      <li>
+        <a href={href({ page: "architecture", tab: "database" })}>Database</a>
+      </li>
+    </ul>
+  )
 }
 ```
+
+A route is one of `{ page: "overview" }`, `{ page: "implications", dimension? }`, `{ page: "architecture", tab?, nodeId? }`, `{ page: "journeys", journeyId?, screenId? }`, `{ page: "subsystem", id }`, `{ page: "decisions", id? }`, `{ page: "proof", itemId? }` and `{ page: "extra", id }` for an extra route.
 
 ## Public exports (`import ... from "lighttable"`)
 
@@ -177,7 +191,8 @@ function reviewHref(subpath: string): string {
 | `PeleDiagram` | Renders Mermaid diagrams to themed SVG (`sequenceDiagram`, `flowchart`, etc.) | `source`, `title?`, `caption?`, `onNodeClick?` |
 | `CodeViewer` | Syntax-highlighted verbatim code or unified diff with inline note popovers | `hunk` |
 | `Cite` | Inline prose button that opens a hunk, anchor or specimen in the evidence drawer | `hunk` (+ `line?`), OR `anchor` (+ `title?`), OR `specimen`; requires review shell |
-| `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }`, `children` |
+| `useReview` | Hook for a custom page or playground: the review it renders in | Returns `review` (the packet), `href(route)` (a link right in hub and standalone builds), `navigate(route)`, `openEvidence(target)`; requires review shell |
+| `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }` (content taller than `max` shrinks to fit it down to the minimum zoom, then the frame grows instead), `children` |
 | `PageHeader`, `Section`, `Prose` | Page title header, ruled section wrapper, `66ch` prose block | `PageHeader({ eyebrow?, title, lead?, children? })`, `Section({ title, aside?, id?, children })`, `Prose({ children })` |
 | `StatusMark`, `AuditMark` | Colored status dot + label (no pills) | `StatusMark({ status: ChangeStatus, children? })`, `AuditMark({ status: AuditStatus })` |
 
@@ -275,7 +290,7 @@ Import a packet-local CSS file (e.g. `import "./mypkt.css"`). Prefix every class
 
 Built-in utility classes you can reuse directly: `lt-page` (page padding + grid), `lt-button` (optional `data-variant="solid"` or `"ghost"`, `data-icon-only=""`), `lt-link-button`, `lt-prose`, `lt-mono`, `lt-meta`, `lt-eyebrow`, `lt-lead`, `lt-status` (with `data-tone="added"|"modified"|"removed"|"good"|"warn"|"bad"|"info"|"unchanged"`), `lt-num-add`, `lt-num-del`, `lt-visually-hidden`.
 
-**Form controls in dark mode**: `base.css` inherits `font` and `color` onto `<input>`, `<select>` and `<textarea>`, not `background` or `border`. Always style form fields explicitly with `background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong);` so dark mode never renders browser-default white boxes.
+**Form controls**: `lighttable/styles.css` styles native `<input>`, `<select>`, `<textarea>` and any `<button>` with no class of its own from the same tokens in both themes, including focus, disabled and placeholder states, so a playground needs no CSS for them. These rules have zero specificity, so a class of yours overrides any of them. A `<button>` with a class of its own gets no base look, so give it `className="lt-button"` or style it fully.
 
 **Mobile (`390 px`)**: collapse multi-column grids to `minmax(0, 1fr)` under `@media (max-width: 720px)`, put `min-width: 0` on grid/flex children, and wrap wide tables in `overflow-x: auto` so `qa`'s horizontal overflow gate (`scrollWidth <= innerWidth`) passes.
 
@@ -308,13 +323,13 @@ Built-in utility classes you can reuse directly: `lt-page` (page padding + grid)
 
 For each of four viewports (`desktop-light` 1440x900, `desktop-dark` 1440x900, `mobile-light` 390x844, `mobile-dark` 390x844), `qa` captures:
 - Full-page PNGs of the hub (`--all` only) and every page in each review's navigation rail.
-- Interactive viewport PNGs of: review switcher (hub only), evidence index, code-note hover/click (`CodeViewer` rows must stay same height and shift <= 0.5 px), every architecture tab and mode (`diff`/`after`/`before` + node click), every database view (`diff`/`after`/`before`, migration step, table inspector, SQL inspect drawer), UI state flow (all flow tabs), backend side effects, file tree, first journey (canvas, walkthrough, lightbox), command palette, and every `qaStates` entry.
+- Interactive viewport PNGs of: review switcher (hub only), evidence index, code-note hover/click (`CodeViewer` rows must stay same height and shift <= 0.5 px), every architecture tab and mode (`diff`/`after`/`before` + node click), every database view (`diff`/`after`/`before`, migration step, table inspector, SQL inspect drawer), UI state flow (every flow tab is checked, the first is captured), backend side effects, file tree, first journey (canvas, walkthrough, lightbox), command palette, and every `qaStates` entry.
 
 A capture fails in `report.json` on any:
 - `problems.consoleErrors`, `exceptions`, or `failedRequests` > 0
 - `brokenImages` > 0 (missing asset or zero `naturalWidth`)
 - `overflow.pass === false` (`documentElement.scrollWidth > window.innerWidth`; inspect `overflow.offenders` to find the offending selector)
-- `contrast.violationCount > 0` (WCAG AA < 4.5:1 normal or < 3:1 large text; inspect `contrast.violations` and switch to `lighttable` tokens)
+- `contrast.violationCount > 0` (WCAG AA < 4.5:1 normal or < 3:1 large text, form fields' values and visible placeholders included; inspect `contrast.violations` and switch to `lighttable` tokens)
 - `codeViewerMaxShiftPx > 0.5`
-- `canvas` overlap: `labelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ComponentStateFlow`, if a node has 4+ sibling children with back-edges, split into multiple focused flows with <= 3 branches per row; for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).
-- `fit` opening view: `canvasesOpenClipped` (every `[data-canvas-node]` and `[data-edge-label]` inside `.lt-canvas` must open whole inside the frame within 0.5 px) or `canvasesOpenEmpty` (the content bounding box must span at least 50% of the frame across or down on open, not mostly empty dot grid).
+- `canvas` overlap: `labelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).
+- `fit` opening view: `canvasesOpenClipped` (every `[data-canvas-node]` and `[data-edge-label]` inside `.lt-canvas` must open whole inside the frame within 0.5 px) or `canvasesOpenEmpty` (the content bounding box must span at least 50% of the frame across or down on open, not mostly empty dot grid). On a 390 px phone the ERD, the architecture map and the UI flow lay out fewer columns to fit the frame's width, and a drawing too tall for its frame at the minimum zoom gets a taller frame rather than smaller text, so every node opens whole.
