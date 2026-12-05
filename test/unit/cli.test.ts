@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { lighttable, ROOT, tempDir } from "../helpers.ts"
+import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
 const COMMANDS = ["init", "dev", "build", "preview", "verify", "qa", "skill"]
 
@@ -56,11 +56,24 @@ test("an unknown command, flag or stray argument fails with a message", () => {
   assert.match(port.stderr, /--port must be a whole number from 1 to 65535/)
 })
 
+test("init tells a packet inside a git repository to be ignored there, and says nothing once it is", () => {
+  const repo = tempDir("init-repo")
+  assert.equal(run("git", ["init", "-q"], { cwd: repo }).code, 0)
+  const inside = lighttable(["init", "acme-api-pr7", "--repo", "acme/api", "--pr", "7"], { cwd: repo })
+  assert.equal(inside.code, 0, inside.output)
+  assert.match(inside.stdout, /\.lighttable\/ is inside the git repository at .+\. If that is the repo under review, add \.lighttable\/ to its \.gitignore/)
+  writeFileSync(path.join(repo, ".gitignore"), ".lighttable/\n")
+  const ignored = lighttable(["init", "acme-api-pr8", "--repo", "acme/api", "--pr", "8"], { cwd: repo })
+  assert.equal(ignored.code, 0, ignored.output)
+  assert.doesNotMatch(ignored.stdout, /gitignore/)
+})
+
 test("init scaffolds one packet folder and nothing else, and verify holds it to real SHAs", () => {
   const cwd = tempDir("init")
   const init = lighttable(["init", "acme-api-pr42", "--repo", "acme/api", "--pr", "42", "--title", "Paginate the orders list"], { cwd })
   assert.equal(init.code, 0, init.output)
-  assert.match(init.stdout, /Keep \.lighttable\/ gitignored in the repo under review/)
+  // No git repository holds the temp folder, so there is nothing to ignore.
+  assert.doesNotMatch(init.stdout, /gitignore/)
   assert.deepEqual(filesUnder(cwd).sort(), [
     ".lighttable/acme-api-pr42/README.md",
     ".lighttable/acme-api-pr42/data/architecture-diff.json",

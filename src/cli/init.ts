@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
@@ -16,6 +17,13 @@ const SHA = /^[0-9a-f]{7,40}$/
 const REPO = /^[\w.-]+\/[\w.-]+$/
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
+
+/** The git repository that holds `dir` and whether it ignores `dir`, or null when no repository holds it. */
+function gitHome(dir: string): { root: string; ignored: boolean } | null {
+  const root = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" })
+  if (root.status !== 0) return null
+  return { root: root.stdout.trim(), ignored: spawnSync("git", ["-C", dir, "check-ignore", "-q", "."]).status === 0 }
+}
 
 function indexTsx(): string {
   return `import { defineReview, fromDataPack } from "lighttable"
@@ -117,10 +125,19 @@ export async function init(args: ParsedArgs): Promise<number> {
   await mkdir(path.join(packetDir, "data"), { recursive: true })
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(packetDir, name), content)
 
-  const shown = path.relative(process.cwd(), packetDir) || packetDir
+  // Relative to where the command ran when that reads shorter; a folder elsewhere keeps its absolute path.
+  const shownPath = (target: string) => {
+    const relative = path.relative(process.cwd(), target)
+    return relative.startsWith("..") ? target : relative || "."
+  }
+  const shown = shownPath(packetDir)
   console.log(`Created ${shown}/ (${Object.keys(files).join(", ")}).`)
   if (args.get("base") === undefined || args.get("head") === undefined) console.log("Fill in meta.base and meta.head in data/review-core.json: verify rejects the zero SHAs.")
-  console.log(`Keep ${path.relative(process.cwd(), dir) || "."}/ gitignored in the repo under review; a packet is never committed there.`)
+  const home = gitHome(dir)
+  if (home && !home.ignored) {
+    const shownDir = shownPath(dir)
+    console.log(`${shownDir}/ is inside the git repository at ${home.root}. If that is the repo under review, add ${shownDir}/ to its .gitignore: a packet is never committed there.`)
+  }
   console.log(`Next: npx lighttable dev${dirFlag} --review ${slug}`)
   return 0
 }
