@@ -19,8 +19,9 @@ const PAD_X = 88
 const PAD_Y = 44
 /** Room the layout keeps beside its columns: PAD_X on each side and 64 more on the right. */
 const SIDE_ROOM = PAD_X * 2 + 64
-/** How far a detouring edge swings out past the nodes it passes. */
+/** How far a detouring edge swings out past the nodes it passes, and how far apart detours that run beside each other keep. */
 const DETOUR = 56
+const LANE = 24
 const LABEL_H = 22
 const LABEL_PAD_X = 16
 const LABEL_GAP = 8
@@ -256,6 +257,67 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
     return { x: anchor.x, y: anchor.y, w, h, text }
   }
 
+  const portsOf = (item: (typeof sideChoices)[number]) => {
+    const [sSlot, sTotal] = slotOf.get(`${item.edge.id}:s`) ?? [0, 1]
+    const [tSlot, tTotal] = slotOf.get(`${item.edge.id}:t`) ?? [0, 1]
+    return { sSlot, sTotal, tSlot, tTotal, start: portPoint(item.s, item.sSide, sSlot, sTotal), end: portPoint(item.t, item.tSide, tSlot, tTotal) }
+  }
+  // Whether the straight path between an edge's ports crosses a node, so the edge must go around.
+  const crossesNode = (item: (typeof sideChoices)[number]) => {
+    const { start, end } = portsOf(item)
+    return nodeBoxes.some((box) => {
+      if (box === item.s || box === item.t) return false
+      return [0.2, 0.35, 0.5, 0.65, 0.8].some((t) => {
+        const pt = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t }
+        return pt.x > box.x - 6 && pt.x < box.x + box.w + 6 && pt.y > box.y - 6 && pt.y < box.y + box.h + 6
+      })
+    })
+  }
+
+  // A detour swings out to a corridor past every node in the rows it spans. A cubic only gets three quarters of the
+  // way to its control points, so they sit beyond the corridor, where the curve's peak reaches it. Shorter detours
+  // go first and take the inner lanes, so detours nested on one side keep a lane apart instead of running on top of
+  // each other. Near its ends a curve can still clip a neighbour's corner, so its corridor steps further out, on the
+  // nearer side first, until the curve clears every node.
+  const lanes: { side: "left" | "right"; top: number; bottom: number; out: number }[] = []
+  const detours = new Map<string, [Point, Point, Point, Point]>()
+  const spanOf = (item: (typeof sideChoices)[number]) => ({ top: Math.min(item.s.y, item.t.y), bottom: Math.max(item.s.y + item.s.h, item.t.y + item.t.h) })
+  const crossing = sideChoices.filter((item) => !item.selfLoop && crossesNode(item))
+  crossing.sort((a, b) => spanOf(a).bottom - spanOf(a).top - (spanOf(b).bottom - spanOf(b).top))
+  for (const item of crossing) {
+    const { sSlot, sTotal, tSlot, tTotal, start, end } = portsOf(item)
+    const { top, bottom } = spanOf(item)
+    const spanned = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
+    const firstOut = (side: "left" | "right") =>
+      Math.max(DETOUR, ...lanes.filter((lane) => lane.side === side && lane.top < bottom && top < lane.bottom).map((lane) => lane.out + LANE))
+    const around = (side: "left" | "right", out: number): [Point, Point, Point, Point] => {
+      const a = portPoint(item.s, side, sSlot, sTotal)
+      const b = portPoint(item.t, side, tSlot, tTotal)
+      const corridor = side === "right" ? Math.max(...spanned.map((box) => box.x + box.w)) + out : Math.min(...spanned.map((box) => box.x)) - out
+      const reach = (from: number) => (corridor - 0.25 * from) / 0.75
+      return [a, { x: reach(a.x), y: a.y }, { x: reach(b.x), y: b.y }, b]
+    }
+    const clear = (curve: [Point, Point, Point, Point]) =>
+      samples(curve).every((pt) => !nodeBoxes.some((box) => box !== item.s && box !== item.t && pt.x > box.x - 4 && pt.x < box.x + box.w + 4 && pt.y > box.y - 4 && pt.y < box.y + box.h + 4))
+    const sides: ("left" | "right")[] = (start.x + end.x) / 2 >= layout.width / 2 ? ["right", "left"] : ["left", "right"]
+    const options = [0, 1, 2].flatMap((step) => sides.map((side) => ({ side, out: firstOut(side) + step * DETOUR })))
+    const chosen = options.find((option) => clear(around(option.side, option.out))) ?? options[0]!
+    lanes.push({ side: chosen.side, top, bottom, out: chosen.out })
+    detours.set(item.edge.id, around(chosen.side, chosen.out))
+  }
+
+  /** The curve straight from port to port, bowed apart from its reverse when an edge runs both ways. */
+  const direct = (item: (typeof sideChoices)[number]): [Point, Point, Point, Point] => {
+    const { start: p0, end: p3 } = portsOf(item)
+    const vertical = item.sSide === "top" || item.sSide === "bottom"
+    const span = vertical ? Math.abs(p3.y - p0.y) : Math.abs(p3.x - p0.x)
+    const pull = Math.max(40, span * 0.44)
+    const bow = item.bidirectional ? (item.edge.source < item.edge.target ? -28 : 28) : 0
+    const p1 = { x: p0.x + DIR[item.sSide].x * pull + (vertical ? bow : 0), y: p0.y + DIR[item.sSide].y * pull + (vertical ? 0 : bow) }
+    const p2 = { x: p3.x + DIR[item.tSide].x * pull + (vertical ? bow : 0), y: p3.y + DIR[item.tSide].y * pull + (vertical ? 0 : bow) }
+    return [p0, p1, p2, p3]
+  }
+
   return sideChoices.map((item) => {
     const text = edgeLabel(item.edge.kind)
     if (item.selfLoop) {
@@ -279,61 +341,7 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
       }
     }
 
-    const [sSlot, sTotal] = slotOf.get(`${item.edge.id}:s`) ?? [0, 1]
-    const [tSlot, tTotal] = slotOf.get(`${item.edge.id}:t`) ?? [0, 1]
-    const start = portPoint(item.s, item.sSide, sSlot, sTotal)
-    const end = portPoint(item.t, item.tSide, tSlot, tTotal)
-
-    // Check if straight path crosses an intermediate node; if so, route neatly around outer margin.
-    const crossesNode = nodeBoxes.some((box) => {
-      if (box === item.s || box === item.t) return false
-      return [0.2, 0.35, 0.5, 0.65, 0.8].some((t) => {
-        const pt = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t }
-        return pt.x > box.x - 6 && pt.x < box.x + box.w + 6 && pt.y > box.y - 6 && pt.y < box.y + box.h + 6
-      })
-    })
-
-    let p0 = start
-    let p3 = end
-    let p1: Point
-    let p2: Point
-
-    if (crossesNode) {
-      // Swing out to a corridor past every node in the rows the edge spans. A cubic only gets three quarters of the
-      // way to its control points, so they sit beyond the corridor, where the curve's peak reaches it. Near its ends
-      // the curve can still clip a neighbour's corner, so the corridor steps further out, on the nearer side first,
-      // until the curve clears every node.
-      const top = Math.min(item.s.y, item.t.y)
-      const bottom = Math.max(item.s.y + item.s.h, item.t.y + item.t.h)
-      const spanned = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
-      const around = (side: "left" | "right", out: number): [Point, Point, Point, Point] => {
-        const a = portPoint(item.s, side, sSlot, sTotal)
-        const b = portPoint(item.t, side, tSlot, tTotal)
-        const corridor = side === "right" ? Math.max(...spanned.map((box) => box.x + box.w)) + out : Math.min(...spanned.map((box) => box.x)) - out
-        const reach = (from: number) => (corridor - 0.25 * from) / 0.75
-        return [a, { x: reach(a.x), y: a.y }, { x: reach(b.x), y: b.y }, b]
-      }
-      const clear = (curve: [Point, Point, Point, Point]) =>
-        samples(curve).every((pt) => !nodeBoxes.some((box) => box !== item.s && box !== item.t && pt.x > box.x - 4 && pt.x < box.x + box.w + 4 && pt.y > box.y - 4 && pt.y < box.y + box.h + 4))
-      const near = (start.x + end.x) / 2 >= layout.width / 2 ? "right" : "left"
-      const far = near === "right" ? "left" : "right"
-      const curves = [1, 2, 3].flatMap((step) => [around(near, step * DETOUR), around(far, step * DETOUR)])
-      ;[p0, p1, p2, p3] = curves.find(clear) ?? curves[0]!
-    } else {
-      const vertical = item.sSide === "top" || item.sSide === "bottom"
-      const span = vertical ? Math.abs(p3.y - p0.y) : Math.abs(p3.x - p0.x)
-      const pull = Math.max(40, span * 0.44)
-      const bow = item.bidirectional ? (item.edge.source < item.edge.target ? -28 : 28) : 0
-      p1 = {
-        x: p0.x + DIR[item.sSide].x * pull + (vertical ? bow : 0),
-        y: p0.y + DIR[item.sSide].y * pull + (vertical ? 0 : bow),
-      }
-      p2 = {
-        x: p3.x + DIR[item.tSide].x * pull + (vertical ? bow : 0),
-        y: p3.y + DIR[item.tSide].y * pull + (vertical ? 0 : bow),
-      }
-    }
-
+    const [p0, p1, p2, p3] = detours.get(item.edge.id) ?? direct(item)
     const path = `M${p0.x},${p0.y} C${p1.x},${p1.y} ${p2.x},${p2.y} ${p3.x},${p3.y}`
     const stops = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8].map((t) => bezierPoint(p0, p1, p2, p3, t))
     const label = placeLabel(text, stops)
