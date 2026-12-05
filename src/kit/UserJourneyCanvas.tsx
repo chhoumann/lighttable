@@ -1,0 +1,477 @@
+import { Dialog, DialogBackdrop, DialogClose, DialogContent, DialogTitle } from "@ui-sdk/react/dialog"
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { Toggle } from "@ui-sdk/react/toggle"
+import { ArrowLeft, ArrowRight, CornerDownRight, Expand, LogOut, Play, X } from "lucide-react"
+import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react"
+import type { JourneyGraph, JourneyScreen, TransitionKind } from "../types/review"
+import { boundsOf, measureLabel, routeEdges } from "./canvas/geometry"
+import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
+import { useFontsReady } from "./canvas/useFontsReady"
+import { BADGE, LABEL_MAX_WIDTH, columnsFor, layoutJourney, placeCallouts, type JourneyLayout } from "./journeys/flow"
+import "./UserJourneyCanvas.css"
+
+export type JourneyMode = "canvas" | "walkthrough"
+
+export const TRANSITION_LABEL: Record<TransitionKind, string> = {
+  next: "Next",
+  branch: "Branch",
+  error: "Refusal",
+  recovery: "Recovery",
+  exit: "Leaves",
+}
+
+const DASHED: ReadonlySet<TransitionKind> = new Set(["error", "recovery", "exit"])
+const INSPECTOR_WIDTH = 340
+
+export interface UserJourneyCanvasProps {
+  graph: JourneyGraph
+  /** Pass with onNavigate to keep the journey and screen in the URL. */
+  journeyId?: string
+  screenId?: string
+  onNavigate?: (journeyId: string, screenId: string | undefined) => void
+  defaultMode?: JourneyMode
+}
+
+/** A file missing from `assets` keeps its bare name, so it fails as a request instead of rendering nothing. */
+function assetUrl(graph: JourneyGraph, file: string): string {
+  return graph.assets?.[file] ?? file
+}
+
+function srcSetFor(graph: JourneyGraph, screen: JourneyScreen): string | undefined {
+  return screen.asset2xFile ? `${assetUrl(graph, screen.assetFile)} 1x, ${assetUrl(graph, screen.asset2xFile)} 2x` : undefined
+}
+
+function useSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
+  const [size, setSize] = useState({ width: 0, height: 0 })
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const observer = new ResizeObserver(() => setSize({ width: el.clientWidth, height: el.clientHeight }))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [ref])
+  return size
+}
+
+function TransitionList({ graph, layout, screenId, onScreen }: { graph: JourneyGraph; layout: JourneyLayout; screenId: string; onScreen?: (id: string) => void }) {
+  const outgoing = layout.transitions.filter((transition) => transition.source === screenId)
+  if (outgoing.length === 0) return null
+  return (
+    <section className="jc-section">
+      <h4>Where it goes</h4>
+      <ul className="jc-transitions">
+        {outgoing.map((transition) => {
+          const target = graph.screens.find((screen) => screen.id === transition.target)?.title
+          const content = (
+            <>
+              <span className="jc-transition-kind">{TRANSITION_LABEL[transition.kind]}</span>
+              <span className="jc-transition-label">{transition.label}</span>
+              <span className="jc-transition-target">
+                {target && <CornerDownRight aria-hidden="true" className="jc-inline-icon" />}
+                {target ?? layout.endpoints.find((endpoint) => endpoint.id === transition.target)?.label}
+              </span>
+            </>
+          )
+          return (
+            <li key={transition.id} data-kind={transition.kind}>
+              {target && onScreen ? (
+                <button type="button" className="jc-transition" onClick={() => onScreen(transition.target)}>
+                  {content}
+                </button>
+              ) : (
+                <div className="jc-transition" data-static="">
+                  {content}
+                </div>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
+}
+
+function SpatialView({
+  graph,
+  layout,
+  selectedId,
+  onSelect,
+  onWalkthrough,
+  journeyId,
+}: {
+  graph: JourneyGraph
+  layout: JourneyLayout
+  selectedId: string | undefined
+  onSelect: (id: string | undefined) => void
+  onWalkthrough: (screenId: string) => void
+  journeyId: string
+}) {
+  const fontsReady = useFontsReady()
+  const markerId = useId().replace(/:/g, "")
+  const canvas = useRef<PanZoomCanvasHandle>(null)
+  const routes = useMemo(
+    () => new Map(routeEdges(layout.boxes, layout.transitions, measureLabel, LABEL_MAX_WIDTH).map((route) => [route.id, route])),
+    [layout, fontsReady],
+  )
+  const bounds = boundsOf([...layout.boxes.values(), ...[...routes.values()].map((route) => route.extent)], 8)
+  const selected = layout.screens.find((screen) => screen.id === selectedId)
+
+  useEffect(() => {
+    const box = selectedId ? layout.boxes.get(selectedId) : undefined
+    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }, { insetRight: INSPECTOR_WIDTH })
+  }, [selectedId, layout])
+
+  return (
+    <div className="lt-canvas-stage">
+      <PanZoomCanvas
+        ref={canvas}
+        label="Journey canvas"
+        bounds={bounds}
+        fitKey={`${journeyId}:${layout.columns}`}
+        className="jc-canvas"
+        autoHeight={{ min: 360, max: 1400 }}
+      >
+        <svg className="lt-edges" width={bounds.right} height={bounds.bottom} aria-hidden="true">
+          <defs>
+            {(["next", "branch", "error", "recovery", "exit"] as const).map((kind) => (
+              <marker key={kind} id={`${markerId}-${kind}`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" data-kind={kind}>
+                <path d="M0,0 L10,5 L0,10 z" className="lt-edge-marker" />
+              </marker>
+            ))}
+          </defs>
+          {layout.transitions.map((transition) => {
+            const route = routes.get(transition.id)
+            return route ? (
+              <path
+                key={transition.id}
+                d={route.path}
+                className="lt-edge"
+                data-kind={transition.kind}
+                data-dashed={DASHED.has(transition.kind) ? "" : undefined}
+                markerEnd={`url(#${markerId}-${transition.kind})`}
+              />
+            ) : null
+          })}
+        </svg>
+        {layout.screens.map((screen, index) => {
+          const box = layout.boxes.get(screen.id)
+          if (!box) return null
+          return (
+            <button
+              key={screen.id}
+              type="button"
+              className="jc-node"
+              data-canvas-node=""
+              data-selected={selectedId === screen.id ? "" : undefined}
+              style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+              onClick={() => onSelect(selectedId === screen.id ? undefined : screen.id)}
+              onDoubleClick={() => onWalkthrough(screen.id)}
+              onFocus={() => canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })}
+              aria-pressed={selectedId === screen.id}
+            >
+              <span className="jc-node-head">
+                <span className="jc-node-step">{index + 1}</span>
+                <span className="jc-node-title">{screen.title}</span>
+              </span>
+              <span className="jc-node-shot">
+                <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt="" draggable={false} />
+              </span>
+            </button>
+          )
+        })}
+        {layout.endpoints.map((endpoint) => {
+          const box = layout.boxes.get(endpoint.id)
+          return box ? (
+            <div key={endpoint.id} className="jc-endpoint" data-canvas-node="" style={{ left: box.x, top: box.y, width: box.w, height: box.h }}>
+              <LogOut aria-hidden="true" />
+              <span>{endpoint.label}</span>
+            </div>
+          ) : null
+        })}
+        {layout.transitions.map((transition) => {
+          const label = routes.get(transition.id)?.label
+          return label ? (
+            <span key={transition.id} className="lt-edge-label" data-edge-label="" data-kind={transition.kind} style={{ left: label.x, top: label.y, width: label.w, height: label.h }}>
+              {label.lines.map((line) => (
+                <span key={line}>{line}</span>
+              ))}
+            </span>
+          ) : null
+        })}
+      </PanZoomCanvas>
+
+      {selected && (
+        <aside className="lt-canvas-inspector" aria-label="Screen details" data-inspector="">
+          <button type="button" className="lt-button lt-canvas-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => onSelect(undefined)} aria-label="Close details">
+            <X aria-hidden="true" />
+          </button>
+          <div className="jc-inspector-body">
+            <p className="lt-eyebrow">
+              Step {layout.screens.indexOf(selected) + 1}
+              {selected.actor ? ` · ${selected.actor}` : ""}
+            </p>
+            <h3>{selected.title}</h3>
+            <p className="jc-caption">{selected.caption}</p>
+            <button type="button" className="lt-button" data-variant="solid" onClick={() => onWalkthrough(selected.id)}>
+              <Play aria-hidden="true" />
+              Walk through from here
+            </button>
+            <TransitionList graph={graph} layout={layout} screenId={selected.id} onScreen={onSelect} />
+          </div>
+        </aside>
+      )}
+    </div>
+  )
+}
+
+function Lightbox({ graph, screen, open, onOpenChange }: { graph: JourneyGraph; screen: JourneyScreen; open: boolean; onOpenChange: (open: boolean) => void }) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogBackdrop className="jc-lightbox-backdrop" />
+      <DialogContent className="jc-lightbox" data-lightbox="">
+        <div className="jc-lightbox-head">
+          <DialogTitle className="jc-lightbox-title">{screen.title}</DialogTitle>
+          <span className="lt-mono jc-lightbox-scale">Actual size</span>
+          <DialogClose className="lt-button" data-variant="ghost" data-icon-only="" aria-label="Close">
+            <X aria-hidden="true" />
+          </DialogClose>
+        </div>
+        <div className="jc-lightbox-scroll">
+          <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt={screen.caption} />
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function Callouts({ screen, markers, activePin, onActive }: { screen: JourneyScreen; markers: boolean; activePin: string | null; onActive: (id: string | null) => void }) {
+  const shot = useRef<HTMLDivElement>(null)
+  const { width, height } = useSize(shot)
+  const placed = useMemo(() => (width > 0 ? placeCallouts(screen.pins, width, height) : []), [screen, width, height])
+  const leader = (from: { x: number; y: number }, to: { x: number; y: number }) => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1
+    const ux = (to.x - from.x) / length
+    const uy = (to.y - from.y) / length
+    return { x1: from.x + ux * (BADGE / 2), y1: from.y + uy * (BADGE / 2), x2: to.x - ux * 3, y2: to.y - uy * 3 }
+  }
+  return (
+    <div ref={shot} className="jc-overlay" aria-hidden={!markers}>
+      <svg className="jc-leaders" width={width} height={height} aria-hidden="true">
+        {placed.map(({ pin, badge, point }) =>
+          point && (markers || activePin === pin.id) ? (
+            <line key={pin.id} {...leader(badge, point)} data-active={activePin === pin.id ? "" : undefined} />
+          ) : null,
+        )}
+      </svg>
+      {placed.map(({ pin, number, badge, point }) => {
+        const active = activePin === pin.id
+        if (!markers && !active) return null
+        return (
+          <div key={pin.id} className="jc-callout" data-active={active ? "" : undefined}>
+            {pin.region && (
+              <span className="jc-region" style={{ left: `${pin.region.x}%`, top: `${pin.region.y}%`, width: `${pin.region.w}%`, height: `${pin.region.h}%` }} />
+            )}
+            {point && active && <span className="jc-halo" style={{ left: point.x, top: point.y }} />}
+            <button
+              type="button"
+              className="jc-marker"
+              data-callout-marker=""
+              style={{ left: badge.x - BADGE / 2, top: badge.y - BADGE / 2 }}
+              onMouseEnter={() => onActive(pin.id)}
+              onMouseLeave={() => onActive(null)}
+              onFocus={() => onActive(pin.id)}
+              onBlur={() => onActive(null)}
+              aria-label={`${number}. ${pin.label}`}
+            >
+              {number}
+            </button>
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: JourneyGraph; layout: JourneyLayout; screenId: string; onScreen: (id: string) => void }) {
+  const index = Math.max(0, layout.screens.findIndex((screen) => screen.id === screenId))
+  const screen = layout.screens[index]
+  const [markers, setMarkers] = useState(true)
+  const [activePin, setActivePin] = useState<string | null>(null)
+  const [zoomed, setZoomed] = useState(false)
+  const prev = layout.screens[index - 1]
+  const next = layout.screens[index + 1]
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
+      const target = event.target as HTMLElement
+      if (target.closest("input, textarea, select, [contenteditable], [role=tablist], [role=radiogroup], [role=toolbar], [role=dialog]")) return
+      if (event.key === "ArrowLeft" && prev) onScreen(prev.id)
+      else if (event.key === "ArrowRight" && next) onScreen(next.id)
+      else return
+      event.preventDefault()
+    }
+    window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [prev, next, onScreen])
+
+  useEffect(() => setActivePin(null), [screenId])
+
+  if (!screen) return null
+
+  return (
+    <div className="jc-walk" data-walkthrough="">
+      <div className="jc-steps" role="group" aria-label="Steps">
+        <button type="button" className="lt-button" data-icon-only="" onClick={() => prev && onScreen(prev.id)} disabled={!prev} aria-label="Previous step">
+          <ArrowLeft aria-hidden="true" />
+        </button>
+        <ol className="jc-step-list">
+          {layout.screens.map((item, itemIndex) => (
+            <li key={item.id}>
+              <button
+                type="button"
+                className="jc-step"
+                aria-current={item.id === screen.id ? "step" : undefined}
+                aria-label={`Step ${itemIndex + 1}: ${item.title}`}
+                title={item.title}
+                onClick={() => onScreen(item.id)}
+              >
+                {itemIndex + 1}
+              </button>
+            </li>
+          ))}
+        </ol>
+        <button type="button" className="lt-button" data-icon-only="" onClick={() => next && onScreen(next.id)} disabled={!next} aria-label="Next step">
+          <ArrowRight aria-hidden="true" />
+        </button>
+        <span className="jc-step-hint">← → to step</span>
+      </div>
+
+      <div className="jc-walk-split">
+        <figure className="jc-stage">
+          <header className="jc-stage-head">
+            <p className="lt-eyebrow">
+              Step {index + 1} of {layout.screens.length}
+              {screen.actor ? ` · ${screen.actor}` : ""}
+            </p>
+            <h3 className="jc-stage-title">{screen.title}</h3>
+            <p className="jc-caption">{screen.caption}</p>
+          </header>
+          <div className="jc-shot-frame">
+            <div className="jc-shot">
+              <button type="button" className="jc-shot-zoom" onClick={() => setZoomed(true)} aria-label={`View ${screen.title} at actual size`}>
+                <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt={screen.caption} />
+              </button>
+              <Callouts screen={screen} markers={markers} activePin={activePin} onActive={setActivePin} />
+            </div>
+          </div>
+        </figure>
+
+        <aside className="jc-walk-inspector" aria-label="Callouts and transitions">
+          <div className="jc-walk-inspector-head">
+            <h4>Callouts</h4>
+            <Toggle className="jc-toggle" pressed={markers} onPressedChange={setMarkers} aria-label="Show markers on the screenshot">
+              Markers
+            </Toggle>
+            <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={() => setZoomed(true)} aria-label="Actual size">
+              <Expand aria-hidden="true" />
+            </button>
+          </div>
+          <ol className="jc-callouts">
+            {screen.pins.map((pin, pinIndex) => (
+              <li key={pin.id} data-active={activePin === pin.id ? "" : undefined} onMouseEnter={() => setActivePin(pin.id)} onMouseLeave={() => setActivePin(null)}>
+                <span className="jc-callout-number" aria-hidden="true">
+                  {pinIndex + 1}
+                </span>
+                <div>
+                  <p className="jc-callout-label">{pin.label}</p>
+                  <p className="jc-callout-text">{pin.explanation}</p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <TransitionList graph={graph} layout={layout} screenId={screen.id} onScreen={onScreen} />
+          {screen.route && (
+            <section className="jc-section">
+              <h4>Route</h4>
+              <p className="lt-mono jc-route">{screen.route}</p>
+              {screen.provenance && graph.provenance?.[screen.provenance] && <p className="jc-provenance">{graph.provenance[screen.provenance]}</p>}
+            </section>
+          )}
+        </aside>
+      </div>
+      <Lightbox graph={graph} screen={screen} open={zoomed} onOpenChange={setZoomed} />
+    </div>
+  )
+}
+
+export function UserJourneyCanvas({ graph, journeyId, screenId, onNavigate, defaultMode }: UserJourneyCanvasProps) {
+  const [mode, setMode] = useState<JourneyMode>(defaultMode ?? (screenId ? "walkthrough" : "canvas"))
+  const [own, setOwn] = useState<{ journeyId?: string; screenId?: string }>({})
+  const root = useRef<HTMLDivElement>(null)
+  const { width } = useSize(root)
+  const columns = columnsFor(width)
+  const current = onNavigate ? { journeyId, screenId } : own
+  const navigate = (nextJourney: string, nextScreen: string | undefined) =>
+    onNavigate ? onNavigate(nextJourney, nextScreen) : setOwn({ journeyId: nextJourney, screenId: nextScreen })
+  const journey = graph.journeys.find((item) => item.id === current.journeyId) ?? graph.journeys[0]
+  const layouts = useMemo(() => new Map(graph.journeys.map((item) => [item.id, layoutJourney(graph, item, columns)])), [graph, columns])
+
+  return (
+    <div ref={root} className="jc" data-journey-canvas="" data-mode={mode}>
+      {journey && width > 0 && (
+        <Tabs value={journey.id} onValueChange={(value) => value && navigate(value, undefined)} className="jc-tabs">
+          <div className="jc-bar">
+            <TabsList aria-label="Journeys">
+              {graph.journeys.map((item) => (
+                <TabsTab key={item.id} value={item.id}>
+                  {item.title}
+                </TabsTab>
+              ))}
+            </TabsList>
+            <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as JourneyMode)} aria-label="Journey view" className="jc-mode">
+              <SegmentedControlIndicator />
+              <SegmentedControlItem value="canvas" data-mode-option="canvas">
+                Spatial canvas
+              </SegmentedControlItem>
+              <SegmentedControlItem value="walkthrough" data-mode-option="walkthrough">
+                Guided walkthrough
+              </SegmentedControlItem>
+            </SegmentedControl>
+          </div>
+          {graph.journeys.map((item) => {
+            const layout = layouts.get(item.id)
+            if (!layout) return null
+            const firstScreen = layout.screens[0]?.id ?? ""
+            return (
+              <TabsPanel key={item.id} value={item.id} className="jc-panel">
+                {item.summary && (
+                  <p className="jc-summary">
+                    {item.actors && item.actors.length > 0 && <span className="jc-actors">{item.actors.join(", ")}</span>}
+                    {item.summary}
+                  </p>
+                )}
+                {mode === "canvas" ? (
+                  <SpatialView
+                    graph={graph}
+                    layout={layout}
+                    journeyId={item.id}
+                    selectedId={current.screenId}
+                    onSelect={(id) => navigate(item.id, id)}
+                    onWalkthrough={(id) => {
+                      navigate(item.id, id)
+                      setMode("walkthrough")
+                    }}
+                  />
+                ) : (
+                  <WalkthroughView graph={graph} layout={layout} screenId={current.screenId ?? firstScreen} onScreen={(id) => navigate(item.id, id)} />
+                )}
+              </TabsPanel>
+            )
+          })}
+        </Tabs>
+      )}
+    </div>
+  )
+}

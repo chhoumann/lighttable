@@ -1,0 +1,427 @@
+.erd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+
+.erd [data-tone="added"] {
+  --edge-color: var(--added-mark);
+}
+
+.erd [data-tone="modified"] {
+  --edge-color: var(--modified-mark);
+}
+
+.erd [data-tone="removed"] {
+  --edge-color: var(--removed-mark);
+}
+
+.erd [data-tone="unchanged"],
+.erd [data-tone="neutral"] {
+  --edge-color: var(--unchanged-mark);
+}
+
+.erd-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+/* The migration the diagram is narrowed to. */
+
+.erd-focus {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.erd-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 26px;
+  padding: 0 8px 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 13px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.erd-chip:hover {
+  background: var(--surface-2);
+}
+
+.erd-chip svg {
+  width: 13px;
+  height: 13px;
+  color: var(--ink-3);
+}
+
+/* Table cards. Heights come from the layout, so every row keeps a fixed 24px and the header 40px from the card's outer top. */
+
+.erd-table {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+  transition: box-shadow 160ms ease, border-color 160ms ease, background-color 160ms ease;
+}
+
+.erd-table:hover {
+  border-color: var(--ink-3);
+}
+
+.erd-table[data-selected] {
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
+}
+
+.erd-table-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 39px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.erd-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--unchanged-mark);
+}
+
+.erd-dot[data-tone="added"] {
+  background: var(--added-mark);
+}
+
+.erd-dot[data-tone="modified"] {
+  background: var(--modified-mark);
+}
+
+.erd-dot[data-tone="removed"] {
+  background: var(--removed-mark);
+}
+
+.erd-table-name {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erd-table[data-status="added"] {
+  border-color: color-mix(in srgb, var(--added-mark) 55%, var(--line-strong));
+}
+
+.erd-table[data-status="added"] .erd-table-head {
+  background: var(--added-soft);
+}
+
+.erd-table[data-status="modified"] {
+  border-color: color-mix(in srgb, var(--modified-mark) 55%, var(--line-strong));
+}
+
+.erd-table[data-status="modified"] .erd-table-head {
+  background: var(--modified-soft);
+}
+
+.erd-table[data-status="removed"] {
+  border-style: dashed;
+  border-color: var(--removed-mark);
+}
+
+.erd-table[data-status="removed"] .erd-table-head {
+  background: var(--removed-soft);
+}
+
+.erd-table[data-status="unchanged"] {
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+.erd-table[data-status="unchanged"] .erd-table-name {
+  color: var(--ink-2);
+}
+
+.erd-col {
+  display: grid;
+  flex: none;
+  grid-template-columns: 12px 22px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 6px;
+  height: 24px;
+  padding: 0 14px 0 6px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.erd-col-mark {
+  color: var(--mark-color, var(--ink-3));
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-align: center;
+}
+
+.erd-col-key {
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.erd-col-name {
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erd-col-type {
+  overflow: hidden;
+  max-width: 168px;
+  color: var(--ink-3);
+  text-align: right;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.erd-col[data-status="added"] {
+  --mark-color: var(--added);
+  background: var(--added-soft);
+}
+
+.erd-col[data-status="modified"] {
+  --mark-color: var(--modified);
+  background: var(--modified-soft);
+}
+
+.erd-col[data-status="removed"] {
+  --mark-color: var(--removed);
+  background: var(--removed-soft);
+}
+
+.erd-col[data-status="removed"] .erd-col-name {
+  color: var(--ink-2);
+  text-decoration: line-through;
+  text-decoration-color: var(--removed-mark);
+}
+
+.erd-folded {
+  display: flex;
+  flex: none;
+  align-items: center;
+  height: 24px;
+  padding-left: 52px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.erd-foot {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  height: 28px;
+  margin-top: auto;
+  padding: 0 14px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.erd-foot [data-status="added"] {
+  color: var(--added);
+}
+
+.erd-foot [data-status="modified"] {
+  color: var(--modified);
+}
+
+.erd-foot [data-status="removed"] {
+  color: var(--removed);
+}
+
+/* Dimmed context keeps readable text: it recedes by color, not by opacity. */
+
+.erd-table[data-dimmed] {
+  border-style: solid;
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  box-shadow: none;
+}
+
+.erd-table[data-dimmed] .erd-table-head {
+  background: transparent;
+}
+
+.erd-table[data-dimmed] .erd-dot {
+  background: var(--line-strong);
+}
+
+.erd-table[data-dimmed] :is(.erd-table-name, .erd-col-name, .erd-col-type, .erd-col-key, .erd-folded, .erd-foot, .erd-foot span) {
+  color: var(--ink-3);
+}
+
+.erd-table[data-dimmed] .erd-col {
+  --mark-color: var(--ink-3);
+  background: transparent;
+}
+
+/* Foreign-key edges and their labels. */
+
+.erd-edge {
+  transition: opacity 160ms ease;
+}
+
+.erd-edge[data-dimmed] {
+  opacity: 0.22;
+}
+
+.erd-edge[data-lit] .lt-edge {
+  stroke-width: 2.25;
+}
+
+.erd-glyph {
+  stroke-linecap: round;
+}
+
+.erd .erd-edge-label {
+  font-variant-numeric: tabular-nums;
+}
+
+.erd .erd-edge-label[data-rule-changed] {
+  border-color: var(--modified-mark);
+  background: var(--modified-soft);
+  color: var(--modified);
+}
+
+.erd .erd-edge-label[data-dimmed] {
+  opacity: 1;
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  color: var(--ink-3);
+}
+
+/* Inspector details. */
+
+.erd-inspector-name {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.erd-inspector-summary {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.erd-inspector-code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.erd-inspector-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.erd-inspector-list li {
+  display: grid;
+  gap: 2px;
+}
+
+.erd-inspector-list li[data-status="added"] {
+  --mark-color: var(--added);
+}
+
+.erd-inspector-list li[data-status="modified"] {
+  --mark-color: var(--modified);
+}
+
+.erd-inspector-list li[data-status="removed"] {
+  --mark-color: var(--removed);
+}
+
+.erd-inspector-row {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.erd-inspector-type {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  text-align: right;
+}
+
+.erd-inspector-detail,
+.erd-inspector-note {
+  padding-left: 18px;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.erd-inspector-note {
+  color: var(--ink-2);
+}
+
+.erd-inspector-list .lt-link-button {
+  margin-left: 18px;
+}
+
+.erd-inspector-migrations {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.erd-inspector-migrations .lt-mono {
+  color: var(--ink-3);
+}
+
+.am-inspector-section .erd-rule-change {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--modified);
+}
+
+.erd-rule-change svg {
+  width: 14px;
+  height: 14px;
+}

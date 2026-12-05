@@ -1,0 +1,114 @@
+.st {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.st:focus-visible {
+  outline-offset: 2px;
+}
+
+.st-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.st-title {
+  font-size: var(--text-ui);
+}
+
+.st-position {
+  color: var(--ink-3);
+  white-space: nowrap;
+}
+
+.st-stage {
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.st-narration {
+  display: grid;
+  gap: 6px;
+  min-height: 72px;
+  padding: 14px 16px;
+  border-left: 2px solid var(--accent);
+  background: var(--bg-subtle);
+}
+
+.st-step-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.st-phase {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.st-step-body {
+  max-width: var(--measure);
+  color: var(--ink-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+}
+
+.st-step-body > * + * {
+  margin-top: 0.6em;
+}
+
+.st-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.st-track {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+  list-style: none;
+}
+
+.st-dot {
+  display: block;
+  width: 10px;
+  height: 10px;
+  padding: 0;
+  border: 1.5px solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.st-dot[data-done] {
+  border-color: var(--ink-3);
+  background: var(--ink-3);
+}
+
+.st-dot[aria-current] {
+  border-color: var(--accent);
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}

@@ -1,0 +1,141 @@
+import type { CanvasRect } from "@ui-sdk/core"
+import { usePart, usePrimitive } from "@ui-sdk/react/primitive"
+import { Toolbar, ToolbarButton } from "@ui-sdk/react/toolbar"
+import { Maximize2, Minus, Plus } from "lucide-react"
+import { useEffect, useImperativeHandle, useRef, useState, type ReactNode, type Ref } from "react"
+import { canvasViewport } from "../behaviors/viewport"
+import "./PanZoomCanvas.css"
+
+const PADDING = 24
+
+export interface PanZoomCanvasHandle {
+  fit: () => void
+  /** Pan the least distance that shows a canvas box, keeping clear of `insetRight` screen pixels, e.g. a floating inspector. */
+  reveal: (rect: CanvasRect, options?: { insetRight?: number }) => void
+}
+
+export interface PanZoomCanvasProps {
+  label: string
+  /** Everything drawn, in canvas units. Fit-to-view frames this. */
+  bounds: CanvasRect
+  /** Fit again whenever this changes, e.g. on a mode or journey switch. */
+  fitKey?: string
+  /** Zoom limits for fit-to-view. 1 keeps text at its designed size; below the minimum the content pans instead of shrinking. */
+  fitMaxZoom?: number
+  fitMinZoom?: number
+  /**
+   * Let the frame take the height that shows the content at the width's fit
+   * zoom, within these limits, so a canvas in a page reads like a figure
+   * instead of shrinking to fit a fixed box.
+   */
+  autoHeight?: { min: number; max: number }
+  className?: string
+  children: ReactNode
+  /** Extra controls placed beside the zoom buttons. */
+  controls?: ReactNode
+  ref?: Ref<PanZoomCanvasHandle>
+}
+
+function CanvasWorld({ children }: { children: ReactNode }) {
+  return usePart(canvasViewport, "world", {}, { className: "lt-canvas-world", children }, "div")
+}
+
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value))
+
+export function PanZoomCanvas({
+  label,
+  bounds,
+  fitKey,
+  fitMaxZoom = 1,
+  fitMinZoom = 0.45,
+  autoHeight,
+  className,
+  children,
+  controls,
+  ref,
+}: PanZoomCanvasProps) {
+  const handle = usePrimitive(canvasViewport, {})
+  const boundsRef = useRef(bounds)
+  boundsRef.current = bounds
+  const frame = useRef<HTMLDivElement | null>(null)
+  const [height, setHeight] = useState<number>()
+
+  const fit = () => {
+    const el = frame.current
+    if (!el) return
+    const { left, top, right, bottom } = boundsRef.current
+    const width = Math.max(1, right - left)
+    const tall = Math.max(1, bottom - top)
+    const frameWidth = el.clientWidth
+    let zoom = clamp((frameWidth - 2 * PADDING) / width, fitMinZoom, fitMaxZoom)
+    let frameHeight = el.clientHeight
+    if (autoHeight) {
+      frameHeight = clamp(Math.round(tall * zoom + 2 * PADDING), autoHeight.min, autoHeight.max)
+      setHeight(frameHeight)
+    }
+    zoom = Math.max(fitMinZoom, Math.min(zoom, (frameHeight - 2 * PADDING) / tall))
+    const x = width * zoom <= frameWidth - 2 * PADDING ? (frameWidth - width * zoom) / 2 - left * zoom : PADDING - left * zoom
+    const y = tall * zoom <= frameHeight - 2 * PADDING ? (frameHeight - tall * zoom) / 2 - top * zoom : PADDING - top * zoom
+    handle.api.viewport.setViewport({ x, y, zoom })
+  }
+
+  useImperativeHandle(ref, () => ({
+    fit,
+    reveal: (rect, options) => {
+      const el = frame.current
+      if (!el) return
+      const { x, y, zoom } = handle.api.viewport.get()
+      const room = { left: PADDING, top: PADDING, right: el.clientWidth - (options?.insetRight ?? 0) - PADDING, bottom: el.clientHeight - PADDING }
+      const screen = { left: x + rect.left * zoom, top: y + rect.top * zoom, right: x + rect.right * zoom, bottom: y + rect.bottom * zoom }
+      const dx = screen.right > room.right ? room.right - screen.right : screen.left < room.left ? room.left - screen.left : 0
+      const dy = screen.bottom > room.bottom ? room.bottom - screen.bottom : screen.top < room.top ? room.top - screen.top : 0
+      if (dx || dy) handle.api.viewport.panBy(Math.max(dx, room.left - screen.left), dy)
+    },
+  }))
+
+  useEffect(() => {
+    const el = frame.current
+    if (!el) return
+    fit()
+    let width = el.clientWidth
+    const observer = new ResizeObserver(() => {
+      if (Math.abs(el.clientWidth - width) < 1) return
+      width = el.clientWidth
+      fit()
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+    // Refit only when the frame, the content key or the bounds' size change.
+  }, [fitKey, bounds.right - bounds.left, bounds.bottom - bounds.top])
+
+  return usePart(
+    handle,
+    "root",
+    {},
+    {
+      ref: frame,
+      className: ["lt-canvas", className].filter(Boolean).join(" "),
+      style: autoHeight ? { height: height ?? autoHeight.min } : undefined,
+      "aria-label": label,
+      "aria-roledescription": "canvas",
+      children: (
+        <>
+          <CanvasWorld>{children}</CanvasWorld>
+          <Toolbar className="lt-canvas-tools" aria-label={`${label} controls`}>
+            {controls}
+            <ToolbarButton className="lt-canvas-tool" aria-label="Zoom out" onClick={() => handle.api.viewport.zoomBy(1 / 1.25)}>
+              <Minus aria-hidden="true" />
+            </ToolbarButton>
+            <ToolbarButton className="lt-canvas-tool" aria-label="Zoom in" onClick={() => handle.api.viewport.zoomBy(1.25)}>
+              <Plus aria-hidden="true" />
+            </ToolbarButton>
+            <ToolbarButton className="lt-canvas-tool" aria-label="Fit to view" onClick={fit} data-canvas-fit="">
+              <Maximize2 aria-hidden="true" />
+            </ToolbarButton>
+          </Toolbar>
+        </>
+      ),
+    },
+    "div",
+  )
+}

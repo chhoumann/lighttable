@@ -1,0 +1,154 @@
+.lt-canvas {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background-color: var(--surface-sunken);
+  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  cursor: grab;
+}
+
+.lt-canvas:active {
+  cursor: grabbing;
+}
+
+.lt-canvas:focus-visible {
+  outline-offset: -2px;
+}
+
+.lt-canvas-world {
+  cursor: default;
+}
+
+.lt-canvas-tools {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+  cursor: default;
+}
+
+.lt-canvas-tool {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+}
+
+.lt-canvas-tool:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.lt-canvas-tool svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* Edges and their labels. Labels sit on an opaque pill so a line never runs through text. */
+
+.lt-edges {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.lt-edge {
+  fill: none;
+  stroke: var(--edge-color, var(--line-strong));
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+  transition: opacity 160ms ease, stroke 160ms ease;
+}
+
+.lt-edge[data-dashed] {
+  stroke-dasharray: 5 4;
+}
+
+.lt-edge-marker {
+  fill: var(--edge-color, var(--line-strong));
+}
+
+.lt-edge-label {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  border: 1px solid var(--edge-color, var(--line-strong));
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 15px;
+  white-space: nowrap;
+  transform: translate(-50%, -50%);
+  transition: opacity 160ms ease;
+}
+
+button.lt-edge-label {
+  cursor: pointer;
+}
+
+button.lt-edge-label:hover,
+.lt-edge-label[data-selected] {
+  color: var(--ink);
+  border-width: 1.5px;
+}
+
+/* A canvas with a floating inspector. The inspector shows only while something is selected; narrow containers put it under the canvas. */
+
+.lt-canvas-stage {
+  position: relative;
+  min-width: 0;
+  container-type: inline-size;
+}
+
+.lt-canvas-inspector {
+  position: absolute;
+  z-index: 2;
+  top: 56px;
+  right: 10px;
+  width: 320px;
+  max-height: calc(100% - 66px);
+  overflow: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+}
+
+.lt-canvas-inspector-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+@container (max-width: 820px) {
+  .lt-canvas-inspector {
+    position: relative;
+    top: auto;
+    right: auto;
+    width: auto;
+    max-height: none;
+    margin-top: 12px;
+    box-shadow: none;
+  }
+}

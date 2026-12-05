@@ -1,0 +1,623 @@
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
+import { ArrowLeft, ArrowRight, FileCode2, X } from "lucide-react"
+import { useEffect, useId, useMemo, useRef, useState } from "react"
+import type { KindStyle, UiComponentFlow, UiFlowEdge, UiFlowNode } from "../types/review"
+import { TONES } from "../types/vocab"
+import { boundsOf, intersects, measureLabel, type Box, type Point } from "./canvas/geometry"
+import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
+import { useFontsReady } from "./canvas/useFontsReady"
+import { useOptionalReview } from "./ReviewContext"
+import { kindStyle } from "./Typography"
+import "./ComponentStateFlow.css"
+
+const NODE_W = 268
+const NODE_H = 104
+const COL_GAP = 108
+const ROW_GAP = 108
+const MAX_PER_ROW = 3
+const LABEL_H = 22
+const LABEL_PAD_X = 16
+const LABEL_GAP = 8
+
+const NODE_KINDS: Record<string, KindStyle> = {
+  component: { label: "Component" },
+  "example-component": { label: "Example UI" },
+  hook: { label: "Hook" },
+  "server-action": { label: "Server action" },
+  store: { label: "Store" },
+  route: { label: "Route" },
+}
+
+/** Edge kinds and their colors: writes in amber, state changes in green, navigation in blue. */
+const EDGE_KINDS: Record<string, KindStyle> = {
+  props: { label: "props" },
+  query: { label: "query" },
+  mutation: { label: "mutation", tone: "warn" },
+  "state-transition": { label: "state update", tone: "good" },
+  redirect: { label: "redirect", tone: "info" },
+  http: { label: "HTTP", tone: "warn" },
+  "user-trigger": { label: "user action", tone: "info" },
+}
+
+interface FlowLayout {
+  boxes: Map<string, Box>
+  width: number
+  height: number
+}
+
+function layoutFlow(flow: UiComponentFlow): FlowLayout {
+  const adj = new Map<string, string[]>()
+  for (const edge of flow.edges) {
+    if (edge.source === edge.target) continue
+    adj.set(edge.source, [...(adj.get(edge.source) ?? []), edge.target])
+  }
+
+  // BFS depth from entryNodeId so execution reads naturally top-to-bottom.
+  const depth = new Map<string, number>()
+  const queue: string[] = []
+  if (flow.nodes.some((n) => n.id === flow.entryNodeId)) {
+    depth.set(flow.entryNodeId, 0)
+    queue.push(flow.entryNodeId)
+  }
+  while (queue.length > 0) {
+    const cur = queue.shift()!
+    const d = depth.get(cur) ?? 0
+    for (const next of adj.get(cur) ?? []) {
+      if (!depth.has(next)) {
+        depth.set(next, d + 1)
+        queue.push(next)
+      }
+    }
+  }
+  let maxDepth = Math.max(0, ...depth.values())
+  for (const node of flow.nodes) {
+    if (!depth.has(node.id)) {
+      maxDepth += 1
+      depth.set(node.id, maxDepth)
+    }
+  }
+
+  // Group into rows, splitting wide depth levels cleanly at MAX_PER_ROW.
+  const byDepth = new Map<number, UiFlowNode[]>()
+  for (const node of flow.nodes) {
+    const d = depth.get(node.id) ?? 0
+    byDepth.set(d, [...(byDepth.get(d) ?? []), node])
+  }
+  const rows: UiFlowNode[][] = []
+  for (const d of [...byDepth.keys()].sort((a, b) => a - b)) {
+    const group = byDepth.get(d) ?? []
+    for (let i = 0; i < group.length; i += MAX_PER_ROW) {
+      rows.push(group.slice(i, i + MAX_PER_ROW))
+    }
+  }
+
+  const maxRowCols = Math.max(1, ...rows.map((r) => r.length))
+  const totalContentWidth = maxRowCols * NODE_W + (maxRowCols - 1) * COL_GAP
+  const padX = 88
+  const padY = 44
+  const boxes = new Map<string, Box>()
+
+  rows.forEach((row, rowIndex) => {
+    const rowWidth = row.length * NODE_W + (row.length - 1) * COL_GAP
+    const startX = padX + (totalContentWidth - rowWidth) / 2
+    const y = padY + rowIndex * (NODE_H + ROW_GAP)
+    row.forEach((node, colIndex) => {
+      boxes.set(node.id, {
+        x: Math.round(startX + colIndex * (NODE_W + COL_GAP)),
+        y: Math.round(y),
+        w: NODE_W,
+        h: NODE_H,
+      })
+    })
+  })
+
+  const width = totalContentWidth + padX * 2 + 64
+  const height = padY * 2 + rows.length * NODE_H + Math.max(0, rows.length - 1) * ROW_GAP
+  return { boxes, width, height }
+}
+
+interface RoutedFlowEdge {
+  edge: UiFlowEdge
+  path: string
+  extent: Box
+  label: { x: number; y: number; w: number; h: number; text: string }
+}
+
+function bezierPoint(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
+  const u = 1 - t
+  return {
+    x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
+    y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
+  }
+}
+
+function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (kind: string) => string): RoutedFlowEdge[] {
+  const nodeBoxes = [...layout.boxes.values()]
+  const pairSet = new Set(flow.edges.map((e) => `${e.source}->${e.target}`))
+  const placedLabels: Box[] = []
+
+  // Count how many edges attach to each side of a node so ports spread cleanly.
+  type Side = "top" | "bottom" | "left" | "right"
+  const sideChoices = flow.edges.map((edge) => {
+    const s = layout.boxes.get(edge.source)
+    const t = layout.boxes.get(edge.target)
+    if (!s || !t) return null
+    if (edge.source === edge.target) {
+      return { edge, s, t, selfLoop: true as const, sSide: "right" as Side, tSide: "right" as Side, bidirectional: false }
+    }
+    const bidirectional = pairSet.has(`${edge.target}->${edge.source}`)
+    let sSide: Side
+    let tSide: Side
+    if (t.y >= s.y + s.h) {
+      sSide = "bottom"
+      tSide = "top"
+    } else if (s.y >= t.y + t.h) {
+      sSide = "top"
+      tSide = "bottom"
+    } else if (t.x >= s.x) {
+      sSide = "right"
+      tSide = "left"
+    } else {
+      sSide = "left"
+      tSide = "right"
+    }
+    return { edge, s, t, selfLoop: false as const, sSide, tSide, bidirectional }
+  }).filter((item): item is NonNullable<typeof item> => item !== null)
+
+  const attachments = new Map<string, { key: string; sortKey: number }[]>()
+  const addAttach = (nodeId: string, side: Side, key: string, sortKey: number) => {
+    const list = attachments.get(`${nodeId}:${side}`) ?? []
+    list.push({ key, sortKey })
+    attachments.set(`${nodeId}:${side}`, list)
+  }
+
+  for (const item of sideChoices) {
+    if (item.selfLoop) continue
+    const sCenter = { x: item.s.x + item.s.w / 2, y: item.s.y + item.s.h / 2 }
+    const tCenter = { x: item.t.x + item.t.w / 2, y: item.t.y + item.t.h / 2 }
+    const bias = item.bidirectional ? (item.edge.source < item.edge.target ? -20 : 20) : 0
+    addAttach(item.edge.source, item.sSide, `${item.edge.id}:s`, (item.sSide === "top" || item.sSide === "bottom" ? tCenter.x : tCenter.y) + bias)
+    addAttach(item.edge.target, item.tSide, `${item.edge.id}:t`, (item.tSide === "top" || item.tSide === "bottom" ? sCenter.x : sCenter.y) + bias)
+  }
+
+  const slotOf = new Map<string, [number, number]>()
+  for (const list of attachments.values()) {
+    list.sort((a, b) => a.sortKey - b.sortKey)
+    list.forEach((entry, idx) => slotOf.set(entry.key, [idx, list.length]))
+  }
+
+  const portPoint = (box: Box, side: Side, slot: number, total: number): Point => {
+    const frac = (slot + 1) / (total + 1)
+    switch (side) {
+      case "top":
+        return { x: box.x + box.w * frac, y: box.y }
+      case "bottom":
+        return { x: box.x + box.w * frac, y: box.y + box.h }
+      case "left":
+        return { x: box.x, y: box.y + box.h * frac }
+      case "right":
+        return { x: box.x + box.w, y: box.y + box.h * frac }
+    }
+  }
+
+  const DIR: Record<Side, Point> = {
+    top: { x: 0, y: -1 },
+    bottom: { x: 0, y: 1 },
+    left: { x: -1, y: 0 },
+    right: { x: 1, y: 0 },
+  }
+
+  const isClear = (box: Box) =>
+    !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP)) &&
+    !placedLabels.some((other) => intersects(box, other, LABEL_GAP))
+
+  const placeLabel = (text: string, candidates: Point[]): { x: number; y: number; w: number; h: number; text: string } => {
+    const w = Math.ceil(measureLabel(text)) + LABEL_PAD_X
+    const h = LABEL_H
+    const toBox = (pt: Point): Box => ({ x: pt.x - w / 2, y: pt.y - h / 2, w, h })
+
+    for (const pt of candidates) {
+      const b = toBox(pt)
+      if (isClear(b)) {
+        placedLabels.push(b)
+        return { x: pt.x, y: pt.y, w, h, text }
+      }
+    }
+    // Systematic ring search around primary midpoint so labels never collide.
+    const anchor = candidates[0] ?? { x: 100, y: 100 }
+    for (let radius = 24; radius <= 220; radius += 18) {
+      for (let angleDeg = 0; angleDeg < 360; angleDeg += 30) {
+        const rad = (angleDeg * Math.PI) / 180
+        const pt = { x: anchor.x + Math.cos(rad) * radius, y: anchor.y + Math.sin(rad) * radius }
+        const b = toBox(pt)
+        if (isClear(b)) {
+          placedLabels.push(b)
+          return { x: pt.x, y: pt.y, w, h, text }
+        }
+      }
+    }
+    const fallback = toBox(anchor)
+    placedLabels.push(fallback)
+    return { x: anchor.x, y: anchor.y, w, h, text }
+  }
+
+  return sideChoices.map((item) => {
+    const text = edgeLabel(item.edge.kind)
+    if (item.selfLoop) {
+      const start = { x: item.s.x + item.s.w, y: item.s.y + 28 }
+      const end = { x: item.s.x + item.s.w, y: item.s.y + item.s.h - 28 }
+      const reach = 74
+      const c1 = { x: start.x + reach, y: start.y - 24 }
+      const c2 = { x: end.x + reach, y: end.y + 24 }
+      const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`
+      const mid = bezierPoint(start, c1, c2, end, 0.5)
+      const label = placeLabel(text, [{ x: mid.x + 18, y: mid.y }, mid])
+      const extent = boundsOf([
+        { x: start.x, y: c1.y, w: reach, h: c2.y - c1.y },
+        { x: label.x - label.w / 2, y: label.y - label.h / 2, w: label.w, h: label.h },
+      ])
+      return {
+        edge: item.edge,
+        path,
+        extent: { x: extent.left, y: extent.top, w: extent.right - extent.left, h: extent.bottom - extent.top },
+        label,
+      }
+    }
+
+    const [sSlot, sTotal] = slotOf.get(`${item.edge.id}:s`) ?? [0, 1]
+    const [tSlot, tTotal] = slotOf.get(`${item.edge.id}:t`) ?? [0, 1]
+    const start = portPoint(item.s, item.sSide, sSlot, sTotal)
+    const end = portPoint(item.t, item.tSide, tSlot, tTotal)
+
+    // Check if straight path crosses an intermediate node; if so, route neatly around outer margin.
+    const crossesNode = nodeBoxes.some((box) => {
+      if (box === item.s || box === item.t) return false
+      return [0.2, 0.35, 0.5, 0.65, 0.8].some((t) => {
+        const pt = { x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t }
+        return pt.x > box.x - 6 && pt.x < box.x + box.w + 6 && pt.y > box.y - 6 && pt.y < box.y + box.h + 6
+      })
+    })
+
+    let p0 = start
+    let p3 = end
+    let p1: Point
+    let p2: Point
+
+    if (crossesNode) {
+      const useRight = (start.x + end.x) / 2 >= layout.width / 2
+      const side: Side = useRight ? "right" : "left"
+      p0 = portPoint(item.s, side, sSlot, sTotal)
+      p3 = portPoint(item.t, side, tSlot, tTotal)
+      const edgeX = useRight ? layout.width - 28 : 28
+      p1 = { x: edgeX, y: p0.y }
+      p2 = { x: edgeX, y: p3.y }
+    } else {
+      const vertical = item.sSide === "top" || item.sSide === "bottom"
+      const span = vertical ? Math.abs(p3.y - p0.y) : Math.abs(p3.x - p0.x)
+      const pull = Math.max(40, span * 0.44)
+      const bow = item.bidirectional ? (item.edge.source < item.edge.target ? -28 : 28) : 0
+      p1 = {
+        x: p0.x + DIR[item.sSide].x * pull + (vertical ? bow : 0),
+        y: p0.y + DIR[item.sSide].y * pull + (vertical ? 0 : bow),
+      }
+      p2 = {
+        x: p3.x + DIR[item.tSide].x * pull + (vertical ? bow : 0),
+        y: p3.y + DIR[item.tSide].y * pull + (vertical ? 0 : bow),
+      }
+    }
+
+    const path = `M${p0.x},${p0.y} C${p1.x},${p1.y} ${p2.x},${p2.y} ${p3.x},${p3.y}`
+    const stops = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8].map((t) => bezierPoint(p0, p1, p2, p3, t))
+    const label = placeLabel(text, stops)
+    const extent = boundsOf([
+      { x: p0.x, y: p0.y, w: 0, h: 0 },
+      { x: p1.x, y: p1.y, w: 0, h: 0 },
+      { x: p2.x, y: p2.y, w: 0, h: 0 },
+      { x: p3.x, y: p3.y, w: 0, h: 0 },
+      { x: label.x - label.w / 2, y: label.y - label.h / 2, w: label.w, h: label.h },
+    ])
+    return {
+      edge: item.edge,
+      path,
+      extent: { x: extent.left, y: extent.top, w: extent.right - extent.left, h: extent.bottom - extent.top },
+      label,
+    }
+  })
+}
+
+function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
+  const review = useOptionalReview()
+  const [selectedId, setSelectedId] = useState<string | undefined>(undefined)
+  const fontsReady = useFontsReady()
+  const canvasRef = useRef<PanZoomCanvasHandle>(null)
+  const markerId = useId().replace(/:/g, "")
+
+  useEffect(() => {
+    setSelectedId(undefined)
+  }, [flow.id])
+
+  const kinds = useOptionalReview()?.review.kinds
+  const edgeKind = (kind: string) => kindStyle(kind, EDGE_KINDS, kinds)
+  const nodeLabel = (kind: string) => kindStyle(kind, NODE_KINDS, kinds).label
+  const layout = useMemo(() => layoutFlow(flow), [flow])
+  const routed = useMemo(() => routeFlowEdges(flow, layout, (kind) => kindStyle(kind, EDGE_KINDS, kinds).label), [flow, layout, kinds, fontsReady])
+
+  const bounds = useMemo(
+    () =>
+      boundsOf(
+        [
+          ...layout.boxes.values(),
+          ...routed.map((item) => item.extent),
+        ],
+        24,
+      ),
+    [layout, routed],
+  )
+
+  const selectedNode = flow.nodes.find((n) => n.id === selectedId)
+  const selectedEdge = flow.edges.find((e) => e.id === selectedId)
+  const hasSelection = Boolean(selectedNode || selectedEdge)
+  const nodeById = useMemo(() => new Map(flow.nodes.map((n) => [n.id, n])), [flow.nodes])
+
+  const isConnectedEdge = (edge: UiFlowEdge) =>
+    selectedId === edge.id || selectedId === edge.source || selectedId === edge.target
+
+  const isConnectedNode = (nodeId: string) =>
+    selectedId === nodeId ||
+    flow.edges.some((edge) => isConnectedEdge(edge) && (edge.source === nodeId || edge.target === nodeId))
+
+  const incomingEdges = selectedNode ? flow.edges.filter((e) => e.target === selectedNode.id) : []
+  const outgoingEdges = selectedNode ? flow.edges.filter((e) => e.source === selectedNode.id) : []
+
+  return (
+    <div className="csf-panel" data-component-flow={flow.id}>
+      <div className="csf-bar">
+        <p className="lt-meta">
+          <span>{flow.nodes.length} nodes</span>
+          <span>{flow.edges.length} transitions</span>
+          <span>Click any node or edge to inspect code</span>
+        </p>
+        <ul className="csf-legend" aria-label="Node types">
+          <li><span className="lt-status" data-tone="info">Component</span></li>
+          <li><span className="lt-status" data-tone="good">Hook</span></li>
+          <li><span className="lt-status" data-tone="warn">Server action</span></li>
+        </ul>
+      </div>
+
+      <div className="lt-canvas-stage">
+        <PanZoomCanvas
+          ref={canvasRef}
+          label={flow.title}
+          bounds={bounds}
+          fitKey={flow.id}
+          className="csf-canvas"
+          autoHeight={{ min: 440, max: 760 }}
+        >
+          <svg
+            className="lt-edges"
+            width={Math.max(layout.width, bounds.right + 40)}
+            height={Math.max(layout.height, bounds.bottom + 40)}
+            aria-hidden="true"
+          >
+            <defs>
+              {TONES.map((tone) => (
+                <marker
+                  key={tone}
+                  id={`${markerId}-${tone}`}
+                  viewBox="0 0 10 10"
+                  refX="9"
+                  refY="5"
+                  markerWidth="7"
+                  markerHeight="7"
+                  orient="auto-start-reverse"
+                  className="csf-marker"
+                  data-tone={tone}
+                >
+                  <path d="M0,0 L10,5 L0,10 z" className="lt-edge-marker" />
+                </marker>
+              ))}
+            </defs>
+            {routed.map(({ edge, path }) => {
+              const tone = edgeKind(edge.kind).tone
+              return (
+                <path
+                  key={edge.id}
+                  d={path}
+                  className="lt-edge csf-edge"
+                  data-tone={tone}
+                  data-dimmed={hasSelection && !isConnectedEdge(edge) ? "" : undefined}
+                  markerEnd={`url(#${markerId}-${tone})`}
+                />
+              )
+            })}
+          </svg>
+
+          {flow.nodes.map((node) => {
+            const box = layout.boxes.get(node.id)
+            if (!box) return null
+            const selected = selectedId === node.id
+            const dimmed = hasSelection && !isConnectedNode(node.id)
+            return (
+              <button
+                key={node.id}
+                type="button"
+                className="csf-node"
+                data-canvas-node=""
+                data-kind={node.kind}
+                data-entry={node.id === flow.entryNodeId ? "" : undefined}
+                data-selected={selected ? "" : undefined}
+                data-dimmed={dimmed ? "" : undefined}
+                style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
+                onClick={() => setSelectedId(selected ? undefined : node.id)}
+                aria-pressed={selected}
+              >
+                <span className="csf-node-head">
+                  <span className="csf-node-kind">{nodeLabel(node.kind)}</span>
+                  {node.id === flow.entryNodeId && <span className="csf-entry-tag">Entry</span>}
+                </span>
+                <span className="csf-node-symbol lt-mono" title={node.symbol}>
+                  {node.symbol}
+                </span>
+                <span className="csf-node-summary">{node.summary}</span>
+              </button>
+            )
+          })}
+
+          {routed.map(({ edge, label }) => {
+            const tone = edgeKind(edge.kind).tone
+            const selected = selectedId === edge.id
+            return (
+              <button
+                key={edge.id}
+                type="button"
+                className="lt-edge-label csf-edge-label"
+                data-edge-label=""
+                data-tone={tone}
+                data-selected={selected ? "" : undefined}
+                data-dimmed={hasSelection && !isConnectedEdge(edge) ? "" : undefined}
+                style={{ left: label.x, top: label.y, width: label.w, height: label.h }}
+                onClick={() => setSelectedId(selected ? undefined : edge.id)}
+                aria-pressed={selected}
+                title={edge.label}
+              >
+                {label.text}
+              </button>
+            )
+          })}
+        </PanZoomCanvas>
+
+        {hasSelection && (
+          <aside className="lt-canvas-inspector" aria-label="Flow inspector" data-inspector="">
+            <button
+              type="button"
+              className="lt-button lt-canvas-inspector-close"
+              data-variant="ghost"
+              data-icon-only=""
+              onClick={() => setSelectedId(undefined)}
+              aria-label="Close inspector"
+            >
+              <X aria-hidden="true" />
+            </button>
+
+            {selectedNode && (
+              <div className="csf-inspector" data-inspector-kind="ui-node">
+                <p className="lt-eyebrow">{nodeLabel(selectedNode.kind)}</p>
+                <h3 className="csf-inspector-symbol lt-mono">{selectedNode.symbol}</h3>
+                <p className="csf-inspector-summary">{selectedNode.summary}</p>
+
+                {selectedNode.anchors && selectedNode.anchors.length > 0 && review && (
+                  <button
+                    type="button"
+                    className="lt-button"
+                    onClick={() =>
+                      review.openEvidence({ kind: "anchors", title: selectedNode.symbol, anchors: selectedNode.anchors ?? [] })
+                    }
+                  >
+                    <FileCode2 aria-hidden="true" />
+                    Code ({selectedNode.anchors.length})
+                  </button>
+                )}
+
+                {incomingEdges.length > 0 && (
+                  <section className="csf-inspector-section">
+                    <h4>Incoming ({incomingEdges.length})</h4>
+                    <ul className="csf-rel-list">
+                      {incomingEdges.map((edge) => (
+                        <li key={edge.id}>
+                          <button type="button" className="csf-rel-link" onClick={() => setSelectedId(edge.source)}>
+                            <ArrowLeft aria-hidden="true" />
+                            <span className="lt-mono">{nodeById.get(edge.source)?.symbol ?? edge.source}</span>
+                          </button>
+                          <p>{edge.label}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+
+                {outgoingEdges.length > 0 && (
+                  <section className="csf-inspector-section">
+                    <h4>Outgoing ({outgoingEdges.length})</h4>
+                    <ul className="csf-rel-list">
+                      {outgoingEdges.map((edge) => (
+                        <li key={edge.id}>
+                          <button type="button" className="csf-rel-link" onClick={() => setSelectedId(edge.target)}>
+                            <ArrowRight aria-hidden="true" />
+                            <span className="lt-mono">{nodeById.get(edge.target)?.symbol ?? edge.target}</span>
+                          </button>
+                          <p>{edge.label}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div>
+            )}
+
+            {selectedEdge && (
+              <div className="csf-inspector" data-inspector-kind="ui-edge">
+                <p className="lt-eyebrow">{edgeKind(selectedEdge.kind).label}</p>
+                <h3 className="csf-inspector-title">Transition</h3>
+                <p className="csf-inspector-route lt-mono">
+                  {nodeById.get(selectedEdge.source)?.symbol ?? selectedEdge.source} →{" "}
+                  {nodeById.get(selectedEdge.target)?.symbol ?? selectedEdge.target}
+                </p>
+                <p className="csf-inspector-summary">{selectedEdge.label}</p>
+                {selectedEdge.anchors && selectedEdge.anchors.length > 0 && review && (
+                  <button
+                    type="button"
+                    className="lt-button"
+                    onClick={() =>
+                      review.openEvidence({
+                        kind: "anchors",
+                        title: `${nodeById.get(selectedEdge.source)?.symbol ?? selectedEdge.source} to ${nodeById.get(selectedEdge.target)?.symbol ?? selectedEdge.target}`,
+                        anchors: selectedEdge.anchors ?? [],
+                      })
+                    }
+                  >
+                    <FileCode2 aria-hidden="true" />
+                    Code ({selectedEdge.anchors.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </aside>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export interface ComponentStateFlowProps {
+  flows: UiComponentFlow[]
+}
+
+/** Interactive UI component boundary and state transition map with masked edge labels. */
+export function ComponentStateFlow({ flows }: ComponentStateFlowProps) {
+  const [flowId, setFlowId] = useState(flows[0]?.id ?? "")
+  const active = flows.find((f) => f.id === flowId) ?? flows[0]
+  if (!active) return null
+
+  if (flows.length === 1) {
+    return <FlowCanvas flow={active} />
+  }
+
+  return (
+    <div className="csf" data-component-state-flow="">
+      <Tabs value={active.id} onValueChange={(value) => value && setFlowId(value)}>
+        <TabsList aria-label="UI component flows">
+          {flows.map((flow) => (
+            <TabsTab key={flow.id} value={flow.id} data-flow-tab={flow.id}>
+              {flow.title}
+            </TabsTab>
+          ))}
+        </TabsList>
+        {flows.map((flow) => (
+          <TabsPanel key={flow.id} value={flow.id} className="csf-tab-panel">
+            <FlowCanvas flow={flow} />
+          </TabsPanel>
+        ))}
+      </Tabs>
+    </div>
+  )
+}

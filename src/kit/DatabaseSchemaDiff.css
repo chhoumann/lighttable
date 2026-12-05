@@ -1,0 +1,30 @@
+.dsd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  min-width: 0;
+}
+
+.dsd-head {
+  display: grid;
+  gap: 14px;
+}
+
+.dsd-summary {
+  max-width: var(--measure);
+  color: var(--ink-2);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.dsd-fact-detail {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.dsd-diagram {
+  min-width: 0;
+  scroll-margin-top: calc(var(--topbar-height) + 16px);
+}

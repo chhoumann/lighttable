@@ -1,0 +1,47 @@
+.pd {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.pd-title {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.pd-host {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 80px;
+}
+
+.pd-host svg {
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+/* Edge labels sit on the surface color, so lines never run through their text. */
+.pd-host .pele-edge-label rect,
+.pd-host .pele-edge-labels rect {
+  fill: var(--surface);
+}
+
+.pd-caption {
+  max-width: var(--measure);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.pd-error {
+  color: var(--removed);
+  font-size: var(--text-sm);
+}

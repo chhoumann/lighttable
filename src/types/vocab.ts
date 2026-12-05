@@ -1,0 +1,34 @@
+/*
+  The closed vocabularies of the review data model. The app's types derive
+  from these lists, and `lighttable verify` compiles this same file in to
+  check packet JSON, so it must stay free of imports and runtime code.
+*/
+
+export const VERDICT_STATUSES = ["APPROVE", "HOLD", "BLOCK"] as const
+export const CHANGE_STATUSES = ["unchanged", "modified", "added", "removed"] as const
+export const TRANSITION_KINDS = ["next", "branch", "error", "recovery", "exit"] as const
+export const AUDIT_STATUSES = ["CONFIRMED_IN_CODE", "PARTIALLY_MATCHES", "CONTRADICTED_IN_CODE", "UNVERIFIED_LIVE"] as const
+export const ANNOTATION_KINDS = ["contract", "security", "invariant", "boundary", "risk", "note"] as const
+export const RISK_RATINGS = ["low", "medium", "high"] as const
+export const SIGN_OFF_STATUSES = ["open", "pending", "done"] as const
+export const SPECIMEN_VIEW_KINDS = ["compare", "http", "table", "json"] as const
+export const TABLE_ROW_CHANGES = ["inserted", "updated", "removed", "unchanged"] as const
+export const TONES = ["good", "warn", "bad", "info", "unchanged"] as const
+export const ROLLOUT_SECTION_KINDS = ["table", "rules", "notes"] as const
+export const ERD_CARDINALITIES = ["1:1", "1:N", "N:1", "N:M"] as const
+export const MIGRATION_OPERATION_KINDS = [
+  "create-table",
+  "alter-table",
+  "add-column",
+  "drop-column",
+  "add-index",
+  "alter-fk",
+  "create-trigger",
+  "backfill-data",
+  "other",
+] as const
+export const ROLLBACK_DOORS = ["two-way", "partial", "one-way"] as const
+
+export const CORE_PAGE_IDS = ["overview", "implications", "architecture", "journeys", "decisions", "proof"] as const
+/** First segments a review's own routes use, so an extra route id may not take one. */
+export const RESERVED_ROUTE_IDS = [...CORE_PAGE_IDS, "subsystem"] as const
