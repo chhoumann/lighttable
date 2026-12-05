@@ -13,12 +13,6 @@
   gap: 10px;
 }
 
-.dl-filters [data-slot="segmented-control"] {
-  max-width: 100%;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-
 .dl-count {
   margin-left: 4px;
   color: var(--ink-3);

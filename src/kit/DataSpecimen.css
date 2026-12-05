@@ -34,8 +34,10 @@
   min-width: 0;
 }
 
+/* Scenario tabs too wide to share a row with the tools take the whole row, and the tools move under them. */
 .ds-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px;

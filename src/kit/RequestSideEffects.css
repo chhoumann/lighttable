@@ -5,12 +5,6 @@
   min-width: 0;
 }
 
-.rse [data-slot="tabs-list"] {
-  flex-wrap: wrap;
-  row-gap: 2px;
-  overflow-x: visible;
-}
-
 .rse [data-slot="tabs-tab"] {
   height: 36px;
   padding: 0 10px;
@@ -61,11 +55,6 @@
   font-size: var(--text-sm);
   font-weight: 600;
   overflow-wrap: anywhere;
-}
-
-.rse-controls [data-slot="segmented-control"] {
-  max-width: 100%;
-  overflow-x: auto;
 }
 
 .rse-empty {

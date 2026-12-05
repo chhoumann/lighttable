@@ -70,11 +70,6 @@
   color: var(--ink);
 }
 
-.ftd-kinds [data-slot="segmented-control"] {
-  max-width: 100%;
-  overflow-x: auto;
-}
-
 .ftd-tree,
 .ftd-children {
   display: grid;

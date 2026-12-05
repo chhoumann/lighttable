@@ -366,11 +366,17 @@ p {
   cursor: not-allowed;
 }
 
-/* Segmented control and tabs from @ui-sdk/react, styled from their state attributes. */
+/*
+  Segmented control and tabs from @ui-sdk/react, styled from their state
+  attributes. A strip too long for its column wraps onto another row rather
+  than scrolling, so no option is cut off or hidden.
+*/
 
 [data-slot="segmented-control"] {
   position: relative;
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 2px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
@@ -409,10 +415,9 @@ p {
 
 [data-slot="tabs-list"] {
   display: flex;
-  gap: 4px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 2px 4px;
   border-bottom: 1px solid var(--line);
-  scrollbar-width: none;
 }
 
 [data-slot="tabs-tab"] {
