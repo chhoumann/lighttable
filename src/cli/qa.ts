@@ -15,10 +15,11 @@ import { requirePackets, reviewsDir } from "./reviews"
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
   It checks console errors, failed requests, broken images, horizontal
-  overflow, CodeViewer row stability, WCAG text contrast, canvas label,
-  marker and node overlap, edges that cross a node they do not join, and
-  canvases that open clipped by their frame or mostly empty, and
-  writes <out>/report.json. It knows no review: the app publishes
+  overflow, CodeViewer row stability, WCAG text contrast (form fields'
+  values and placeholders included), canvas label, marker and node
+  overlap, edges that cross a node they do not join, and canvases that
+  open clipped by their frame or mostly empty, and writes
+  <out>/report.json. It knows no review: the app publishes
   window.lighttable (src/app/qa.ts) with the reviews the build holds, which
   change maps and journeys each has, and each packet's own qaStates.
 */
@@ -139,9 +140,18 @@ function checkContrast(normal: number, large: number) {
   const violations: { text: string; ratio: number; needed: number; color: string; selector: string }[] = []
   let checked = 0
   let skipped = 0
-  const candidates = [...document.querySelectorAll("body *")].filter(
-    (el) => el instanceof SVGTextElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()),
+  // A form field draws its value or placeholder itself, with no text node of its own.
+  const fields = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
+    'select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="image"])',
   )
+  const fieldText = (el: Element) =>
+    el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.text ?? "") : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value || el.placeholder : ""
+  const candidates = new Set([
+    ...[...document.querySelectorAll("body *")].filter(
+      (el) => el instanceof SVGTextElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()),
+    ),
+    ...[...fields].filter((el) => fieldText(el).trim()),
+  ])
   for (const el of candidates) {
     if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript")) continue
     const rect = el.getBoundingClientRect()
@@ -155,7 +165,7 @@ function checkContrast(normal: number, large: number) {
       skipped++
       continue
     }
-    const fg = rgba(el instanceof SVGElement ? style.fill : style.color)
+    const fg = rgba(el instanceof SVGElement ? style.fill : el.matches(":placeholder-shown") ? getComputedStyle(el, "::placeholder").color : style.color)
     const color = over([fg[0]!, fg[1]!, fg[2]!, fg[3]! * alpha], bg)
     const size = parseFloat(style.fontSize)
     const isLarge = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
@@ -166,12 +176,13 @@ function checkContrast(normal: number, large: number) {
         .filter((node) => node.nodeType === 3)
         .map((node) => node.textContent?.trim() ?? "")
         .join(" ")
+        .concat(fieldText(el))
         .slice(0, 60)
       violations.push({
         text: own || (el.textContent?.trim().slice(0, 60) ?? ""),
         ratio: Math.round(value * 100) / 100,
         needed: isLarge ? large : normal,
-        color: style.color,
+        color: `rgb(${fg.slice(0, 3).join(", ")})`,
         selector: `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`,
       })
     }
