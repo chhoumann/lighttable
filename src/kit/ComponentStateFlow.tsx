@@ -15,6 +15,10 @@ const NODE_H = 104
 const COL_GAP = 108
 const ROW_GAP = 108
 const MAX_PER_ROW = 3
+const PAD_X = 88
+const PAD_Y = 44
+/** Room the layout keeps beside its columns: PAD_X on each side and 64 more on the right. */
+const SIDE_ROOM = PAD_X * 2 + 64
 const LABEL_H = 22
 const LABEL_PAD_X = 16
 const LABEL_GAP = 8
@@ -46,7 +50,12 @@ interface FlowLayout {
   height: number
 }
 
-function layoutFlow(flow: UiComponentFlow): FlowLayout {
+/**
+ * Rows by BFS depth from the entry node, each depth split into rows of at
+ * most MAX_PER_ROW nodes, and fewer when that many columns are wider than
+ * `maxWidth` canvas units, so a narrow frame shows the flow whole.
+ */
+function layoutFlow(flow: UiComponentFlow, maxWidth = Infinity): FlowLayout {
   const adj = new Map<string, string[]>()
   for (const edge of flow.edges) {
     if (edge.source === edge.target) continue
@@ -78,7 +87,7 @@ function layoutFlow(flow: UiComponentFlow): FlowLayout {
     }
   }
 
-  // Group into rows, splitting wide depth levels cleanly at MAX_PER_ROW.
+  const perRow = Math.max(1, Math.min(MAX_PER_ROW, Math.floor((maxWidth - SIDE_ROOM + COL_GAP) / (NODE_W + COL_GAP))))
   const byDepth = new Map<number, UiFlowNode[]>()
   for (const node of flow.nodes) {
     const d = depth.get(node.id) ?? 0
@@ -87,21 +96,19 @@ function layoutFlow(flow: UiComponentFlow): FlowLayout {
   const rows: UiFlowNode[][] = []
   for (const d of [...byDepth.keys()].sort((a, b) => a - b)) {
     const group = byDepth.get(d) ?? []
-    for (let i = 0; i < group.length; i += MAX_PER_ROW) {
-      rows.push(group.slice(i, i + MAX_PER_ROW))
+    for (let i = 0; i < group.length; i += perRow) {
+      rows.push(group.slice(i, i + perRow))
     }
   }
 
   const maxRowCols = Math.max(1, ...rows.map((r) => r.length))
   const totalContentWidth = maxRowCols * NODE_W + (maxRowCols - 1) * COL_GAP
-  const padX = 88
-  const padY = 44
   const boxes = new Map<string, Box>()
 
   rows.forEach((row, rowIndex) => {
     const rowWidth = row.length * NODE_W + (row.length - 1) * COL_GAP
-    const startX = padX + (totalContentWidth - rowWidth) / 2
-    const y = padY + rowIndex * (NODE_H + ROW_GAP)
+    const startX = PAD_X + (totalContentWidth - rowWidth) / 2
+    const y = PAD_Y + rowIndex * (NODE_H + ROW_GAP)
     row.forEach((node, colIndex) => {
       boxes.set(node.id, {
         x: Math.round(startX + colIndex * (NODE_W + COL_GAP)),
@@ -112,8 +119,8 @@ function layoutFlow(flow: UiComponentFlow): FlowLayout {
     })
   })
 
-  const width = totalContentWidth + padX * 2 + 64
-  const height = padY * 2 + rows.length * NODE_H + Math.max(0, rows.length - 1) * ROW_GAP
+  const width = totalContentWidth + SIDE_ROOM
+  const height = PAD_Y * 2 + rows.length * NODE_H + Math.max(0, rows.length - 1) * ROW_GAP
   return { boxes, width, height }
 }
 
@@ -340,7 +347,8 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
   const kinds = useOptionalReview()?.review.kinds
   const edgeKind = (kind: string) => kindStyle(kind, EDGE_KINDS, kinds)
   const nodeKind = (kind: string) => kindStyle(kind, NODE_KINDS, kinds)
-  const layout = useMemo(() => layoutFlow(flow), [flow])
+  const [fitWidth, setFitWidth] = useState(Infinity)
+  const layout = useMemo(() => layoutFlow(flow, fitWidth), [flow, fitWidth])
   const routed = useMemo(() => routeFlowEdges(flow, layout, (kind) => kindStyle(kind, EDGE_KINDS, kinds).label), [flow, layout, kinds, fontsReady])
 
   const bounds = useMemo(
@@ -397,6 +405,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
           fitKey={flow.id}
           className="csf-canvas"
           autoHeight={{ min: 440, max: 760 }}
+          onFitWidth={setFitWidth}
         >
           <svg
             className="lt-edges"
