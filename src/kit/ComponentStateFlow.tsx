@@ -19,6 +19,8 @@ const PAD_X = 88
 const PAD_Y = 44
 /** Room the layout keeps beside its columns: PAD_X on each side and 64 more on the right. */
 const SIDE_ROOM = PAD_X * 2 + 64
+/** How far a detouring edge swings out past the nodes it passes. */
+const DETOUR = 56
 const LABEL_H = 22
 const LABEL_PAD_X = 16
 const LABEL_GAP = 8
@@ -137,6 +139,11 @@ function bezierPoint(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Poi
     x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
     y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
   }
+}
+
+/** Points along a cubic, close enough together to test it against a node's edge. */
+function samples(curve: [Point, Point, Point, Point]): Point[] {
+  return Array.from({ length: 51 }, (_, i) => bezierPoint(...curve, i / 50))
 }
 
 function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (kind: string) => string): RoutedFlowEdge[] {
@@ -292,13 +299,26 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
     let p2: Point
 
     if (crossesNode) {
-      const useRight = (start.x + end.x) / 2 >= layout.width / 2
-      const side: Side = useRight ? "right" : "left"
-      p0 = portPoint(item.s, side, sSlot, sTotal)
-      p3 = portPoint(item.t, side, tSlot, tTotal)
-      const edgeX = useRight ? layout.width - 28 : 28
-      p1 = { x: edgeX, y: p0.y }
-      p2 = { x: edgeX, y: p3.y }
+      // Swing out to a corridor past every node in the rows the edge spans. A cubic only gets three quarters of the
+      // way to its control points, so they sit beyond the corridor, where the curve's peak reaches it. Near its ends
+      // the curve can still clip a neighbour's corner, so the corridor steps further out, on the nearer side first,
+      // until the curve clears every node.
+      const top = Math.min(item.s.y, item.t.y)
+      const bottom = Math.max(item.s.y + item.s.h, item.t.y + item.t.h)
+      const spanned = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
+      const around = (side: "left" | "right", out: number): [Point, Point, Point, Point] => {
+        const a = portPoint(item.s, side, sSlot, sTotal)
+        const b = portPoint(item.t, side, tSlot, tTotal)
+        const corridor = side === "right" ? Math.max(...spanned.map((box) => box.x + box.w)) + out : Math.min(...spanned.map((box) => box.x)) - out
+        const reach = (from: number) => (corridor - 0.25 * from) / 0.75
+        return [a, { x: reach(a.x), y: a.y }, { x: reach(b.x), y: b.y }, b]
+      }
+      const clear = (curve: [Point, Point, Point, Point]) =>
+        samples(curve).every((pt) => !nodeBoxes.some((box) => box !== item.s && box !== item.t && pt.x > box.x - 4 && pt.x < box.x + box.w + 4 && pt.y > box.y - 4 && pt.y < box.y + box.h + 4))
+      const near = (start.x + end.x) / 2 >= layout.width / 2 ? "right" : "left"
+      const far = near === "right" ? "left" : "right"
+      const curves = [1, 2, 3].flatMap((step) => [around(near, step * DETOUR), around(far, step * DETOUR)])
+      ;[p0, p1, p2, p3] = curves.find(clear) ?? curves[0]!
     } else {
       const vertical = item.sSide === "top" || item.sSide === "bottom"
       const span = vertical ? Math.abs(p3.y - p0.y) : Math.abs(p3.x - p0.x)
@@ -317,11 +337,9 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
     const path = `M${p0.x},${p0.y} C${p1.x},${p1.y} ${p2.x},${p2.y} ${p3.x},${p3.y}`
     const stops = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8].map((t) => bezierPoint(p0, p1, p2, p3, t))
     const label = placeLabel(text, stops)
+    // The curve itself, not its control points, which a detour sets far past where the curve reaches.
     const extent = boundsOf([
-      { x: p0.x, y: p0.y, w: 0, h: 0 },
-      { x: p1.x, y: p1.y, w: 0, h: 0 },
-      { x: p2.x, y: p2.y, w: 0, h: 0 },
-      { x: p3.x, y: p3.y, w: 0, h: 0 },
+      ...samples([p0, p1, p2, p3]).map((pt) => ({ x: pt.x, y: pt.y, w: 0, h: 0 })),
       { x: label.x - label.w / 2, y: label.y - label.h / 2, w: label.w, h: label.h },
     ])
     return {

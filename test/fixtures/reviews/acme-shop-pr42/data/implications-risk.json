@@ -273,6 +273,133 @@
           "label": "new data"
         }
       ]
+    },
+    {
+      "id": "refund-states",
+      "title": "Refund dialog states",
+      "entryNodeId": "st-route",
+      "nodes": [
+        {
+          "id": "st-route",
+          "kind": "route",
+          "symbol": "parseRefundParam()",
+          "summary": "Opens the dialog when the order URL carries ?refund=."
+        },
+        {
+          "id": "st-idle",
+          "kind": "store",
+          "symbol": "state: idle",
+          "summary": "Amount and reason fields, with Submit enabled."
+        },
+        {
+          "id": "st-validating",
+          "kind": "store",
+          "symbol": "state: validating",
+          "summary": "Shows a field error while the amount exceeds what is left to refund."
+        },
+        {
+          "id": "st-submitting",
+          "kind": "component",
+          "symbol": "state: submitting",
+          "summary": "Locks the form while POST /orders/:id/refunds runs."
+        },
+        {
+          "id": "st-refunded",
+          "kind": "component",
+          "symbol": "state: refunded",
+          "summary": "Closes the dialog and shows the new refunded total."
+        },
+        {
+          "id": "st-pending",
+          "kind": "component",
+          "symbol": "state: pending",
+          "summary": "The provider accepted the refund but has not settled it."
+        },
+        {
+          "id": "st-conflict",
+          "kind": "component",
+          "symbol": "state: conflict",
+          "summary": "Another agent refunded this payment first."
+        },
+        {
+          "id": "st-declined",
+          "kind": "component",
+          "symbol": "state: declined",
+          "summary": "The provider declined the refund; the agent can try again."
+        }
+      ],
+      "edges": [
+        {
+          "id": "s1",
+          "source": "st-route",
+          "target": "st-idle",
+          "kind": "props",
+          "label": "Initial state from the URL"
+        },
+        {
+          "id": "s2",
+          "source": "st-idle",
+          "target": "st-validating",
+          "kind": "user-trigger",
+          "label": "Amount over the refundable total"
+        },
+        {
+          "id": "s3",
+          "source": "st-idle",
+          "target": "st-submitting",
+          "kind": "mutation",
+          "label": "Submit"
+        },
+        {
+          "id": "s4",
+          "source": "st-submitting",
+          "target": "st-refunded",
+          "kind": "state-transition",
+          "label": "201 settled"
+        },
+        {
+          "id": "s5",
+          "source": "st-submitting",
+          "target": "st-pending",
+          "kind": "state-transition",
+          "label": "201 pending"
+        },
+        {
+          "id": "s6",
+          "source": "st-submitting",
+          "target": "st-conflict",
+          "kind": "state-transition",
+          "label": "409 already refunded"
+        },
+        {
+          "id": "s7",
+          "source": "st-submitting",
+          "target": "st-declined",
+          "kind": "state-transition",
+          "label": "402 declined"
+        },
+        {
+          "id": "s8",
+          "source": "st-pending",
+          "target": "st-refunded",
+          "kind": "user-trigger",
+          "label": "Settled on refresh"
+        },
+        {
+          "id": "s9",
+          "source": "st-conflict",
+          "target": "st-idle",
+          "kind": "user-trigger",
+          "label": "Reload and edit"
+        },
+        {
+          "id": "s10",
+          "source": "st-declined",
+          "target": "st-idle",
+          "kind": "user-trigger",
+          "label": "Try again"
+        }
+      ]
     }
   ],
   "backendSideEffectPaths": [
