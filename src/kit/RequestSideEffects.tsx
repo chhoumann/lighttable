@@ -4,7 +4,7 @@ import { CornerDownRight, FileCode2 } from "lucide-react"
 import { useState } from "react"
 import type { BackendFailureExit, BackendPathStep, BackendSideEffectPath, KindStyle } from "../types/review"
 import { useOptionalReview } from "./ReviewContext"
-import { kindStyle, Tone } from "./Typography"
+import { countOf, kindStyle, Tone } from "./Typography"
 import "./RequestSideEffects.css"
 
 type StepFilter = "all" | "guards" | "database" | "external" | "exits"
@@ -55,8 +55,8 @@ function SideEffectPipeline({ path }: { path: BackendSideEffectPath }) {
           <code className="rse-entrypoint">{path.entrypoint}</code>
         </div>
         <p className="lt-meta">
-          <span>{orderedSteps.length} ordered steps</span>
-          <span>{path.failureExits.length} explicit failure exits</span>
+          <span>{countOf(orderedSteps.length, "ordered step")}</span>
+          <span>{countOf(path.failureExits.length, "explicit failure exit")}</span>
         </p>
       </div>
 

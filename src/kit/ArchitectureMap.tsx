@@ -6,7 +6,7 @@ import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { useOptionalReview } from "./ReviewContext"
-import { formatCount, StatusMark, STATUS_LABEL } from "./Typography"
+import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
 
 export type ArchitectureMode = "diff" | "after" | "before"
@@ -142,7 +142,7 @@ function NodeCard({
         {mode === "diff" ? <StatusMark status={node.status} /> : <span />}
         {(node.fileCount ?? 0) > 0 && (
           <span className="am-node-stats">
-            {node.fileCount} files <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+            {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
             <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
           </span>
         )}
@@ -176,7 +176,7 @@ function Inspector({
           <StatusMark status={node.status} />
           {(node.fileCount ?? 0) > 0 && (
             <span>
-              {node.fileCount} files · <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+              {countOf(node.fileCount ?? 0, "file")} · <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
               <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
             </span>
           )}

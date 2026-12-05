@@ -13,6 +13,7 @@ import { Dialog, DialogBackdrop, DialogContent, DialogShortcut, DialogTitle, Dia
 import { Box, Database, FileCode2, FolderTree, GitBranch, Image, Layers, ListOrdered, Scale, Search, ShieldAlert, Table2, Workflow } from "lucide-react"
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
+import { countOf } from "./count"
 import { useReview, type EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { usePages } from "./pages/corePages"
@@ -52,7 +53,7 @@ export function CommandPalette() {
         entries: review.subsystems.map((item) => ({
           value: `subsystem:${item.id}`,
           label: item.label,
-          detail: `${item.fileCount} files`,
+          detail: countOf(item.fileCount, "file"),
           icon: Layers,
           run: go({ page: "subsystem", id: item.id }),
         })),
@@ -65,7 +66,7 @@ export function CommandPalette() {
                 {
                   value: "arch:ui-flow",
                   label: "UI state flow",
-                  detail: `${review.uiComponentFlows.length} component flows`,
+                  detail: countOf(review.uiComponentFlows.length, "component flow"),
                   keywords: ["ui", "components", "hooks", "props", "state", ...review.uiComponentFlows.map((f) => f.title)],
                   icon: Workflow,
                   run: go({ page: "architecture", tab: "ui-flow" }),
@@ -77,7 +78,7 @@ export function CommandPalette() {
                 {
                   value: "arch:side-effects",
                   label: "Backend side effects",
-                  detail: `${review.backendSideEffectPaths.length} request paths`,
+                  detail: countOf(review.backendSideEffectPaths.length, "request path"),
                   keywords: ["backend", "pipeline", "locks", "writes", "exits", ...review.backendSideEffectPaths.map((p) => p.title)],
                   icon: GitBranch,
                   run: go({ page: "architecture", tab: "side-effects" }),
@@ -89,7 +90,7 @@ export function CommandPalette() {
                 {
                   value: "arch:file-tree",
                   label: "File tree diff",
-                  detail: `${review.fileTree.fileCount} files`,
+                  detail: countOf(review.fileTree.fileCount, "file"),
                   keywords: ["refactor", "directories", "tree", "folders"],
                   icon: FolderTree,
                   run: go({ page: "architecture", tab: "file-tree" }),
@@ -101,7 +102,7 @@ export function CommandPalette() {
                 {
                   value: "arch:database",
                   label: "Database & schema",
-                  detail: `${review.databaseSchema.tables.length} tables, ${review.databaseSchema.migrations.length} migrations`,
+                  detail: `${countOf(review.databaseSchema.tables.length, "table")}, ${countOf(review.databaseSchema.migrations.length, "migration")}`,
                   keywords: ["database", "schema", "erd", "tables", "foreign keys", "migrations", review.databaseSchema.engine],
                   icon: Database,
                   run: go({ page: "architecture", tab: "database" }),

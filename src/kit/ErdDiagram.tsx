@@ -7,7 +7,7 @@ import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { cardHeight, cardRows, layoutSchema, relationLabel, routeRelations, ruleChanged, VISIBLE, type ErdMode } from "./erd/layout"
 import { useOptionalReview } from "./ReviewContext"
-import { StatusMark, STATUS_LABEL } from "./Typography"
+import { countOf, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
 import "./ErdDiagram.css"
 
@@ -125,7 +125,7 @@ function TableCard({
       ))}
       {rows.folded > 0 && (
         <span className="erd-folded">
-          {rows.folded} unchanged column{rows.folded === 1 ? "" : "s"}
+          {countOf(rows.folded, "unchanged column")}
         </span>
       )}
       {rows.footer.length > 0 && (
@@ -133,7 +133,7 @@ function TableCard({
           {rows.footer.map((item) => (
             <span key={`${item.status}-${item.noun}`} data-status={item.status}>
               {MARK[item.status]}
-              {item.count} {item.noun === "index" ? (item.count === 1 ? "index" : "indexes") : item.count === 1 ? "trigger" : "triggers"}
+              {item.noun === "index" ? countOf(item.count, "index", "indexes") : countOf(item.count, "trigger")}
             </span>
           ))}
         </span>
@@ -185,7 +185,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
       <div className="lt-meta">
         <StatusMark status={table.status} />
         <span>
-          {columns.length} column{columns.length === 1 ? "" : "s"}
+          {countOf(columns.length, "column")}
         </span>
       </div>
       <p className="erd-inspector-summary">{table.summary}</p>

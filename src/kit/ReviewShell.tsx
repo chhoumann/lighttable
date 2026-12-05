@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState, type ComponentType } from "re
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
+import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { CORE_PAGES, SUBSYSTEM_ICON } from "./pages/corePages"
 import {
@@ -210,7 +211,7 @@ function TopBar({ narrow, reviews, evidenceOpen, onEvidence }: { narrow: boolean
             onClick={onEvidence}
             aria-pressed={evidenceOpen}
             data-evidence-button=""
-            aria-label={`Evidence, ${hunkCount} code hunks`}
+            aria-label={`Evidence, ${countOf(hunkCount, "code hunk")}`}
           >
             <FileCode2 aria-hidden="true" />
             {!narrow && <span>Evidence</span>}

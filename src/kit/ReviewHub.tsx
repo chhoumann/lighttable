@@ -4,7 +4,7 @@ import type { ImplicationsAssessment, ReviewDefinition } from "../types/review"
 import { RATING_LABEL, RATING_TONE, RISK_DIMENSIONS, ratingOf } from "./ImplicationsDashboard"
 import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
-import { formatNumber, Tone, VerdictMark } from "./Typography"
+import { countOf, formatNumber, Tone, VerdictMark } from "./Typography"
 import "./ReviewHub.css"
 
 function RiskDots({ implications }: { implications: ImplicationsAssessment }) {
@@ -54,11 +54,11 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
       )}
       <div className="hub-card-foot">
         <p className="hub-card-facts">
-          <span>{formatNumber(meta.fileCount)} files</span>
+          <span>{countOf(meta.fileCount, "file")}</span>
           <span>
             <span className="lt-num-add">+{formatNumber(meta.additions)}</span> <span className="lt-num-del">−{formatNumber(meta.deletions)}</span>
           </span>
-          {review.subsystems.length > 0 && <span>{review.subsystems.length} subsystems</span>}
+          {review.subsystems.length > 0 && <span>{countOf(review.subsystems.length, "subsystem")}</span>}
         </p>
         {review.implications && <RiskDots implications={review.implications} />}
         <span className="hub-card-open" aria-hidden="true">

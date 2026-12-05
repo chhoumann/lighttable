@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Search, X } fr
 import { useMemo, useState } from "react"
 import type { FileTreeNode, KindStyle } from "../types/review"
 import { useOptionalReview } from "./ReviewContext"
-import { formatCount, formatNumber, kindStyle, Tone } from "./Typography"
+import { countOf, formatCount, formatNumber, kindStyle, Tone } from "./Typography"
 import "./FileTreeDiff.css"
 
 const DEFAULT_KINDS: Record<string, KindStyle> = {
@@ -149,7 +149,7 @@ function TreeRow({
                   node.status
                 ) : (
                   <>
-                    {formatNumber(node.fileCount)} {node.fileCount === 1 ? "file" : "files"}
+                    {countOf(node.fileCount, "file")}
                     {node.directCounts && node.directCounts.fileCount > 0 && hasChildren && ` (${node.directCounts.fileCount} direct)`}
                   </>
                 )}
@@ -270,16 +270,16 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
 
       <p className="lt-meta ftd-stats">
         <span>
-          {formatNumber(root.fileCount)} files ·{" "}
+          {countOf(root.fileCount, "file")} ·{" "}
           <span className="lt-num-add">+{formatNumber(root.additions)}</span>{" "}
           <span className="lt-num-del">−{formatNumber(root.deletions)}</span>
         </span>
         <span>
           {isFiltering
             ? hasLeaves
-              ? `${formatNumber(matchedNodes)} matching entries of ${formatNumber(totalNodes)}`
-              : `${formatNumber(matchedNodes)} matching directories of ${formatNumber(totalDirs)}`
-            : `${formatNumber(totalDirs)} directories`}
+              ? `${countOf(matchedNodes, "matching entry", "matching entries")} of ${formatNumber(totalNodes)}`
+              : `${countOf(matchedNodes, "matching directory", "matching directories")} of ${formatNumber(totalDirs)}`
+            : countOf(totalDirs, "directory", "directories")}
         </span>
       </p>
 

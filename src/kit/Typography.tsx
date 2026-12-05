@@ -73,6 +73,8 @@ export function formatCount(value: number): string {
   return value >= 10_000 ? compact.format(value) : full.format(value)
 }
 
+export { countOf } from "./count"
+
 export function formatNumber(value: number): string {
   return full.format(value)
 }

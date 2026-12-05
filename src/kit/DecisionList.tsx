@@ -5,7 +5,7 @@ import { ChevronDown, FileCode2 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import type { AuditStatus, DecisionEntry } from "../types/review"
 import { useOptionalReview } from "./ReviewContext"
-import { AUDIT_LABEL, AuditMark } from "./Typography"
+import { AUDIT_LABEL, AuditMark, countOf } from "./Typography"
 import "./DecisionList.css"
 
 /** Where a decision was made, as the data names it: "design_doc" reads as "Design doc". */
@@ -154,7 +154,7 @@ export function DecisionList({ decisions, subsystemId, openId }: DecisionListPro
         )}
       </div>
       <p className="dl-summary">
-        {shown.length} of {decisions.length} decisions
+        {shown.length} of {countOf(decisions.length, "decision")}
       </p>
       <ol className="dl-list">
         {shown.map((decision) => (

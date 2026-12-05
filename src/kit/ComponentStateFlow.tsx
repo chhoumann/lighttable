@@ -7,7 +7,7 @@ import { boundsOf, intersects, measureLabel, type Box, type Point } from "./canv
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { useOptionalReview } from "./ReviewContext"
-import { kindStyle } from "./Typography"
+import { countOf, kindStyle } from "./Typography"
 import "./ComponentStateFlow.css"
 
 const NODE_W = 268
@@ -408,8 +408,8 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
     <div className="csf-panel" data-component-flow={flow.id}>
       <div className="csf-bar">
         <p className="lt-meta">
-          <span>{flow.nodes.length} nodes</span>
-          <span>{flow.edges.length} transitions</span>
+          <span>{countOf(flow.nodes.length, "node")}</span>
+          <span>{countOf(flow.edges.length, "transition")}</span>
           <span>Click any node or edge to inspect code</span>
         </p>
         <ul className="csf-legend" aria-label="Node types">

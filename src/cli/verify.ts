@@ -17,6 +17,7 @@ import {
   TRANSITION_KINDS,
   VERDICT_STATUSES,
 } from "../types/vocab"
+import { countOf } from "../kit/count"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
 
@@ -73,7 +74,7 @@ class Report {
   pass(message: string): void {
     const own = this.failures.length - this.#reported
     this.#reported = this.failures.length
-    console.log(own ? `FAIL ${message} (${own} problem${own === 1 ? "" : "s"}, listed below)` : `PASS ${message}`)
+    console.log(own ? `FAIL ${message} (${countOf(own, "problem")}, listed below)` : `PASS ${message}`)
   }
 
   oneOf(allowed: readonly string[], value: unknown, where: string): void {
@@ -541,7 +542,7 @@ function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
     screens: r.index(journeys?.screens, "journeys.screens"),
   }
   r.index(architecture?.edges, "architecture.edges")
-  r.pass(`${present.length} data files (${present.join(", ")})`)
+  r.pass(`${countOf(present.length, "data file")} (${present.join(", ")})`)
 
   checkCore(r, core, ids)
   if (architecture) checkArchitecture(r, architecture, ids)
@@ -557,23 +558,23 @@ function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
   }
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
-    `schema, ids and cross references: ${ids.subsystems.size} subsystems, ${ids.decisions.size} decisions, ${ids.hunks.size} hunks, ${ids.nodes.size} architecture nodes, ${ids.specimens.size} specimens, ${ids.screens.size} screens (${screenFiles} image files)`,
+    `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.decisions.size, "decision")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,
   )
   if (databaseSchema) {
     const schema = checkDatabaseSchema(r, databaseSchema, ids)
-    r.pass(`database schema: ${schema.tables} tables, ${schema.relations} relations, ${schema.migrations} migrations, ${schema.triggers} triggers cross-referenced`)
+    r.pass(`database schema: ${countOf(schema.tables, "table")}, ${countOf(schema.relations, "relation")}, ${countOf(schema.migrations, "migration")}, ${countOf(schema.triggers, "trigger")} cross-referenced`)
   }
   const counted = checkCounts(r, core, architecture, implications)
-  r.pass(`${core.meta?.fileCount} files, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
-  r.pass(`${checkAnnotations(r, list(core.hunks))} code notes across ${ids.hunks.size} hunks stay sparse and specific`)
-  r.pass(`privacy scan of ${checkPrivacy(r, packet.dir)} text files: no em dash, credential or real email`)
+  r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
+  r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
+  r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir), "text file")}: no em dash, credential or real email`)
 
   if (targetRepo) {
     const result = checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean))
     if (result) {
       r.pass(`pinned diff ${String(core.meta?.base).slice(0, 9)}..${String(core.meta?.head).slice(0, 9)} recounted in ${targetRepo}`)
-      r.pass(`${result.anchors} unique anchors resolved across ${result.blobs} blobs, ${result.verbatim} hunks verbatim`)
-      r.pass(`target repo HEAD and git status --short unchanged (${result.head}, ${result.statusRows} status rows)`)
+      r.pass(`${countOf(result.anchors, "unique anchor")} resolved across ${countOf(result.blobs, "blob")}, ${countOf(result.verbatim, "hunk")} verbatim`)
+      r.pass(`target repo HEAD and git status --short unchanged (${result.head}, ${countOf(result.statusRows, "status row")})`)
     } else r.pass(`target repo ${targetRepo}`)
   }
   for (const message of r.failures) console.log(`FAIL ${message}`)
@@ -590,7 +591,7 @@ export async function verify(args: ParsedArgs): Promise<number> {
   for (const packet of packets) {
     console.log(`\n${packet.slug}`)
     const failures = verifyPacket(packet, targetRepo)
-    console.log(failures ? `verify ${packet.slug}: ${failures} failure${failures === 1 ? "" : "s"}` : `verify ${packet.slug}: PASS`)
+    console.log(failures ? `verify ${packet.slug}: ${countOf(failures, "failure")}` : `verify ${packet.slug}: PASS`)
     if (failures) failed++
   }
   if (packets.length > 1) console.log(`\n${failed ? `${failed} of ${packets.length} packets failed` : `All ${packets.length} packets pass`}`)

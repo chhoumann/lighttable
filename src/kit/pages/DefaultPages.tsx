@@ -14,7 +14,7 @@ import { PlainList, ProofMatrix, RolloutSectionView } from "../ProofMatrix"
 import { RequestSideEffects } from "../RequestSideEffects"
 import { useReview } from "../ReviewContext"
 import { SubsystemExplainer } from "../SubsystemExplainer"
-import { formatCount, formatNumber, PageHeader, Section, StatusMark, Tone, VERDICT_TONE, VerdictMark } from "../Typography"
+import { countOf, formatCount, formatNumber, PageHeader, Section, StatusMark, Tone, VERDICT_TONE, VerdictMark } from "../Typography"
 import { UserJourneyCanvas } from "../UserJourneyCanvas"
 import { architectureTabs } from "./architectureTabs"
 import "./pages.css"
@@ -119,7 +119,7 @@ export function SubsystemIndex() {
             <span className="lt-subsystem-name">{subsystem.label}</span>
             {subsystem.summary && <span className="lt-subsystem-summary">{subsystem.summary}</span>}
             <span className="lt-subsystem-stats">
-              {subsystem.fileCount} files · <span className="lt-num-add">+{formatCount(subsystem.additions)}</span>{" "}
+              {countOf(subsystem.fileCount, "file")} · <span className="lt-num-add">+{formatCount(subsystem.additions)}</span>{" "}
               <span className="lt-num-del">−{formatCount(subsystem.deletions)}</span>
             </span>
             <ArrowRight className="lt-subsystem-arrow" aria-hidden="true" />
@@ -138,9 +138,9 @@ export function DatabaseSummaryLink() {
   const tables = schema.tables.length
   const triggers = schema.tables.reduce((sum, table) => sum + (table.triggers?.length ?? 0), 0)
   const parts = [
-    `${migrations} SQL migration${migrations === 1 ? "" : "s"}`,
-    `${tables} ERD table${tables === 1 ? "" : "s"}`,
-    triggers > 0 ? `${triggers} trigger${triggers === 1 ? "" : "s"}` : null,
+    countOf(migrations, "SQL migration"),
+    countOf(tables, "ERD table"),
+    triggers > 0 ? countOf(triggers, "trigger") : null,
   ].filter(Boolean)
   return (
     <button
@@ -295,7 +295,7 @@ export function SubsystemPage({ id }: { id: string }) {
     <div className="lt-page">
       <PageHeader eyebrow="Subsystem" title={subsystem.label} lead={subsystem.summary}>
         <p className="lt-meta">
-          <span>{subsystem.fileCount} files</span>
+          <span>{countOf(subsystem.fileCount, "file")}</span>
           <span>
             <span className="lt-num-add">+{formatNumber(subsystem.additions)}</span> <span className="lt-num-del">−{formatNumber(subsystem.deletions)}</span>
           </span>
