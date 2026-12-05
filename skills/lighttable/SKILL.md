@@ -1,134 +1,319 @@
 ---
 name: lighttable
-description: Write a visual, proof-backed review of a pull request with the lighttable npm package. A review is a packet folder of index.tsx and data/*.json pinned to one base..head range; lighttable serves, builds, verifies against the repo under review (read-only) and screenshot-checks it in Chrome. Use when asked to review, explain or sign off on a large or multi-subsystem PR with lighttable. Not for small diffs a normal code review covers.
+description: Write a visual, proof-backed review of a pull request with the lighttable npm package. A review is a packet folder of index.tsx, data/*.json, optional screens/ and custom interactive playgrounds/, pinned to one base..head commit range; one CLI serves, builds, verifies against the repo under review (read-only) and screenshot-checks every page in Chrome. Use when asked to review, audit, explain or sign off on a large, multi-subsystem, risky or unfamiliar pull request with lighttable. Do not use for tiny one-file diffs, typo fixes or trivial changes a plain code review covers.
 ---
 
 # lighttable
 
-A review packet is a folder. lighttable is the app around it: no Vite config, no index.html, no main.tsx and no CSS setup in the packet.
+A review packet is one folder under `<reviewsDir>` (default `.lighttable/`). `lighttable` supplies the entire web app shell, router, command palette, evidence drawer, themes and build pipeline. A packet never needs a Vite config, `index.html`, `main.tsx` or CSS reset.
 
-Read [WORKFLOW.md](WORKFLOW.md) for the steps and every data file's fields.
+Read [WORKFLOW.md](WORKFLOW.md) for the end-to-end review procedure, minimal valid examples of every `data/*.json` file, closed vocabularies and built-in `kinds`. For exhaustive TypeScript field and prop lists in an installed consumer repo, inspect `node_modules/lighttable/dist/types/index.d.ts`, `node_modules/lighttable/dist/types/types/review.d.ts` and `node_modules/lighttable/dist/types/types/vocab.d.ts`.
 
-## Commands
+## Review workflow at a glance
 
-All take `--help`. Unknown commands and flags fail. `<reviewsDir>` defaults to `.lighttable`.
+Follow the full procedure in [WORKFLOW.md](WORKFLOW.md) in order:
 
-| Command | Flags | Does |
+1. **Pin and scaffold**: record the target repo's `HEAD` and `git status --short`, resolve full 40-character `base` and `head` SHAs, and run `npx lighttable init <slug> --repo <owner/repo> --pr <n> --base <sha> --head <sha>`.
+2. **Extract ground truth read-only**: inspect `base..head` with read-only git (`diff --numstat --find-renames=50% --diff-algorithm=myers`, `diff`, `show`, `log`). To run tests or capture UI screenshots, export commits with `git archive` to a temp folder so the target checkout stays untouched.
+3. **Verify independently and score five merge-risk dimensions**: compare the PR description against the real diff (`alignment`), assess blast radius (`impact`), separate executed checks from gaps (`verification`), classify reversible vs one-way rollback paths with a recovery playbook (`rollbackCost`), and list loud signals vs blind spots (`errorDetection`).
+4. **Pick only the change maps that match the PR**: include `database-schema.json` only when a database changes, `uiComponentFlow` and `journey-graph.json` + `screens/` only when UI changes, `backendSideEffectPaths` when backend request paths change, and `refactorFileTree` for structural refactors. Leave absent views out so their tabs drop cleanly.
+5. **Write deep explainers, concept primers and real specimens**: explain each subsystem's before/after shift, untouched neighbors, numbered mechanics citing verbatim code hunks, and honest edge cases. Add plain-English primers for unfamiliar domain concepts and source-shaped specimens with fictional identities.
+6. **Build bespoke interactive playgrounds**: for the one or two behaviors hardest to grasp from static prose (state machines, concurrency, lock schedules, idempotency, retry boundaries), build real stateful React instruments in `playgrounds/` and register `qaStates` for their key states.
+7. **Run `lighttable verify --target-repo`**: fix every structural, count, anchor, verbatim hunk, digest, note-density and privacy failure until it exits 0.
+8. **Run two-pass visual `lighttable qa`**: pass 1 captures all four viewports (desktop/mobile, light/dark); read `report.json` AND open the PNG screenshots yourself to catch visual/editorial flaws beyond gate failures; fix everything; run pass 2 until all gates and screenshots are clean.
+9. **Run `lighttable build`**: produce a portable static site (`--review <slug>` for one packet alone, or omit `--review` for the multi-review hub).
+
+## CLI commands
+
+Every command accepts `--help` / `-h`. Top-level also accepts `--version` / `-v`. Usage errors exit `2`; verification, QA or runtime failures exit `1`. `<reviewsDir>` defaults to `.lighttable`.
+
+| Command | Flags | Behavior |
 | --- | --- | --- |
-| `lighttable init <slug>` | `--dir <reviewsDir>` `--repo <owner/repo>` `--pr <n>` `--title <text>` `--base <sha>` `--head <sha>` | Creates `<reviewsDir>/<slug>/` with `index.tsx`, `README.md` and four empty but valid `data/*.json` files. Without `--base`/`--head` the SHAs are zeros, which `verify` rejects. |
-| `lighttable dev` | `--dir` `--review <slug>` `--port <n>` (default 5173) | Vite dev server with hot reload. Adding or removing a packet folder updates the hub without a restart. |
-| `lighttable build` | `--dir` `--review <slug>` `--out <distDir>` (default `<reviewsDir>/dist`) | Static site with a relative base. Without `--review`: the hub of every packet. With it: that review alone, holding no other packet's code, data or images. Empties `--out` first. |
-| `lighttable preview` | `--dir` `--out <distDir>` `--port <n>` (default 4173) | Serves a built site. |
-| `lighttable verify` | `--dir` `--review <slug>` `--target-repo <path>` | Checks every packet, or one. Exit 1 on any failure; each `FAIL` line names its defect. |
-| `lighttable qa` | `--dir` `--review <slug>` or `--all` `--out <screenshotsDir>` (default `$TMPDIR/lighttable-qa`) | Builds, serves and drives Google Chrome. `--review` checks that review's standalone build; `--all` (the default) checks the hub. Writes 2x PNGs and `report.json`. Exit 1 on any failed capture. |
-| `lighttable skill` | `--copy <dest>` | Prints this file's path and text, or copies `skills/lighttable/` to `<dest>/lighttable`. |
+| `lighttable init <slug>` | `--dir <reviewsDir>` `--repo <owner/repo>` `--pr <n>` `--title <text>` `--base <sha>` `--head <sha>` | Creates `<reviewsDir>/<slug>/` with `index.tsx`, `README.md` and four empty valid `data/*.json` files. `<slug>` must match `^[a-z0-9][a-z0-9-]*$` and cannot be `"dist"`. Without `--base`/`--head`, writes 40-zero placeholders that `verify` rejects. |
+| `lighttable dev` | `--dir <reviewsDir>` `--review <slug>` `--port <n>` | Vite dev server (default port `5173`; strict when `--port` is passed) with hot reload. Adding or removing a packet folder or screen updates without restarting. |
+| `lighttable build` | `--dir <reviewsDir>` `--review <slug>` `--out <distDir>` | Static site with relative `./` base (default `--out <reviewsDir>/dist`). Without `--review`: hub of all packets. With `--review`: standalone bundle holding no other packet's code, data or images. Empties `--out` first (refuses paths that would delete `<reviewsDir>`). |
+| `lighttable preview` | `--dir <reviewsDir>` `--out <distDir>` `--port <n>` | Serves a built site (default `--out <reviewsDir>/dist`, default port `4173`). |
+| `lighttable verify` | `--dir <reviewsDir>` `--review <slug>` `--target-repo <path>` | Checks all packets (or one). With `--target-repo`, verifies diff counts, anchors, verbatim hunks and that the target repo's `HEAD` and `git status --short` did not change. |
+| `lighttable qa` | `--dir <reviewsDir>` `--review <slug>` `--all` `--out <screenshotsDir>` | Builds, serves and drives Google Chrome over CDP across 4 viewports (default `--all` for hub; `--review <slug>` for standalone; default `--out $TMPDIR/lighttable-qa`). Writes 2x PNGs and `report.json`. |
+| `lighttable skill` | `--copy <dest>` | Prints the bundled `SKILL.md` path and contents, or copies `skills/lighttable/` to `<dest>/lighttable`. |
 
-`qa` finds Chrome at `CHROME_PATH`, else `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` (macOS), `%PROGRAMFILES%\Google\Chrome\Application\chrome.exe` (Windows), or the first of `/usr/bin/google-chrome`, `google-chrome-stable`, `chromium`, `chromium-browser` (Linux).
+Chrome lookup order for `qa`: `CHROME_PATH` env var, then `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome` (macOS), `%PROGRAMFILES%\Google\Chrome\Application\chrome.exe` (Windows), or the first existing binary among `/usr/bin/google-chrome`, `/usr/bin/google-chrome-stable`, `/usr/bin/chromium`, `/usr/bin/chromium-browser` (Linux).
 
 ## Packet layout
 
 ```text
-<reviewsDir>/<slug>/          slug: lowercase letters, digits, dashes, not "dist"; it is the review's id
-  index.tsx                   export const review = defineReview({ ... })
-  README.md                   scope and how to check it
-  data/review-core.json       required
-  data/architecture-diff.json
-  data/implications-risk.json
-  data/data-specimens.json
-  data/journey-graph.json     only with screens/
-  data/database-schema.json   only for a PR that changes a database
-  screens/*.{webp,png,jpg,jpeg,avif,gif,svg}   journey screenshots, found automatically
-  playgrounds/*.tsx           your own components; any extra files may live here
+<reviewsDir>/<slug>/
+  index.tsx                         required; exports `review = defineReview({ ... })`
+  README.md                         scope and commands to verify/run this packet
+  data/
+    review-core.json                required
+    architecture-diff.json          optional (omit or empty nodes -> System map tab drops)
+    implications-risk.json          optional (5 risk dimensions + UI flow / side effects / file tree)
+    data-specimens.json             optional
+    journey-graph.json              optional (only when capturing screens/)
+    database-schema.json            optional (only when a database schema changes)
+  screens/
+    *.{png,webp,jpg,jpeg,avif,gif,svg}   auto-discovered; no import.meta.glob needed
+  playgrounds/
+    *.tsx, *.css                    custom interactive components, pages and packet-prefixed CSS
 ```
 
-A folder is a packet when it has `index.tsx`. Anything left empty drops out of the review: no screens, no journeys page; no `database-schema.json`, no database tab; no five implications dimensions, no implications page.
+Keep `<reviewsDir>/` (for example `.lighttable/`) in the reviewed repository's `.gitignore`. Never commit review packets inside the repository under review unless the repository explicitly wants them there.
 
-## index.tsx
+## `index.tsx` and `defineReview` options
+
+`index.tsx` imports the JSON files it uses, passes them through `fromDataPack()`, and exports `const review = defineReview({ ... })`. Packets may import `react`, `react-dom`, `lucide-react`, `@ui-sdk/react/*` and `lighttable`; `lighttable` resolves them to its own single module instance so hooks and review context work even under pnpm strict node_modules.
 
 ```tsx
 import { defineReview, fromDataPack } from "lighttable"
+import { Activity } from "lucide-react"
 import architecture from "./data/architecture-diff.json"
-import implications from "./data/implications-risk.json"
+import databaseSchema from "./data/database-schema.json"
 import specimens from "./data/data-specimens.json"
+import implications from "./data/implications-risk.json"
+import journeys from "./data/journey-graph.json"
 import core from "./data/review-core.json"
+import { RetrySimulator } from "./playgrounds/RetrySimulator"
+import { CustomOverview } from "./playgrounds/CustomOverview"
+
+const data = fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema })
+
+function Overview() {
+  return <CustomOverview meta={data.meta} subsystems={data.subsystems} implications={data.implications!} />
+}
 
 export const review = defineReview({
-  ...fromDataPack({ core, architecture, implications, specimens }),
+  ...data,
+  pages: { overview: Overview },
+  subsystemPlaygrounds: {
+    "webhooks": <RetrySimulator />,
+  },
+  extraRoutes: [
+    { id: "retry-trace", label: "Retry trace", icon: Activity, component: RetrySimulator, keywords: ["webhook", "timeout"] },
+  ],
+  kinds: {
+    "db-write": { label: "Store write", tone: "warn" },
+    "external-call": { label: "Signed webhook", tone: "warn" },
+  },
+  qaStates: [
+    {
+      id: "sim-timeout",
+      route: "subsystem/webhooks",
+      steps: [{ click: '[data-sim-mode="timeout"]' }, { scrollTo: "[data-sim-result]" }],
+      expect: '[data-sim-result="deferred"]',
+    },
+  ],
 })
 ```
 
-`fromDataPack({ core, architecture?, implications?, specimens?, journeys?, databaseSchema? })` parses every closed vocabulary and throws on a value outside it. Packets may import `react`, `react-dom`, `lucide-react` and `@ui-sdk/*`; lighttable resolves them to its own copies.
+### `defineReview(packet)` fields
 
-## defineReview options
-
-`defineReview(packet)` returns the packet and throws when an extra route takes a reserved id. A packet's fields:
-
-| Field | Type | Does |
+| Field | Type | Purpose |
 | --- | --- | --- |
-| `meta`, `subsystems`, `implications`, `architecture`, `uiComponentFlows`, `backendSideEffectPaths`, `fileTree`, `databaseSchema`, `journeys`, `specimens`, `decisions`, `hunks`, `proof` | data model | What `fromDataPack` returns. Spread it, or write the objects in TSX. |
-| `id` | `string` | Optional; must equal the folder name. |
-| `pages` | `{ overview?, implications?, architecture?, journeys?, decisions?, proof? }` of components | Replaces a core page. |
-| `subsystemIntros` | `Record<subsystemId, ReactNode>` | Prose under the subsystem page's explainer. |
-| `subsystemExplainers` | `Record<subsystemId, ReactNode>` | Replaces the explainer from `subsystems[].explainer`. |
-| `subsystemPlaygrounds` | `Record<subsystemId, ReactNode>` | Full-width component on the subsystem page. |
-| `extraRoutes` | `{ id, label, icon?, component, keywords? }[]` | A page of its own, in the rail under "This PR", at `#/<id>`. Reserved ids: `overview`, `implications`, `architecture`, `journeys`, `decisions`, `proof`, `subsystem`. |
-| `kinds` | `Record<kind, { label, tone? }>` | Names and colors this PR's `kind` strings in UI flows, side-effect steps and file trees. |
-| `qaStates` | `QaState[]` | States `qa` captures and checks, below. |
+| `meta`, `subsystems`, `implications`, `architecture`, `uiComponentFlows`, `backendSideEffectPaths`, `fileTree`, `databaseSchema`, `journeys`, `specimens`, `decisions`, `hunks`, `proof` | data model | Returned by `fromDataPack({ core, architecture?, implications?, specimens?, journeys?, databaseSchema? })`. `fromDataPack` validates every closed vocabulary and throws on typos. |
+| `id` | `string` | Optional; must match the packet folder name when set. |
+| `pages` | `Partial<Record<"overview" \| "implications" \| "architecture" \| "journeys" \| "decisions" \| "proof", ComponentType>>` | Replaces a built-in core page. Note: `useReview` is internal and not exported, so pass packet `data` via closure and compute cross-page links with the hub/standalone helper below. |
+| `subsystemExplainers` | `Record<subsystemId, ReactNode>` | Replaces the JSON `subsystems[].explainer` rendered at the top of that subsystem page. |
+| `subsystemIntros` | `Record<subsystemId, ReactNode>` | Extra prose or a `<ConceptPrimer>` rendered under the explainer (measured to `66ch`). |
+| `subsystemPlaygrounds` | `Record<subsystemId, ReactNode>` | Full-width bespoke interactive component rendered on that subsystem page. |
+| `extraRoutes` | `{ id: string; label: string; icon?: ComponentType<{ size?: number }>; component: ComponentType; keywords?: string[] }[]` | Adds a standalone page under "This PR" in the left rail at `#/<id>` (standalone) or `#/r/<slug>/<id>` (hub). Reserved ids that throw: `overview`, `implications`, `architecture`, `journeys`, `decisions`, `proof`, `subsystem`. |
+| `kinds` | `Record<string, { label: string; tone?: "good" \| "warn" \| "bad" \| "info" \| "unchanged" }>` | Overrides display labels and status tones for `kind` strings in UI flows, backend side-effect steps and file trees. |
+| `qaStates` | `QaState[]` | Interactive states `lighttable qa` drives, asserts and screenshots across all four viewports. |
 
-## qaStates
+### `qaStates`
 
 ```ts
-{ id: string; route: string; steps?: ({ click: string } | { scrollTo: string })[]; expect?: string }
+interface QaState {
+  id: string
+  route: string // relative to review: "", "subsystem/<id>", "architecture/database", "<extraRouteId>"
+  steps?: ({ click: string } | { scrollTo: string })[]
+  expect?: string // CSS selector that must exist after steps finish
+}
 ```
 
-`route` is relative to the review: `""` for the overview, `"subsystem/<id>"`, `"architecture/database"`, `"<extra route id>"`. Steps run in order after the page settles; `click` and `scrollTo` take a CSS selector that must match. `expect` is a selector that must match afterwards. Each state is captured in all four viewports.
+Steps execute sequentially after the route settles. Every `click` and `scrollTo` selector must match a rendered element. Put `{ scrollTo: "<target>" }` after `{ click: "..." }` steps when clicks occur lower on a long page, so 390 px mobile captures frame the resulting state rather than staying scrolled down on a button.
 
-## Routes
+### Hash routes and hub/standalone links
 
-Hub build: `#/` is the hub and a review lives under `#/r/<slug>/`. Standalone build: the review is at `#/`. Inside a review: `implications[/<dimension>]`, `architecture[/<tab>][/<node>]` with tabs `system`, `database`, `ui-flow`, `side-effects`, `file-tree`, `journeys[/<journey>/<screen>]`, `subsystem/<id>`, `decisions[/<id>]`, `proof[/<item>]`, `<extra route id>`.
+In a hub build, `#/` is the review hub and each review lives under `#/r/<slug>/`. In a standalone `--review <slug>` build, `#/` is that review's overview. Sub-routes inside a review:
+- `""` (overview)
+- `implications[/<dimension>]` (`alignment`, `impact`, `verification`, `rollbackCost`, `errorDetection`)
+- `architecture[/<tab>][/<nodeOrTableOrMigrationId>]` (`system`, `database`, `ui-flow`, `side-effects`, `file-tree`)
+- `journeys[/<journeyId>[/<screenId>]]`
+- `subsystem/<subsystemId>`
+- `decisions[/<decisionId>]`
+- `proof[/<itemId>]`
+- `<extraRouteId>`
 
-## Exports
+If you build a custom `pages.overview` or cross-page link in a playground, build hrefs so they work in both hub and standalone builds:
 
-| Export | Purpose |
-| --- | --- |
-| `defineReview` | Declares a packet; checks extra route ids. |
-| `fromDataPack` | Turns `data/*.json` into packet fields, parsing closed vocabularies. |
-| `ArchitectureMap` | Layered before/after system map (`graph`). |
-| `DatabaseSchemaDiff` | ERD plus migration timeline for a schema (`schema`). |
-| `ErdDiagram` | The ERD alone (`schema`, `defaultMode` `diff`/`after`/`before`). |
-| `MigrationTimeline` | The migrations alone (`schema`). |
-| `UserJourneyCanvas` | Screens and transitions as a canvas and a walkthrough (`graph`). |
-| `ImplicationsDashboard` | The five merge-risk dimensions (`implications`). |
-| `ComponentStateFlow` | UI component state flows (`flows`). |
-| `RequestSideEffects` | Backend request paths with failure exits (`paths`). |
-| `FileTreeDiff` | Changed-file tree with kinds and counts (`root`). |
-| `SubsystemExplainer` | Before/after shift, blast radius, primer, sections, edge cases. |
-| `ConceptPrimer` | Collapsible plain-language primer for an unfamiliar domain. |
-| `DataSpecimen` | Before/after data in `compare`, `http`, `table` or `json` views (`specimen`). |
-| `InteractiveStepper` | Step-through frame for a simulation (`title`, `steps`, `stage`). |
-| `PeleDiagram` | A Mermaid diagram rendered to SVG (`source`). |
-| `CodeViewer` | A verbatim hunk with its notes (`hunk`). |
-| `Cite` | Inline link that opens a hunk, anchor or specimen in the evidence drawer (`hunk`, `anchor` or `specimen`). Needs the review shell around it. |
-| `PanZoomCanvas` | Pan and zoom frame for your own drawing (`label`, `bounds`). |
-| `PageHeader`, `Section`, `Prose` | Page title block, titled section, measured prose. |
-| `StatusMark`, `AuditMark` | Colored status dot with text for a change status or an audit status. |
+```ts
+function reviewHref(subpath: string): string {
+  const match = /^#\/r\/([^/]+)/.exec(window.location.hash)
+  const prefix = match ? `#/r/${match[1]}` : "#"
+  return subpath ? `${prefix}/${subpath}` : `${prefix}/`
+}
+```
 
-Types: every data model type (`ReviewMeta`, `SubsystemEntry`, `CodeHunk`, `ArchitectureGraph`, `JourneyGraph`, `DataSpecimenItem`, `ImplicationsAssessment`, `QaState`, `ExtraRoute`, `KindStyle`, ...), `DatabaseSchema` (the `database-schema.json` shape), `ReviewPacket`, `DataPack`, and each component's props type.
+## Public exports (`import ... from "lighttable"`)
+
+| Export | Purpose | Key props |
+| --- | --- | --- |
+| `defineReview` | Validates extra route ids and returns the packet | `(packet: ReviewPacket)` |
+| `fromDataPack` | Parses `data/*.json` closed vocabularies into packet fields | `({ core, architecture?, implications?, specimens?, journeys?, databaseSchema? })` |
+| `ArchitectureMap` | Layered Before/After system graph | `graph`, `selectedId?`, `onSelect?` |
+| `DatabaseSchemaDiff` | Combined ERD + Migration timeline | `schema`, `focusId?`, `onFocusChange?`, `maxHeight?` |
+| `ErdDiagram` | Standalone ERD canvas | `schema`, `defaultMode?` (`"diff"` \| `"after"` \| `"before"`), `maxHeight?` |
+| `MigrationTimeline` | Standalone ordered migration steps | `schema` |
+| `UserJourneyCanvas` | Spatial screen canvas + guided walkthrough + lightbox | `graph`, `journeyId?`, `screenId?`, `onNavigate?`, `defaultMode?` (`"canvas"` \| `"walkthrough"`) |
+| `ImplicationsDashboard` | Five merge-risk dimensions + recovery playbook | `implications`, `activeDimension?` |
+| `ComponentStateFlow` | UI component/state flow graph | `flows` |
+| `RequestSideEffects` | Backend request pipeline with failure exits | `paths` |
+| `FileTreeDiff` | Searchable, rename-aware directory/file diff tree | `root` |
+| `SubsystemExplainer` | Before/after shift, untouched paths, primer, mechanics, edge cases | `shift?`, `doesNotTouch?`, `primer?`, `sections?`, `edgeCases?` |
+| `ConceptPrimer` | Collapsible plain-English primer for unfamiliar concepts | `eyebrow?`, `title`, `defaultOpen?`, `intro`, `goldenRule?`, `groups?`, `walkthrough?` |
+| `DataSpecimen` | Interactive tabbed `compare`, `http`, `table` or `json` data viewer | `specimen` |
+| `InteractiveStepper` | Keyboard-accessible step-through frame for simulations | `title`, `steps`, `intro?`, `stage?: (index: number) => ReactNode` (`-1` is Start) |
+| `PeleDiagram` | Renders Mermaid diagrams to themed SVG (`sequenceDiagram`, `flowchart`, etc.) | `source`, `title?`, `caption?`, `onNodeClick?` |
+| `CodeViewer` | Syntax-highlighted verbatim code or unified diff with inline note popovers | `hunk` |
+| `Cite` | Inline prose button that opens a hunk, anchor or specimen in the evidence drawer | `hunk` (+ `line?`), OR `anchor` (+ `title?`), OR `specimen`; requires review shell |
+| `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }`, `children` |
+| `PageHeader`, `Section`, `Prose` | Page title header, ruled section wrapper, `66ch` prose block | `PageHeader({ eyebrow?, title, lead?, children? })`, `Section({ title, aside?, id?, children })`, `Prose({ children })` |
+| `StatusMark`, `AuditMark` | Colored status dot + label (no pills) | `StatusMark({ status: ChangeStatus, children? })`, `AuditMark({ status: AuditStatus })` |
+
+Type exports: every data-model type from `dist/types/types/review.d.ts` (`ReviewMeta`, `SubsystemEntry`, `CodeHunk`, `ArchitectureGraph`, `JourneyGraph`, `DataSpecimenItem`, `ImplicationsAssessment`, `QaState`, `ExtraRoute`, `KindStyle`, etc.), `DatabaseSchema` (alias for the `database-schema.json` data shape, since `DatabaseSchemaDiff` is the component name), `ReviewPacket`, `DataPack`, and every component's `*Props` type plus `ArchitectureMode`, `ErdMode`, `JourneyMode`, `StepperStep`, `PanZoomCanvasHandle`, `ConceptGroup`, `ConceptItem`, `ConceptWalkthrough`, `ExplainerSection`, `ExplainerPoint`, `ExplainerRef`, `ExplainerEdgeCase`.
+
+### Worked playground snippets
+
+Using `InteractiveStepper` + `Cite` + `StatusMark`:
+
+```tsx
+import { Cite, InteractiveStepper, StatusMark, type StepperStep } from "lighttable"
+import { useState } from "react"
+import "./my-packet.css"
+
+export function CommitBoundarySim() {
+  const [mode, setMode] = useState<"ok" | "timeout">("timeout")
+  const steps: StepperStep[] = [
+    {
+      id: "commit",
+      label: "Transaction commits",
+      phase: "DB",
+      content: (
+        <p>
+          Row writes commit before external I/O in <Cite hunk="service-tx" line={42}>reverseEntry</Cite>.
+        </p>
+      ),
+    },
+    {
+      id: "webhook",
+      label: mode === "ok" ? "Webhook returns 200" : "Webhook times out (504)",
+      phase: "Post-commit",
+      content: <p>{mode === "ok" ? "Marked delivered." : "Marked deferred; ledger stays durable."}</p>,
+    },
+  ]
+  return (
+    <div className="mypkt-sim" data-sim-mode={mode}>
+      <button type="button" className="lt-button" data-variant={mode === "timeout" ? "solid" : undefined} onClick={() => setMode("timeout")}>
+        Timeout 504
+      </button>
+      <InteractiveStepper
+        key={mode}
+        title="Post-commit boundary"
+        steps={steps}
+        stage={(index) => (
+          <StatusMark status={index === 1 && mode === "timeout" ? "modified" : "added"}>
+            {index === -1 ? "Idle" : index === 0 ? "Committed (pending)" : mode === "ok" ? "Delivered" : "Deferred"}
+          </StatusMark>
+        )}
+      />
+    </div>
+  )
+}
+```
+
+Using `PeleDiagram` and `PanZoomCanvas` on an extra route:
+
+```tsx
+import { PageHeader, PanZoomCanvas, PeleDiagram, Section } from "lighttable"
+
+const SEQ = `sequenceDiagram
+  Client->>API: POST /v1/entries/je_1004/reverse
+  API->>DB: BEGIN + compensating entry + outbox + COMMIT
+  API->>Webhook: POST signed event (post-commit)
+  API-->>Client: 201 Created`
+
+export function FlowPage() {
+  return (
+    <div className="lt-page">
+      <PageHeader eyebrow="acme/ledger #42" title="Request timeline" />
+      <Section title="Sequence">
+        <PeleDiagram source={SEQ} title="Reversal sequence" />
+      </Section>
+      <Section title="Lock lanes">
+        <PanZoomCanvas label="Transaction lanes" bounds={{ left: 0, top: 0, right: 520, bottom: 120 }} autoHeight={{ min: 150, max: 240 }}>
+          <div className="mypkt-lane" style={{ position: "absolute", left: 0, top: 12, width: 320 }}>Tx A holds lock</div>
+        </PanZoomCanvas>
+      </Section>
+    </div>
+  )
+}
+```
 
 ## Styling a playground
 
-Import your own CSS from the packet. Use the tokens so both themes pass `qa`'s contrast check:
+Import a packet-local CSS file (e.g. `import "./mypkt.css"`). Prefix every class with your packet slug so nothing collides with the shell. Use `lighttable`'s CSS custom properties so both light and dark themes automatically hold WCAG AA contrast (`>= 4.5:1` body, `>= 3:1` large text):
 
-- Surfaces: `--bg`, `--bg-subtle`, `--surface`, `--surface-2`, `--surface-sunken`, `--overlay`
-- Text: `--ink`, `--ink-2`, `--ink-3`, `--ink-inverse`
-- Lines: `--line`, `--line-strong`, `--focus`
-- Accent: `--accent`, `--accent-soft`
-- Status: `--added`, `--added-mark`, `--added-soft`, `--modified`, `--modified-mark`, `--modified-soft`, `--removed`, `--removed-mark`, `--removed-soft`, `--unchanged`, `--unchanged-mark`
-- Type: `--font-sans`, `--font-mono`, `--text-xs`, `--text-sm`, `--text-ui`, `--text-body`, `--text-lead`, `--text-h3`, `--text-h2`, `--text-h1`
-- Shape: `--radius-sm`, `--radius`, `--radius-lg`, `--shadow-pop`
+- **Surfaces**: `--bg`, `--bg-subtle`, `--surface`, `--surface-2`, `--surface-sunken`, `--overlay`
+- **Text**: `--ink`, `--ink-2`, `--ink-3`, `--ink-inverse`
+- **Borders & focus**: `--line`, `--line-strong`, `--focus`
+- **Accent**: `--accent`, `--accent-soft`
+- **Semantic status** (every text token passes 4.5:1 on surfaces; `*-mark` is for dots/borders, `*-soft` for tinted backgrounds): `--added`, `--added-mark`, `--added-soft`, `--modified`, `--modified-mark`, `--modified-soft`, `--removed`, `--removed-mark`, `--removed-soft`, `--unchanged`, `--unchanged-mark`
+- **Code & Pele**: `--code-bg`, `--code-gutter`, `--code-row-active`, `--code-add-bg`, `--code-del-bg`, `--pele-bg`, `--pele-fg`, `--pele-muted`, `--pele-line`, `--pele-surface`, `--pele-accent`
+- **Typography & measure**: `--font-sans`, `--font-mono`, `--text-xs` (12px), `--text-sm` (13px), `--text-ui` (14px), `--text-body` (16px), `--text-lead` (18px), `--text-h3` (16px), `--text-h2` (21px), `--text-h1` (30px), `--measure` (`66ch`)
+- **Shape & elevation**: `--radius-sm`, `--radius`, `--radius-lg`, `--shadow-pop`, `--shadow-drawer`
 
-Classes: `lt-page` (an extra route's page frame), `lt-button` with `data-variant="solid"` or `"ghost"` and `data-icon-only`, `lt-prose`, `lt-mono`, `lt-meta`, `lt-eyebrow`, `lt-lead`, `lt-status` with `data-tone`, `lt-num-add`, `lt-num-del`, `lt-visually-hidden`. Prefix your own classes with the packet's name.
+Built-in utility classes you can reuse directly: `lt-page` (page padding + grid), `lt-button` (optional `data-variant="solid"` or `"ghost"`, `data-icon-only=""`), `lt-link-button`, `lt-prose`, `lt-mono`, `lt-meta`, `lt-eyebrow`, `lt-lead`, `lt-status` (with `data-tone="added"|"modified"|"removed"|"good"|"warn"|"bad"|"info"|"unchanged"`), `lt-num-add`, `lt-num-del`, `lt-visually-hidden`.
 
-## What verify enforces
+**Form controls in dark mode**: `base.css` inherits `font` and `color` onto `<input>`, `<select>` and `<textarea>`, not `background` or `border`. Always style form fields explicitly with `background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong);` so dark mode never renders browser-default white boxes.
 
-Data files parse; ids are unique; closed vocabularies hold; every reference resolves; `meta` counts equal the subsystems' sums, `architecture-diff.json` `totals` and the `refactorFileTree` root; each file-tree directory adds up; migrations and tables list each other both ways; migration `order` runs 1..n; screens exist and match `assetSha256`; at most `max(2, ceil(lines / 3))` notes per hunk, no more than 3 on consecutive lines, each at least 12 characters, inside the excerpt, and not restating the line (`Returns ...`, `Sets ...`); no em dash, credential or real email in any packet text file (an email passes only at a domain ending in `.example`, `.test`, `.invalid` or `.localhost`, at `example.com`, `example.org` or `example.net`, or at `users.noreply.github.com`). With `--target-repo`: `git diff --numstat --find-renames=50% --diff-algorithm=myers base head` equals `meta`, every `<sha>:<path>:<start>-<end>` anchor exists, every `code` hunk equals its lines byte for byte and every `diff` hunk's new side matches, and the target repo's HEAD and `git status --short` are unchanged afterwards.
+**Mobile (`390 px`)**: collapse multi-column grids to `minmax(0, 1fr)` under `@media (max-width: 720px)`, put `min-width: 0` on grid/flex children, and wrap wide tables in `overflow-x: auto` so `qa`'s horizontal overflow gate (`scrollWidth <= innerWidth`) passes.
+
+## What `verify` enforces and how to fix failures
+
+`lighttable verify` prints `PASS` or `FAIL` per check group and lists every defect at the bottom:
+
+1. **Data files & entry**: `review-core.json` exists; every present `data/*.json` parses; `index.tsx` exports `export const review = defineReview(`; no `extraRoutes` uses a reserved id.
+2. **Schema, ids, closed vocabularies & references**: `meta.repository` matches `owner/repo`; `meta.pullRequest` is a positive integer; `meta.base` and `meta.head` are 7-40 hex SHAs and not all zeros; every collection id is unique; every closed vocabulary matches `vocab.ts`; every cross-reference (`subsystemId`, `architectureNodeIds`, `specimenIds`, `decisionIds`, `hunkIds`, `screenIds`, `receiptIds`, `entryNodeId`, `afterStepId`, `journey.screenIds`, `transition.source`/`target`) resolves.
+3. **Database symmetry** (when `database-schema.json` exists): `engine` and `summary` non-empty; table, relation and migration ids share one namespace (no duplicate ids across the three); every table has >=1 unique column; index columns exist on their table; relation `fromTable.fromColumn` and `toTable.toColumn` exist (comma-separated for composite keys); migration `order` runs `1..n` without gaps or repeats; `migration.touchedTables` and `table.touchedByMigrations` agree in both directions (same for `touchedRelations`).
+4. **Counts agreement**: `meta` (`fileCount`, `additions`, `deletions`) equals the sum of `subsystems[]`, equals `architecture-diff.json` `totals` (if present), and equals `refactorFileTree` root (if present). Every directory in `refactorFileTree` with `children` and `directCounts` must add up cleanly (see [WORKFLOW.md](WORKFLOW.md)).
+5. **Screens & digests**: every `assetFile` (and `asset2xFile`) exists under `<slug>/screens/` and matches `assetSha256` / `asset2xSha256` when supplied.
+6. **Sparse, specific code notes**:
+   - At most `max(2, ceil(lines / 3))` annotations per hunk.
+   - At most 3 consecutive line numbers annotated.
+   - Every `code` hunk note `line` falls within `start..end` of the hunk's anchor.
+   - Every note text is at least 12 trimmed characters.
+   - No filler narration: note text must NOT start with `allocate`, `declare`, `initialize`, `define`, `assign`, `return`, `end`, `close`, `start`, `import`, `call`, `set`, or `get` (with optional trailing `s`, case-insensitive). Rewrite `"Sets X..."` or `"Initializes Y..."` to explain the invariant or risk instead (e.g. `"Writes X inside the transaction so..."`).
+7. **Privacy & typography scan** (all `.json`, `.md`, `.ts`, `.tsx`, `.mts`, `.js`, `.mjs`, `.jsx`, `.css`, `.html`, `.txt`, `.svg` files in the packet):
+   - Zero em dash characters (`U+2014`). Use a plain dash `-`, comma or new sentence.
+   - Zero credential patterns (private key headers, `ghp_`/`github_pat_`, `sk-`, `xox*`, `AKIA*`, `AIza*`, JWTs).
+   - Zero real-looking emails. Allowed domains: `*.example`, `*.test`, `*.invalid`, `*.localhost`, `example.com`, `example.org`, `example.net`, `users.noreply.github.com`.
+8. **Git provenance** (with `--target-repo <path>`):
+   - `git diff --numstat --find-renames=50% --diff-algorithm=myers base head` equals `meta.fileCount`, `additions`, `deletions`.
+   - Every string in any `data/*.json` matching `<7-40 hex>:<path>:<start>[-<end>]` resolves to an existing blob and valid 1-based line range.
+   - Every `code` hunk matches its anchored lines byte-for-byte; every `diff` hunk's new side (excluding `@@`, `-`, `\ No newline at end of file`) matches starting at the anchor's start line.
+   - Target repo `HEAD` and `git status --short` are unchanged before and after `verify`.
+
+## What `qa` checks and how to read failures
+
+For each of four viewports (`desktop-light` 1440x900, `desktop-dark` 1440x900, `mobile-light` 390x844, `mobile-dark` 390x844), `qa` captures:
+- Full-page PNGs of the hub (`--all` only) and every page in each review's navigation rail.
+- Interactive viewport PNGs of: review switcher (hub only), evidence index, code-note hover/click (`CodeViewer` rows must stay same height and shift <= 0.5 px), every architecture tab and mode (`diff`/`after`/`before` + node click), every database view (`diff`/`after`/`before`, migration step, table inspector, SQL inspect drawer), UI state flow (all flow tabs), backend side effects, file tree, first journey (canvas, walkthrough, lightbox), command palette, and every `qaStates` entry.
+
+A capture fails in `report.json` on any:
+- `problems.consoleErrors`, `exceptions`, or `failedRequests` > 0
+- `brokenImages` > 0 (missing asset or zero `naturalWidth`)
+- `overflow.pass === false` (`documentElement.scrollWidth > window.innerWidth`; inspect `overflow.offenders` to find the offending selector)
+- `contrast.violationCount > 0` (WCAG AA < 4.5:1 normal or < 3:1 large text; inspect `contrast.violations` and switch to `lighttable` tokens)
+- `codeViewerMaxShiftPx > 0.5`
+- `canvas` overlap: `labelOverlaps`, `labelsOnNodes`, `unmaskedLabels`, `nodeOverlaps`, `markerOverlaps`, or `edgesThroughNodes` (for `ComponentStateFlow`, if a node has 4+ sibling children with back-edges, split into multiple focused flows with <= 3 branches per row; for `ArchitectureMap`, reorder nodes within a layer so connected peers sit vertically aligned or adjacent).

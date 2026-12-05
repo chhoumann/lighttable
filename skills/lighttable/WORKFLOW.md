@@ -1,161 +1,516 @@
-# lighttable workflow
+# lighttable review workflow and data specification
 
-## Steps
+Follow these steps in order when reviewing a pull request with `lighttable`. Every step exists to keep the review grounded in pinned source code rather than guesses or PR-body claims.
 
-1. Record the repo under review's `git rev-parse HEAD` and `git status --short`. Touch it only with read-only git (`show`, `diff`, `log`, `rev-parse`).
-2. Pin the full 40-character base and head SHAs, then scaffold:
-   `npx lighttable init <slug> --repo <owner/repo> --pr <n> --base <sha> --head <sha>`.
-   Keep `.lighttable/` in the reviewed repo's `.gitignore`.
-3. Count the change: `git diff --numstat --find-renames=50% --diff-algorithm=myers <base> <head>`. Its row count and line sums are `meta.fileCount`, `additions` and `deletions`, and every other count in the packet must add up to them.
-4. Fill `data/*.json` (shapes below). Quote code verbatim at the pinned SHA. Keep notes few and specific. Use fictional people, emails and ids in specimens.
-5. `npx lighttable verify --review <slug> --target-repo <path to the reviewed repo>` until it passes.
-6. `npx lighttable dev --review <slug>` to read it while writing prose, playgrounds and `qaStates`.
-7. `npx lighttable qa --review <slug>` until it passes, and look at the PNGs it writes.
-8. `npx lighttable build --review <slug> --out <dir>` for a standalone review to share; it opens from any static host or folder.
+---
 
-## Anchors
+## Step 1: Pin the range and leave the target repo read-only
 
-A code location is `"<sha>:<path>:<start>-<end>"` or `"<sha>:<path>:<line>"`: a 7 to 40 character SHA, a repo-relative path, 1-based lines. `verify --target-repo` resolves every string in the packet's JSON that has this shape.
+**Why:** Review claims rot if a branch moves, and a reviewer must never dirty the developer's working tree.
 
-## Closed vocabularies
+1. Record the target repo's current state and verify you never mutate it:
+   ```sh
+   git -C <target-repo> rev-parse HEAD
+   git -C <target-repo> status --short
+   ```
+2. Resolve full 40-character `base` and `head` SHAs:
+   ```sh
+   BASE=$(git -C <target-repo> rev-parse <base-ref>)
+   HEAD=$(git -C <target-repo> rev-parse <head-ref>)
+   ```
+3. Scaffold the packet (outside the reviewed repo, or inside a gitignored `.lighttable/` folder):
+   ```sh
+   npx lighttable init <slug> \
+     --dir .lighttable \
+     --repo <owner/repo> \
+     --pr <number> \
+     --title "<PR title>" \
+     --base "$BASE" \
+     --head "$HEAD"
+   ```
 
-| Field | Values |
+## Step 2: Extract ground truth from `base..head`
+
+**Why:** `lighttable verify --target-repo` enforces exact parity between your packet counts, anchors, verbatim code hunks and git.
+
+1. Count the diff using the exact flags `verify` uses:
+   ```sh
+   git -C <target-repo> diff --numstat --find-renames=50% --diff-algorithm=myers "$BASE" "$HEAD"
+   git -C <target-repo> diff --name-status --find-renames=50% --diff-algorithm=myers "$BASE" "$HEAD"
+   ```
+   Row count is `meta.fileCount`; sum of added/deleted columns (treating `-` binary entries as 0) are `meta.additions` and `meta.deletions`. Partition every changed file into disjoint `subsystems[]` whose counts sum to `meta`.
+2. Read the changed code and its untouched neighbors with read-only git (`git show`, `git diff`, `git log`).
+3. **Never check out or run commands inside `<target-repo>` directly.** To run the PR's tests or open its UI in a browser, export the pinned commit to a temp directory:
+   ```sh
+   mkdir -p /tmp/review-head
+   git -C <target-repo> archive "$HEAD" | tar -x -C /tmp/review-head
+   (cd /tmp/review-head && npm test)
+   ```
+   Record the exact command, observed output and full 40-character SHA for `proof.provenByExecution`. Never claim something was executed unless you ran it yourself and read the output.
+4. **Extract verbatim hunks programmatically** via `git show <sha>:<path>` so line ranges and whitespace match byte-for-byte.
+
+## Step 3: Independent verification and the five merge-risk dimensions
+
+**Why:** A PR description is a claim, not proof. Comparing the PR description against the real diff catches silent breaking changes, dropped columns, missing indexes and untested paths before merge.
+
+Evaluate the PR across all five dimensions in `data/implications-risk.json` (include all five together, or omit all five):
+
+1. **`alignment`**: Compare the PR description line-by-line against the actual diff (`matchesDescription`, `omissionsOrGaps`, `unrelatedOrDriveByChanges`, `documentedAssumptions`). Call out every mismatch explicitly.
+2. **`impact`**: Separate `sensitivePaths` (high blast radius: schema drops, locks, auth, wire breaks) from `isolatedViews` (what cannot break).
+3. **`verification`**: Group checks by `methods[]` (`executed` suites and probes vs gap groups whose items all have `status` starting with `"not-"`).
+4. **`rollbackCost`**: Classify each rollback `areas[]` item with `classification: "two-way-door"` (reversible) or `"one-way-door"` (irreversible / coordinated recovery), and write an ordered `incidentRecoveryPlaybook` a responder can follow at 2am.
+5. **`errorDetection`**: Contrast `loudlyObserved` (structured errors, audit rows, alarms) against `silentOrBlindSpots` (swallowed exceptions, missing audit rows, stranded states).
+
+Keep each dimension's `verdict` to 1-2 crisp sentences (~150 characters) because it renders inside the compact 5-column risk strip on both Overview and Implications.
+
+Form your overall `meta.verdict` (`APPROVE`, `HOLD`, or `BLOCK`) strictly from evidence, with concrete numbered `conditions[]` whenever holding or blocking.
+
+## Step 4: Pick only the change maps that match what changed
+
+**Why:** Empty or forced diagrams dilute trust. `lighttable` drops any tab or page whose data is omitted.
+
+| What changed in the PR | Include | Omit if unchanged |
+| --- | --- | --- |
+| System / module boundaries | `data/architecture-diff.json` (include untouched neighbor nodes so blast radius is clear) | Leave `nodes: []` for single-module tweaks |
+| Database tables, FKs, indexes or migrations | `data/database-schema.json` + verbatim SQL in `review-core.json` `hunks` | Omit `database-schema.json` completely |
+| Frontend components / UI state machines | `implications-risk.json` -> `uiComponentFlow` | Omit or leave `[]` |
+| Visible user-facing UI states | Real browser captures in `screens/` + `data/journey-graph.json` with SHA-256 digests | Omit `journey-graph.json` and `screens/` |
+| Backend request pipelines / side effects | `implications-risk.json` -> `backendSideEffectPaths` (with every failure exit) | Omit or leave `[]` |
+| Structural refactor / file moves & renames | `implications-risk.json` -> `refactorFileTree` (with `status` and `oldPath`) | Omit on feature PRs unless file moves matter |
+
+## Step 5: Write deep explainers, concept primers and concrete specimens
+
+**Why:** A reviewer who has never seen this codebase needs the mental model before reading lines of code.
+
+- **Subsystem explainers**: For every subsystem, fill `shift` (before -> after), `doesNotTouch` (untouched neighbors and paths), `sections` (mechanics with `refs` into verbatim hunks), and honest `edgeCases`. Do NOT prefix `sections[].title` with `"1. "`, `"2. "` because `SubsystemExplainer` auto-numbers `01`, `02`, `03` in the left gutter.
+- **Plain-English concept primers**: Add `explainer.primer` (or `<ConceptPrimer>` via `subsystemIntros`) whenever a reader benefits from background first (for example double-entry immutability, expand-and-contract migrations, idempotency fingerprints, transactional outbox, HMAC replay windows).
+- **Concrete data specimens**: Add `data/data-specimens.json` showing before/after rows (`table`), request/response pairs (`http`), before/after JSON (`compare`), or event payloads (`json`) with fictional but source-shaped data. Use only fictional emails (`@acme.example`, `@example.com`) and zero real secrets or PII.
+- **Decisions & proof**: Audit each major design choice in `decisions[]` (`CONFIRMED_IN_CODE`, `PARTIALLY_MATCHES`, `CONTRADICTED_IN_CODE`, `UNVERIFIED_LIVE`). Split `proof` cleanly into `provenByExecution`, `independentAudit`, `notTestedLiveYet`, optional `rolloutSections`, `openFollowUps`, and `signOffChecklist`.
+
+## Step 6: Build bespoke interactive playgrounds
+
+**Why:** Static prose cannot always convey how a state machine, lock schedule, idempotency rule or post-commit fault behaves under different inputs.
+
+- Build 1-2 real interactive instruments under `playgrounds/` for the behaviors hardest to verify mentally. Make them answer a concrete reviewer question where changing controls or stepping forward genuinely redraws what is shown (not passive slideshows).
+- Mount them in `index.tsx` via `subsystemPlaygrounds` or as standalone pages via `extraRoutes`. Replace `pages.overview` only if a hand-written overview tells the story better than the default.
+- Style with packet-prefixed CSS classes and `lighttable` tokens (see [SKILL.md](SKILL.md)), explicitly styling `<input>` and `<select>` for dark mode, and register `qaStates` in `index.tsx` covering every meaningful interactive state.
+
+## Step 7: Verify structurally and against git
+
+```sh
+npx lighttable verify --dir .lighttable --review <slug> --target-repo <path-to-target-repo>
+```
+
+Iterate until `verify` exits `0` with zero `FAIL` lines and confirms the target repo's `HEAD` and `git status --short` are unchanged.
+
+## Step 8: Mandatory two-pass visual QA
+
+**Why:** Passing JSON checks does not guarantee readable diagrams, clear pin placement, clean dark mode or comfortable mobile layout.
+
+1. **Pass 1**: run Chrome QA across all four viewports:
+   ```sh
+   npx lighttable qa --dir .lighttable --review <slug> --out /tmp/lighttable-qa-pass1
+   # or --all for a multi-packet hub
+   ```
+2. Read `/tmp/lighttable-qa-pass1/report.json` to inspect every gate failure.
+3. **Open and visually inspect the PNGs** (every page in desktop light, plus at least overview, database view, each playground, journey canvas, one explainer and implications across desktop dark, mobile light and mobile dark). Record every visual or editorial weakness: clipped tab/pill labels, cramped tables, overlapping pins over text, diagonal edge tangles, double-numbered headings, tall walls of text, unstyled dark-mode inputs, or unclear playground states.
+4. **Fix every item** without weakening checks, hiding content or dropping evidence.
+5. **Pass 2**: re-run QA to a fresh folder:
+   ```sh
+   npx lighttable qa --dir .lighttable --review <slug> --out /tmp/lighttable-qa-pass2
+   ```
+   Confirm exit `0` (0 console errors, 0 failed requests, 0 broken images, 0 overflow, 0 contrast violations, 0 px code viewer shift, 0 overlaps) and inspect the pass 2 PNGs to confirm every pass 1 issue is resolved.
+
+## Step 9: Build a portable static site
+
+```sh
+# One standalone review (no other packet's code, data or images)
+npx lighttable build --dir .lighttable --review <slug> --out ./review-dist
+
+# Or the full multi-review hub
+npx lighttable build --dir .lighttable --out ./review-dist
+
+# Preview locally
+npx lighttable preview --out ./review-dist
+```
+
+---
+
+## Anchors and closed vocabularies
+
+### Code anchors
+
+Every code reference uses `"<sha>:<repo-relative-path>:<start>-<end>"` or `"<sha>:<repo-relative-path>:<line>"` (7-40 hex SHA, 1-based line numbers). `verify --target-repo` checks every string in `data/*.json` matching this pattern.
+
+### Closed vocabularies (`dist/types/types/vocab.d.ts`)
+
+| Field | Allowed values |
 | --- | --- |
 | `meta.verdict.status` | `APPROVE`, `HOLD`, `BLOCK` |
-| any `status` of a node, edge, table, column, index, trigger or relation | `unchanged`, `modified`, `added`, `removed` |
+| `status` on architecture nodes/edges, ERD tables/columns/indexes/triggers/relations | `unchanged`, `modified`, `added`, `removed` |
 | `decisions[].auditStatus` | `CONFIRMED_IN_CODE`, `PARTIALLY_MATCHES`, `CONTRADICTED_IN_CODE`, `UNVERIFIED_LIVE` |
 | `hunks[].annotations[].kind` | `contract`, `security`, `invariant`, `boundary`, `risk`, `note` |
-| a dimension's `rating`, a migration's `lockRisk` | `low`, `medium`, `high` |
+| Dimension `rating`, migration `lockRisk` | `low`, `medium`, `high` |
 | `proof.signOffChecklist[].status` | `open`, `pending`, `done` |
 | `proof.rolloutSections[].kind` | `table`, `rules`, `notes` |
-| a specimen view's `kind` | `compare`, `http`, `table`, `json` |
-| a table view row's `change` | `inserted`, `updated`, `removed`, `unchanged` |
-| an explainer edge case's `tone` | `good`, `warn`, `bad`, `info`, `unchanged` |
+| Specimen `view.kind` | `compare`, `http`, `table`, `json` |
+| Table specimen `rows[].change` | `inserted`, `updated`, `removed`, `unchanged` |
+| Explainer `edgeCases[].tone`, `kinds[].tone` | `good`, `warn`, `bad`, `info`, `unchanged` |
 | `journeys.transitions[].kind` | `next`, `branch`, `error`, `recovery`, `exit` |
-| `relations[].cardinality` | `1:1`, `1:N`, `N:1`, `N:M` |
-| `migrations[].operations[].kind` | `create-table`, `alter-table`, `add-column`, `drop-column`, `add-index`, `alter-fk`, `create-trigger`, `backfill-data`, `other` |
-| `migrations[].rollback.door` | `two-way`, `partial`, `one-way` |
+| `databaseSchema.relations[].cardinality` | `1:1`, `1:N`, `N:1`, `N:M` |
+| `databaseSchema.migrations[].operations[].kind` | `create-table`, `alter-table`, `add-column`, `drop-column`, `add-index`, `alter-fk`, `create-trigger`, `backfill-data`, `other` |
+| `databaseSchema.migrations[].rollback.door` | `two-way`, `partial`, `one-way` |
 
-## data/review-core.json (required)
+### Built-in `kinds` (override or extend in `index.tsx`'s `kinds`)
 
-```text
-meta:
-  repository "owner/repo", pullRequest, title, base, head, baseShort?, headShort?,
-  fileCount, additions, deletions, pullRequestUrl?,
-  ci? { runId?, jobsPassed, jobsFailed, previewRunId?, previewJobsSkipped?, observedAt?, checks?[{ name, status, url? }] },
-  verdict? { status, title, summary, conditions?[{ id, code?, title, summary, verification?, anchors? }] },
-  stackContext? { stackName?, position (1-based), total, items[{ prNumber, title, role?, url? }] }
-subsystems[]:
-  { id, label, summary?, fileCount, additions, deletions, explainer?,
-    architectureNodeIds?, specimenIds?, decisionIds?, hunkIds?, screenIds? }
-decisions[]?:
-  { id, title, subsystemId, whatShips, statedRationale, alternativesExplored?,
-    auditStatus, auditNote?, origin? { kind, references? }, anchors? }
-hunks[]?:
-  { id, title, subsystemId?, anchor, language?, annotations?[{ line, kind, text }],
-    code (the anchored lines, verbatim) | diff (a unified diff from its @@ header; anchor at the new side's first line) }
-proof?:
-  provenByExecution?[{ id, code?, where, result, observed_output?, executed_head?, anchors? }]
-  independentAudit?, notTestedLiveYet?, openFollowUps?: [{ id, code?, title, summary, verification?, next_step?, anchors? }]
-  rolloutSections?[
-    { kind: "table", id, title, aside?, columns[{ id, label }], rows[{ id, cells: { <column id>: text | { text, eyebrow?, detail?, mono? } } }], anchors?, anchorsLabel? }
-    { kind: "rules", id, title, aside?, rules[{ id, code?, title, summary, verification?, anchors? }] }
-    { kind: "notes", id, title, aside?, notes[] } ]
-  signOffChecklist?[{ id, completion, status }]
+- **`ComponentStateFlow` node kinds**: `component` (info), `example-component` (info), `hook` (good), `server-action` (warn), `store` (unchanged), `route` (unchanged).
+- **`ComponentStateFlow` edge kinds**: `props`, `query`, `mutation` (warn), `state-transition` (good), `redirect` (info), `http` (warn), `user-trigger` (info).
+- **`RequestSideEffects` step kinds**: `request`, `auth-check` (good), `input-check` (good), `db-lock` (warn), `db-write` (info), `external-http` (bad), `telemetry`, `response` (good). Filter chips match step `kind` via regex: Guards (`/auth|input-check|guard|policy|validate/i`), DB (`/db-|sqlite|storage|filesystem|lock/i`), External (`/external|http|telemetry|publication/i`).
+- **`FileTreeDiff` node kinds**: `modified-shared` (warn), `new-feature` (good), `refactor-move` (info), `tests` (unchanged).
+
+---
+
+## Data file specifications (minimal valid examples)
+
+For every optional field, read `node_modules/lighttable/dist/types/types/review.d.ts`.
+
+### `data/review-core.json` (required)
+
+Required: `meta` (`repository`, `pullRequest`, `title`, `base`, `head`, `fileCount`, `additions`, `deletions`) and `subsystems[]` (`id`, `label`, `fileCount`, `additions`, `deletions`). Optional: `meta.verdict`, `meta.ci`, `meta.stackContext`, `subsystems[].explainer`, `decisions[]`, `hunks[]`, `proof`.
+
+```json
+{
+  "meta": {
+    "repository": "acme/api",
+    "pullRequest": 12,
+    "title": "Add idempotent refund endpoint",
+    "base": "1111111111111111111111111111111111111111",
+    "head": "2222222222222222222222222222222222222222",
+    "baseShort": "111111111",
+    "headShort": "222222222",
+    "fileCount": 2,
+    "additions": 48,
+    "deletions": 4,
+    "verdict": {
+      "status": "HOLD",
+      "title": "Hold until missing idempotency index is added",
+      "summary": "Core refund math is sound, but refund retries scan the full table.",
+      "conditions": [
+        { "id": "c1", "code": "C1", "title": "Add unique index on (client_id, key)", "summary": "Prevents duplicate rows under concurrent retries." }
+      ]
+    }
+  },
+  "subsystems": [
+    {
+      "id": "refunds-api",
+      "label": "Refunds API",
+      "summary": "Handles POST /v1/orders/:id/refunds with client-scoped idempotency.",
+      "fileCount": 2,
+      "additions": 48,
+      "deletions": 4,
+      "hunkIds": ["h-refund"],
+      "decisionIds": ["d-lock"],
+      "explainer": {
+        "shift": { "before": "Orders could only be charged.", "after": "Orders support partial and full idempotent refunds." },
+        "doesNotTouch": { "summary": "Charge flow is unchanged.", "paths": ["src/charge.ts"] },
+        "primer": {
+          "eyebrow": "Background",
+          "title": "Why retries need an idempotency key",
+          "intro": "Network timeouts cause clients to resend POST requests; storing a key prevents refunding twice.",
+          "goldenRule": { "text": "One user intent, one idempotency key." }
+        },
+        "sections": [
+          {
+            "id": "s-lock",
+            "title": "Row lock before balance check",
+            "symbol": "refundOrder",
+            "body": "Locks the order row inside the transaction before checking remaining balance.",
+            "refs": [{ "label": "refundOrder()", "hunkId": "h-refund", "line": 14 }]
+          }
+        ],
+        "edgeCases": [
+          { "condition": "Refund exceeds remaining balance", "outcome": "Rolls back with 409 CONFLICT.", "tone": "good" }
+        ]
+      }
+    }
+  ],
+  "decisions": [
+    {
+      "id": "d-lock",
+      "title": "Lock order row before calling payment provider",
+      "subsystemId": "refunds-api",
+      "whatShips": "Acquires FOR UPDATE lock before reading refundable balance.",
+      "statedRationale": "Prevents concurrent double-refund races.",
+      "auditStatus": "CONFIRMED_IN_CODE",
+      "anchors": ["222222222:src/refund.ts:12-20"]
+    }
+  ],
+  "hunks": [
+    {
+      "id": "h-refund",
+      "title": "Transactional refund lock",
+      "subsystemId": "refunds-api",
+      "anchor": "222222222:src/refund.ts:12-16",
+      "language": "typescript",
+      "code": "export async function refundOrder(id: string) {\n  return db.tx(async (tx) => {\n    const order = await tx.lockOrder(id)\n    return order\n  })\n}",
+      "annotations": [
+        { "line": 14, "kind": "invariant", "text": "Row lock serializes concurrent refunds against the same order." }
+      ]
+    }
+  ],
+  "proof": {
+    "provenByExecution": [
+      {
+        "id": "p-test",
+        "code": "T01",
+        "where": "npm test (exported 222222222)",
+        "result": "12/12 unit tests passed.",
+        "observed_output": "tests 12 | pass 12 | fail 0",
+        "executed_head": "2222222222222222222222222222222222222222"
+      }
+    ],
+    "independentAudit": [
+      { "id": "a-idx", "code": "A01", "title": "Missing index", "summary": "No SQL index backs idempotency lookup." }
+    ],
+    "notTestedLiveYet": [
+      { "id": "g-pg", "code": "G01", "title": "Not run against Postgres", "summary": "Lock timing only verified in unit mocks." }
+    ],
+    "signOffChecklist": [
+      { "id": "so-1", "completion": "Unit suite passes at head", "status": "done" },
+      { "id": "so-2", "completion": "Add unique idempotency index", "status": "open" }
+    ]
+  }
+}
 ```
 
-A subsystem's `explainer` (rendered at the top of its page; `subsystemExplainers` in index.tsx replaces it):
+Note on `hunks[]`: supply either `code` (exact anchored lines) OR `diff` (unified diff starting at `@@`, anchored at the new side's first line), never both. Give proof items a `code` (like `T01`, `A01`) when prose or risk items reference them; `receiptIds` in `implications-risk.json` always reference proof items by `id`.
 
-```text
-shift? { before, after, beforeLabel?, afterLabel? }           strings or string arrays
-doesNotTouch? { title?, summary, paths? }
-primer? { eyebrow?, title, defaultOpen?, intro, goldenRule? { label?, text },
-          groups?[{ title, lead?, items[{ title, meta?, body }] }],
-          walkthrough? { title, lead?, steps[{ title, meta?, body }] } }
-sections?[{ id?, title, symbol?, body, points?[{ label?, detail }], refs?[{ label, hunkId?, line?, anchors? }] }]
-edgeCases?[{ condition, outcome, tone?, refs? }]
+### `data/architecture-diff.json` (optional)
+
+Required when present: `layers[]`, `nodes[]`, `edges[]`. Optional: `totals` (if set, must match `meta`), `layout`. Nodes lay out left-to-right in array order inside their layer; order connected peers so edges drop vertically or join adjacent siblings cleanly.
+
+```json
+{
+  "layers": [
+    { "id": "api", "label": "HTTP API" },
+    { "id": "data", "label": "Storage" }
+  ],
+  "nodes": [
+    { "id": "n-api", "label": "Refunds handler", "layer": "api", "status": "added", "subsystemId": "refunds-api", "fileCount": 1, "additions": 30, "deletions": 0 },
+    { "id": "n-db", "label": "Orders store", "layer": "data", "status": "modified", "subsystemId": "refunds-api", "fileCount": 1, "additions": 18, "deletions": 4 }
+  ],
+  "edges": [
+    { "id": "e-1", "source": "n-api", "target": "n-db", "label": "lockOrder()", "status": "added" }
+  ],
+  "totals": { "fileCount": 2, "additions": 48, "deletions": 4 }
+}
 ```
 
-Give a proof item a `code` such as `T01` only when prose cites it by that code. Risk items cite proof items by `id` in `receiptIds`.
+### `data/implications-risk.json` (optional)
 
-## data/architecture-diff.json
+The five dimensions (`alignment`, `impact`, `verification`, `rollbackCost`, `errorDetection`) are all-or-nothing. The three change maps (`uiComponentFlow`, `backendSideEffectPaths`, `refactorFileTree`) are each independent and optional.
 
-```text
-layers[{ id, label, y? }]                    top to bottom
-nodes[{ id, label, subtitle?, layer, status, subsystemId?, fileCount?, additions?, deletions?,
-        beforeSummary?, afterSummary?, dataCrossing?, anchors?, position? { x, y } }]
-edges[{ id, source, target, label, status, beforeNote?, afterNote?, specimenId? }]
-layout? { nodeWidth, nodeHeight }
-totals? { fileCount, additions, deletions }  must equal meta
+```json
+{
+  "alignment": {
+    "rating": "low",
+    "verdict": "Diff matches the PR description with no undocumented behavior changes.",
+    "matchesDescription": [{ "id": "al-1", "title": "Endpoint implemented", "detail": "Matches spec.", "receiptIds": ["p-test"] }],
+    "omissionsOrGaps": [],
+    "unrelatedOrDriveByChanges": [],
+    "documentedAssumptions": []
+  },
+  "impact": {
+    "rating": "medium",
+    "verdict": "Touches shared orders lock path; charge endpoint stays isolated.",
+    "sensitivePaths": [{ "id": "im-1", "title": "Row lock duration", "detail": "Lock held across balance check." }],
+    "isolatedViews": [{ "id": "im-2", "title": "Charge path untouched", "detail": "Zero diff lines in src/charge.ts." }]
+  },
+  "verification": {
+    "rating": "medium",
+    "verdict": "Unit tests pass; live Postgres lock contention is untested.",
+    "methods": [
+      { "id": "m-unit", "label": "Unit tests", "items": [{ "id": "v-1", "title": "12/12 pass", "detail": "Ran npm test.", "status": "executed", "receiptIds": ["p-test"] }] },
+      { "id": "m-gaps", "label": "Live gaps", "items": [{ "id": "v-2", "title": "No Postgres run", "detail": "Mocks only.", "status": "not-executed", "receiptIds": ["g-pg"] }] }
+    ]
+  },
+  "rollbackCost": {
+    "rating": "low",
+    "verdict": "Additive endpoint; reversible via feature flag or deploy revert.",
+    "areas": [
+      { "id": "rb-1", "title": "Refund route", "detail": "Safe to revert.", "classification": "two-way-door" }
+    ],
+    "incidentRecoveryPlaybook": [
+      { "id": "rp-1", "sequence": 1, "title": "Disable route", "detail": "Return 503 on /refunds at gateway." }
+    ]
+  },
+  "errorDetection": {
+    "rating": "low",
+    "verdict": "Domain errors return structured 4xx JSON.",
+    "loudlyObserved": [{ "id": "ed-1", "title": "409 conflict JSON", "detail": "Returns error code." }],
+    "silentOrBlindSpots": []
+  },
+  "backendSideEffectPaths": [
+    {
+      "id": "p-refund",
+      "title": "Refund an order",
+      "entrypoint": "POST /v1/orders/:id/refunds",
+      "steps": [
+        { "id": "s1", "sequence": 1, "kind": "db-lock", "summary": "Lock order row FOR UPDATE." },
+        { "id": "s2", "sequence": 2, "kind": "db-write", "summary": "Insert refund row and commit." }
+      ],
+      "failureExits": [
+        { "id": "fx1", "afterStepId": "s1", "condition": "Insufficient refundable balance", "outcome": "409 CONFLICT; zero rows written." }
+      ]
+    }
+  ]
+}
 ```
 
-Nodes sit in their layer in array order. Leave `nodes` empty and the system map has no tab.
+**Important quirks for `implications-risk.json`:**
+- `rollbackCost.areas[].classification`: `"two-way-door"` renders under Two-way doors; any other string (e.g. `"one-way-door"`) renders under One-way doors.
+- `verification.methods[]`: a group where EVERY item's `status` starts with `"not-"` renders as a gap card.
+- `uiComponentFlow`: keep each flow focused (`<= 3` sibling children per node) or split into multiple tabbed flows so back-edges do not wrap across siblings.
+- `refactorFileTree`: root must have `path: "."` and counts equal to `meta`. When a directory lists leaf files (`status` string set, e.g. `"A"`, `"M"`, `"D"`, `"R095"` with `oldPath`) AND subdirectories in `children[]`, `directCounts` must equal the sum of the direct leaf children, and the directory's own counts must equal the sum of all children (leaves + subdirectories). When a directory omits leaf files and only summarizes them in `directCounts`, its counts must equal `directCounts + sum(children)`.
 
-## data/implications-risk.json
+### `data/data-specimens.json` (optional)
 
-```text
-frameworkUrl?
-alignment { rating, verdict, anchors?, prDescription?, matchesDescription[], omissionsOrGaps[], unrelatedOrDriveByChanges[], documentedAssumptions[] }
-impact { rating, verdict, anchors?, sensitivePaths[], isolatedViews[] }
-verification { rating, verdict, anchors?, methods[{ id, label, items[] }] }
-rollbackCost { rating, verdict, anchors?, areas[], incidentRecoveryPlaybook[{ id, sequence, title, detail, anchors? }] }
-errorDetection { rating, verdict, anchors?, loudlyObserved[], silentOrBlindSpots[] }
-uiComponentFlow[{ id, title, entryNodeId, nodes[{ id, kind, symbol, summary, anchors? }], edges[{ id, source, target, kind, label, anchors? }] }]
-backendSideEffectPaths[{ id, title, entrypoint, steps[{ id, sequence, kind, summary, anchors? }], failureExits[{ id, afterStepId, condition, outcome, anchors? }] }]
-refactorFileTree { path ("." at the root), kind, summary, fileCount, additions, deletions,
-                   status? (a file: "A", "M", "D", "R100", ...), oldPath?, directCounts? { fileCount, additions, deletions }, children[] }
+Each specimen has `id`, `title`, optional `subsystemId`, `summary`, `provenance`, `anchors`, `takeaways[]`, and one or more `scenarios[]` with `view.kind` in `"compare" | "http" | "table" | "json"`.
+
+```json
+{
+  "specimens": [
+    {
+      "id": "spec-refund-http",
+      "title": "POST /v1/orders/ord_51/refunds",
+      "subsystemId": "refunds-api",
+      "scenarios": [
+        {
+          "id": "created",
+          "label": "201 Created",
+          "view": {
+            "kind": "http",
+            "request": { "line": "POST /v1/orders/ord_51/refunds HTTP/1.1", "headers": { "idempotency-key": "ref-01" }, "body": { "amountCents": 2000 } },
+            "response": { "line": "HTTP/1.1 201 Created", "body": { "refundId": "re_101", "status": "succeeded" } }
+          }
+        }
+      ],
+      "takeaways": [
+        { "path": "refundId", "text": "Returned identically on idempotent retries." }
+      ]
+    }
+  ]
+}
 ```
 
-The five dimensions come together or not at all. Their list items are risk items: `{ id, title, detail, anchors?, relationship?, classification?, receiptIds?, sourceUrl?, executionHead?, captureManifest?, status? }`. A rollback area with `classification: "two-way-door"` reads as reversible; any other reads as one-way. A verification method whose items all have a `status` starting with `not-` reads as a gap.
+In `compare` and `json` views, hovering a takeaway highlights matching JSON lines (`before.status`, `after.lifecycleState`, `payload.items[0].amount`). Keep scenario labels short so tabs do not crowd the `View in code` button.
 
-Built-in kinds: UI flow nodes `component`, `example-component`, `hook`, `server-action`, `store`, `route`; UI flow edges `props`, `query`, `mutation`, `state-transition`, `redirect`, `http`, `user-trigger`; file tree `modified-shared`, `new-feature`, `refactor-move`, `tests`. Name any other kind in index.tsx's `kinds`.
+### `data/journey-graph.json` (optional; pair with `screens/`)
 
-## data/data-specimens.json
+Place captured screenshots inside `<slug>/screens/` (`lighttable` discovers them automatically and populates `journeys.assets`). Include `assetSha256` (and optionally `asset2xFile` + `asset2xSha256`) so `verify` checks image integrity.
 
-```text
-specimens[{ id, title, summary?, subsystemId?, provenance?, anchors?,
-            scenarios[{ id, label, note?, view }], takeaways?[{ path, text }] }]
-view:
-  { kind: "compare", before, after, beforeLabel?, afterLabel? }
-  { kind: "http", request { line, headers?, body? }, response { line, headers?, body? } }
-  { kind: "table", table, columns[], rows[{ change, cells { <column>: value }, changedColumns? }] }
-  { kind: "json", value, label? }
+```json
+{
+  "journeys": [
+    { "id": "j1", "title": "Refund flow", "actors": ["Agent"], "screenIds": ["s1", "s2"] }
+  ],
+  "screens": [
+    {
+      "id": "s1",
+      "journeyId": "j1",
+      "title": "Order page",
+      "caption": "Shows the new Refund button.",
+      "assetFile": "order-page.png",
+      "assetSha256": "<64-char sha256 hex>",
+      "subsystemIds": ["refunds-api"],
+      "pins": [
+        {
+          "id": "p1",
+          "x": 86,
+          "y": 28,
+          "label": "Refund button",
+          "explanation": "Opens the refund dialog.",
+          "region": { "x": 78, "y": 32, "w": 16, "h": 6 },
+          "target": { "x": 86, "y": 35 }
+        }
+      ]
+    },
+    {
+      "id": "s2",
+      "journeyId": "j1",
+      "title": "Refund confirmed",
+      "caption": "Balance drops after 201 Created.",
+      "assetFile": "refund-confirmed.png",
+      "assetSha256": "<64-char sha256 hex>",
+      "pins": []
+    }
+  ],
+  "transitions": [
+    { "id": "t1", "source": "s1", "target": "s2", "kind": "next", "label": "Submit refund" }
+  ]
+}
 ```
 
-A takeaway's `path` uses dots and `[index]`, e.g. `response.body.id`.
+Pin coordinates are percentages (`0..100`) from the image's top-left corner. When `region` is provided, place `x`/`y` in whitespace or a margin clear of underlying screenshot text and point `target` inside the highlighted region. Keep journey titles short (~30-35 chars) so tabs stay legible on 390 px mobile.
 
-## data/journey-graph.json
+### `data/database-schema.json` (optional; only for database PRs)
 
-```text
-journeys[{ id, title, actors?, summary?, screenIds[] }]
-screens[{ id, journeyId, title, actor?, route?, scenario?, caption,
-          assetFile, assetSha256?, asset2xFile?, asset2xSha256?, provenance?, sourceComponents?, subsystemIds?,
-          pins[{ id, x, y, label, explanation, region? { x, y, w, h }, target? { x, y } }] }]
-transitions[{ id, source, target, kind, label }]    target: a screen id or an endpoint id
-endpoints?[{ id, journeyId, label }]
-provenance?
+Table, relation and migration ids share one namespace. Put each migration's verbatim SQL in `review-core.json` `hunks[]` and set `migrations[].hunkId` so clicking "Inspect" opens the exact SQL. Keep migration `title` values short (~35 chars) so the timeline pills do not truncate.
+
+```json
+{
+  "engine": "PostgreSQL 16",
+  "summary": "Adds order_refunds table and tightens foreign key rules.",
+  "tables": [
+    {
+      "id": "orders",
+      "name": "orders",
+      "status": "unchanged",
+      "summary": "Existing orders table.",
+      "columns": [{ "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" }],
+      "touchedByMigrations": []
+    },
+    {
+      "id": "order_refunds",
+      "name": "order_refunds",
+      "status": "added",
+      "summary": "Stores partial and full refunds.",
+      "columns": [
+        { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "added" },
+        { "name": "order_id", "type": "TEXT", "nullable": false, "isForeignKey": true, "references": "orders.id", "status": "added" }
+      ],
+      "touchedByMigrations": ["mig-001"],
+      "hunkId": "h-mig-001"
+    }
+  ],
+  "relations": [
+    {
+      "id": "rel-refunds-order",
+      "fromTable": "order_refunds",
+      "fromColumn": "order_id",
+      "toTable": "orders",
+      "toColumn": "id",
+      "cardinality": "N:1",
+      "status": "added",
+      "onDeleteAfter": "RESTRICT",
+      "touchedByMigrations": ["mig-001"]
+    }
+  ],
+  "migrations": [
+    {
+      "id": "mig-001",
+      "order": 1,
+      "title": "Create order_refunds table",
+      "path": "db/migrations/001_order_refunds.sql",
+      "summary": "Creates order_refunds with RESTRICT foreign key to orders.",
+      "touchedTables": ["order_refunds"],
+      "touchedRelations": ["rel-refunds-order"],
+      "operations": [{ "kind": "create-table", "target": "order_refunds", "detail": "New table with FK to orders.id." }],
+      "lockLevel": "SHARE ROW EXCLUSIVE on orders",
+      "lockRisk": "low",
+      "rollback": { "door": "two-way", "note": "DROP TABLE order_refunds while empty." },
+      "hunkId": "h-mig-001"
+    }
+  ]
+}
 ```
-
-`assetFile` names a file in `screens/`. Pin coordinates are percentages of the image from its top left; with a `region`, `x`/`y` is where the marker sits and `target` the point it is about.
-
-## data/database-schema.json
-
-```text
-engine, summary
-tables[{ id, name, group?, status, summary, beforeSummary?, afterSummary?,
-         columns[{ name, type, nullable?, defaultValue?, isPrimaryKey?, isForeignKey?, references?, status, beforeType?, note? }],
-         indexes?[{ name, columns[], unique?, status, note? }],
-         triggers?[{ name, timing, status, summary, anchors? }],
-         touchedByMigrations[], hunkId?, anchors?, position? { x, y } }]
-relations[{ id, fromTable, fromColumn, toTable, toColumn, cardinality, status,
-            onDeleteBefore?, onDeleteAfter?, constraintName?, label?, touchedByMigrations?, note? }]
-migrations[{ id, order, title, path, summary, touchedTables[], touchedRelations?,
-             operations[{ kind, target, detail }], lockLevel, lockRisk,
-             backfill? { summary, beforeRow?, afterRow? }, rollback { door, note }, hunkId?, anchors? }]
-```
-
-Table, relation and migration ids share one namespace. A composite key lists its columns comma-separated in `fromColumn`/`toColumn`. Put each migration's source in `hunks` and point `hunkId` at it, so Inspect opens it.
-
-## What qa checks
-
-For each of desktop-light, desktop-dark (1440x900) and mobile-light, mobile-dark (390x844): the hub (hub builds only), every page in each review's rail as a full-page capture, and these states: the review switcher, the evidence index, a code note (rows must not move on hover or click), each architecture tab and mode, each database view, the first journey's canvas, walkthrough and lightbox, the command palette, and every `qaStates` entry. A capture fails on any console error or exception, failed request, broken image, horizontal overflow, text under WCAG AA contrast (4.5:1, or 3:1 for large text), overlapping canvas nodes, labels or markers, or an edge running through a node it does not join.
