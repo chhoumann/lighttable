@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { forbiddenTerms, scanDir, scanRepo } from "../../scripts/check-clean.ts"
@@ -35,6 +35,16 @@ test("check:clean catches every forbidden term planted in a tree, naming file, l
   assert.match(cli.stdout, /^dash\.txt:2: em dash$/m)
   assert.match(cli.stdout, new RegExp(`check:clean FAIL: ${findings.length} findings`))
   for (const term of terms) assert.ok(!cli.output.toLowerCase().includes(term.toLowerCase()), "the output names a term by its position, never its text")
+})
+
+test("check:clean run through a symlinked path still scans", () => {
+  const dir = tempDir("clean-symlink")
+  writeFileSync(path.join(dir, "note.md"), `We talked to ${forbiddenTerms()[0]} about it.\n`)
+  const linked = path.join(tempDir("clean-link"), "scripts")
+  symlinkSync(path.dirname(SCRIPT), linked)
+  const cli = run(process.execPath, [path.join(linked, "check-clean.ts"), "--dir", dir])
+  assert.equal(cli.code, 1, cli.output)
+  assert.match(cli.stdout, /^note\.md:1: forbidden term 0$/m)
 })
 
 test("check:clean catches a forbidden term in a file's path", () => {

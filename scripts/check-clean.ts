@@ -13,7 +13,7 @@
   list, counting from 0, so the check never prints one.
 */
 import { spawnSync } from "node:child_process"
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -147,4 +147,5 @@ function main(argv: string[]): number {
   return findings.length ? 1 : 0
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+// Node runs a script from its real path, so a symlinked argv[1] still names this file.
+if (realpathSync(process.argv[1]!) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))
