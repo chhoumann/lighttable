@@ -1,8 +1,9 @@
-import { FileCode2, ShieldCheck } from "lucide-react"
+import { Check, FileCode2, ShieldCheck } from "lucide-react"
 import type { ReactNode } from "react"
 import type { CodeAnchor, ToneName } from "../types/review"
 import { Cite } from "./Cite"
 import { ConceptPrimer, type ConceptPrimerProps } from "./ConceptPrimer"
+import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import { Tone } from "./Typography"
 import "./SubsystemExplainer.css"
@@ -37,6 +38,8 @@ export interface ExplainerEdgeCase {
 }
 
 export interface SubsystemExplainerProps {
+  /** Optional owning subsystem id for reviewed marks and note pinning. */
+  subsystemId?: string
   /** Concrete Before -> After behavioral shift. */
   shift?: {
     before: ReactNode
@@ -103,7 +106,9 @@ function RefBar({ refs }: { refs?: ExplainerRef[] }) {
  * untouched blast-radius boundary, optional ConceptPrimer, numbered How It Works
  * sections with EvidenceDrawer links, and explicit edge cases & failure modes.
  */
-export function SubsystemExplainer({ shift, doesNotTouch, primer, sections, edgeCases }: SubsystemExplainerProps) {
+export function SubsystemExplainer({ subsystemId, shift, doesNotTouch, primer, sections, edgeCases }: SubsystemExplainerProps) {
+  const reviewCtx = useOptionalReview()
+  const activeSubsystemId = subsystemId ?? (reviewCtx?.route.page === "subsystem" ? reviewCtx.route.id : undefined)
   return (
     <div className="se" data-subsystem-explainer="">
       {shift && (
@@ -146,29 +151,65 @@ export function SubsystemExplainer({ shift, doesNotTouch, primer, sections, edge
             <h2>How it works</h2>
           </div>
           <ol className="se-sections">
-            {sections.map((section, index) => (
-              <li key={section.id ?? section.title} className="se-section" id={section.id}>
-                <span className="se-section-num lt-mono">{String(index + 1).padStart(2, "0")}</span>
-                <div className="se-section-main">
-                  <div className="se-section-head">
-                    <h3 className="se-section-title">{section.title}</h3>
-                    {section.symbol && <span className="se-section-symbol lt-mono">{section.symbol}</span>}
-                  </div>
-                  <div className="se-prose">{renderProse(section.body)}</div>
-                  {section.points && section.points.length > 0 && (
-                    <ul className="se-points">
-                      {section.points.map((point, pointIndex) => (
-                        <li key={point.label ?? pointIndex} className="se-point">
-                          {point.label && <strong className="se-point-label">{point.label}: </strong>}
-                          <span>{point.detail}</span>
-                        </li>
-                      ))}
-                    </ul>
+            {sections.map((section, index) => {
+              const sectionKey = `${activeSubsystemId ?? "sub"}:${section.id ?? index}`
+              const sectionReviewed = reviewCtx ? reviewCtx.isSectionReviewed(sectionKey) : false
+              const firstRef = section.refs?.[0]
+              const firstHunk = firstRef?.hunkId ? reviewCtx?.index.hunks.get(firstRef.hunkId) : undefined
+              const anchor = firstHunk?.anchor ?? firstRef?.anchors?.[0]
+              return (
+                <li key={section.id ?? section.title} className="se-section" id={section.id}>
+                  {reviewCtx ? (
+                    <button
+                      type="button"
+                      className="se-section-num se-section-num-btn lt-mono"
+                      aria-pressed={sectionReviewed}
+                      data-section-reviewed-toggle={sectionKey}
+                      title={sectionReviewed ? "Section marked reviewed" : "Mark section reviewed"}
+                      aria-label={sectionReviewed ? `Unmark ${section.title} reviewed` : `Mark ${section.title} reviewed`}
+                      onClick={() => reviewCtx.toggleSectionReviewed(sectionKey)}
+                    >
+                      {sectionReviewed ? <Check size={14} aria-hidden="true" /> : String(index + 1).padStart(2, "0")}
+                    </button>
+                  ) : (
+                    <span className="se-section-num lt-mono">{String(index + 1).padStart(2, "0")}</span>
                   )}
-                  <RefBar refs={section.refs} />
-                </div>
-              </li>
-            ))}
+                  <div className="se-section-main">
+                    <div className="se-section-head">
+                      <div className="se-section-title-group">
+                        <h3 className="se-section-title">{section.title}</h3>
+                        {section.symbol && <span className="se-section-symbol lt-mono">{section.symbol}</span>}
+                      </div>
+                      <FeedbackNotePin
+                        iconOnly
+                        target={{
+                          targetKey: `explainer-section:${sectionKey}`,
+                          kind: "explainer-section",
+                          label: section.title,
+                          subsystemId: activeSubsystemId,
+                          itemId: section.id,
+                          anchor,
+                          line: firstRef?.line,
+                          routePath: activeSubsystemId ? `subsystem/${activeSubsystemId}` : undefined,
+                        }}
+                      />
+                    </div>
+                    <div className="se-prose">{renderProse(section.body)}</div>
+                    {section.points && section.points.length > 0 && (
+                      <ul className="se-points">
+                        {section.points.map((point, pointIndex) => (
+                          <li key={point.label ?? pointIndex} className="se-point">
+                            {point.label && <strong className="se-point-label">{point.label}: </strong>}
+                            <span>{point.detail}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <RefBar refs={section.refs} />
+                  </div>
+                </li>
+              )
+            })}
           </ol>
         </section>
       )}

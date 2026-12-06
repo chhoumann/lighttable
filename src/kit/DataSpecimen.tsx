@@ -2,6 +2,7 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Check, Copy, FileCode2 } from "lucide-react"
 import { useEffect, useMemo, useState } from "react"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
+import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import "./DataSpecimen.css"
 
@@ -294,6 +295,18 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
           View in code
         </button>
       )}
+      <FeedbackNotePin
+        iconOnly
+        target={{
+          targetKey: `specimen:${specimen.id}`,
+          kind: "specimen",
+          label: `Specimen: ${specimen.title}`,
+          subsystemId: specimen.subsystemId,
+          itemId: specimen.id,
+          anchor: anchors[0],
+          routePath: specimen.subsystemId ? `subsystem/${specimen.subsystemId}` : undefined,
+        }}
+      />
       <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copy} aria-label={copied ? "Copied" : "Copy data"}>
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>

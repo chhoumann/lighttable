@@ -422,7 +422,7 @@ interface ManifestReview {
   annotatedHunk: string | null
   searchText: string
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
-  qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string })[]; expect?: string }[]
+  qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]; expect?: string }[]
 }
 
 interface Manifest {
@@ -690,7 +690,11 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add(state.id, state.route, async (tab) => {
       for (const step of state.steps ?? []) {
         if ("click" in step) await tab.click(step.click)
-        else {
+        else if ("fill" in step) {
+          await tab.click(step.fill)
+          await tab.send("Input.insertText", { text: step.value })
+          await sleep(160)
+        } else {
           const found = await tab.evaluate((sel: string) => {
             const el = document.querySelector(sel)
             el?.scrollIntoView({ block: "start" })
@@ -969,6 +973,13 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     const tab = await Tab.open(cdp)
     await tab.configure(viewport)
     await tab.load(base)
+    await tab.evaluate(() => {
+      try {
+        localStorage.clear()
+      } catch {
+        // Ignore restricted storage contexts.
+      }
+    })
     const manifest = await tab.evaluate(() => (window as unknown as { lighttable?: Manifest }).lighttable ?? null)
     if (!manifest) throw new Error("The app published no window.lighttable manifest.")
     report.standalone = manifest.standalone

@@ -5,6 +5,7 @@ import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatu
 import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
+import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
@@ -216,6 +217,17 @@ function Inspector({
               Code ({node.anchors?.length})
             </button>
           )}
+          <FeedbackNotePin
+            target={{
+              targetKey: `architecture-node:${node.id}`,
+              kind: "architecture-node",
+              label: `Node: ${node.label}`,
+              subsystemId: node.subsystemId ?? undefined,
+              itemId: node.id,
+              anchor: node.anchors?.[0],
+              routePath: `architecture/system/${node.id}`,
+            }}
+          />
         </div>
       </div>
     )
@@ -244,14 +256,23 @@ function Inspector({
             <p>{edge.afterNote}</p>
           </section>
         )}
-        {edge.specimenId && review?.index.specimens.has(edge.specimenId) && (
-          <div className="am-inspector-actions">
+        <div className="am-inspector-actions">
+          {edge.specimenId && review?.index.specimens.has(edge.specimenId) && (
             <button type="button" className="lt-button" onClick={() => review.openEvidence({ kind: "specimen", id: edge.specimenId ?? "" })}>
               <Database aria-hidden="true" />
               Data example
             </button>
-          </div>
-        )}
+          )}
+          <FeedbackNotePin
+            target={{
+              targetKey: `architecture-edge:${edge.id}`,
+              kind: "architecture-edge",
+              label: `Connection: ${edge.label} (${nodeLabel(edge.source)} -> ${nodeLabel(edge.target)})`,
+              itemId: edge.id,
+              routePath: `architecture/system/${edge.id}`,
+            }}
+          />
+        </div>
       </div>
     )
   }

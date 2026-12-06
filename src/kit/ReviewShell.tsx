@@ -1,13 +1,14 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
-import { Check, ChevronsUpDown, FileCode2, LayoutGrid, Menu, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState, type ComponentType } from "react"
+import { Check, ChevronsUpDown, FileCode2, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
+import { FeedbackDrawer } from "./FeedbackDrawer"
 import { CORE_PAGES, SUBSYSTEM_ICON } from "./pages/corePages"
 import {
   ArchitecturePage,
@@ -20,6 +21,7 @@ import {
   SubsystemPage,
 } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
+import { orderSubsystemsByUncertainty } from "./reviewState"
 import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
@@ -27,22 +29,36 @@ import "./ReviewShell.css"
 const NARROW = "(max-width: 900px)"
 const DEFAULT_EVIDENCE_WIDTH = 46
 
-function NavLink({ to, label, icon: Icon, onNavigate }: { to: Route; label: string; icon?: ComponentType<{ size?: number; "aria-hidden"?: boolean }>; onNavigate?: () => void }) {
+function NavLink({
+  to,
+  label,
+  icon: Icon,
+  trailing,
+  onNavigate,
+}: {
+  to: Route
+  label: string
+  icon?: ComponentType<{ size?: number; "aria-hidden"?: boolean }>
+  trailing?: ReactNode
+  onNavigate?: () => void
+}) {
   const { route, href } = useReview()
   const current = samePage(route, to)
   return (
     <a className="lt-nav-link" href={href(to)} aria-current={current ? "page" : undefined} onClick={onNavigate}>
       {Icon && <Icon size={15} aria-hidden={true} />}
-      <span>{label}</span>
+      <span className="lt-nav-label">{label}</span>
+      {trailing}
     </a>
   )
 }
 
 function NavRail({ onNavigate }: { onNavigate?: () => void }) {
-  const { review } = useReview()
+  const { review, reviewedCount, isSubsystemReviewed } = useReview()
   const pages = CORE_PAGES.filter((page) => page.available(review))
   const before = pages.filter((page) => page.id === "overview" || page.id === "implications" || page.id === "architecture" || page.id === "journeys")
   const after = pages.filter((page) => page.id === "decisions" || page.id === "proof")
+  const orderedSubsystems = useMemo(() => orderSubsystemsByUncertainty(review.subsystems), [review.subsystems])
   return (
     <nav className="lt-nav" aria-label="Review">
       <ul>
@@ -52,17 +68,37 @@ function NavRail({ onNavigate }: { onNavigate?: () => void }) {
           </li>
         ))}
       </ul>
-      {review.subsystems.length > 0 && (
+      {orderedSubsystems.length > 0 && (
         <>
           <p className="lt-nav-heading" id="lt-nav-subsystems">
-            Subsystems <span className="lt-nav-count">{review.subsystems.length}</span>
+            <span>Subsystems</span>
+            <span className="lt-nav-count" data-rail-reviewed-count="">
+              {reviewedCount} / {orderedSubsystems.length} reviewed
+            </span>
           </p>
           <ul aria-labelledby="lt-nav-subsystems">
-            {review.subsystems.map((subsystem) => (
-              <li key={subsystem.id}>
-                <NavLink to={{ page: "subsystem", id: subsystem.id }} label={subsystem.label} icon={SUBSYSTEM_ICON} onNavigate={onNavigate} />
-              </li>
-            ))}
+            {orderedSubsystems.map((subsystem) => {
+              const reviewed = isSubsystemReviewed(subsystem.id)
+              return (
+                <li key={subsystem.id}>
+                  <NavLink
+                    to={{ page: "subsystem", id: subsystem.id }}
+                    label={subsystem.label}
+                    icon={SUBSYSTEM_ICON}
+                    onNavigate={onNavigate}
+                    trailing={
+                      reviewed ? (
+                        <span className="lt-nav-reviewed" data-subsystem-reviewed={subsystem.id} aria-label="Reviewed">
+                          <Check size={13} aria-hidden="true" />
+                        </span>
+                      ) : subsystem.uncertainty === "high" ? (
+                        <span className="lt-nav-uncertainty" data-subsystem-uncertainty="high" title="High authoring uncertainty" aria-label="High uncertainty" />
+                      ) : undefined
+                    }
+                  />
+                </li>
+              )
+            })}
           </ul>
         </>
       )}
@@ -185,10 +221,25 @@ function MobileNav({ reviews }: { reviews: ReviewDefinition[] | null }) {
   )
 }
 
-function TopBar({ narrow, reviews, evidenceOpen, onEvidence }: { narrow: boolean; reviews: ReviewDefinition[] | null; evidenceOpen: boolean; onEvidence: () => void }) {
-  const { review } = useReview()
+function TopBar({
+  narrow,
+  reviews,
+  evidenceOpen,
+  onEvidence,
+  feedbackOpen,
+  onFeedback,
+}: {
+  narrow: boolean
+  reviews: ReviewDefinition[] | null
+  evidenceOpen: boolean
+  onEvidence: () => void
+  feedbackOpen: boolean
+  onFeedback: () => void
+}) {
+  const { review, notes } = useReview()
   const hunkCount = review.hunks?.length ?? 0
   const hasEvidence = hunkCount > 0 || (review.specimens?.length ?? 0) > 0
+  const noteCount = notes.length
   const head = review.meta.headShort ?? review.meta.head.slice(0, 9)
   return (
     <header className="lt-topbar">
@@ -203,6 +254,24 @@ function TopBar({ narrow, reviews, evidenceOpen, onEvidence }: { narrow: boolean
       </div>
       <div className="lt-topbar-actions">
         <CommandPalette />
+        <button
+          type="button"
+          className="lt-button"
+          data-variant={feedbackOpen ? "solid" : noteCount > 0 ? undefined : "ghost"}
+          data-icon-only={noteCount === 0 ? "" : undefined}
+          onClick={onFeedback}
+          aria-pressed={feedbackOpen}
+          data-feedback-button=""
+          aria-label={noteCount > 0 ? `Review feedback, ${countOf(noteCount, "note")}` : "Review feedback"}
+        >
+          {noteCount > 0 ? <MessageSquareText aria-hidden="true" /> : <MessageSquarePlus aria-hidden="true" />}
+          {noteCount > 0 && !narrow && <span>Feedback</span>}
+          {noteCount > 0 && (
+            <span className="lt-count" data-feedback-count="">
+              {noteCount}
+            </span>
+          )}
+        </button>
         {hasEvidence && (
           <button
             type="button"
@@ -222,6 +291,26 @@ function TopBar({ narrow, reviews, evidenceOpen, onEvidence }: { narrow: boolean
       </div>
     </header>
   )
+}
+
+function ReviewedKeyboardShortcut() {
+  const { route, toggleSubsystemReviewed } = useReview()
+  useEffect(() => {
+    if (route.page !== "subsystem") return
+    const subId = route.id
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+      if (event.key !== "r") return
+      const target = event.target as HTMLElement | null
+      if (target && (target.matches("input, textarea, select, [contenteditable='true']") || target.isContentEditable)) return
+      if (document.querySelector('[role="dialog"][data-open], [data-note-composer]')) return
+      event.preventDefault()
+      toggleSubsystemReviewed(subId)
+    }
+    window.addEventListener("keydown", onKeyDown)
+    return () => window.removeEventListener("keydown", onKeyDown)
+  }, [route, toggleSubsystemReviewed])
+  return null
 }
 
 function CurrentPage() {
@@ -280,6 +369,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const navigate = useCallback((to: Route, options?: { replace?: boolean }) => goTo(routeHref(base, to), options), [base])
   const narrow = useMediaQuery(NARROW)
   const [evidence, setEvidence] = useState<EvidenceTarget | null>(null)
+  const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
   const pageKey = route.page === "subsystem" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
@@ -299,9 +389,11 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   }, [evidence === null, narrow, resizer])
 
   const openEvidence = useCallback((target: EvidenceTarget) => setEvidence(target), [])
+  const openFeedback = useCallback(() => setFeedbackOpen(true), [])
 
   return (
-    <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={openEvidence}>
+    <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={openEvidence} onOpenFeedback={openFeedback}>
+      <ReviewedKeyboardShortcut />
       <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
         {!narrow && (
           <aside className="lt-rail">
@@ -312,7 +404,14 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
           </aside>
         )}
         <div className="lt-main">
-          <TopBar narrow={narrow} reviews={reviews} evidenceOpen={evidence !== null} onEvidence={() => setEvidence(evidence ? null : { kind: "index" })} />
+          <TopBar
+            narrow={narrow}
+            reviews={reviews}
+            evidenceOpen={evidence !== null}
+            onEvidence={() => setEvidence(evidence ? null : { kind: "index" })}
+            feedbackOpen={feedbackOpen}
+            onFeedback={() => setFeedbackOpen((prev) => !prev)}
+          />
           {narrow ? (
             <>
               <main className="lt-content" id="main">
@@ -341,6 +440,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
               </ResizablePanel>
             </Resizable>
           )}
+          <FeedbackDrawer open={feedbackOpen} onOpenChange={setFeedbackOpen} narrow={narrow} />
         </div>
       </div>
     </ReviewProvider>

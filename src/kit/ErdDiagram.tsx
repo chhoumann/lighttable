@@ -6,6 +6,7 @@ import { boundsOf, measureLabel } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { cardHeight, cardRows, layoutSchema, relationLabel, routeRelations, ruleChanged, VISIBLE, type ErdMode } from "./erd/layout"
+import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import { countOf, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
@@ -277,17 +278,29 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
         </section>
       )}
       <MigrationLinks migrations={migrationsTouching(schema, table.touchedByMigrations)} onPick={onPickMigration} />
-      {review && (hunk || (table.anchors?.length ?? 0) > 0) && (
+      {review && (
         <div className="am-inspector-actions">
-          <button
-            type="button"
-            className="lt-button"
-            data-erd-cite=""
-            onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: table.name, anchors: table.anchors ?? [] })}
-          >
-            <FileCode2 aria-hidden="true" />
-            View in code
-          </button>
+          {(hunk || (table.anchors?.length ?? 0) > 0) && (
+            <button
+              type="button"
+              className="lt-button"
+              data-erd-cite=""
+              onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: table.name, anchors: table.anchors ?? [] })}
+            >
+              <FileCode2 aria-hidden="true" />
+              View in code
+            </button>
+          )}
+          <FeedbackNotePin
+            target={{
+              targetKey: `schema-table:${table.id}`,
+              kind: "schema-table",
+              label: `Table ${table.name}`,
+              itemId: table.id,
+              anchor: hunk?.anchor ?? table.anchors?.[0],
+              routePath: `architecture/database/${table.id}`,
+            }}
+          />
         </div>
       )}
     </div>
@@ -330,6 +343,17 @@ function RelationInspector({ schema, relation, mode, onPickMigration }: { schema
         </section>
       )}
       <MigrationLinks migrations={migrationsTouching(schema, relation.touchedByMigrations ?? [])} onPick={onPickMigration} />
+      <div className="am-inspector-actions">
+        <FeedbackNotePin
+          target={{
+            targetKey: `schema-relation:${relation.id}`,
+            kind: "schema-relation",
+            label: `Relation ${relation.constraintName ?? relation.label ?? refLabel(relation.fromTable, relation.fromColumn)}`,
+            itemId: relation.id,
+            routePath: `architecture/database/${relation.id}`,
+          }}
+        />
+      </div>
     </div>
   )
 }

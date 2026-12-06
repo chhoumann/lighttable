@@ -1,18 +1,20 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
-import { ArrowRight, Database, FileCode2, Image } from "lucide-react"
-import { useEffect } from "react"
-import type { ArchitectureTab } from "../../types/review"
+import { ArrowRight, Check, ChevronDown, ChevronRight, Database, FileCode2, Image } from "lucide-react"
+import { useEffect, useMemo, useState } from "react"
+import type { ArchitectureTab, RiskRating, SafeToSkimItem, ToneName } from "../../types/review"
 import { anchorLabel, parseAnchor } from "../code/anchors"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { ComponentStateFlow } from "../ComponentStateFlow"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { DataSpecimen } from "../DataSpecimen"
 import { DecisionList } from "../DecisionList"
+import { FeedbackNotePin } from "../FeedbackNotePin"
 import { FileTreeDiff } from "../FileTreeDiff"
 import { ImplicationsDashboard, MergeRiskStrip } from "../ImplicationsDashboard"
 import { PlainList, ProofMatrix, RolloutSectionView } from "../ProofMatrix"
 import { RequestSideEffects } from "../RequestSideEffects"
 import { useReview } from "../ReviewContext"
+import { hasSubsystemUncertainty, orderSubsystemsByUncertainty } from "../reviewState"
 import { SubsystemExplainer } from "../SubsystemExplainer"
 import { countOf, formatCount, formatNumber, PageHeader, Section, StatusMark, Tone, VERDICT_TONE, VerdictMark } from "../Typography"
 import { UserJourneyCanvas } from "../UserJourneyCanvas"
@@ -25,8 +27,14 @@ import "./pages.css"
   the same kit parts.
 */
 
+const UNCERTAINTY_META: Record<RiskRating, { label: string; tone: ToneName }> = {
+  high: { label: "High uncertainty", tone: "warn" },
+  medium: { label: "Medium uncertainty", tone: "info" },
+  low: { label: "Low uncertainty", tone: "unchanged" },
+}
+
 export function ReviewFacts() {
-  const { review } = useReview()
+  const { review, reviewedCount } = useReview()
   const { meta } = review
   return (
     <dl className="lt-facts">
@@ -48,7 +56,15 @@ export function ReviewFacts() {
       </div>
       <div>
         <dt>Subsystems</dt>
-        <dd>{review.subsystems.length}</dd>
+        <dd>
+          {review.subsystems.length > 0 ? (
+            <span data-overview-reviewed-count="">
+              {reviewedCount} / {review.subsystems.length} reviewed
+            </span>
+          ) : (
+            0
+          )}
+        </dd>
       </div>
     </dl>
   )
@@ -109,24 +125,116 @@ export function StackBreadcrumb() {
   )
 }
 
-export function SubsystemIndex() {
-  const { review, navigate } = useReview()
+export function SafeToSkimCard({ items }: { items?: readonly SafeToSkimItem[] }) {
+  const { review } = useReview()
+  const buckets = items ?? review.safeToSkim ?? []
+  const [open, setOpen] = useState(false)
+  if (buckets.length === 0) return null
+  const totalCount = buckets.reduce((sum, item) => sum + (item.count ?? item.paths?.length ?? 0), 0)
   return (
-    <ul className="lt-subsystems">
-      {review.subsystems.map((subsystem) => (
-        <li key={subsystem.id}>
-          <button type="button" className="lt-subsystem-row" onClick={() => navigate({ page: "subsystem", id: subsystem.id })}>
-            <span className="lt-subsystem-name">{subsystem.label}</span>
-            {subsystem.summary && <span className="lt-subsystem-summary">{subsystem.summary}</span>}
-            <span className="lt-subsystem-stats">
-              {countOf(subsystem.fileCount, "file")} · <span className="lt-num-add">+{formatCount(subsystem.additions)}</span>{" "}
-              <span className="lt-num-del">−{formatCount(subsystem.deletions)}</span>
-            </span>
-            <ArrowRight className="lt-subsystem-arrow" aria-hidden="true" />
+    <aside className="lt-skim-card" data-safe-to-skim="" data-open={open ? "" : undefined}>
+      <button
+        type="button"
+        className="lt-skim-toggle"
+        aria-expanded={open}
+        data-safe-to-skim-toggle=""
+        onClick={() => setOpen((prev) => !prev)}
+      >
+        {open ? <ChevronDown className="lt-skim-chevron" aria-hidden="true" /> : <ChevronRight className="lt-skim-chevron" aria-hidden="true" />}
+        <span className="lt-skim-title">Safe to skim</span>
+        <span className="lt-skim-meta">
+          {totalCount > 0 ? `${countOf(totalCount, "mechanical or boilerplate file")} across ${countOf(buckets.length, "group")}` : countOf(buckets.length, "group")}
+        </span>
+      </button>
+      {open && (
+        <ul className="lt-skim-list" data-safe-to-skim-list="">
+          {buckets.map((bucket) => (
+            <li key={bucket.label} className="lt-skim-item">
+              <div className="lt-skim-item-head">
+                <span className="lt-skim-item-label">{bucket.label}</span>
+                {bucket.count !== undefined && <span className="lt-skim-item-count lt-mono">{countOf(bucket.count, "file")}</span>}
+              </div>
+              <p className="lt-skim-item-reason">{bucket.reason}</p>
+              {bucket.paths && bucket.paths.length > 0 && (
+                <ul className="lt-skim-paths">
+                  {bucket.paths.map((filePath) => (
+                    <li key={filePath} className="lt-mono">
+                      {filePath}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </aside>
+  )
+}
+
+export function SubsystemIndex() {
+  const { review, navigate, isSubsystemReviewed } = useReview()
+  const hasUncertainty = useMemo(() => hasSubsystemUncertainty(review.subsystems), [review.subsystems])
+  const [uncertaintyFirst, setUncertaintyFirst] = useState(true)
+  const displayed = useMemo(
+    () => (hasUncertainty && uncertaintyFirst ? orderSubsystemsByUncertainty(review.subsystems) : review.subsystems),
+    [review.subsystems, hasUncertainty, uncertaintyFirst],
+  )
+  return (
+    <div className="lt-subsystems-wrap">
+      {hasUncertainty && (
+        <div className="lt-subsystems-triage">
+          <span className="lt-subsystems-triage-note">
+            {uncertaintyFirst ? "Ordered by authoring uncertainty (highest scrutiny first)" : "Packet order"}
+          </span>
+          <button
+            type="button"
+            className="lt-button"
+            data-variant="ghost"
+            data-uncertainty-sort-toggle=""
+            onClick={() => setUncertaintyFirst((prev) => !prev)}
+          >
+            {uncertaintyFirst ? "Show packet order" : "Order by uncertainty"}
           </button>
-        </li>
-      ))}
-    </ul>
+        </div>
+      )}
+      <ul className="lt-subsystems">
+        {displayed.map((subsystem) => {
+          const reviewed = isSubsystemReviewed(subsystem.id)
+          const uncertainty = subsystem.uncertainty ? UNCERTAINTY_META[subsystem.uncertainty] : null
+          return (
+            <li key={subsystem.id}>
+              <button
+                type="button"
+                className="lt-subsystem-row"
+                data-reviewed={reviewed ? "" : undefined}
+                data-uncertainty={subsystem.uncertainty}
+                onClick={() => navigate({ page: "subsystem", id: subsystem.id })}
+              >
+                <span className="lt-subsystem-name-col">
+                  <span className="lt-subsystem-name">{subsystem.label}</span>
+                  {(reviewed || uncertainty) && (
+                    <span className="lt-subsystem-badges">
+                      {reviewed && <Tone tone="good">Reviewed</Tone>}
+                      {!reviewed && uncertainty && <Tone tone={uncertainty.tone}>{uncertainty.label}</Tone>}
+                    </span>
+                  )}
+                </span>
+                <span className="lt-subsystem-summary-col">
+                  {subsystem.summary && <span className="lt-subsystem-summary">{subsystem.summary}</span>}
+                  {subsystem.confidenceNote && <span className="lt-subsystem-confidence">{subsystem.confidenceNote}</span>}
+                </span>
+                <span className="lt-subsystem-stats">
+                  {countOf(subsystem.fileCount, "file")} · <span className="lt-num-add">+{formatCount(subsystem.additions)}</span>{" "}
+                  <span className="lt-num-del">−{formatCount(subsystem.deletions)}</span>
+                </span>
+                <ArrowRight className="lt-subsystem-arrow" aria-hidden="true" />
+              </button>
+            </li>
+          )
+        })}
+      </ul>
+    </div>
   )
 }
 
@@ -178,6 +286,7 @@ export function OverviewPage() {
           <SubsystemIndex />
         </Section>
       )}
+      <SafeToSkimCard />
     </div>
   )
 }
@@ -239,6 +348,7 @@ export function ArchitecturePage() {
   return (
     <div className="lt-page">
       <PageHeader title={tabs.length > 1 ? "Architecture and change maps" : firstTab.label} />
+      <SafeToSkimCard />
       {tabs.length === 1 ? (
         renderPanel(firstTab.id)
       ) : (
@@ -282,9 +392,11 @@ export function JourneysPage() {
 }
 
 export function SubsystemPage({ id }: { id: string }) {
-  const { review, index, navigate, openEvidence } = useReview()
+  const { review, index, navigate, openEvidence, isSubsystemReviewed, toggleSubsystemReviewed } = useReview()
   const subsystem = index.subsystems.get(id)
   if (!subsystem) return <NotFound />
+  const reviewed = isSubsystemReviewed(id)
+  const uncertainty = subsystem.uncertainty ? UNCERTAINTY_META[subsystem.uncertainty] : null
   const nodes = (subsystem.architectureNodeIds ?? []).flatMap((nodeId) => index.nodes.get(nodeId) ?? [])
   const screens = (subsystem.screenIds ?? []).flatMap((screenId) => index.screens.get(screenId) ?? [])
   const specimens = (review.specimens ?? []).filter((specimen) => specimen.subsystemId === id || subsystem.specimenIds?.includes(specimen.id))
@@ -294,15 +406,44 @@ export function SubsystemPage({ id }: { id: string }) {
   return (
     <div className="lt-page">
       <PageHeader eyebrow="Subsystem" title={subsystem.label} lead={subsystem.summary}>
-        <p className="lt-meta">
-          <span>{countOf(subsystem.fileCount, "file")}</span>
-          <span>
-            <span className="lt-num-add">+{formatNumber(subsystem.additions)}</span> <span className="lt-num-del">−{formatNumber(subsystem.deletions)}</span>
-          </span>
-        </p>
+        <div className="lt-subsystem-header-bar">
+          <p className="lt-meta">
+            <span>{countOf(subsystem.fileCount, "file")}</span>
+            <span>
+              <span className="lt-num-add">+{formatNumber(subsystem.additions)}</span> <span className="lt-num-del">−{formatNumber(subsystem.deletions)}</span>
+            </span>
+            {uncertainty && <Tone tone={uncertainty.tone}>{uncertainty.label}</Tone>}
+          </p>
+          <div className="lt-subsystem-header-actions">
+            <FeedbackNotePin
+              target={{
+                targetKey: `subsystem:${id}`,
+                kind: "subsystem",
+                label: `Subsystem: ${subsystem.label}`,
+                subsystemId: id,
+                itemId: id,
+                routePath: `subsystem/${id}`,
+              }}
+            />
+            <button
+              type="button"
+              className="lt-button lt-reviewed-toggle"
+              data-variant={reviewed ? "solid" : undefined}
+              aria-pressed={reviewed}
+              aria-keyshortcuts="r"
+              data-reviewed-toggle={id}
+              title="Toggle reviewed (R)"
+              onClick={() => toggleSubsystemReviewed(id)}
+            >
+              <Check aria-hidden="true" />
+              <span>{reviewed ? "Reviewed" : "Mark reviewed"}</span>
+            </button>
+          </div>
+        </div>
+        {subsystem.confidenceNote && <p className="lt-confidence-callout">{subsystem.confidenceNote}</p>}
       </PageHeader>
 
-      {review.subsystemExplainers?.[id] ?? (subsystem.explainer && <SubsystemExplainer {...subsystem.explainer} />)}
+      {review.subsystemExplainers?.[id] ?? (subsystem.explainer && <SubsystemExplainer {...subsystem.explainer} subsystemId={id} />)}
 
       {review.subsystemIntros?.[id] && <div className="lt-prose">{review.subsystemIntros[id]}</div>}
 

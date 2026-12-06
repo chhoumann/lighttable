@@ -207,6 +207,13 @@
   letter-spacing: -0.015em;
 }
 
+.mt-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .mt-summary {
   max-width: var(--measure);
   color: var(--ink-2);

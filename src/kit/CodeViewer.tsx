@@ -1,10 +1,12 @@
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger, createPopoverController } from "@ui-sdk/react/popover"
 import { Check, Copy, ExternalLink, FileCode2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
-import type { AnnotationKind, CodeAnnotation, CodeHunk } from "../types/review"
+import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } from "../types/review"
 import { githubBlobUrl, parseAnchor } from "./code/anchors"
 import { buildRows, rowIndexForLine } from "./code/rows"
+import { NoteComposerBody, type NoteTargetSpec } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
+import { STRUCTURAL_TAG_META } from "./structural"
 import "./CodeViewer.css"
 
 /*
@@ -41,7 +43,8 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
   const rows = useMemo(() => buildRows(hunk), [hunk])
   const anchor = parseAnchor(hunk.anchor)
   const isDiff = hunk.diff !== undefined
-  const repository = useOptionalReview()?.review.meta.repository
+  const reviewCtx = useOptionalReview()
+  const repository = reviewCtx?.review.meta.repository
   const notes = useMemo(
     () =>
       (hunk.annotations ?? [])
@@ -52,7 +55,16 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
     [hunk, rows],
   )
   const noteByRow = useMemo(() => new Map(notes.map((note) => [note.row, note])), [notes])
+  const spansByRow = useMemo(() => {
+    const map = new Map<number, CodeStructuralSpan[]>()
+    for (const span of hunk.structuralSpans ?? []) {
+      const rowIdx = rowIndexForLine(rows, span.startLine)
+      if (rowIdx !== -1) map.set(rowIdx, [...(map.get(rowIdx) ?? []), span])
+    }
+    return map
+  }, [hunk.structuralSpans, rows])
   const [popover] = useState(() => createPopoverController<Note>())
+  const [lineNotePopover] = useState(() => createPopoverController<NoteTargetSpec>())
   const [hovered, setHovered] = useState<number | null>(null)
   const [opened, setOpened] = useState<number | null>(null)
   const [copied, setCopied] = useState(false)
@@ -114,12 +126,40 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
             )}
           </span>
         </div>
+        {hunk.structuralTags && hunk.structuralTags.length > 0 && (
+          <div className="cv-struct-bar" data-hunk-structural="">
+            {hunk.structuralTags.map((tag) => (
+              <span key={tag} className="cv-struct-tag" data-struct-tag={tag}>
+                {STRUCTURAL_TAG_META[tag].short}
+              </span>
+            ))}
+          </div>
+        )}
       </header>
 
       <div className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
         <div className="cv-rows">
           {rows.map((row, index) => {
             const note = noteByRow.get(index)
+            const rowSpans = spansByRow.get(index)
+            const pinLine = row.kind === "header" ? undefined : (row.newLine ?? row.oldLine)
+            const pinSide = row.newLine !== undefined ? "new" : "old"
+            const lineTarget: NoteTargetSpec | undefined =
+              reviewCtx && pinLine !== undefined
+                ? {
+                    targetKey: `code-line:${hunk.id}:${pinSide}:${pinLine}`,
+                    kind: "code-line",
+                    label: `${anchor.path}:${pinLine}`,
+                    subsystemId: hunk.subsystemId,
+                    file: anchor.path,
+                    line: pinLine,
+                    itemId: hunk.id,
+                    anchor: hunk.anchor,
+                    routePath: hunk.subsystemId ? `subsystem/${hunk.subsystemId}` : undefined,
+                  }
+                : undefined
+            const hasUserNote = lineTarget ? Boolean(reviewCtx?.noteForTarget(lineTarget.targetKey)) : false
+
             return (
               <div
                 key={index}
@@ -130,14 +170,43 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
                 data-code-row=""
                 data-kind={row.kind}
                 data-annotated={note ? note.kind : undefined}
+                data-user-noted={hasUserNote ? "" : undefined}
                 data-active={note && active === note.number ? "" : undefined}
                 data-focus={inFocus(row.newLine) ? "" : undefined}
                 onMouseEnter={note ? () => setHovered(note.number) : undefined}
                 onMouseLeave={note ? () => setHovered(null) : undefined}
               >
                 <span className="cv-gutter">
-                  {isDiff && <span className="cv-num">{row.oldLine ?? ""}</span>}
-                  <span className="cv-num">{row.kind === "header" ? "" : (row.newLine ?? "")}</span>
+                  {isDiff &&
+                    (row.kind === "del" && lineTarget ? (
+                      <PopoverTrigger
+                        controller={lineNotePopover}
+                        payload={lineTarget}
+                        className="cv-num cv-num-btn"
+                        data-line-pin={row.oldLine}
+                        data-line-side="old"
+                        data-has-review-note={hasUserNote ? "" : undefined}
+                        aria-label={hasUserNote ? `Edit review note on removed line ${row.oldLine}` : `Pin review note on removed line ${row.oldLine}`}
+                      >
+                        {row.oldLine ?? ""}
+                      </PopoverTrigger>
+                    ) : (
+                      <span className="cv-num">{row.oldLine ?? ""}</span>
+                    ))}
+                  {row.kind !== "header" && row.newLine !== undefined && lineTarget ? (
+                    <PopoverTrigger
+                      controller={lineNotePopover}
+                      payload={lineTarget}
+                      className="cv-num cv-num-btn"
+                      data-line-pin={row.newLine}
+                      data-has-review-note={hasUserNote ? "" : undefined}
+                      aria-label={hasUserNote ? `Edit review note on line ${row.newLine}` : `Pin review note on line ${row.newLine}`}
+                    >
+                      {row.newLine}
+                    </PopoverTrigger>
+                  ) : (
+                    <span className="cv-num">{row.kind === "header" ? "" : (row.newLine ?? "")}</span>
+                  )}
                   <span className="cv-note-slot">
                     {note && (
                       <PopoverTrigger
@@ -154,6 +223,25 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
                   {isDiff && <span className="cv-sign">{row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}</span>}
                 </span>
                 <span className="cv-code" dangerouslySetInnerHTML={{ __html: row.html || " " }} />
+                {rowSpans && (
+                  <span className="cv-row-tags" data-row-structural="">
+                    {rowSpans.map((span, spanIdx) => {
+                      const meta = STRUCTURAL_TAG_META[span.tag]
+                      const rangeLabel = span.endLine && span.endLine > span.startLine ? ` L${span.startLine}-${span.endLine}` : ""
+                      return (
+                        <span
+                          key={`${span.tag}-${spanIdx}`}
+                          className="cv-struct-tag"
+                          data-struct-tag={span.tag}
+                          title={span.detail ?? `${meta.label}${rangeLabel}`}
+                        >
+                          {meta.short}
+                          {rangeLabel}
+                        </span>
+                      )
+                    })}
+                  </span>
+                )}
               </div>
             )
           })}
@@ -209,6 +297,40 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
           }
         </PopoverContent>
       </Popover>
+
+      {reviewCtx && (
+        <Popover controller={lineNotePopover}>
+          <PopoverContent<NoteTargetSpec> className="fnp-popover" side="bottom" align="start" sideOffset={6} collisionPadding={12}>
+            {({ payload }) => {
+              if (!payload) return null
+              const existing = reviewCtx.noteForTarget(payload.targetKey)
+              return (
+                <>
+                  <PopoverTitle className="fnp-title">{payload.label}</PopoverTitle>
+                  <NoteComposerBody
+                    target={payload}
+                    initialText={existing?.text ?? ""}
+                    hasExisting={Boolean(existing)}
+                    onSave={(text) => {
+                      reviewCtx.saveNote({ ...payload, id: existing?.id, text })
+                      lineNotePopover.close()
+                    }}
+                    onDelete={
+                      existing
+                        ? () => {
+                            reviewCtx.deleteNote(existing.id)
+                            lineNotePopover.close()
+                          }
+                        : undefined
+                    }
+                    onCancel={() => lineNotePopover.close()}
+                  />
+                </>
+              )
+            }}
+          </PopoverContent>
+        </Popover>
+      )}
     </figure>
   )
 }

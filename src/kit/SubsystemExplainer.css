@@ -142,6 +142,30 @@
   font-weight: 600;
 }
 
+.se-section-num-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 50%;
+  background: transparent;
+  align-self: start;
+}
+
+.se-section-num-btn:hover {
+  border-color: var(--line-strong);
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.se-section-num-btn[aria-pressed="true"] {
+  border-color: var(--added);
+  background: var(--added-soft);
+  color: var(--added);
+}
+
 .se-section-main {
   display: grid;
   gap: 10px;
@@ -151,9 +175,17 @@
 .se-section-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 4px 16px;
+  gap: 4px 12px;
+}
+
+.se-section-title-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  min-width: 0;
 }
 
 .se-section-title {

@@ -72,6 +72,54 @@
   color: var(--ink);
 }
 
+.cv-struct-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.cv-struct-tag {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  padding: 0 6px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.cv-struct-tag[data-struct-tag="extracted"] {
+  background: var(--added-soft);
+  color: var(--added);
+}
+
+.cv-struct-tag[data-struct-tag="edited"] {
+  background: var(--modified-soft);
+  color: var(--modified);
+}
+
+.cv-struct-tag[data-struct-tag="reformatted"] {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.cv-row-tags {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  height: var(--code-row);
+  margin-left: auto;
+  padding-right: 14px;
+}
+
 /* Rows: one fixed height, never wrapped. Wide lines scroll sideways inside the block. */
 
 .cv-scroll {
@@ -184,6 +232,30 @@
   padding-right: 8px;
   text-align: right;
   user-select: none;
+}
+
+.cv-num-btn {
+  display: inline-block;
+  height: var(--code-row);
+  padding: 0 8px 0 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: var(--code-row);
+}
+
+.cv-num-btn:hover,
+.cv-num-btn:focus-visible {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cv-num-btn[data-has-review-note] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .cv-note-slot {

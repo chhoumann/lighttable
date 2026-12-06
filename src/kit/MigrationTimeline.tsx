@@ -1,6 +1,7 @@
 import { ArrowLeft, ArrowRight, FileCode2 } from "lucide-react"
 import type { DatabaseSchemaDiff, DataSpecimenItem, Json, MigrationOperationKind, RiskRating, RollbackDoor, SchemaMigrationStep, ToneName } from "../types/review"
 import { DataSpecimen } from "./DataSpecimen"
+import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import { Tone } from "./Typography"
 import "./MigrationTimeline.css"
@@ -74,18 +75,31 @@ function MigrationDetail({
           </p>
           <h3>{migration.title}</h3>
         </div>
-        {review && (hunk || anchors.length > 0) && (
-          <button
-            type="button"
-            className="lt-button"
-            data-variant="solid"
-            data-migration-inspect=""
-            onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: migration.title, anchors })}
-          >
-            <FileCode2 aria-hidden="true" />
-            Inspect {fileName(migration.path)}
-          </button>
-        )}
+        <div className="mt-detail-actions">
+          <FeedbackNotePin
+            target={{
+              targetKey: `schema-migration:${migration.id}`,
+              kind: "schema-migration",
+              label: `Migration ${migration.order}: ${migration.title}`,
+              file: migration.path,
+              itemId: migration.id,
+              anchor: hunk?.anchor ?? migration.anchors?.[0],
+              routePath: `architecture/database/${migration.id}`,
+            }}
+          />
+          {review && (hunk || anchors.length > 0) && (
+            <button
+              type="button"
+              className="lt-button"
+              data-variant="solid"
+              data-migration-inspect=""
+              onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: migration.title, anchors })}
+            >
+              <FileCode2 aria-hidden="true" />
+              Inspect {fileName(migration.path)}
+            </button>
+          )}
+        </div>
       </header>
       <p className="mt-summary">{migration.summary}</p>
 

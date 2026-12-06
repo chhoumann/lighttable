@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
 import type {
   ArchitectureNode,
   CodeAnchor,
@@ -7,8 +7,20 @@ import type {
   DecisionEntry,
   JourneyScreen,
   ReviewDefinition,
+  ReviewerNote,
   SubsystemEntry,
 } from "../types/review"
+import {
+  deleteReviewerNote,
+  loadReviewedState,
+  loadReviewerNotes,
+  saveReviewedState,
+  saveReviewerNotes,
+  toggleItemInList,
+  upsertReviewerNote,
+  type ReviewedState,
+  type ReviewerNoteDraft,
+} from "./reviewState"
 import type { Route } from "./router"
 
 /** What the evidence drawer shows. Any citation, node, decision or specimen can open one. */
@@ -35,6 +47,21 @@ interface ReviewContextValue {
   href: (route: Route) => string
   navigate: (route: Route, options?: { replace?: boolean }) => void
   openEvidence: (target: EvidenceTarget) => void
+  /** Multi-sitting reviewed state, scoped to review.id + review.meta.head. */
+  reviewedSubsystems: ReadonlySet<string>
+  reviewedSections: ReadonlySet<string>
+  reviewedCount: number
+  isSubsystemReviewed: (subsystemId: string) => boolean
+  toggleSubsystemReviewed: (subsystemId: string) => void
+  isSectionReviewed: (sectionKey: string) => boolean
+  toggleSectionReviewed: (sectionKey: string) => void
+  /** Inline reviewer feedback notes, scoped to review.id + review.meta.head. */
+  notes: readonly ReviewerNote[]
+  noteForTarget: (targetKey: string) => ReviewerNote | undefined
+  saveNote: (draft: ReviewerNoteDraft) => void
+  deleteNote: (noteId: string) => void
+  clearNotes: () => void
+  openFeedback: () => void
 }
 
 const ReviewContext = createContext<ReviewContextValue | null>(null)
@@ -54,18 +81,155 @@ export function buildIndex(review: ReviewDefinition): ReviewIndex {
   }
 }
 
+interface ReviewProviderProps {
+  review: ReviewDefinition
+  route: Route
+  href: (route: Route) => string
+  navigate: (route: Route, options?: { replace?: boolean }) => void
+  openEvidence: (target: EvidenceTarget) => void
+  onOpenFeedback?: () => void
+  children: ReactNode
+}
+
 export function ReviewProvider({
   review,
   route,
   href,
   navigate,
   openEvidence,
+  onOpenFeedback,
   children,
-}: Omit<ReviewContextValue, "index"> & { children: ReactNode }) {
+}: ReviewProviderProps) {
   const index = useMemo(() => buildIndex(review), [review])
-  const value = useMemo(
-    () => ({ review, index, route, href, navigate, openEvidence }),
-    [review, index, route, href, navigate, openEvidence],
+  const reviewId = review.id
+  const headSha = review.meta.head
+
+  const [reviewed, setReviewed] = useState<ReviewedState>(() => loadReviewedState(reviewId, headSha))
+  const [notes, setNotes] = useState<ReviewerNote[]>(() => loadReviewerNotes(reviewId, headSha))
+
+  useEffect(() => {
+    setReviewed(loadReviewedState(reviewId, headSha))
+    setNotes(loadReviewerNotes(reviewId, headSha))
+  }, [reviewId, headSha])
+
+  const validSubsystemIds = useMemo(() => new Set(review.subsystems.map((item) => item.id)), [review.subsystems])
+  const reviewedSubsystems = useMemo(
+    () => new Set(reviewed.subsystems.filter((id) => validSubsystemIds.has(id))),
+    [reviewed.subsystems, validSubsystemIds],
+  )
+  const reviewedSections = useMemo(() => new Set(reviewed.sections), [reviewed.sections])
+  const reviewedCount = reviewedSubsystems.size
+
+  const toggleSubsystemReviewed = useCallback(
+    (subsystemId: string) => {
+      setReviewed((prev) => {
+        const next: ReviewedState = {
+          subsystems: toggleItemInList(prev.subsystems, subsystemId),
+          sections: prev.sections,
+          updatedAt: new Date().toISOString(),
+        }
+        saveReviewedState(reviewId, headSha, next)
+        return next
+      })
+    },
+    [reviewId, headSha],
+  )
+
+  const toggleSectionReviewed = useCallback(
+    (sectionKey: string) => {
+      setReviewed((prev) => {
+        const next: ReviewedState = {
+          subsystems: prev.subsystems,
+          sections: toggleItemInList(prev.sections, sectionKey),
+          updatedAt: new Date().toISOString(),
+        }
+        saveReviewedState(reviewId, headSha, next)
+        return next
+      })
+    },
+    [reviewId, headSha],
+  )
+
+  const isSubsystemReviewed = useCallback((subsystemId: string) => reviewedSubsystems.has(subsystemId), [reviewedSubsystems])
+  const isSectionReviewed = useCallback((sectionKey: string) => reviewedSections.has(sectionKey), [reviewedSections])
+
+  const notesByTarget = useMemo(() => new Map(notes.map((note) => [note.targetKey, note])), [notes])
+  const noteForTarget = useCallback((targetKey: string) => notesByTarget.get(targetKey), [notesByTarget])
+
+  const saveNote = useCallback(
+    (draft: ReviewerNoteDraft) => {
+      setNotes((prev) => {
+        const next = upsertReviewerNote(prev, draft)
+        saveReviewerNotes(reviewId, headSha, next)
+        return next
+      })
+    },
+    [reviewId, headSha],
+  )
+
+  const deleteNote = useCallback(
+    (noteId: string) => {
+      setNotes((prev) => {
+        const next = deleteReviewerNote(prev, noteId)
+        saveReviewerNotes(reviewId, headSha, next)
+        return next
+      })
+    },
+    [reviewId, headSha],
+  )
+
+  const clearNotes = useCallback(() => {
+    setNotes([])
+    saveReviewerNotes(reviewId, headSha, [])
+  }, [reviewId, headSha])
+
+  const openFeedback = useCallback(() => {
+    onOpenFeedback?.()
+  }, [onOpenFeedback])
+
+  const value = useMemo<ReviewContextValue>(
+    () => ({
+      review,
+      index,
+      route,
+      href,
+      navigate,
+      openEvidence,
+      reviewedSubsystems,
+      reviewedSections,
+      reviewedCount,
+      isSubsystemReviewed,
+      toggleSubsystemReviewed,
+      isSectionReviewed,
+      toggleSectionReviewed,
+      notes,
+      noteForTarget,
+      saveNote,
+      deleteNote,
+      clearNotes,
+      openFeedback,
+    }),
+    [
+      review,
+      index,
+      route,
+      href,
+      navigate,
+      openEvidence,
+      reviewedSubsystems,
+      reviewedSections,
+      reviewedCount,
+      isSubsystemReviewed,
+      toggleSubsystemReviewed,
+      isSectionReviewed,
+      toggleSectionReviewed,
+      notes,
+      noteForTarget,
+      saveNote,
+      deleteNote,
+      clearNotes,
+      openFeedback,
+    ],
   )
   return <ReviewContext.Provider value={value}>{children}</ReviewContext.Provider>
 }
