@@ -168,7 +168,7 @@ Every code reference uses `"<sha>:<repo-relative-path>:<start>-<end>"` or `"<sha
 
 - **`ComponentStateFlow` node kinds**: `component` (info), `example-component` (info), `hook` (good), `server-action` (warn), `store` (unchanged), `route` (unchanged).
 - **`ComponentStateFlow` edge kinds**: `props`, `query`, `mutation` (warn), `state-transition` (good), `redirect` (info), `http` (warn), `user-trigger` (info).
-- **`RequestSideEffects` step kinds**: `request`, `auth-check` (good), `input-check` (good), `db-lock` (warn), `db-write` (info), `external-http` (bad), `telemetry`, `response` (good). Filter chips match step `kind` via regex: Guards (`/auth|input-check|guard|policy|validate/i`), DB (`/db-|sqlite|storage|filesystem|lock/i`), External (`/external|http|telemetry|publication/i`).
+- **`RequestSideEffects` step kinds**: `request`, `auth-check` (good), `input-check` (good), `db-lock` (warn), `db-write` (info), `external-http` (bad), `telemetry`, `response` (good). Filter chips match step `kind` via regex: Input & guards (`/auth|input|guard|policy|valid/i`), State & storage (`/db-|sqlite|storage|filesystem|lock|state|write/i`), External & output (`/external|http|telemetry|publication|response|output/i`). A path shows only the chips its steps match, so a CLI or plugin path can use its own kinds (relabel them in `kinds`) without empty server-shaped filters.
 - **`FileTreeDiff` node kinds**: `modified-shared` (warn), `new-feature` (good), `refactor-move` (info), `tests` (unchanged).
 
 ---

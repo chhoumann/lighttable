@@ -2,12 +2,17 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { CornerDownRight, FileCode2 } from "lucide-react"
 import { useState } from "react"
-import type { BackendFailureExit, BackendPathStep, BackendSideEffectPath, KindStyle } from "../types/review"
+import type { BackendFailureExit, BackendSideEffectPath, KindStyle } from "../types/review"
 import { useOptionalReview } from "./ReviewContext"
 import { countOf, kindStyle, Tone } from "./Typography"
 import "./RequestSideEffects.css"
 
-type StepFilter = "all" | "guards" | "database" | "external" | "exits"
+/** The filter's groups of step kinds, named for any codebase: a server, a CLI or a plugin. */
+const STEP_GROUPS = [
+  { id: "guards", label: "Input & guards", kinds: /auth|input|guard|policy|valid/i },
+  { id: "state", label: "State & storage", kinds: /db-|sqlite|storage|filesystem|lock|state|write/i },
+  { id: "external", label: "External & output", kinds: /external|http|telemetry|publication|response|output/i },
+] as const
 
 const STEP_KINDS: Record<string, KindStyle> = {
   request: { label: "Request", tone: "unchanged" },
@@ -20,24 +25,9 @@ const STEP_KINDS: Record<string, KindStyle> = {
   response: { label: "Response", tone: "good" },
 }
 
-function matchesFilter(step: BackendPathStep, exits: BackendFailureExit[], filter: StepFilter): boolean {
-  switch (filter) {
-    case "all":
-      return true
-    case "guards":
-      return /auth|input-check|guard|policy|validate/i.test(step.kind)
-    case "database":
-      return /db-|sqlite|storage|filesystem|lock/i.test(step.kind)
-    case "external":
-      return /external|http|telemetry|publication/i.test(step.kind)
-    case "exits":
-      return exits.length > 0
-  }
-}
-
 function SideEffectPipeline({ path }: { path: BackendSideEffectPath }) {
   const review = useOptionalReview()
-  const [filter, setFilter] = useState<StepFilter>("all")
+  const [filter, setFilter] = useState("all")
 
   const orderedSteps = [...path.steps].sort((a, b) => a.sequence - b.sequence)
   const exitsByStep = new Map<string, BackendFailureExit[]>()
@@ -45,7 +35,10 @@ function SideEffectPipeline({ path }: { path: BackendSideEffectPath }) {
     exitsByStep.set(exit.afterStepId, [...(exitsByStep.get(exit.afterStepId) ?? []), exit])
   }
 
-  const visibleSteps = orderedSteps.filter((step) => matchesFilter(step, exitsByStep.get(step.id) ?? [], filter))
+  // A group no step of this path falls in would only filter to nothing, so it gets no chip.
+  const groups = STEP_GROUPS.filter((group) => orderedSteps.some((step) => group.kinds.test(step.kind)))
+  const active = STEP_GROUPS.find((group) => group.id === filter)
+  const visibleSteps = orderedSteps.filter((step) => (filter === "exits" ? exitsByStep.has(step.id) : !active || active.kinds.test(step.kind)))
 
   return (
     <div className="rse-panel" data-side-effect-path={path.id}>
@@ -63,14 +56,16 @@ function SideEffectPipeline({ path }: { path: BackendSideEffectPath }) {
       <div className="rse-controls">
         <SegmentedControl
           value={filter}
-          onValueChange={(value) => value && setFilter(value as StepFilter)}
+          onValueChange={(value) => value && setFilter(value)}
           aria-label="Filter pipeline steps"
         >
           <SegmentedControlIndicator />
           <SegmentedControlItem value="all">All steps</SegmentedControlItem>
-          <SegmentedControlItem value="guards">Auth &amp; input</SegmentedControlItem>
-          <SegmentedControlItem value="database">DB locks &amp; writes</SegmentedControlItem>
-          <SegmentedControlItem value="external">External &amp; telemetry</SegmentedControlItem>
+          {groups.map((group) => (
+            <SegmentedControlItem key={group.id} value={group.id}>
+              {group.label}
+            </SegmentedControlItem>
+          ))}
           <SegmentedControlItem value="exits">Failure exits ({path.failureExits.length})</SegmentedControlItem>
         </SegmentedControl>
       </div>
@@ -172,7 +167,7 @@ export function RequestSideEffects({ paths }: RequestSideEffectsProps) {
   return (
     <div className="rse" data-request-side-effects="">
       <Tabs value={active.id} onValueChange={(value) => value && setPathId(value)}>
-        <TabsList aria-label="Backend request paths">
+        <TabsList aria-label="Side-effect paths">
           {paths.map((item) => (
             <TabsTab key={item.id} value={item.id} data-path-tab={item.id}>
               {item.title}
