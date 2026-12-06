@@ -2,6 +2,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Search, X } from "lucide-react"
 import { useMemo, useState } from "react"
 import type { FileTreeNode, KindStyle } from "../types/review"
+import { fileTreeCounts, isLeafFile, type FileTreeCounts } from "./fileTreeCounts"
 import { useOptionalReview } from "./ReviewContext"
 import { countOf, formatCount, formatNumber, kindStyle, Tone } from "./Typography"
 import "./FileTreeDiff.css"
@@ -14,30 +15,6 @@ const DEFAULT_KINDS: Record<string, KindStyle> = {
 }
 
 const ALL = "all"
-
-function isLeafFile(node: FileTreeNode): boolean {
-  return typeof node.status === "string" && node.children.length === 0
-}
-
-function hasAnyLeafFiles(node: FileTreeNode): boolean {
-  if (isLeafFile(node)) return true
-  return node.children.some(hasAnyLeafFiles)
-}
-
-function countDirectories(node: FileTreeNode): number {
-  if (isLeafFile(node)) return 0
-  return 1 + node.children.reduce((sum, child) => sum + countDirectories(child), 0)
-}
-
-function countAllNodes(node: FileTreeNode): number {
-  return 1 + node.children.reduce((sum, child) => sum + countAllNodes(child), 0)
-}
-
-function collectKinds(node: FileTreeNode, counts = new Map<string, number>()): Map<string, number> {
-  counts.set(node.kind, (counts.get(node.kind) ?? 0) + 1)
-  for (const child of node.children) collectKinds(child, counts)
-  return counts
-}
 
 function collectAllPaths(node: FileTreeNode, out = new Set<string>()): Set<string> {
   if (node.children.length > 0) out.add(node.path)
@@ -72,9 +49,9 @@ function filterTree(node: FileTreeNode, query: string, kind: string): FilteredNo
   return { node, directMatch, children }
 }
 
-function countFilteredMatches(item: FilteredNode | null): number {
+function countFilteredMatches(item: FilteredNode | null, counts: FileTreeCounts["counts"]): number {
   if (!item) return 0
-  return (item.directMatch ? 1 : 0) + item.children.reduce((sum, child) => sum + countFilteredMatches(child), 0)
+  return (item.directMatch && counts(item.node) ? 1 : 0) + item.children.reduce((sum, child) => sum + countFilteredMatches(child, counts), 0)
 }
 
 function displaySegment(path: string, parentPath?: string): string {
@@ -203,13 +180,11 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
   const [kind, setKind] = useState<string>(ALL)
   const [expanded, setExpanded] = useState<Set<string>>(() => initialExpanded(root))
 
-  const hasLeaves = useMemo(() => hasAnyLeafFiles(root), [root])
-  const totalDirs = useMemo(() => countDirectories(root), [root])
-  const totalNodes = useMemo(() => countAllNodes(root), [root])
-  const kindCounts = useMemo(() => collectKinds(root), [root])
+  const counts = useMemo(() => fileTreeCounts(root), [root])
+  const hasLeaves = counts.unit === "file"
   const allExpandable = useMemo(() => collectAllPaths(root), [root])
   const filtered = useMemo(() => filterTree(root, query, kind), [root, query, kind])
-  const matchedNodes = useMemo(() => countFilteredMatches(filtered), [filtered])
+  const matched = useMemo(() => countFilteredMatches(filtered, counts.counts), [filtered, counts])
   const isFiltering = query.trim().length > 0 || kind !== ALL
   const maxChurn = Math.max(1, root.additions + root.deletions)
 
@@ -224,7 +199,7 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
 
   const allOpen = expanded.size >= allExpandable.size
   // A review's own kinds come first, in the order it lists them, then the defaults, then any other kind in the tree.
-  const availableKinds = [...new Set([...Object.keys(kinds ?? {}), ...Object.keys(DEFAULT_KINDS), ...kindCounts.keys()])].filter((k) => (kindCounts.get(k) ?? 0) > 0)
+  const availableKinds = [...new Set([...Object.keys(kinds ?? {}), ...Object.keys(DEFAULT_KINDS), ...counts.byKind.keys()])].filter((k) => (counts.byKind.get(k) ?? 0) > 0)
 
   return (
     <div className="ftd" data-file-tree-diff="">
@@ -259,10 +234,10 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
       <div className="ftd-kinds">
         <SegmentedControl value={kind} onValueChange={(value) => setKind(value ?? ALL)} aria-label="Filter directory category">
           <SegmentedControlIndicator />
-          <SegmentedControlItem value={ALL}>All ({hasLeaves ? totalNodes : totalDirs})</SegmentedControlItem>
+          <SegmentedControlItem value={ALL}>All ({formatNumber(counts.all)})</SegmentedControlItem>
           {availableKinds.map((k) => (
             <SegmentedControlItem key={k} value={k}>
-              {kindStyle(k, DEFAULT_KINDS, kinds).label} ({kindCounts.get(k) ?? 0})
+              {kindStyle(k, DEFAULT_KINDS, kinds).label} ({formatNumber(counts.byKind.get(k) ?? 0)})
             </SegmentedControlItem>
           ))}
         </SegmentedControl>
@@ -277,9 +252,9 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
         <span>
           {isFiltering
             ? hasLeaves
-              ? `${countOf(matchedNodes, "matching entry", "matching entries")} of ${formatNumber(totalNodes)}`
-              : `${countOf(matchedNodes, "matching directory", "matching directories")} of ${formatNumber(totalDirs)}`
-            : countOf(totalDirs, "directory", "directories")}
+              ? `${countOf(matched, "matching file")} of ${formatNumber(counts.all)}`
+              : `${countOf(matched, "matching directory", "matching directories")} of ${formatNumber(counts.all)}`
+            : countOf(counts.directories, "directory", "directories")}
         </span>
       </p>
 
