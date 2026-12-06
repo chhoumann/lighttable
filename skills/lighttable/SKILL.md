@@ -33,7 +33,8 @@ Every command accepts `--help` / `-h`. Top-level also accepts `--version` / `-v`
 | `lighttable dev` | `--dir <reviewsDir>` `--review <slug>` `--port <n>` | Vite dev server (default port `5173`; strict when `--port` is passed) with hot reload. Adding or removing a packet folder or screen updates without restarting. |
 | `lighttable build` | `--dir <reviewsDir>` `--review <slug>` `--out <distDir>` | Static site with relative `./` base (default `--out <reviewsDir>/dist`). Without `--review`: hub of all packets. With `--review`: standalone bundle holding no other packet's code, data or images. Empties `--out` first (refuses paths that would delete `<reviewsDir>`). Serve it over HTTP (`lighttable preview` or any static host), not from `file://`. |
 | `lighttable preview` | `--dir <reviewsDir>` `--out <distDir>` `--port <n>` | Serves a built site (default `--out <reviewsDir>/dist`, default port `4173`). |
-| `lighttable verify` | `--dir <reviewsDir>` `--review <slug>` `--target-repo <path>` | Checks all packets (or one). With `--target-repo`, verifies diff counts, anchors, verbatim hunks and that the target repo's `HEAD` and `git status --short` did not change. |
+| `lighttable verify` | `--dir <reviewsDir>` `--review <slug>` `--target-repo <path>` `--sem-jiff` | Checks all packets (or one). With `--target-repo`, verifies diff counts, anchors, verbatim hunks and that the target repo's `HEAD` and `git status --short` did not change. Add `--sem-jiff` to run `@plannotator/sem-jiff` read-only and print the mechanical vs behavioral diff summary. |
+| `lighttable classify` | `--dir <reviewsDir>` `--review <slug>` `--target-repo <path>` `--json` `--write` | Runs `@plannotator/sem-jiff` read-only over `meta.base..meta.head` in `--target-repo`, reporting `moved`, `renamed`, `extracted`, `inlined`, `reformatted` and `edited` tags plus mechanical-motion ratio (falling back cleanly to plain diff for unsupported languages). Pass `--write` to store optional structural metadata in `data/review-core.json` and `data/implications-risk.json`, or `--json` for machine output. |
 | `lighttable qa` | `--dir <reviewsDir>` `--review <slug>` `--all` `--out <screenshotsDir>` | Builds, serves and drives Google Chrome over CDP across 4 viewports (default `--all` for hub; `--review <slug>` for standalone; default `--out $TMPDIR/lighttable-qa`). Writes 2x PNGs and `report.json`. |
 | `lighttable skill` | `--copy <dest>` | Prints the bundled `SKILL.md` path and contents, or copies `skills/lighttable/` to `<dest>/lighttable`. |
 
@@ -118,6 +119,7 @@ export const review = defineReview({
 | `subsystemPlaygrounds` | `Record<subsystemId, ReactNode>` | Full-width bespoke interactive component rendered on that subsystem page. |
 | `extraRoutes` | `{ id: string; label: string; icon?: ComponentType<{ size?: number }>; component: ComponentType; keywords?: string[] }[]` | Adds a standalone page under "This PR" in the left rail at `#/<id>` (standalone) or `#/r/<slug>/<id>` (hub). Reserved ids that throw: `overview`, `implications`, `architecture`, `journeys`, `decisions`, `proof`, `subsystem`. |
 | `kinds` | `Record<string, { label: string; tone?: "good" \| "warn" \| "bad" \| "info" \| "unchanged" }>` | Overrides display labels and status tones for `kind` strings in UI flows, backend side-effect steps and file trees. |
+| `feedbackEndpoint` | `string` | Optional HTTP endpoint URL (also configurable via `?feedbackEndpoint=<url>`) where the Review feedback drawer can POST structured JSON (`repository`, `pullRequest`, `reviewId`, `base`, `head`, `noteCount`, `markdown`, `notes`). |
 | `qaStates` | `QaState[]` | Interactive states `lighttable qa` drives, asserts and screenshots across all four viewports. |
 
 ### `qaStates`
@@ -126,7 +128,7 @@ export const review = defineReview({
 interface QaState {
   id: string
   route: string // relative to review: "", "subsystem/<id>", "architecture/database", "<extraRouteId>"
-  steps?: ({ click: string } | { scrollTo: string })[]
+  steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   expect?: string // CSS selector that must exist after steps finish
 }
 ```
@@ -183,20 +185,26 @@ A route is one of `{ page: "overview" }`, `{ page: "implications", dimension? }`
 | `ImplicationsDashboard` | Five merge-risk dimensions + recovery playbook | `implications`, `activeDimension?` |
 | `ComponentStateFlow` | UI component/state flow graph | `flows` |
 | `RequestSideEffects` | Backend request pipeline with failure exits | `paths` |
-| `FileTreeDiff` | Searchable, rename-aware directory/file diff tree | `root` |
-| `SubsystemExplainer` | Before/after shift, untouched paths, primer, mechanics, edge cases | `shift?`, `doesNotTouch?`, `primer?`, `sections?`, `edgeCases?` |
+| `FileTreeDiff` | Searchable, rename-aware directory/file diff tree with optional `@plannotator/sem-jiff` structural chips (`Focus: Edited`, `Moved`, `Renamed`, `Extracted`, `Inlined`, `Reformatted`, `Edited`) | `root` |
+| `SubsystemExplainer` | Before/after shift, untouched paths, primer, mechanics, edge cases, per-section reviewed toggles and note pins | `subsystemId?`, `shift?`, `doesNotTouch?`, `primer?`, `sections?`, `edgeCases?` |
 | `ConceptPrimer` | Collapsible plain-English primer for unfamiliar concepts | `eyebrow?`, `title`, `defaultOpen?`, `intro`, `goldenRule?`, `groups?`, `walkthrough?` |
 | `DataSpecimen` | Interactive tabbed `compare`, `http`, `table` or `json` data viewer | `specimen` |
 | `InteractiveStepper` | Keyboard-accessible step-through frame for simulations | `title`, `steps`, `intro?`, `stage?: (index: number) => ReactNode` (`-1` is Start) |
 | `PeleDiagram` | Renders Mermaid diagrams to themed SVG (`sequenceDiagram`, `flowchart`, etc.) | `source`, `title?`, `caption?`, `onNodeClick?` |
-| `CodeViewer` | Syntax-highlighted verbatim code or unified diff with inline note popovers | `hunk` |
+| `CodeViewer` | Syntax-highlighted verbatim code or unified diff with inline note popovers, non-warping structural badges (`MOVED`, `EXTRACTED`, etc.) and 0px-shift line-number reviewer note pinning | `hunk` |
 | `Cite` | Inline prose button that opens a hunk, anchor or specimen in the evidence drawer | `hunk` (+ `line?`), OR `anchor` (+ `title?`), OR `specimen`; requires review shell |
-| `useReview` | Hook for a custom page or playground: the review it renders in | Returns `review` (the packet), `href(route)` (a link right in hub and standalone builds), `navigate(route)`, `openEvidence(target)`; requires review shell |
+| `useReview` | Hook for a custom page or playground: the review it renders in | Returns `review` (the packet), `href(route)`, `navigate(route)`, `openEvidence(target)`, multi-sitting reviewed helpers (`reviewedSubsystems`, `reviewedCount`, `isSubsystemReviewed`, `toggleSubsystemReviewed`) and reviewer note helpers (`notes`, `saveNote`, `deleteNote`, `clearNotes`, `openFeedback`); requires review shell |
 | `PanZoomCanvas` | Pan/zoom canvas frame for custom diagrams. A mouse drag pans and Ctrl/Cmd+wheel zooms; on a touchscreen one finger scrolls the page past it and two fingers pan and pinch it | `label`, `bounds: { left, top, right, bottom }`, `autoHeight?: { min, max }` (content taller than `max` shrinks to fit it down to the minimum zoom, then the frame grows instead), `children` |
 | `PageHeader`, `Section`, `Prose` | Page title header, ruled section wrapper, `66ch` prose block | `PageHeader({ eyebrow?, title, lead?, children? })`, `Section({ title, aside?, id?, children })`, `Prose({ children })` |
 | `StatusMark`, `AuditMark` | Colored status dot + label (no pills) | `StatusMark({ status: ChangeStatus, children? })`, `AuditMark({ status: AuditStatus })` |
 
-Type exports: every data-model type from `dist/types/types/review.d.ts` (`ReviewMeta`, `SubsystemEntry`, `CodeHunk`, `ArchitectureGraph`, `JourneyGraph`, `DataSpecimenItem`, `ImplicationsAssessment`, `QaState`, `ExtraRoute`, `KindStyle`, etc.), `DatabaseSchema` (alias for the `database-schema.json` data shape, since `DatabaseSchemaDiff` is the component name), `ReviewPacket`, `DataPack`, and every component's `*Props` type plus `ArchitectureMode`, `ErdMode`, `JourneyMode`, `StepperStep`, `PanZoomCanvasHandle`, `ConceptGroup`, `ConceptItem`, `ConceptWalkthrough`, `ExplainerSection`, `ExplainerPoint`, `ExplainerRef`, `ExplainerEdgeCase`.
+Type exports: every data-model type from `dist/types/types/review.d.ts` (`ReviewMeta`, `SubsystemEntry`, `SafeToSkimItem`, `StructuralTag`, `StructuralBreakdown`, `CodeStructuralSpan`, `ReviewerNote`, `CodeHunk`, `ArchitectureGraph`, `JourneyGraph`, `DataSpecimenItem`, `ImplicationsAssessment`, `QaState`, `ExtraRoute`, `KindStyle`, etc.), `DatabaseSchema` (alias for the `database-schema.json` data shape, since `DatabaseSchemaDiff` is the component name), `ReviewPacket`, `DataPack`, and every component's `*Props` type plus `ArchitectureMode`, `ErdMode`, `JourneyMode`, `StepperStep`, `PanZoomCanvasHandle`, `ConceptGroup`, `ConceptItem`, `ConceptWalkthrough`, `ExplainerSection`, `ExplainerPoint`, `ExplainerRef`, `ExplainerEdgeCase`.
+
+### Structural classification, multi-sitting triage and reviewer feedback
+
+- **Structural diff classification (`@plannotator/sem-jiff`)**: Run `npx lighttable classify --dir .lighttable --review <slug> --target-repo <path> --write` in Node during packet authoring. Tree-sitter WASM runs only in Node during `classify` or `verify --sem-jiff`, keeping built static sites fast and self-contained. Unsupported file extensions fall back cleanly to plain diffs (`semJiffSupported: false`). All structural fields (`meta.structuralSummary`, `refactorFileTree` `structuralTags` / `structuralBreakdown`, and `hunks[]` `structuralTags` / `structuralSpans`) are strictly optional.
+- **Uncertainty-first triage, Safe to skim, and Reviewed marks**: Subsystems may set `uncertainty: "high" | "medium" | "low"` and `confidenceNote`. When present, the navigation rail and Overview order highest-uncertainty subsystems first (with a toggle back to packet order). Top-level `safeToSkim` in `review-core.json` renders a compact collapsible **Safe to skim** card on Overview and Architecture so mechanical or boilerplate files stay accounted for without crowding core chapters. Reviewers can toggle **Reviewed** per subsystem (header button or `R` key) and per walkthrough section, persisted in `localStorage` under `lighttable:reviewed:<slug>:<headSha>` so a new commit resets stale marks cleanly.
+- **Inline reviewer notes and agent feedback loop**: Reviewers can click any line number in `CodeViewer` (`[data-line-pin="<line>"]`) or `Add note` on `SubsystemExplainer`, `DataSpecimen`, `ArchitectureMap` and `DatabaseSchemaDiff` items to pin notes in `localStorage` under `lighttable:notes:<slug>:<headSha>`. Zero extra chrome appears when no notes exist. Opening the **Review feedback** drawer (`[data-feedback-button]`) lets reviewers edit, delete or clear notes, **Copy review feedback** as clean Markdown (`file:line`, hunk/node/table anchors, full `head` SHA), **Download .md**, or POST JSON to `feedbackEndpoint`.
 
 ### Worked playground snippets
 

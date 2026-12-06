@@ -73,6 +73,8 @@
       "fileCount": 4,
       "additions": 350,
       "deletions": 6,
+      "uncertainty": "high",
+      "confidenceNote": "Provider HTTP call executes inside the database row lock; verify timeout behavior.",
       "hunkIds": [
         "refund-service"
       ],
@@ -281,6 +283,7 @@
       "fileCount": 2,
       "additions": 14,
       "deletions": 11,
+      "uncertainty": "low",
       "hunkIds": [
         "payments-client-diff"
       ],
@@ -292,6 +295,16 @@
       ],
       "specimenIds": [
         "provider-response"
+      ]
+    }
+  ],
+  "safeToSkim": [
+    {
+      "label": "Client re-export barrel",
+      "count": 1,
+      "reason": "packages/payments/src/index.ts only updates its re-export path from gateway to client.",
+      "paths": [
+        "packages/payments/src/index.ts"
       ]
     }
   ],
@@ -451,6 +464,23 @@
           "line": 25,
           "kind": "contract",
           "text": "The idempotency key travels as a header, which the provider honours for 24 hours."
+        }
+      ],
+      "structuralTags": [
+        "moved",
+        "extracted",
+        "edited"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 20,
+          "endLine": 22,
+          "tag": "reformatted"
+        },
+        {
+          "startLine": 24,
+          "endLine": 26,
+          "tag": "edited"
         }
       ]
     },

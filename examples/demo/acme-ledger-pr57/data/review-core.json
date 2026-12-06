@@ -15,6 +15,17 @@
       "status": "APPROVE",
       "title": "Approve: behavior-preserving structural split with clean rollback semantics",
       "summary": "Reorganizes the backend into core/, storage/repositories/, transport/, and events/ across 19 files (+424 / -396, 9 git renames) with zero db/ or web/ changes. All 15 tests pass identically at base 921bd6616 and head 53270279f with zero assertion edits, createLedgerStore() exposes the exact same 16 methods, and journalRepo re-reads ctx.getState() inside transactions to preserve rollback. Minor non-blocking note: HTTP_STATUS_BY_CODE now sits inside src/core/errors.js, and open feature branches (such as PR #42) will need a structural rebase."
+    },
+    "structuralSummary": {
+      "mechanicalLines": 41,
+      "behavioralLines": 820,
+      "mechanicalRatio": 0.048,
+      "supportedFiles": 19,
+      "unsupportedFiles": 0,
+      "tagCounts": {
+        "edited": 18,
+        "moved": 10
+      }
     }
   },
   "subsystems": [
@@ -25,6 +36,8 @@
       "fileCount": 3,
       "additions": 43,
       "deletions": 12,
+      "uncertainty": "medium",
+      "confidenceNote": "HTTP status mapping moved into src/core/errors.js; confirm all 23 codes match deleted responseHelpers.js.",
       "architectureNodeIds": [
         "n-core"
       ],
@@ -85,6 +98,8 @@
       "fileCount": 6,
       "additions": 335,
       "deletions": 299,
+      "uncertainty": "high",
+      "confidenceNote": "Snapshot rollback now crosses three separate repository closures via ctx.getState(); verify no stale Map reference survives an exception.",
       "architectureNodeIds": [
         "n-uow",
         "n-repos"
@@ -173,6 +188,8 @@
       "fileCount": 10,
       "additions": 46,
       "deletions": 85,
+      "uncertainty": "low",
+      "confidenceNote": "Directory relocations and import updates; router.js is a 100% git rename (R100).",
       "architectureNodeIds": [
         "n-app",
         "n-transport",
@@ -243,6 +260,31 @@
           }
         ]
       }
+    }
+  ],
+  "safeToSkim": [
+    {
+      "label": "Pure file relocations and import rewires",
+      "count": 6,
+      "reason": "router.js is a 100% git rename (R100) and the four HTTP handlers plus src/app.js only update relative import paths.",
+      "paths": [
+        "src/transport/router.js",
+        "src/transport/handlers/accounts.js",
+        "src/transport/handlers/entries.js",
+        "src/transport/handlers/health.js",
+        "src/transport/handlers/outbox.js",
+        "src/app.js"
+      ]
+    },
+    {
+      "label": "Relocated test suites with unchanged assertions",
+      "count": 3,
+      "reason": "Test files move to mirror src/core/ and src/events/ with zero assertion changes; all 15 tests pass at base and head.",
+      "paths": [
+        "test/core/bookkeeping.test.js",
+        "test/events/outboxWorker.test.js",
+        "test/storage.test.js"
+      ]
     }
   ],
   "decisions": [
@@ -344,6 +386,16 @@
           "kind": "contract",
           "text": "Composes the exact 16-method createLedgerStore() surface expected by app.js and seed.js."
         }
+      ],
+      "structuralTags": [
+        "edited"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 1,
+          "endLine": 52,
+          "tag": "edited"
+        }
       ]
     },
     {
@@ -363,6 +415,16 @@
           "line": 67,
           "kind": "contract",
           "text": "Delegates outbox enqueue to eventLogRepo within the same atomic snapshot."
+        }
+      ],
+      "structuralTags": [
+        "edited"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 42,
+          "endLine": 87,
+          "tag": "edited"
         }
       ]
     },
@@ -384,6 +446,21 @@
           "kind": "contract",
           "text": "Unknown error codes default to HTTP 400, preserving prior sendDomainError behavior."
         }
+      ],
+      "structuralTags": [
+        "extracted"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 1,
+          "endLine": 9,
+          "tag": "moved"
+        },
+        {
+          "startLine": 10,
+          "endLine": 38,
+          "tag": "extracted"
+        }
       ]
     },
     {
@@ -404,6 +481,16 @@
           "kind": "contract",
           "text": "Delegates status lookup to core/errors.js while keeping identical JSON error envelope."
         }
+      ],
+      "structuralTags": [
+        "edited"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 34,
+          "endLine": 48,
+          "tag": "edited"
+        }
       ]
     },
     {
@@ -423,6 +510,21 @@
           "line": 27,
           "kind": "contract",
           "text": "Preserves createOutboxDispatcher symbol alias alongside the renamed createOutboxWorker."
+        }
+      ],
+      "structuralTags": [
+        "moved",
+        "renamed"
+      ],
+      "structuralSpans": [
+        {
+          "startLine": 1,
+          "endLine": 25,
+          "tag": "moved"
+        },
+        {
+          "startLine": 27,
+          "tag": "renamed"
         }
       ]
     }

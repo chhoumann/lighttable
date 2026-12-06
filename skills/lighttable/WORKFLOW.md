@@ -48,6 +48,11 @@ Follow these steps in order when reviewing a pull request with `lighttable`. Eve
    ```
    Record the exact command, observed output and full 40-character SHA for `proof.provenByExecution`. Never claim something was executed unless you ran it yourself and read the output.
 4. **Extract verbatim hunks programmatically** via `git show <sha>:<path>` so line ranges and whitespace match byte-for-byte.
+5. **Run structural diff classification (recommended on refactors and multi-file PRs)** via `@plannotator/sem-jiff` in Node:
+   ```sh
+   npx lighttable classify --dir .lighttable --review <slug> --target-repo <target-repo> --write
+   ```
+   This reads git blobs read-only in Node, tags files and hunks as `moved`, `renamed`, `extracted`, `inlined`, `reformatted`, or `edited`, computes the mechanical-motion vs behavioral-edit line summary, and falls back cleanly to plain diffs for languages without a `sem-jiff` grammar (such as SQL, CSS, HTML or Markdown). Refine hunk `structuralTags` and `structuralSpans` where cross-file extractions occurred.
 
 ## Step 3: Independent verification and the five merge-risk dimensions
 
@@ -82,6 +87,7 @@ Form your overall `meta.verdict` (`APPROVE`, `HOLD`, or `BLOCK`) strictly from e
 
 **Why:** A reviewer who has never seen this codebase needs the mental model before reading lines of code.
 
+- **Uncertainty-first triage and Safe to skim**: When some subsystems carry subtler invariants or lower authoring certainty than others, set `subsystems[].uncertainty` (`"high"`, `"medium"`, `"low"`) and `subsystems[].confidenceNote` in `review-core.json` so the highest-scrutiny chapters appear first. Put mechanical or boilerplate files (pure `R100` moves, import rewires, generated snapshots) in top-level `safeToSkim[]` (`{ label, count?, reason, paths? }`) so they are explicitly accounted for in a compact collapsible card on Overview and Architecture without cluttering core subsystem prose.
 - **Subsystem explainers**: For every subsystem, fill `shift` (before -> after), `doesNotTouch` (untouched neighbors and paths), `sections` (mechanics with `refs` into verbatim hunks), and honest `edgeCases`. Do NOT prefix `sections[].title` with `"1. "`, `"2. "` because `SubsystemExplainer` auto-numbers `01`, `02`, `03` in the left gutter.
 - **Plain-English concept primers**: Add `explainer.primer` (or `<ConceptPrimer>` via `subsystemIntros`) whenever a reader benefits from background first (for example double-entry immutability, expand-and-contract migrations, idempotency fingerprints, transactional outbox, HMAC replay windows).
 - **Concrete data specimens**: Add `data/data-specimens.json` showing before/after rows (`table`), request/response pairs (`http`), before/after JSON (`compare`), or event payloads (`json`) with fictional but source-shaped data. Use only fictional emails (`@acme.example`, `@example.com`) and zero real secrets or PII.
@@ -155,7 +161,8 @@ Every code reference uses `"<sha>:<repo-relative-path>:<start>-<end>"` or `"<sha
 | `status` on architecture nodes/edges, ERD tables/columns/indexes/triggers/relations | `unchanged`, `modified`, `added`, `removed` |
 | `decisions[].auditStatus` | `CONFIRMED_IN_CODE`, `PARTIALLY_MATCHES`, `CONTRADICTED_IN_CODE`, `UNVERIFIED_LIVE` |
 | `hunks[].annotations[].kind` | `contract`, `security`, `invariant`, `boundary`, `risk`, `note` |
-| Dimension `rating`, migration `lockRisk` | `low`, `medium`, `high` |
+| Dimension `rating`, migration `lockRisk`, `subsystems[].uncertainty` | `low`, `medium`, `high` |
+| `structuralTags`, `structuralSpans[].tag`, `tagCounts` keys | `moved`, `renamed`, `extracted`, `inlined`, `reformatted`, `edited` |
 | `proof.signOffChecklist[].status` | `open`, `pending`, `done` |
 | `proof.rolloutSections[].kind` | `table`, `rules`, `notes` |
 | Specimen `view.kind` | `compare`, `http`, `table`, `json` |
@@ -181,7 +188,7 @@ For every optional field, read `node_modules/lighttable/dist/types/types/review.
 
 ### `data/review-core.json` (required)
 
-Required: `meta` (`repository`, `pullRequest`, `title`, `base`, `head`, `fileCount`, `additions`, `deletions`) and `subsystems[]` (`id`, `label`, `fileCount`, `additions`, `deletions`). Optional: `meta.verdict`, `meta.ci`, `meta.stackContext`, `subsystems[].explainer`, `decisions[]`, `hunks[]`, `proof`.
+Required: `meta` (`repository`, `pullRequest`, `title`, `base`, `head`, `fileCount`, `additions`, `deletions`) and `subsystems[]` (`id`, `label`, `fileCount`, `additions`, `deletions`). Optional: `meta.verdict`, `meta.ci`, `meta.stackContext`, `meta.structuralSummary`, `subsystems[].uncertainty`, `subsystems[].confidenceNote`, `subsystems[].explainer`, `safeToSkim[]`, `decisions[]`, `hunks[]` (including optional `structuralTags` and `structuralSpans`), `proof`.
 
 ```json
 {

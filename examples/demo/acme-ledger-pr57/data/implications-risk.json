@@ -14,7 +14,10 @@
       "matchesPinnedRange": true,
       "observedAt": "2026-10-08T12:00:00Z",
       "bodySha256": "f7e617b218bb132961d59fb5e5ad3542d445494b082205125cd7275ef21a264e",
-      "headings": ["Summary", "Test Plan"],
+      "headings": [
+        "Summary",
+        "Test Plan"
+      ],
       "comparisonScope": "examples/fixture/prs/57.md compared against git diff --find-renames=50% 921bd6616..53270279f"
     },
     "matchesDescription": [
@@ -22,21 +25,32 @@
         "id": "a57-match-split",
         "title": "Monolithic ledgerStore.js cleanly replaced by unitOfWork + 3 repositories",
         "detail": "src/storage/ledgerStore.js (-296) splits into unitOfWork.js (+52), accountRepo.js (+74), journalRepo.js (+125), and eventLogRepo.js (+81) while exposing the exact same 16 createLedgerStore() methods.",
-        "anchors": ["53270279f:src/storage/unitOfWork.js:40-52"],
-        "receiptIds": ["p57-exec-surface"]
+        "anchors": [
+          "53270279f:src/storage/unitOfWork.js:40-52"
+        ],
+        "receiptIds": [
+          "p57-exec-surface"
+        ]
       },
       {
         "id": "a57-match-relocations",
         "title": "Core, transport, and events relocations match all 4 bullet points",
         "detail": "src/domain/ledger.js -> src/core/bookkeeping.js (R095), src/http/* -> src/transport/* (6 renames + responseHelpers.js removed), and src/outbox/dispatcher.js -> src/events/outboxWorker.js (R086) with alias preserved.",
-        "anchors": ["53270279f:src/events/outboxWorker.js:25-27", "53270279f:src/transport/httpJson.js:35-48"],
-        "receiptIds": ["p57-exec-head"]
+        "anchors": [
+          "53270279f:src/events/outboxWorker.js:25-27",
+          "53270279f:src/transport/httpJson.js:35-48"
+        ],
+        "receiptIds": [
+          "p57-exec-head"
+        ]
       },
       {
         "id": "a57-match-zero-db-web",
         "title": "Zero changes in db/ or web/",
         "detail": "Verified via git diff --numstat 921bd6616..53270279f: all 19 touched paths live under src/ and test/.",
-        "receiptIds": ["p57-audit-diff"]
+        "receiptIds": [
+          "p57-audit-diff"
+        ]
       }
     ],
     "omissionsOrGaps": [],
@@ -46,28 +60,42 @@
         "id": "a57-assume-http-in-core",
         "title": "HTTP status mapping moved into src/core/errors.js",
         "detail": "PR #57 places HTTP_STATUS_BY_CODE and httpStatusForError() inside src/core/errors.js. This is faithful to the PR description and preserves all 23 status codes identically, though it keeps HTTP transport status numbers inside src/core/.",
-        "anchors": ["53270279f:src/core/errors.js:10-38"],
-        "receiptIds": ["p57-audit-errors"]
+        "anchors": [
+          "53270279f:src/core/errors.js:10-38"
+        ],
+        "receiptIds": [
+          "p57-audit-errors"
+        ]
       }
     ]
   },
   "impact": {
     "rating": "low",
     "verdict": "Zero runtime contract changes; only rebase-conflict impact for open branches touching ledgerStore.js or src/http/*.",
-    "anchors": ["53270279f:src/app.js:1-64", "53270279f:src/storage/repositories/journalRepo.js:43-87"],
+    "anchors": [
+      "53270279f:src/app.js:1-64",
+      "53270279f:src/storage/repositories/journalRepo.js:43-87"
+    ],
     "sensitivePaths": [
       {
         "id": "i57-tx-state",
         "title": "Shared state indirection across repository rollback",
         "detail": "Every repository accesses state via ctx.getState() rather than capturing a stale reference. Crucially, journalRepo.postJournalEntry re-reads const txState = ctx.getState() inside ctx.transaction(), preserving snapshot rollback.",
-        "anchors": ["53270279f:src/storage/unitOfWork.js:20-38", "53270279f:src/storage/repositories/journalRepo.js:43-45"],
-        "receiptIds": ["p57-audit-rollback"]
+        "anchors": [
+          "53270279f:src/storage/unitOfWork.js:20-38",
+          "53270279f:src/storage/repositories/journalRepo.js:43-45"
+        ],
+        "receiptIds": [
+          "p57-audit-rollback"
+        ]
       },
       {
         "id": "i57-branch-conflicts",
         "title": "Rebase conflict risk with concurrent feature branches",
         "detail": "Deleting src/storage/ledgerStore.js and src/http/responseHelpers.js and moving src/http/ to src/transport/ will cause structural merge conflicts for any open PR touching those paths (for example PR #42).",
-        "anchors": ["53270279f:src/app.js:1-16"]
+        "anchors": [
+          "53270279f:src/app.js:1-16"
+        ]
       }
     ],
     "isolatedViews": [
@@ -75,15 +103,22 @@
         "id": "i57-iso-surface",
         "title": "Zero schema, UI, seed, audit, or entrypoint edits",
         "detail": "db/migrations/*, web/*, src/server.js, src/audit/auditLog.js, src/storage/seed.js, and src/storage/migrations.js are completely untouched.",
-        "anchors": ["53270279f:src/server.js:1-12"],
-        "receiptIds": ["p57-audit-diff"]
+        "anchors": [
+          "53270279f:src/server.js:1-12"
+        ],
+        "receiptIds": [
+          "p57-audit-diff"
+        ]
       }
     ]
   },
   "verification": {
     "rating": "low",
     "verdict": "15/15 tests pass at base and head with zero assertion edits, backed by direct export-key and rollback audits.",
-    "anchors": ["53270279f:test/storage.test.js:1-101", "53270279f:test/http.test.js:1-114"],
+    "anchors": [
+      "53270279f:test/storage.test.js:1-101",
+      "53270279f:test/http.test.js:1-114"
+    ],
     "methods": [
       {
         "id": "m57-tests",
@@ -95,8 +130,13 @@
             "detail": "Ran node --test in clean git archive exports of base and head. test/http.test.js had zero diff lines and passed unchanged, confirming end-to-end HTTP compatibility.",
             "status": "executed",
             "executionHead": "53270279f17bfafcb93397050b49d51dcfb61e6c",
-            "receiptIds": ["p57-exec-base", "p57-exec-head"],
-            "anchors": ["53270279f:test/http.test.js:25-114"]
+            "receiptIds": [
+              "p57-exec-base",
+              "p57-exec-head"
+            ],
+            "anchors": [
+              "53270279f:test/http.test.js:25-114"
+            ]
           },
           {
             "id": "v57-surface",
@@ -104,7 +144,9 @@
             "detail": "Direct probe confirmed all 16 store methods and 4 app keys match base 1-for-1.",
             "status": "executed",
             "executionHead": "53270279f17bfafcb93397050b49d51dcfb61e6c",
-            "receiptIds": ["p57-exec-surface"]
+            "receiptIds": [
+              "p57-exec-surface"
+            ]
           }
         ]
       },
@@ -117,8 +159,12 @@
             "title": "Edge cases of condensed parseLimit() and nested transaction rollback",
             "detail": "The 15 tests verify single-level rollback in test/storage.test.js, but do not test invalid query-string limits on GET /v1/entries?limit=... or direct unit tests per repository module.",
             "status": "not-tested",
-            "receiptIds": ["p57-gap-repo-unit"],
-            "anchors": ["53270279f:src/transport/httpJson.js:35-38"]
+            "receiptIds": [
+              "p57-gap-repo-unit"
+            ],
+            "anchors": [
+              "53270279f:src/transport/httpJson.js:35-38"
+            ]
           }
         ]
       }
@@ -127,14 +173,18 @@
   "rollbackCost": {
     "rating": "low",
     "verdict": "Clean two-way door: zero schema or wire changes, so git revert restores the prior module layout immediately.",
-    "anchors": ["53270279f:src/app.js:1-16"],
+    "anchors": [
+      "53270279f:src/app.js:1-16"
+    ],
     "areas": [
       {
         "id": "rb57-modules",
         "title": "Internal module paths and repository split",
         "detail": "Pure code reorganization with no schema or wire-format change; git revert restores base cleanly.",
         "classification": "two-way-door",
-        "anchors": ["53270279f:src/storage/unitOfWork.js:5-52"]
+        "anchors": [
+          "53270279f:src/storage/unitOfWork.js:5-52"
+        ]
       }
     ],
     "incidentRecoveryPlaybook": [
@@ -143,28 +193,41 @@
         "sequence": 1,
         "title": "Revert commit or roll back container image",
         "detail": "Deploy the previous build artifact or git revert PR #57. No database or cache cleanup is needed because no persistent schema changed.",
-        "anchors": ["53270279f:src/server.js:1-12"]
+        "anchors": [
+          "53270279f:src/server.js:1-12"
+        ]
       }
     ]
   },
   "errorDetection": {
     "rating": "low",
     "verdict": "All 23 HTTP error mappings transfer verbatim to src/core/errors.js, and Node ESM fails fast on stale imports.",
-    "anchors": ["53270279f:src/core/errors.js:10-38", "53270279f:src/transport/httpJson.js:44-48"],
+    "anchors": [
+      "53270279f:src/core/errors.js:10-38",
+      "53270279f:src/transport/httpJson.js:44-48"
+    ],
     "loudlyObserved": [
       {
         "id": "ed57-esm",
         "title": "Node ESM fails fast on any broken import path at boot",
         "detail": "Any missed import to src/domain/ledger.js, src/http/*, or src/storage/ledgerStore.js throws ERR_MODULE_NOT_FOUND immediately when src/server.js loads.",
-        "anchors": ["53270279f:src/app.js:1-10"],
-        "receiptIds": ["p57-exec-head"]
+        "anchors": [
+          "53270279f:src/app.js:1-10"
+        ],
+        "receiptIds": [
+          "p57-exec-head"
+        ]
       },
       {
         "id": "ed57-errors",
         "title": "All 23 domain error HTTP mappings preserved verbatim",
         "detail": "Compared HTTP_STATUS_BY_CODE in src/core/errors.js against deleted src/http/responseHelpers.js: every code maps to the same HTTP status.",
-        "anchors": ["53270279f:src/core/errors.js:10-38"],
-        "receiptIds": ["p57-audit-errors"]
+        "anchors": [
+          "53270279f:src/core/errors.js:10-38"
+        ],
+        "receiptIds": [
+          "p57-audit-errors"
+        ]
       }
     ],
     "silentOrBlindSpots": [
@@ -172,7 +235,9 @@
         "id": "ed57-blind-500",
         "title": "Pre-existing silent HTTP 500 catch in src/app.js unchanged",
         "detail": "Unchanged from main: non-LedgerError exceptions in handleRequest still return generic 500 JSON without server-side logging.",
-        "anchors": ["53270279f:src/app.js:51-59"]
+        "anchors": [
+          "53270279f:src/app.js:51-59"
+        ]
       }
     ]
   },
@@ -183,7 +248,11 @@
     "fileCount": 19,
     "additions": 424,
     "deletions": 396,
-    "directCounts": { "fileCount": 0, "additions": 0, "deletions": 0 },
+    "directCounts": {
+      "fileCount": 0,
+      "additions": 0,
+      "deletions": 0
+    },
     "children": [
       {
         "path": "src",
@@ -192,7 +261,11 @@
         "fileCount": 16,
         "additions": 409,
         "deletions": 381,
-        "directCounts": { "fileCount": 1, "additions": 10, "deletions": 11 },
+        "directCounts": {
+          "fileCount": 1,
+          "additions": 10,
+          "deletions": 11
+        },
         "children": [
           {
             "path": "src/app.js",
@@ -202,7 +275,20 @@
             "fileCount": 1,
             "additions": 10,
             "deletions": 11,
-            "children": []
+            "children": [],
+            "structuralTags": [
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 21,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "edited": 1
+              }
+            }
           },
           {
             "path": "src/core",
@@ -211,7 +297,11 @@
             "fileCount": 2,
             "additions": 40,
             "deletions": 9,
-            "directCounts": { "fileCount": 2, "additions": 40, "deletions": 9 },
+            "directCounts": {
+              "fileCount": 2,
+              "additions": 40,
+              "deletions": 9
+            },
             "children": [
               {
                 "path": "src/core/bookkeeping.js",
@@ -222,7 +312,22 @@
                 "fileCount": 1,
                 "additions": 2,
                 "deletions": 9,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 11,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1,
+                    "edited": 1
+                  }
+                }
               },
               {
                 "path": "src/core/errors.js",
@@ -232,9 +337,37 @@
                 "fileCount": 1,
                 "additions": 38,
                 "deletions": 0,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 38,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "edited": 1
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "moved",
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 49,
+              "mechanicalRatio": 0,
+              "supportedFiles": 2,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "moved": 1,
+                "edited": 2
+              }
+            }
           },
           {
             "path": "src/events",
@@ -243,7 +376,11 @@
             "fileCount": 1,
             "additions": 3,
             "deletions": 1,
-            "directCounts": { "fileCount": 1, "additions": 3, "deletions": 1 },
+            "directCounts": {
+              "fileCount": 1,
+              "additions": 3,
+              "deletions": 1
+            },
             "children": [
               {
                 "path": "src/events/outboxWorker.js",
@@ -254,9 +391,39 @@
                 "fileCount": 1,
                 "additions": 3,
                 "deletions": 1,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 4,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1,
+                    "edited": 1
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "moved",
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 4,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "moved": 1,
+                "edited": 1
+              }
+            }
           },
           {
             "path": "src/http",
@@ -265,7 +432,11 @@
             "fileCount": 1,
             "additions": 0,
             "deletions": 54,
-            "directCounts": { "fileCount": 1, "additions": 0, "deletions": 54 },
+            "directCounts": {
+              "fileCount": 1,
+              "additions": 0,
+              "deletions": 54
+            },
             "children": [
               {
                 "path": "src/http/responseHelpers.js",
@@ -275,9 +446,35 @@
                 "fileCount": 1,
                 "additions": 0,
                 "deletions": 54,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 54,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "edited": 1
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 54,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "edited": 1
+              }
+            }
           },
           {
             "path": "src/storage",
@@ -286,7 +483,11 @@
             "fileCount": 5,
             "additions": 332,
             "deletions": 296,
-            "directCounts": { "fileCount": 2, "additions": 52, "deletions": 296 },
+            "directCounts": {
+              "fileCount": 2,
+              "additions": 52,
+              "deletions": 296
+            },
             "children": [
               {
                 "path": "src/storage/ledgerStore.js",
@@ -296,7 +497,20 @@
                 "fileCount": 1,
                 "additions": 0,
                 "deletions": 296,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 296,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "edited": 1
+                  }
+                }
               },
               {
                 "path": "src/storage/unitOfWork.js",
@@ -306,7 +520,20 @@
                 "fileCount": 1,
                 "additions": 52,
                 "deletions": 0,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 52,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "edited": 1
+                  }
+                }
               },
               {
                 "path": "src/storage/repositories",
@@ -315,7 +542,11 @@
                 "fileCount": 3,
                 "additions": 280,
                 "deletions": 0,
-                "directCounts": { "fileCount": 3, "additions": 280, "deletions": 0 },
+                "directCounts": {
+                  "fileCount": 3,
+                  "additions": 280,
+                  "deletions": 0
+                },
                 "children": [
                   {
                     "path": "src/storage/repositories/accountRepo.js",
@@ -325,7 +556,20 @@
                     "fileCount": 1,
                     "additions": 74,
                     "deletions": 0,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 74,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "edited": 1
+                      }
+                    }
                   },
                   {
                     "path": "src/storage/repositories/eventLogRepo.js",
@@ -335,7 +579,20 @@
                     "fileCount": 1,
                     "additions": 81,
                     "deletions": 0,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 81,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "edited": 1
+                      }
+                    }
                   },
                   {
                     "path": "src/storage/repositories/journalRepo.js",
@@ -345,11 +602,50 @@
                     "fileCount": 1,
                     "additions": 125,
                     "deletions": 0,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 125,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "edited": 1
+                      }
+                    }
                   }
-                ]
+                ],
+                "structuralTags": [
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 280,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 3,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "edited": 3
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 628,
+              "mechanicalRatio": 0,
+              "supportedFiles": 5,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "edited": 5
+              }
+            }
           },
           {
             "path": "src/transport",
@@ -358,7 +654,11 @@
             "fileCount": 6,
             "additions": 24,
             "deletions": 10,
-            "directCounts": { "fileCount": 2, "additions": 16, "deletions": 1 },
+            "directCounts": {
+              "fileCount": 2,
+              "additions": 16,
+              "deletions": 1
+            },
             "children": [
               {
                 "path": "src/transport/httpJson.js",
@@ -369,7 +669,22 @@
                 "fileCount": 1,
                 "additions": 16,
                 "deletions": 1,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 17,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1,
+                    "edited": 1
+                  }
+                }
               },
               {
                 "path": "src/transport/router.js",
@@ -380,7 +695,20 @@
                 "fileCount": 1,
                 "additions": 0,
                 "deletions": 0,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 41,
+                  "behavioralLines": 0,
+                  "mechanicalRatio": 1,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1
+                  }
+                }
               },
               {
                 "path": "src/transport/handlers",
@@ -389,7 +717,11 @@
                 "fileCount": 4,
                 "additions": 8,
                 "deletions": 9,
-                "directCounts": { "fileCount": 4, "additions": 8, "deletions": 9 },
+                "directCounts": {
+                  "fileCount": 4,
+                  "additions": 8,
+                  "deletions": 9
+                },
                 "children": [
                   {
                     "path": "src/transport/handlers/accounts.js",
@@ -400,7 +732,22 @@
                     "fileCount": 1,
                     "additions": 3,
                     "deletions": 3,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "moved",
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 6,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "moved": 1,
+                        "edited": 1
+                      }
+                    }
                   },
                   {
                     "path": "src/transport/handlers/entries.js",
@@ -411,7 +758,22 @@
                     "fileCount": 1,
                     "additions": 2,
                     "deletions": 3,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "moved",
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 5,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "moved": 1,
+                        "edited": 1
+                      }
+                    }
                   },
                   {
                     "path": "src/transport/handlers/health.js",
@@ -422,7 +784,22 @@
                     "fileCount": 1,
                     "additions": 2,
                     "deletions": 2,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "moved",
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 4,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "moved": 1,
+                        "edited": 1
+                      }
+                    }
                   },
                   {
                     "path": "src/transport/handlers/outbox.js",
@@ -433,13 +810,73 @@
                     "fileCount": 1,
                     "additions": 1,
                     "deletions": 1,
-                    "children": []
+                    "children": [],
+                    "structuralTags": [
+                      "moved",
+                      "edited"
+                    ],
+                    "structuralBreakdown": {
+                      "mechanicalLines": 0,
+                      "behavioralLines": 2,
+                      "mechanicalRatio": 0,
+                      "supportedFiles": 1,
+                      "unsupportedFiles": 0,
+                      "tagCounts": {
+                        "moved": 1,
+                        "edited": 1
+                      }
+                    }
                   }
-                ]
+                ],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 17,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 4,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 4,
+                    "edited": 4
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "moved",
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 41,
+              "behavioralLines": 34,
+              "mechanicalRatio": 0.547,
+              "supportedFiles": 6,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "moved": 6,
+                "edited": 5
+              }
+            }
           }
-        ]
+        ],
+        "structuralTags": [
+          "moved",
+          "edited"
+        ],
+        "structuralBreakdown": {
+          "mechanicalLines": 41,
+          "behavioralLines": 790,
+          "mechanicalRatio": 0.049,
+          "supportedFiles": 16,
+          "unsupportedFiles": 0,
+          "tagCounts": {
+            "edited": 15,
+            "moved": 8
+          }
+        }
       },
       {
         "path": "test",
@@ -448,7 +885,11 @@
         "fileCount": 3,
         "additions": 15,
         "deletions": 15,
-        "directCounts": { "fileCount": 1, "additions": 3, "deletions": 3 },
+        "directCounts": {
+          "fileCount": 1,
+          "additions": 3,
+          "deletions": 3
+        },
         "children": [
           {
             "path": "test/storage.test.js",
@@ -458,7 +899,20 @@
             "fileCount": 1,
             "additions": 3,
             "deletions": 3,
-            "children": []
+            "children": [],
+            "structuralTags": [
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 6,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "edited": 1
+              }
+            }
           },
           {
             "path": "test/core",
@@ -467,7 +921,11 @@
             "fileCount": 1,
             "additions": 3,
             "deletions": 3,
-            "directCounts": { "fileCount": 1, "additions": 3, "deletions": 3 },
+            "directCounts": {
+              "fileCount": 1,
+              "additions": 3,
+              "deletions": 3
+            },
             "children": [
               {
                 "path": "test/core/bookkeeping.test.js",
@@ -478,9 +936,39 @@
                 "fileCount": 1,
                 "additions": 3,
                 "deletions": 3,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 6,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1,
+                    "edited": 1
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "moved",
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 6,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "moved": 1,
+                "edited": 1
+              }
+            }
           },
           {
             "path": "test/events",
@@ -489,7 +977,11 @@
             "fileCount": 1,
             "additions": 9,
             "deletions": 9,
-            "directCounts": { "fileCount": 1, "additions": 9, "deletions": 9 },
+            "directCounts": {
+              "fileCount": 1,
+              "additions": 9,
+              "deletions": 9
+            },
             "children": [
               {
                 "path": "test/events/outboxWorker.test.js",
@@ -500,12 +992,72 @@
                 "fileCount": 1,
                 "additions": 9,
                 "deletions": 9,
-                "children": []
+                "children": [],
+                "structuralTags": [
+                  "moved",
+                  "edited"
+                ],
+                "structuralBreakdown": {
+                  "mechanicalLines": 0,
+                  "behavioralLines": 18,
+                  "mechanicalRatio": 0,
+                  "supportedFiles": 1,
+                  "unsupportedFiles": 0,
+                  "tagCounts": {
+                    "moved": 1,
+                    "edited": 1
+                  }
+                }
               }
-            ]
+            ],
+            "structuralTags": [
+              "moved",
+              "edited"
+            ],
+            "structuralBreakdown": {
+              "mechanicalLines": 0,
+              "behavioralLines": 18,
+              "mechanicalRatio": 0,
+              "supportedFiles": 1,
+              "unsupportedFiles": 0,
+              "tagCounts": {
+                "moved": 1,
+                "edited": 1
+              }
+            }
           }
-        ]
+        ],
+        "structuralTags": [
+          "moved",
+          "edited"
+        ],
+        "structuralBreakdown": {
+          "mechanicalLines": 0,
+          "behavioralLines": 30,
+          "mechanicalRatio": 0,
+          "supportedFiles": 3,
+          "unsupportedFiles": 0,
+          "tagCounts": {
+            "edited": 3,
+            "moved": 2
+          }
+        }
       }
-    ]
+    ],
+    "structuralTags": [
+      "moved",
+      "edited"
+    ],
+    "structuralBreakdown": {
+      "mechanicalLines": 41,
+      "behavioralLines": 820,
+      "mechanicalRatio": 0.048,
+      "supportedFiles": 19,
+      "unsupportedFiles": 0,
+      "tagCounts": {
+        "edited": 18,
+        "moved": 10
+      }
+    }
   }
 }

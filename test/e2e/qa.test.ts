@@ -73,7 +73,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/implications", "#/r/acme-shop-pr42/journeys", "#/r/acme-shop-pr42/refund-walkthrough"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway"]) {
+  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
@@ -142,5 +142,9 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
+  const pr57States = report.interactions.filter((item: Capture) => item.review === "acme-ledger-pr57").map((item: Capture) => item.id)
+  for (const state of ["safe-to-skim-open", "structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export"]) {
+    assert.ok(pr57States.includes(state), `acme-ledger-pr57 lacks state ${state}`)
+  }
   console.log(`demo qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${DEMO_OUT}`)
 })

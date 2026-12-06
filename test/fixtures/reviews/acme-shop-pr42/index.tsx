@@ -82,5 +82,28 @@ export const review = defineReview({
       steps: [{ click: '[data-specimen="refund-request"] .ds-takeaways li' }],
       expect: '[data-specimen="refund-request"] .ds-http .ds-json-line[data-highlight]',
     },
+    {
+      id: "reviewed-toggle",
+      route: "subsystem/refunds-api",
+      steps: [{ click: '[data-reviewed-toggle="refunds-api"]' }],
+      expect: '[data-reviewed-toggle="refunds-api"][aria-pressed="true"]',
+    },
+    {
+      id: "structural-filter-chips",
+      route: "architecture/file-tree",
+      steps: [{ click: '[data-struct-filter="behavioral"]' }, { scrollTo: "[data-structural-panel]" }],
+      expect: '[data-struct-filter="behavioral"][aria-pressed="true"]',
+    },
+    {
+      id: "feedback-note-drawer",
+      route: "subsystem/refunds-api",
+      steps: [
+        { click: '[data-specimen="refund-request"] [data-note-pin="specimen:refund-request"]' },
+        { click: '[data-note-starter="verify"]' },
+        { click: "[data-note-save]" },
+        { click: "[data-feedback-button]" },
+      ],
+      expect: "[data-feedback-drawer] [data-feedback-copy]",
+    },
   ],
 })
