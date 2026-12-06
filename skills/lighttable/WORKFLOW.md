@@ -376,6 +376,23 @@ The five dimensions (`alignment`, `impact`, `verification`, `rollbackCost`, `err
     "loudlyObserved": [{ "id": "ed-1", "title": "409 conflict JSON", "detail": "Returns error code." }],
     "silentOrBlindSpots": []
   },
+  "uiComponentFlow": [
+    {
+      "id": "refund-dialog",
+      "title": "Refund dialog",
+      "entryNodeId": "button",
+      "nodes": [
+        { "id": "button", "kind": "component", "symbol": "RefundButton", "summary": "Opens the dialog from the order page." },
+        { "id": "dialog", "kind": "component", "symbol": "RefundDialog", "summary": "Collects the amount and shows the API error." },
+        { "id": "hook", "kind": "hook", "symbol": "useRefund", "summary": "Posts the refund and tracks pending and error state.", "anchors": ["222222222:src/useRefund.ts:5-31"] }
+      ],
+      "edges": [
+        { "id": "e-open", "source": "button", "target": "dialog", "kind": "user-trigger", "label": "Click Refund" },
+        { "id": "e-submit", "source": "dialog", "target": "hook", "kind": "mutation", "label": "Submit amount", "anchors": ["222222222:src/RefundDialog.tsx:40-44"] },
+        { "id": "e-conflict", "source": "hook", "target": "dialog", "kind": "state-transition", "label": "409 conflict" }
+      ]
+    }
+  ],
   "backendSideEffectPaths": [
     {
       "id": "p-refund",
@@ -396,7 +413,7 @@ The five dimensions (`alignment`, `impact`, `verification`, `rollbackCost`, `err
 **Important quirks for `implications-risk.json`:**
 - `rollbackCost.areas[].classification`: `"two-way-door"` renders under Two-way doors; any other string (e.g. `"one-way-door"`) renders under One-way doors.
 - `verification.methods[]`: a group where EVERY item's `status` starts with `"not-"` renders as a gap card.
-- `uiComponentFlow`: keep each flow to one state machine, and split unrelated machines into separate tabbed flows. A row holds up to three siblings (fewer on a narrow screen); more wrap onto the next row, and back-edges route around the wrapped rows.
+- `uiComponentFlow`: keep each flow to one state machine, and split unrelated machines into separate tabbed flows. A row holds up to three siblings (fewer on a narrow screen); more wrap onto the next row, and back-edges route around the wrapped rows. `entryNodeId` names the node the rows start from, tagged Entry. A node shows its kind, its `symbol` in monospace and two lines of its `summary`. An arrow shows the edge's own `label`, in its kind's color, and the legend above the canvas names each node and edge kind. A long label wraps, narrower between two nodes side by side, and stops at five lines with an ellipsis, so name the event (`Retry`, `409 conflict`) rather than describe it. Clicking a node or a label opens the inspector with the full text, the kind and the `anchors`.
 - `refactorFileTree`: root must have `path: "."` and counts equal to `meta`. When a directory lists leaf files (`status` string set, e.g. `"A"`, `"M"`, `"D"`, `"R095"` with `oldPath`) AND subdirectories in `children[]`, `directCounts` must equal the sum of the direct leaf children, and the directory's own counts must equal the sum of all children (leaves + subdirectories). When a directory omits leaf files and only summarizes them in `directCounts`, its counts must equal `directCounts + sum(children)`.
 
 ### `data/data-specimens.json` (optional)
@@ -424,10 +441,31 @@ Each specimen has `id`, `title`, optional `subsystemId`, `summary`, `provenance`
       "takeaways": [
         { "path": "refundId", "text": "Returned identically on idempotent retries." }
       ]
+    },
+    {
+      "id": "spec-order-row",
+      "title": "Order ord_51 after a full refund",
+      "subsystemId": "refunds-api",
+      "scenarios": [
+        {
+          "id": "full",
+          "label": "Full refund",
+          "view": {
+            "kind": "compare",
+            "before": { "id": "ord_51", "status": "paid", "refundedCents": 0 },
+            "after": { "id": "ord_51", "status": "refunded", "refundedCents": 2000 }
+          }
+        }
+      ],
+      "takeaways": [
+        { "path": "after.status", "text": "A full refund closes the order." }
+      ]
     }
   ]
 }
 ```
+
+In `compare`, `before` and `after` sit directly under `view`, and the fields that differ are marked; `beforeLabel` and `afterLabel` rename the two panes from "Before" and "After".
 
 Hovering a takeaway highlights what its `path` names in every view but `table`. In `json` the path runs into the value (`payload.items[0].amount`). In `compare` an optional `before.` or `after.` picks a side (`after.lifecycleState`). In `http` an optional `request.` or `response.` picks a message, then the path names a header or runs into the body, optionally after `headers.` or `body.` (`response.body.providerRef`, `x-acme-signature`). A path without a side or message prefix applies to both. Keep scenario labels short so tabs do not crowd the `View in code` button.
 
