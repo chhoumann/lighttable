@@ -91,7 +91,7 @@ export function intersects(a: Box, b: Box, margin = 0): boolean {
 }
 
 /** Greedy word wrap with the label font, so the browser breaks the lines where the layout expects. */
-function wrapLabel(text: string, maxWidth: number, measure: (text: string) => number): string[] {
+export function wrapLabel(text: string, maxWidth: number, measure: (text: string) => number): string[] {
   const lines: string[] = []
   let line = ""
   for (const word of text.split(/\s+/)) {

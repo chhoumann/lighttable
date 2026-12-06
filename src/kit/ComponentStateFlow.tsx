@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, FileCode2, X } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { KindStyle, UiComponentFlow, UiFlowEdge, UiFlowNode } from "../types/review"
 import { TONES } from "../types/vocab"
-import { boundsOf, intersects, measureLabel, type Box, type Point } from "./canvas/geometry"
+import { boundsOf, intersects, measureLabel, wrapLabel, type Box, type Point } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { useOptionalReview } from "./ReviewContext"
@@ -23,8 +23,18 @@ const SIDE_ROOM = PAD_X * 2 + 64
 const DETOUR = 56
 const LANE = 24
 const LABEL_H = 22
+const LABEL_LINE = 15
 const LABEL_PAD_X = 16
 const LABEL_GAP = 8
+/**
+ * An edge label wraps to the room its arrow has. Between two nodes of a row that is the column gap, clear of both.
+ * Across a row gap it is half a column pitch, about how far apart the arrows that fan out from one node into
+ * neighbouring columns cross it. A label keeps to the lines that fit between two rows; a longer one ends in an
+ * ellipsis, and the inspector shows it whole.
+ */
+const LABEL_MAX_W_BESIDE = COL_GAP - 2 * LABEL_GAP
+const LABEL_MAX_W_ACROSS = (NODE_W + COL_GAP) / 2 - LABEL_GAP
+const LABEL_MAX_LINES = Math.floor((ROW_GAP - 2 * LABEL_GAP - LABEL_H) / LABEL_LINE) + 1
 
 /** Node kinds and their accent colors. A packet's own `kinds` name and color any other kind. */
 const NODE_KINDS: Record<string, KindStyle> = {
@@ -131,7 +141,13 @@ interface RoutedFlowEdge {
   edge: UiFlowEdge
   path: string
   extent: Box
-  label: { x: number; y: number; w: number; h: number; text: string }
+  label: { x: number; y: number; w: number; h: number; lines: string[] }
+}
+
+function labelLines(text: string, maxWidth: number): string[] {
+  const lines = wrapLabel(text, maxWidth - LABEL_PAD_X, measureLabel)
+  if (lines.length <= LABEL_MAX_LINES) return lines
+  return [...lines.slice(0, LABEL_MAX_LINES - 1), `${lines[LABEL_MAX_LINES - 1]}…`]
 }
 
 function bezierPoint(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
@@ -147,7 +163,7 @@ function samples(curve: [Point, Point, Point, Point]): Point[] {
   return Array.from({ length: 51 }, (_, i) => bezierPoint(...curve, i / 50))
 }
 
-function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (kind: string) => string): RoutedFlowEdge[] {
+function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout): RoutedFlowEdge[] {
   const nodeBoxes = [...layout.boxes.values()]
   const pairSet = new Set(flow.edges.map((e) => `${e.source}->${e.target}`))
   const placedLabels: Box[] = []
@@ -227,16 +243,16 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
     !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP)) &&
     !placedLabels.some((other) => intersects(box, other, LABEL_GAP))
 
-  const placeLabel = (text: string, candidates: Point[]): { x: number; y: number; w: number; h: number; text: string } => {
-    const w = Math.ceil(measureLabel(text)) + LABEL_PAD_X
-    const h = LABEL_H
+  const placeLabel = (lines: string[], candidates: Point[]): RoutedFlowEdge["label"] => {
+    const w = Math.ceil(Math.max(...lines.map(measureLabel))) + LABEL_PAD_X
+    const h = LABEL_H + (lines.length - 1) * LABEL_LINE
     const toBox = (pt: Point): Box => ({ x: pt.x - w / 2, y: pt.y - h / 2, w, h })
 
     for (const pt of candidates) {
       const b = toBox(pt)
       if (isClear(b)) {
         placedLabels.push(b)
-        return { x: pt.x, y: pt.y, w, h, text }
+        return { x: pt.x, y: pt.y, w, h, lines }
       }
     }
     // Systematic ring search around primary midpoint so labels never collide.
@@ -248,13 +264,13 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
         const b = toBox(pt)
         if (isClear(b)) {
           placedLabels.push(b)
-          return { x: pt.x, y: pt.y, w, h, text }
+          return { x: pt.x, y: pt.y, w, h, lines }
         }
       }
     }
     const fallback = toBox(anchor)
     placedLabels.push(fallback)
-    return { x: anchor.x, y: anchor.y, w, h, text }
+    return { x: anchor.x, y: anchor.y, w, h, lines }
   }
 
   const portsOf = (item: (typeof sideChoices)[number]) => {
@@ -319,7 +335,7 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
   }
 
   return sideChoices.map((item) => {
-    const text = edgeLabel(item.edge.kind)
+    const lines = labelLines(item.edge.label, item.sSide === "left" || item.sSide === "right" ? LABEL_MAX_W_BESIDE : LABEL_MAX_W_ACROSS)
     if (item.selfLoop) {
       const start = { x: item.s.x + item.s.w, y: item.s.y + 28 }
       const end = { x: item.s.x + item.s.w, y: item.s.y + item.s.h - 28 }
@@ -328,7 +344,7 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
       const c2 = { x: end.x + reach, y: end.y + 24 }
       const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`
       const mid = bezierPoint(start, c1, c2, end, 0.5)
-      const label = placeLabel(text, [{ x: mid.x + 18, y: mid.y }, mid])
+      const label = placeLabel(lines, [{ x: mid.x + 18, y: mid.y }, mid])
       const extent = boundsOf([
         { x: start.x, y: c1.y, w: reach, h: c2.y - c1.y },
         { x: label.x - label.w / 2, y: label.y - label.h / 2, w: label.w, h: label.h },
@@ -344,7 +360,7 @@ function routeFlowEdges(flow: UiComponentFlow, layout: FlowLayout, edgeLabel: (k
     const [p0, p1, p2, p3] = detours.get(item.edge.id) ?? direct(item)
     const path = `M${p0.x},${p0.y} C${p1.x},${p1.y} ${p2.x},${p2.y} ${p3.x},${p3.y}`
     const stops = [0.5, 0.38, 0.62, 0.28, 0.72, 0.2, 0.8].map((t) => bezierPoint(p0, p1, p2, p3, t))
-    const label = placeLabel(text, stops)
+    const label = placeLabel(lines, stops)
     // The curve itself, not its control points, which a detour sets far past where the curve reaches.
     const extent = boundsOf([
       ...samples([p0, p1, p2, p3]).map((pt) => ({ x: pt.x, y: pt.y, w: 0, h: 0 })),
@@ -375,7 +391,7 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
   const nodeKind = (kind: string) => kindStyle(kind, NODE_KINDS, kinds)
   const [fitWidth, setFitWidth] = useState(Infinity)
   const layout = useMemo(() => layoutFlow(flow, fitWidth), [flow, fitWidth])
-  const routed = useMemo(() => routeFlowEdges(flow, layout, (kind) => kindStyle(kind, EDGE_KINDS, kinds).label), [flow, layout, kinds, fontsReady])
+  const routed = useMemo(() => routeFlowEdges(flow, layout), [flow, layout, fontsReady])
 
   const bounds = useMemo(
     () =>
@@ -412,11 +428,18 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
           <span>{countOf(flow.edges.length, "transition")}</span>
           <span>Click any node or edge to inspect code</span>
         </p>
-        <ul className="csf-legend" aria-label="Node types">
+        <ul className="csf-legend" aria-label="Node and transition types">
           {[...new Set(flow.nodes.map((node) => node.kind))].map((kind) => (
-            <li key={kind}>
+            <li key={`node:${kind}`}>
               <span className="lt-status" data-tone={nodeKind(kind).tone}>
                 {nodeKind(kind).label}
+              </span>
+            </li>
+          ))}
+          {[...new Set(flow.edges.map((edge) => edge.kind))].map((kind) => (
+            <li key={`edge:${kind}`}>
+              <span className="csf-edge-key" data-tone={edgeKind(kind).tone}>
+                {edgeKind(kind).label}
               </span>
             </li>
           ))}
@@ -520,9 +543,11 @@ function FlowCanvas({ flow }: { flow: UiComponentFlow }) {
                 style={{ left: label.x, top: label.y, width: label.w, height: label.h }}
                 onClick={() => setSelectedId(selected ? undefined : edge.id)}
                 aria-pressed={selected}
-                title={edge.label}
+                title={`${edge.label} (${edgeKind(edge.kind).label})`}
               >
-                {label.text}
+                {label.lines.map((line, index) => (
+                  <span key={index}>{line}</span>
+                ))}
               </button>
             )
           })}

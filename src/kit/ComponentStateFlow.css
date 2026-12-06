@@ -33,6 +33,24 @@
   list-style: none;
 }
 
+.csf-edge-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  white-space: nowrap;
+}
+
+/* The status dot's 7px box with the edge's line through it, so both kinds of key sit on one baseline. */
+.csf-edge-key::before {
+  content: "";
+  flex: none;
+  width: 16px;
+  height: 7px;
+  background: linear-gradient(var(--edge-color, var(--line-strong)) 0 0) center / 100% 2px no-repeat;
+}
+
 .csf-panel [data-tone="info"] {
   --edge-color: var(--accent);
 }
