@@ -21,9 +21,9 @@ test("check:clean catches every forbidden term planted in a tree, naming file, l
   writeFileSync(path.join(dir, "dash.txt"), `one\ntwo ${EM_DASH} three\n`)
 
   const findings = scanDir(dir)
-  for (const [i, term] of terms.entries()) {
+  for (const i of terms.keys()) {
     assert.ok(
-      findings.some((finding) => finding.where === path.join("docs", `note-${i}.md`) && finding.line === 3 && finding.term === term),
+      findings.some((finding) => finding.where === path.join("docs", `note-${i}.md`) && finding.line === 3 && finding.term === i),
       `term ${i} was not caught at docs/note-${i}.md:3`,
     )
   }
@@ -31,9 +31,10 @@ test("check:clean catches every forbidden term planted in a tree, naming file, l
 
   const cli = run(process.execPath, [SCRIPT, "--dir", dir])
   assert.equal(cli.code, 1)
-  assert.match(cli.stdout, /docs\/note-0\.md:3: forbidden term "/)
-  assert.match(cli.stdout, /dash\.txt:2: forbidden term "em dash"/)
+  assert.match(cli.stdout, /^docs\/note-0\.md:3: forbidden term 0$/m)
+  assert.match(cli.stdout, /^dash\.txt:2: em dash$/m)
   assert.match(cli.stdout, new RegExp(`check:clean FAIL: ${findings.length} findings`))
+  for (const term of terms) assert.ok(!cli.output.toLowerCase().includes(term.toLowerCase()), "the output names a term by its position, never its text")
 })
 
 test("check:clean catches a forbidden term in a file's path", () => {
@@ -41,7 +42,18 @@ test("check:clean catches a forbidden term in a file's path", () => {
   writeFileSync(path.join(dir, `${forbiddenTerms()[0]}-notes.txt`), "nothing here\n")
   assert.deepEqual(
     scanDir(dir).map((finding) => finding.term),
-    [forbiddenTerms()[0]],
+    [0],
+  )
+})
+
+test("check:clean catches a term inside a longer word, except the two terms ordinary words contain", () => {
+  const dir = tempDir("clean-inside")
+  forbiddenTerms().forEach((term, i) => writeFileSync(path.join(dir, `inside-${i}.txt`), `x${term}0\n`))
+  const caught = new Set(scanDir(dir).map((finding) => finding.term))
+  assert.deepEqual(
+    [...forbiddenTerms().keys()].filter((i) => !caught.has(i)),
+    [7, 12],
+    "only terms 7 and 12 match as whole words",
   )
 })
 
