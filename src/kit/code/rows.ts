@@ -13,7 +13,7 @@ import typescript from "highlight.js/lib/languages/typescript"
 import xml from "highlight.js/lib/languages/xml"
 import yaml from "highlight.js/lib/languages/yaml"
 import type { CodeHunk } from "../../types/review"
-import { languageForPath, parseAnchor } from "./anchors"
+import { excerptLines, languageForPath, parseAnchor, type ParsedAnchor } from "./anchors"
 
 for (const [name, language] of Object.entries({
   bash,
@@ -46,9 +46,8 @@ export interface CodeRow {
 
 const HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/
 
-function excerptRows(code: string, start: number): CodeRow[] {
-  const lines = code.replace(/\n$/, "").split("\n")
-  return lines.map((text, index) => ({ kind: "context", newLine: start + index, text, html: "" }))
+function excerptRows(code: string, anchor: ParsedAnchor): CodeRow[] {
+  return excerptLines(code, anchor).map((text, index) => ({ kind: "context", newLine: anchor.start + index, text, html: "" }))
 }
 
 function diffRows(diffText: string): CodeRow[] {
@@ -108,7 +107,7 @@ export function hunkLanguage(hunk: CodeHunk): string {
 }
 
 export function buildRows(hunk: CodeHunk): CodeRow[] {
-  const rows = hunk.diff !== undefined ? diffRows(hunk.diff) : excerptRows(hunk.code, parseAnchor(hunk.anchor).start)
+  const rows = hunk.diff !== undefined ? diffRows(hunk.diff) : excerptRows(hunk.code, parseAnchor(hunk.anchor))
   const language = hunkLanguage(hunk)
   highlightSide(rows.filter((row) => row.kind === "context" || row.kind === "add"), language)
   highlightSide(rows.filter((row) => row.kind === "del"), language)

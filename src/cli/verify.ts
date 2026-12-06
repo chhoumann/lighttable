@@ -17,6 +17,7 @@ import {
   TRANSITION_KINDS,
   VERDICT_STATUSES,
 } from "../types/vocab"
+import { excerptLines } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
@@ -29,7 +30,8 @@ import { requirePackets, reviewsDir, type Packet } from "./reviews"
   every cross reference resolves, file counts agree across review-core.json,
   architecture-diff.json and the refactor file tree, screenshots exist and
   match their digests, code notes stay sparse, and no text in the packet
-  holds an em dash, a credential or a real email address. A
+  holds a credential or a real email address, or an em dash outside a
+  verbatim hunk, which keeps whatever the target repo's source holds. A
   database-schema.json must name real tables, columns, relations, migrations
   and hunks wherever it points, and a migration's tables and each table's
   migrations must agree. With --target-repo it also resolves every
@@ -49,6 +51,8 @@ const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@exam
 const CREDENTIAL =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z\d]{20,}|github_pat_[a-z\d_]{25,}|sk-(?:proj-|ant-)?[a-z\d_-]{24,}|xox[baprs]-[a-z\d-]{20,}|AKIA[A-Z\d]{16}|AIza[\w-]{35})\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/i
 const EM_DASH = String.fromCharCode(0x2014)
+/** A JSON string literal. In valid JSON only strings hold quotes, so a scan from the start matches each literal whole. */
+const JSON_STRING = /"(?:[^"\\]|\\.)*"/g
 /** A note that only restates its line, e.g. "Returns the value". */
 const FILLER_NOTE = /^(allocate|declare|initialize|define|assign|return|end|close|start|import|call|set|get)s?\b/i
 /** At most one note per this many verbatim lines; more reads as line-by-line narration. */
@@ -383,7 +387,7 @@ function checkAnnotations(r: Report, hunks: Data[]): number {
     const end = Number(match[4] ?? match[3])
     const annotations = list(hunk.annotations)
     notes += annotations.length
-    const lines = typeof hunk.code === "string" ? hunk.code.replace(/\n$/, "").split("\n").length : end - start + 1
+    const lines = end - start + 1
     if (annotations.length > Math.max(2, Math.ceil(lines / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${lines} lines reads as line-by-line narration`)
     const noted = [...new Set(annotations.map((note) => note.line))].sort((a, b) => a - b)
     let run = 1
@@ -403,7 +407,31 @@ function checkAnnotations(r: Report, hunks: Data[]): number {
   return notes
 }
 
-function checkPrivacy(r: Report, packetDir: string): number {
+const isJson = (text: string) => {
+  try {
+    JSON.parse(text)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The offset of the first em dash the packet's author wrote, or -1. Valid
+ * JSON is read string by string, so an escaped em dash counts too, and a
+ * verbatim excerpt of the target repo (a hunk's code or diff) is skipped,
+ * since it must keep the repo's own em dashes to match git byte for byte.
+ */
+function authoredEmDash(text: string, json: boolean, verbatim: ReadonlySet<string>): number {
+  if (!json) return text.indexOf(EM_DASH)
+  for (const match of text.matchAll(JSON_STRING)) {
+    const value: string = JSON.parse(match[0])
+    if (value.includes(EM_DASH) && !verbatim.has(value)) return match.index
+  }
+  return -1
+}
+
+function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string>): number {
   let scanned = 0
   for (const file of walkFiles(packetDir)) {
     if (!TEXT_EXTENSIONS.has(path.extname(file))) continue
@@ -411,7 +439,7 @@ function checkPrivacy(r: Report, packetDir: string): number {
     const name = path.relative(packetDir, file)
     const text = readFileSync(file, "utf8")
     const lineOf = (offset: number) => text.slice(0, offset).split("\n").length
-    const dash = text.indexOf(EM_DASH)
+    const dash = authoredEmDash(text, path.extname(file) === ".json" && isJson(text), verbatim)
     if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
     const credential = CREDENTIAL.exec(text)
     if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
@@ -437,12 +465,23 @@ function git(repo: string, args: string[]): string | null {
   return result.status === 0 ? result.stdout : null
 }
 
-function checkProvenance(r: Report, repo: string, core: Data, data: Data[]) {
+/** Where `have` first differs from git's `expected` lines, numbered from `start`, or null when every line matches. */
+function firstDifference(have: readonly string[], expected: readonly string[], start: number): string | null {
+  const shown = (line: string | undefined) => (line === undefined ? "no line" : JSON.stringify(line))
+  for (let i = 0; i < Math.max(have.length, expected.length); i++) {
+    if (have[i] !== expected[i]) return `at line ${start + i}: git has ${shown(expected[i])}, the hunk has ${shown(have[i])}`
+  }
+  return null
+}
+
+/** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
+function checkProvenance(r: Report, repo: string, core: Data, data: Data[]): void {
   const state = () => [git(repo, ["rev-parse", "HEAD"])?.trim(), git(repo, ["status", "--short"])] as const
   const before = state()
   if (!before[0]) {
     r.fail(`${repo} is not a git repository`)
-    return null
+    r.pass(`target repo ${repo}`)
+    return
   }
 
   const meta = core.meta ?? {}
@@ -460,6 +499,7 @@ function checkProvenance(r: Report, repo: string, core: Data, data: Data[]) {
     }
     for (const key of COUNT_KEYS) r.require(counted[key] === meta[key], `pinned diff ${key} is ${counted[key]}, but review-core.json says ${meta[key]}`)
   }
+  r.pass(`pinned diff ${String(meta.base).slice(0, 9)}..${String(meta.head).slice(0, 9)} recounted in ${repo}`)
 
   const blobs = new Map<string, string[] | null>()
   const blobLines = (sha: string, file: string) => {
@@ -484,26 +524,30 @@ function checkProvenance(r: Report, repo: string, core: Data, data: Data[]) {
   for (const hunk of list(core.hunks)) {
     const match = ANCHOR.exec(hunk.anchor ?? "")
     if (!match) continue
-    const [, sha, file, start, end = start] = match
+    const [, sha, file, startText, endText = startText] = match
+    const [start, end] = [Number(startText), Number(endText)]
     const lines = blobLines(sha!, file!)
     if (!lines) continue
+    let difference: string | null = null
     if (typeof hunk.code === "string") {
-      const expected = lines.slice(Number(start) - 1, Number(end)).join("\n")
-      r.require(hunk.code.replace(/\n$/, "") === expected, `hunk ${hunk.id} differs from ${sha}:${file}:${start}-${end}`)
+      difference = firstDifference(excerptLines(hunk.code, { start, end }), lines.slice(start - 1, end), start)
+      if (difference) r.fail(`hunk ${hunk.id} differs from ${sha}:${file}:${start}-${end} ${difference}`)
     } else if (typeof hunk.diff === "string") {
       const after = hunk.diff
+        .replace(/\n$/, "")
         .split("\n")
         .filter((line: string) => !line.startsWith("@@") && !line.startsWith("-") && line !== "\\ No newline at end of file")
         .map((line: string) => line.slice(1))
-      const expected = lines.slice(Number(start) - 1, Number(start) - 1 + after.length)
-      r.require(after.join("\n") === expected.join("\n"), `hunk ${hunk.id}: the diff's new side differs from ${sha}:${file} at line ${start}`)
+      difference = firstDifference(after, lines.slice(start - 1, start - 1 + after.length), start)
+      if (difference) r.fail(`hunk ${hunk.id}: the diff's new side differs from ${sha}:${file} ${difference}`)
     }
-    verbatim++
+    if (!difference) verbatim++
   }
+  r.pass(`${countOf(anchors.size, "unique anchor")} resolved across ${countOf(blobs.size, "blob")}, ${countOf(verbatim, "hunk")} verbatim`)
 
   const after = state()
   r.require(before[0] === after[0] && before[1] === after[1], `the target repo's HEAD or git status changed during the check`)
-  return { anchors: anchors.size, blobs: blobs.size, verbatim, head: after[0], statusRows: (after[1] ?? "").split("\n").filter(Boolean).length }
+  r.pass(`target repo HEAD and git status --short unchanged (${after[0]}, ${countOf((after[1] ?? "").split("\n").filter(Boolean).length, "status row")})`)
 }
 
 function readJson(r: Report, file: string, name: string): Data {
@@ -567,16 +611,10 @@ function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
   const counted = checkCounts(r, core, architecture, implications)
   r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
-  r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir), "text file")}: no em dash, credential or real email`)
+  const verbatim = new Set<string>(list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff].filter((text) => typeof text === "string")))
+  r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) {
-    const result = checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean))
-    if (result) {
-      r.pass(`pinned diff ${String(core.meta?.base).slice(0, 9)}..${String(core.meta?.head).slice(0, 9)} recounted in ${targetRepo}`)
-      r.pass(`${countOf(result.anchors, "unique anchor")} resolved across ${countOf(result.blobs, "blob")}, ${countOf(result.verbatim, "hunk")} verbatim`)
-      r.pass(`target repo HEAD and git status --short unchanged (${result.head}, ${countOf(result.statusRows, "status row")})`)
-    } else r.pass(`target repo ${targetRepo}`)
-  }
+  if (targetRepo) checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean))
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length
 }

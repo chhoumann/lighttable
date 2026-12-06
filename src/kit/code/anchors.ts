@@ -16,6 +16,16 @@ export function parseAnchor(anchor: CodeAnchor): ParsedAnchor {
   return { sha, path, start: Number(start), end: Number(end ?? start) }
 }
 
+/**
+ * The source lines a verbatim excerpt holds. Its code may or may not end in
+ * a newline, so a final empty line counts only when the anchor's range has
+ * room for it, as when the range ends on a blank line.
+ */
+export function excerptLines(code: string, { start, end }: Pick<ParsedAnchor, "start" | "end">): string[] {
+  const lines = code.split("\n")
+  return lines.length > end - start + 1 && lines.at(-1) === "" ? lines.slice(0, -1) : lines
+}
+
 export function anchorLabel({ path, start, end }: ParsedAnchor): string {
   return start === end ? `${path}:${start}` : `${path}:${start}-${end}`
 }

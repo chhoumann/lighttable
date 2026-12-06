@@ -11,6 +11,7 @@ import { lighttable, run, tempDir } from "../helpers.ts"
   fail with exactly one failure, and that failure must name the defect.
 */
 
+const EM_DASH = String.fromCharCode(0x2014)
 const BASE_ORDERS = `export interface Order {
   id: string
   totalCents: number
@@ -31,7 +32,7 @@ export function orderTotal(order: Order): number {
 }
 
 export function refundable(order: Order): number {
-  return order.totalCents - order.refundedCents
+  return order.totalCents - order.refundedCents // never negative ${EM_DASH} refunds are capped at the total
 }
 `
 const MIGRATION = `CREATE TABLE refunds (
@@ -110,7 +111,8 @@ function cleanPacket() {
           subsystemId: "orders",
           title: "The refundable remainder",
           anchor: anchor("src/orders.ts", 11, 13),
-          code: "export function refundable(order: Order): number {\n  return order.totalCents - order.refundedCents\n}",
+          // Real source holds em dashes, and a verbatim excerpt keeps them.
+          code: `export function refundable(order: Order): number {\n  return order.totalCents - order.refundedCents // never negative ${EM_DASH} refunds are capped at the total\n}`,
           annotations: [{ line: 12, kind: "invariant", text: "Subtracts what was refunded, so a second refund sees only the remainder." }],
         },
         {
@@ -210,7 +212,12 @@ const FAKE_TOKEN = ["gh", "p_", "Z9".repeat(18)].join("")
 const REAL_LOOKING_EMAIL = ["dana", "@", "acme-mail", ".io"].join("")
 
 const MUTANTS: Mutant[] = [
-  { defect: "em dash", mutate: (p) => (p.core.subsystems[0]!.label = `Orders ${String.fromCharCode(0x2014)} refunds`), expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/ },
+  { defect: "em dash", mutate: (p) => (p.core.subsystems[0]!.label = `Orders ${EM_DASH} refunds`), expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/ },
+  {
+    defect: "em dash in a code note",
+    mutate: (p) => (p.core.hunks[0]!.annotations[0]!.text = `Subtracts what was refunded ${EM_DASH} a second refund sees only the remainder.`),
+    expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/,
+  },
   { defect: "dangling hunk id", mutate: (p) => p.core.subsystems[0]!.hunkIds.push("missing-hunk"), expect: /FAIL subsystem orders\.hunkIds points at "missing-hunk", which does not exist/ },
   {
     defect: "count mismatch between files",
@@ -248,7 +255,7 @@ const MUTANTS: Mutant[] = [
     defect: "changed hunk byte",
     targetRepo: true,
     mutate: (p) => (p.core.hunks[0]!.code = p.core.hunks[0]!.code.replace("refundedCents", "refundedCent")),
-    expect: () => new RegExp(`FAIL hunk refundable-fn differs from ${head}:src/orders\\.ts:11-13`),
+    expect: () => new RegExp(`FAIL hunk refundable-fn differs from ${head}:src/orders\\.ts:11-13 at line 12: git has "  return order\\.totalCents - order\\.refundedCents //[^"]*", the hunk has "  return order\\.totalCents - order\\.refundedCent //`),
   },
   {
     defect: "anchor past end of file",
@@ -315,5 +322,59 @@ test("each single-defect mutant fails verify with one failure that names its def
     assert.match(result.stdout, /verify acme-shop-pr9: 1 failure$/m, `${mutant.defect}: expected exactly one failure\n${result.output}`)
     ran++
   }
-  assert.equal(ran, 16)
+  assert.equal(ran, 17)
+})
+
+test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {
+  const packet = cleanPacket()
+  assert.ok(packet.core.hunks[0]!.code.includes(EM_DASH))
+  for (const targetRepo of [false, true]) {
+    const result = verify(packet, { targetRepo })
+    assert.equal(result.code, 0, result.output)
+    assert.doesNotMatch(result.stdout, /em dash; use a plain dash/)
+  }
+})
+
+test("a verbatim hunk whose range ends on a blank line matches git, with or without a final newline", () => {
+  for (const ending of ["\n", "\n\n"]) {
+    const packet = cleanPacket()
+    packet.core.hunks.push({
+      id: "order-total",
+      subsystemId: "orders",
+      title: "The order total",
+      anchor: `${head}:src/orders.ts:7-10`,
+      code: `export function orderTotal(order: Order): number {\n  return order.totalCents\n}${ending}`,
+      annotations: [],
+    })
+    const result = verify(packet, { targetRepo: true })
+    assert.equal(result.code, 0, `ending ${JSON.stringify(ending)}\n${result.output}`)
+    assert.match(result.stdout, /PASS 3 unique anchors resolved across 2 blobs, 3 hunks verbatim/)
+  }
+})
+
+test("a diff hunk that ends in a newline matches git's new side", () => {
+  const packet = cleanPacket()
+  const { code, ...hunk } = packet.core.hunks[0]!
+  const diff = `@@ -9,0 +11,3 @@\n${code.split("\n").map((line) => `+${line}`).join("\n")}\n`
+  packet.core.hunks[0] = { ...hunk, diff } as unknown as (typeof packet.core.hunks)[0]
+  const result = verify(packet, { targetRepo: true })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /PASS 2 unique anchors resolved across 2 blobs, 2 hunks verbatim/)
+})
+
+test("each target repo failure counts against its own check line", () => {
+  const hunk = cleanPacket()
+  hunk.core.hunks[0]!.code = hunk.core.hunks[0]!.code.replace("refundedCents", "refundedCent")
+  const hunkRun = verify(hunk, { targetRepo: true })
+  assert.match(hunkRun.stdout, /^PASS pinned diff /m, hunkRun.output)
+  assert.match(hunkRun.stdout, /^FAIL 2 unique anchors resolved across 2 blobs, 1 hunk verbatim \(1 problem, listed below\)$/m, hunkRun.output)
+  assert.match(hunkRun.stdout, /^PASS target repo HEAD and git status --short unchanged/m, hunkRun.output)
+
+  const counts = cleanPacket()
+  counts.core.meta.additions = 12
+  counts.core.subsystems[1]!.additions = 7
+  counts.architecture.totals.additions = 12
+  const countsRun = verify(counts, { targetRepo: true })
+  assert.match(countsRun.stdout, /^FAIL pinned diff .* \(1 problem, listed below\)$/m, countsRun.output)
+  assert.match(countsRun.stdout, /^PASS 2 unique anchors resolved across 2 blobs, 2 hunks verbatim$/m, countsRun.output)
 })
