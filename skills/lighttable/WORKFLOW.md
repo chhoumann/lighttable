@@ -137,6 +137,8 @@ npx lighttable preview --out ./review-dist
 npx lighttable preview --out ./hub-dist
 ```
 
+The built site loads ES modules, which a browser will not run from `file://`: opening `index.html` directly shows an empty page. Serve it with `lighttable preview` or any static HTTP host.
+
 ---
 
 ## Anchors and closed vocabularies
@@ -416,6 +418,7 @@ The five dimensions (`alignment`, `impact`, `verification`, `rollbackCost`, `err
 **Important quirks for `implications-risk.json`:**
 - `rollbackCost.areas[].classification`: `"two-way-door"` renders under Two-way doors; any other string (e.g. `"one-way-door"`) renders under One-way doors.
 - `verification.methods[]`: a group where EVERY item's `status` starts with `"not-"` renders as a gap card.
+- `backendSideEffectPaths[].title`: keep each to about 30 characters. With two or more paths the titles share one tab strip, and on a 390 px phone a longer title is cut off, which `qa` fails as `stripsCut`. Put the detail in `entrypoint` and the steps.
 - `uiComponentFlow`: keep each flow to one state machine, and split unrelated machines into separate tabbed flows. A row holds up to three siblings (fewer on a narrow screen); more wrap onto the next row, and back-edges route around the wrapped rows. `entryNodeId` names the node the rows start from, tagged Entry. A node shows its kind, its `symbol` in monospace and two lines of its `summary`. An arrow shows the edge's own `label`, in its kind's color, and the legend above the canvas names each node and edge kind. A long label wraps, narrower between two nodes side by side, and stops at five lines with an ellipsis, so name the event (`Retry`, `409 conflict`) rather than describe it. Clicking a node or a label opens the inspector with the full text, the kind and the `anchors`.
 - `refactorFileTree`: root must have `path: "."` and counts equal to `meta`. When a directory lists leaf files (`status` string set, e.g. `"A"`, `"M"`, `"D"`, `"R095"` with `oldPath`) AND subdirectories in `children[]`, `directCounts` must equal the sum of the direct leaf children, and the directory's own counts must equal the sum of all children (leaves + subdirectories). When a directory omits leaf files and only summarizes them in `directCounts`, its counts must equal `directCounts + sum(children)`.
 

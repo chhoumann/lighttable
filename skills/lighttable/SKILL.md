@@ -13,7 +13,7 @@ Read [WORKFLOW.md](WORKFLOW.md) for the end-to-end review procedure, minimal val
 
 Follow the full procedure in [WORKFLOW.md](WORKFLOW.md) in order:
 
-1. **Pin and scaffold**: record the target repo's `HEAD` and `git status --short`, resolve full 40-character `base` and `head` SHAs, and run `npx lighttable init <slug> --repo <owner/repo> --pr <n> --base <sha> --head <sha>`.
+1. **Pin and scaffold**: record the target repo's `HEAD` and `git status --short`, resolve full 40-character `base` and `head` SHAs, and run `npx lighttable init <slug> --repo <owner/repo> --pr <n> --title "<PR title>" --base <sha> --head <sha>`.
 2. **Extract ground truth read-only**: inspect `base..head` with read-only git (`diff --numstat --find-renames=50% --diff-algorithm=myers`, `diff`, `show`, `log`). To run tests or capture UI screenshots, export commits with `git archive` to a temp folder so the target checkout stays untouched.
 3. **Verify independently and score five merge-risk dimensions**: compare the PR description against the real diff (`alignment`), assess blast radius (`impact`), separate executed checks from gaps (`verification`), classify reversible vs one-way rollback paths with a recovery playbook (`rollbackCost`), and list loud signals vs blind spots (`errorDetection`).
 4. **Pick only the change maps that match the PR**: include `database-schema.json` only when a database changes, `uiComponentFlow` and `journey-graph.json` + `screens/` only when UI changes, `backendSideEffectPaths` when backend request paths change, and `refactorFileTree` for structural refactors. Leave absent views out so their tabs drop cleanly.
@@ -21,7 +21,7 @@ Follow the full procedure in [WORKFLOW.md](WORKFLOW.md) in order:
 6. **Build bespoke interactive playgrounds**: for the one or two behaviors hardest to grasp from static prose (state machines, concurrency, lock schedules, idempotency, retry boundaries), build real stateful React instruments in `playgrounds/` and register `qaStates` for their key states.
 7. **Run `lighttable verify --target-repo`**: fix every structural, count, anchor, verbatim hunk, digest, note-density and privacy failure until it exits 0.
 8. **Run two-pass visual `lighttable qa`**: pass 1 captures all four viewports (desktop/mobile, light/dark); read `report.json` AND open the PNG screenshots yourself to catch visual/editorial flaws beyond gate failures; fix everything; run pass 2 until all gates and screenshots are clean.
-9. **Run `lighttable build`**: produce a portable static site (`--review <slug>` for one packet alone, or omit `--review` for the multi-review hub). Each build empties its `--out` folder first, so give the standalone review and the hub different folders, e.g. `--out ./review-dist` and `--out ./hub-dist`.
+9. **Run `lighttable build`**: produce a portable static site (`--review <slug>` for one packet alone, or omit `--review` for the multi-review hub). Each build empties its `--out` folder first, so give the standalone review and the hub different folders, e.g. `--out ./review-dist` and `--out ./hub-dist`. The site loads ES modules, which a browser will not run from `file://`, so serve it with `lighttable preview --out <dir>` or any static HTTP host rather than opening `index.html` directly.
 
 ## CLI commands
 
@@ -31,7 +31,7 @@ Every command accepts `--help` / `-h`. Top-level also accepts `--version` / `-v`
 | --- | --- | --- |
 | `lighttable init <slug>` | `--dir <reviewsDir>` `--repo <owner/repo>` `--pr <n>` `--title <text>` `--base <sha>` `--head <sha>` | Creates `<reviewsDir>/<slug>/` with `index.tsx`, `README.md` and four empty valid `data/*.json` files, and says to gitignore `<reviewsDir>/` when a git repository holds it without ignoring it. `<slug>` must match `^[a-z0-9][a-z0-9-]*$` and cannot be `"dist"`. Without `--base`/`--head`, writes 40-zero placeholders that `verify` rejects. |
 | `lighttable dev` | `--dir <reviewsDir>` `--review <slug>` `--port <n>` | Vite dev server (default port `5173`; strict when `--port` is passed) with hot reload. Adding or removing a packet folder or screen updates without restarting. |
-| `lighttable build` | `--dir <reviewsDir>` `--review <slug>` `--out <distDir>` | Static site with relative `./` base (default `--out <reviewsDir>/dist`). Without `--review`: hub of all packets. With `--review`: standalone bundle holding no other packet's code, data or images. Empties `--out` first (refuses paths that would delete `<reviewsDir>`). |
+| `lighttable build` | `--dir <reviewsDir>` `--review <slug>` `--out <distDir>` | Static site with relative `./` base (default `--out <reviewsDir>/dist`). Without `--review`: hub of all packets. With `--review`: standalone bundle holding no other packet's code, data or images. Empties `--out` first (refuses paths that would delete `<reviewsDir>`). Serve it over HTTP (`lighttable preview` or any static host), not from `file://`. |
 | `lighttable preview` | `--dir <reviewsDir>` `--out <distDir>` `--port <n>` | Serves a built site (default `--out <reviewsDir>/dist`, default port `4173`). |
 | `lighttable verify` | `--dir <reviewsDir>` `--review <slug>` `--target-repo <path>` | Checks all packets (or one). With `--target-repo`, verifies diff counts, anchors, verbatim hunks and that the target repo's `HEAD` and `git status --short` did not change. |
 | `lighttable qa` | `--dir <reviewsDir>` `--review <slug>` `--all` `--out <screenshotsDir>` | Builds, serves and drives Google Chrome over CDP across 4 viewports (default `--all` for hub; `--review <slug>` for standalone; default `--out $TMPDIR/lighttable-qa`). Writes 2x PNGs and `report.json`. |
@@ -310,13 +310,13 @@ Built-in utility classes you can reuse directly: `lt-page` (page padding + grid)
    - Every note text is at least 12 trimmed characters.
    - No filler narration: note text must NOT start with `allocate`, `declare`, `initialize`, `define`, `assign`, `return`, `end`, `close`, `start`, `import`, `call`, `set`, or `get` (with optional trailing `s`, case-insensitive). Rewrite `"Sets X..."` or `"Initializes Y..."` to explain the invariant or risk instead (e.g. `"Writes X inside the transaction so..."`).
 7. **Privacy & typography scan** (all `.json`, `.md`, `.ts`, `.tsx`, `.mts`, `.js`, `.mjs`, `.jsx`, `.css`, `.html`, `.txt`, `.svg` files in the packet):
-   - Zero em dash characters (`U+2014`). Use a plain dash `-`, comma or new sentence.
+   - Zero em dash characters (`U+2014`) in anything you write, escaped `\u2014` in JSON included. Use a plain dash `-`, comma or new sentence. A hunk's `code` or `diff` keeps the target repo's own em dashes, since it must match git.
    - Zero credential patterns (private key headers, `ghp_`/`github_pat_`, `sk-`, `xox*`, `AKIA*`, `AIza*`, JWTs).
    - Zero real-looking emails. Allowed domains: `*.example`, `*.test`, `*.invalid`, `*.localhost`, `example.com`, `example.org`, `example.net`, `users.noreply.github.com`.
 8. **Git provenance** (with `--target-repo <path>`):
    - `git diff --numstat --find-renames=50% --diff-algorithm=myers base head` equals `meta.fileCount`, `additions`, `deletions`.
    - Every string in any `data/*.json` matching `<7-40 hex>:<path>:<start>[-<end>]` resolves to an existing blob and valid 1-based line range.
-   - Every `code` hunk matches its anchored lines byte-for-byte; every `diff` hunk's new side (excluding `@@`, `-`, `\ No newline at end of file`) matches starting at the anchor's start line.
+   - Every `code` hunk matches its anchored lines byte-for-byte, with or without a final newline (a range may end on a blank line); every `diff` hunk's new side (excluding `@@`, `-`, `\ No newline at end of file`) matches starting at the anchor's start line. A mismatch names the first line that differs and shows both sides.
    - Target repo `HEAD` and `git status --short` are unchanged before and after `verify`.
 
 ## What `qa` checks and how to read failures
