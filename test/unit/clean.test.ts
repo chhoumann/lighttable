@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { mkdirSync, writeFileSync } from "node:fs"
+import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { forbiddenTerms, scanDir } from "../../scripts/check-clean.ts"
+import { forbiddenTerms, scanDir, scanRepo } from "../../scripts/check-clean.ts"
 import { ROOT, run, tempDir } from "../helpers.ts"
 
 const SCRIPT = path.join(ROOT, "scripts", "check-clean.ts")
@@ -67,4 +67,41 @@ test("check:clean passes ordinary words that contain a short term", () => {
   const cli = run(process.execPath, [SCRIPT, "--dir", dir])
   assert.equal(cli.code, 0, cli.output)
   assert.match(cli.stdout, /check:clean PASS/)
+})
+
+/** A repo whose first commit adds `notes.md` and `planned`, and whose second commit removes both. */
+function repoWithRemovedFiles(prefix: string, notes: string, planned: string): { repo: string; added: string } {
+  const repo = tempDir(prefix)
+  const git = (args: string[]) => {
+    const result = run("git", ["-C", repo, ...args], {
+      env: { ...process.env, GIT_AUTHOR_NAME: "Acme Bot", GIT_AUTHOR_EMAIL: "bot@acme.example", GIT_COMMITTER_NAME: "Acme Bot", GIT_COMMITTER_EMAIL: "bot@acme.example" },
+    })
+    assert.equal(result.code, 0, result.output)
+    return result.stdout.trim()
+  }
+  git(["init", "-q", "-b", "main"])
+  writeFileSync(path.join(repo, "notes.md"), notes)
+  writeFileSync(path.join(repo, planned), "nothing here\n")
+  git(["add", "."])
+  git(["commit", "-q", "-m", "Add notes"])
+  const added = git(["rev-parse", "--short=12", "HEAD"])
+  writeFileSync(path.join(repo, "notes.md"), "# Notes\n\nNothing yet.\n")
+  rmSync(path.join(repo, planned))
+  git(["add", "-A"])
+  git(["commit", "-q", "-m", "Trim notes"])
+  return { repo, added }
+}
+
+test("check:clean catches a term that one commit added and the next removed, naming the commit and file", () => {
+  const terms = forbiddenTerms()
+  const { repo, added } = repoWithRemovedFiles("clean-history", `# Notes\n\nWe talked to ${terms[11]} about it.\n`, `${terms[6]}-plan.md`)
+  assert.deepEqual(scanRepo(repo), [
+    { where: `commit ${added} ${terms[6]}-plan.md (path)`, line: 0, term: 6 },
+    { where: `commit ${added} notes.md`, line: 3, term: 11 },
+  ])
+})
+
+test("check:clean passes a history whose commits add only ordinary words", () => {
+  const { repo } = repoWithRemovedFiles("clean-history-control", "# Notes\n\nThe central queue declined the request.\n", "plan.md")
+  assert.deepEqual(scanRepo(repo), [])
 })

@@ -1,7 +1,9 @@
 /*
   Fails when a term that must never appear in this repo does: in any tracked
-  or untracked-not-ignored file, in a file's path, or in any commit message
-  or author line in `git log --all`. It also fails on the em dash character.
+  or untracked-not-ignored file, in a file's path, in any commit message or
+  author line in `git log --all`, or in any line or path that one of those
+  commits added, even when a later commit removed it. It also fails on the
+  em dash character.
 
     node scripts/check-clean.ts            the repo this script lives in
     node scripts/check-clean.ts --dir <d>  every file under <d>, no git
@@ -75,9 +77,41 @@ export function scanDir(dir: string): Finding[] {
 }
 
 function git(repo: string, args: string[]): string {
-  const result = spawnSync("git", ["-C", repo, ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
+  const result = spawnSync("git", ["-C", repo, "-c", "core.quotePath=false", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`)
   return result.stdout
+}
+
+/** The lines and paths every commit in `git log --all` added, so a term that a later commit removed still fails. */
+function scanHistory(repo: string): Finding[] {
+  const findings: Finding[] = []
+  let commit = ""
+  // Without rename detection a renamed or copied file counts as added, so its new path is scanned.
+  for (const line of git(repo, ["log", "--all", "--no-renames", "--diff-filter=A", "--name-only", "--format=%x1e%H"]).split("\n")) {
+    if (line.startsWith("\x1e")) commit = line.slice(1, 13)
+    else if (line) findings.push(...scanLine(line, `commit ${commit} ${line} (path)`, 0))
+  }
+  // With rename detection a renamed file adds only the lines it changed.
+  let file = ""
+  let at = 0
+  let inHunk = false
+  for (const line of git(repo, ["log", "--all", "-p", "-U0", "--no-color", "--find-renames", "--format=%x1e%H"]).split("\n")) {
+    if (line.startsWith("\x1e")) {
+      commit = line.slice(1, 13)
+      inHunk = false
+    } else if (line.startsWith("diff --git ")) {
+      inHunk = false
+    } else if (!inHunk && line.startsWith("+++ ")) {
+      file = line.slice(4).replace(/^b\//, "")
+    } else if (line.startsWith("@@ ")) {
+      inHunk = true
+      at = Number(/\+(\d+)/.exec(line)?.[1])
+    } else if (inHunk && line.startsWith("+")) {
+      findings.push(...scanLine(line.slice(1), `commit ${commit} ${file}`, at))
+      at += 1
+    }
+  }
+  return findings
 }
 
 export function scanRepo(repo: string): Finding[] {
@@ -97,7 +131,7 @@ export function scanRepo(repo: string): Finding[] {
     const commit = sha.slice(0, 12)
     findings.push(...scanText(author, `commit ${commit} author`), ...scanText(committer, `commit ${commit} committer`), ...scanText(message, `commit ${commit} message`))
   }
-  return findings
+  return [...findings, ...scanHistory(repo)]
 }
 
 function main(argv: string[]): number {
