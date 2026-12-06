@@ -123,15 +123,18 @@ Iterate until `verify` exits `0` with zero `FAIL` lines and confirms the target 
 
 ## Step 9: Build a portable static site
 
+`build` empties its `--out` folder before writing, so a second build into the same folder deletes the first. Give the standalone review and the hub their own folders.
+
 ```sh
 # One standalone review (no other packet's code, data or images)
 npx lighttable build --dir .lighttable --review <slug> --out ./review-dist
 
-# Or the full multi-review hub
-npx lighttable build --dir .lighttable --out ./review-dist
+# The full multi-review hub, in another folder
+npx lighttable build --dir .lighttable --out ./hub-dist
 
-# Preview locally
+# Preview either one locally
 npx lighttable preview --out ./review-dist
+npx lighttable preview --out ./hub-dist
 ```
 
 ---

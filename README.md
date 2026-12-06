@@ -55,8 +55,10 @@ npx lighttable verify --review pr-42 --target-repo .
 # 4. Run automated Chrome QA across light/dark and desktop/mobile viewports
 npx lighttable qa --review pr-42 --out /tmp/lighttable-qa
 
-# 5. Build a portable static site for this review alone
+# 5. Build a portable static site for this review alone, and the hub of every
+#    packet in another folder: each build empties its --out folder first
 npx lighttable build --review pr-42 --out ./review-dist
+npx lighttable build --out ./hub-dist
 npx lighttable preview --out ./review-dist
 ```
 
@@ -68,7 +70,7 @@ Add `.lighttable/` to the reviewed repository's `.gitignore` so temporary review
 | --- | --- |
 | `init <slug>` | Scaffold a review packet under `.lighttable/<slug>/` (or `--dir <path>`). |
 | `dev` | Serve all packets as a hub, or one packet with `--review <slug>`, with hot reload. |
-| `build` | Build a static site for the hub, or one standalone packet with `--review <slug>`. |
+| `build` | Build a static site for the hub, or one standalone packet with `--review <slug>`, into `--out <dir>`, which it empties first. |
 | `preview` | Serve a built static site from `--out <dir>`. |
 | `verify` | Check packet schemas, cross-references, counts, note rules, privacy, and (with `--target-repo`) git provenance. |
 | `qa` | Build and open every page and interactive state in Google Chrome (light/dark, desktop/mobile) and write `report.json`. |

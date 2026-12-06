@@ -21,7 +21,7 @@ Follow the full procedure in [WORKFLOW.md](WORKFLOW.md) in order:
 6. **Build bespoke interactive playgrounds**: for the one or two behaviors hardest to grasp from static prose (state machines, concurrency, lock schedules, idempotency, retry boundaries), build real stateful React instruments in `playgrounds/` and register `qaStates` for their key states.
 7. **Run `lighttable verify --target-repo`**: fix every structural, count, anchor, verbatim hunk, digest, note-density and privacy failure until it exits 0.
 8. **Run two-pass visual `lighttable qa`**: pass 1 captures all four viewports (desktop/mobile, light/dark); read `report.json` AND open the PNG screenshots yourself to catch visual/editorial flaws beyond gate failures; fix everything; run pass 2 until all gates and screenshots are clean.
-9. **Run `lighttable build`**: produce a portable static site (`--review <slug>` for one packet alone, or omit `--review` for the multi-review hub).
+9. **Run `lighttable build`**: produce a portable static site (`--review <slug>` for one packet alone, or omit `--review` for the multi-review hub). Each build empties its `--out` folder first, so give the standalone review and the hub different folders, e.g. `--out ./review-dist` and `--out ./hub-dist`.
 
 ## CLI commands
 
