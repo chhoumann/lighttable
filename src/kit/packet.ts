@@ -2,10 +2,12 @@ import type {
   AlignmentDimension,
   ArchitectureGraph,
   CodeHunk,
+  CodeStructuralSpan,
   DatabaseSchemaDiff,
   DataSpecimenItem,
   DecisionEntry,
   ErrorDetectionDimension,
+  FileTreeNode,
   ImpactDimension,
   ImplicationsAssessment,
   JourneyGraph,
@@ -15,7 +17,10 @@ import type {
   ReviewMeta,
   RollbackCostDimension,
   RolloutSection,
+  SafeToSkimItem,
   SpecimenView,
+  StructuralBreakdown,
+  StructuralTag,
   SubsystemEntry,
 } from "../types/review"
 import {
@@ -30,6 +35,7 @@ import {
   ROLLOUT_SECTION_KINDS,
   SIGN_OFF_STATUSES,
   SPECIMEN_VIEW_KINDS,
+  STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
   TONES,
   TRANSITION_KINDS,
@@ -69,6 +75,7 @@ export interface PackCore {
     verdict?: Loose<Omit<NonNullable<ReviewMeta["verdict"]>, "conditions">> & { conditions?: OperationalRule[] }
   }
   subsystems: Loose<SubsystemEntry>[]
+  safeToSkim?: Loose<SafeToSkimItem>[]
   decisions?: Loose<DecisionEntry>[]
   hunks?: Loose<CodeHunk>[]
   proof?: Loose<ProofSummary>
@@ -161,13 +168,37 @@ export function parseDatabaseSchema(schema: Loose<DatabaseSchemaDiff>): Database
   }
 }
 
+function parseStructuralTags(tags: readonly string[] | undefined, where: string): StructuralTag[] | undefined {
+  return tags?.map((tag, i) => oneOf(STRUCTURAL_TAGS, tag, `${where}[${i}]`))
+}
+
+function parseStructuralBreakdown(breakdown: Loose<StructuralBreakdown> | undefined, where: string): StructuralBreakdown | undefined {
+  if (!breakdown) return undefined
+  const tagCounts: Partial<Record<StructuralTag, number>> | undefined = breakdown.tagCounts
+    ? Object.fromEntries(
+        Object.entries(breakdown.tagCounts).map(([key, count]) => [oneOf(STRUCTURAL_TAGS, key, `${where}.tagCounts.${key}`), count]),
+      )
+    : undefined
+  return { ...breakdown, tagCounts }
+}
+
+function parseFileTree(node: Loose<FileTreeNode>, where = "refactorFileTree"): FileTreeNode {
+  return {
+    ...node,
+    structuralTags: parseStructuralTags(node.structuralTags, `${where}.structuralTags`),
+    structuralBreakdown: parseStructuralBreakdown(node.structuralBreakdown, `${where}.structuralBreakdown`),
+    children: node.children.map((child, i) => parseFileTree(child, `${where}.children[${i}]`)),
+  }
+}
+
 /** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
 export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
   const { core, architecture, implications, specimens, journeys, databaseSchema } = pack
-  const { verdict, ...meta } = core.meta
+  const { verdict, structuralSummary, ...meta } = core.meta
   const review: Omit<ReviewDefinition, "id"> = {
     meta: {
       ...meta,
+      structuralSummary: parseStructuralBreakdown(structuralSummary, "meta.structuralSummary"),
       verdict: verdict && {
         status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"),
         title: verdict.title,
@@ -177,6 +208,7 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     },
     subsystems: core.subsystems.map((subsystem, i) => ({
       ...subsystem,
+      uncertainty: subsystem.uncertainty ? oneOf(RISK_RATINGS, subsystem.uncertainty, `subsystems[${i}].uncertainty`) : undefined,
       explainer: subsystem.explainer && {
         ...subsystem.explainer,
         edgeCases: subsystem.explainer.edgeCases?.map((edge, j) => ({
@@ -185,6 +217,7 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
         })),
       },
     })),
+    safeToSkim: core.safeToSkim,
     decisions: core.decisions?.map((decision, i) => ({
       ...decision,
       auditStatus: oneOf(AUDIT_STATUSES, decision.auditStatus, `decisions[${i}].auditStatus`),
@@ -192,6 +225,13 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     hunks: core.hunks?.map((hunk, i) => ({
       ...hunk,
       annotations: hunk.annotations?.map((note, j) => ({ ...note, kind: oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`) })),
+      structuralTags: parseStructuralTags(hunk.structuralTags, `hunks[${i}].structuralTags`),
+      structuralSpans: hunk.structuralSpans?.map(
+        (span, j): CodeStructuralSpan => ({
+          ...span,
+          tag: oneOf(STRUCTURAL_TAGS, span.tag, `hunks[${i}].structuralSpans[${j}].tag`),
+        }),
+      ),
     })) as CodeHunk[] | undefined,
     proof: core.proof && {
       ...core.proof,
@@ -225,7 +265,7 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     }
     review.uiComponentFlows = implications.uiComponentFlow
     review.backendSideEffectPaths = implications.backendSideEffectPaths
-    review.fileTree = implications.refactorFileTree
+    review.fileTree = implications.refactorFileTree ? parseFileTree(implications.refactorFileTree) : undefined
   }
   if (specimens) {
     review.specimens = specimens.specimens.map((specimen, i) => ({

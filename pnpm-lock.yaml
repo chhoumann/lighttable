@@ -8,6 +8,9 @@ importers:
 
   .:
     dependencies:
+      '@plannotator/sem-jiff':
+        specifier: 0.2.0
+        version: 0.2.0
       '@ui-sdk/core':
         specifier: 0.1.0-beta.17
         version: 0.1.0-beta.17
@@ -81,6 +84,11 @@ packages:
 
   '@oxc-project/types@0.156.0':
     resolution: {integrity: sha512-1Duyg48TdJNdyhEB8Xn1L36bT9Pv6GUtlKjHxOys8xkaF/rQq3XJE+bAurSK/AgIz5mGFsb77cn9Pb20+WCScw==}
+
+  '@plannotator/sem-jiff@0.2.0':
+    resolution: {integrity: sha512-nyYab7XU25LqQMTqJL29eYDvoa9092ivWsJRoSLAQJz9dniKuovXYPA5qbgAHjvaoHn2a/6NGu5Q24uEetdn/g==}
+    engines: {node: '>=24'}
+    hasBin: true
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     resolution: {integrity: sha512-e+Ebe0WT+9tbXmNKPIiC8YrWAHYwug3m6i4p3rZGGulfZri1jtI4HslT+OZnFf/OIHowWF71DTlHwXBP2SiA7A==}
@@ -350,12 +358,19 @@ packages:
       oxc-transform-react:
         optional: true
 
+  '@vscode/diff@0.0.2-175':
+    resolution: {integrity: sha512-+xoGa66rvn6WQ3VHkOyvBx4g3ltdW0h/mkYvsLVOAIHdozO7BGO6+hvlOIBSC8uBAB6yBPkqvn0IlLcaxhzUFg==}
+
   csstype@3.2.4:
     resolution: {integrity: sha512-PoKaoPzQapnEoqUSnHx1u6W6ku8CVEgKsnpmmzU3m1nwkidpPBQ8V/Zq2+bWNrsOKoKLwTGdbx6xF7BXP1zLVQ==}
 
   detect-libc@2.1.2:
     resolution: {integrity: sha512-Btj2BOOO83o3WyH59e8MgXsxEQVcarkUOpEYrubB0urwnN10yQ364rsiByU11nZlqWYZm05i/of7io4mzihBtQ==}
     engines: {node: '>=8'}
+
+  diff@8.0.4:
+    resolution: {integrity: sha512-DPi0FmjiSU5EvQV0++GFDOJ9ASQUVFh5kD+OzOnYdi7n3Wpm9hWWGfB/O2blfHcMVTL5WkQXSnRiK9makhrcnw==}
+    engines: {node: '>=0.3.1'}
 
   fdir@6.5.0:
     resolution: {integrity: sha512-tIbYtZbucOs0BRGqPJkshJUYdL+SDH7dVM8gjy+ERp3WAUjLEFJE+02kanyHtwjWOnwrKYBiwAmM0p4kLJAnXg==}
@@ -557,6 +572,9 @@ packages:
       yaml:
         optional: true
 
+  web-tree-sitter@0.27.2:
+    resolution: {integrity: sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ==}
+
 snapshots:
 
   '@emnapi/core@2.0.0-beta.2':
@@ -587,6 +605,12 @@ snapshots:
     optional: true
 
   '@oxc-project/types@0.156.0': {}
+
+  '@plannotator/sem-jiff@0.2.0':
+    dependencies:
+      '@vscode/diff': 0.0.2-175
+      diff: 8.0.4
+      web-tree-sitter: 0.27.2
 
   '@rolldown/binding-android-arm-eabi@1.2.19':
     optional: true
@@ -734,9 +758,13 @@ snapshots:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.3.8(@types/node@26.6.11)
 
+  '@vscode/diff@0.0.2-175': {}
+
   csstype@3.2.4: {}
 
   detect-libc@2.1.2: {}
+
+  diff@8.0.4: {}
 
   fdir@6.5.0(picomatch@4.0.7):
     optionalDependencies:
@@ -892,3 +920,5 @@ snapshots:
     optionalDependencies:
       '@types/node': 26.6.11
       fsevents: 2.3.3
+
+  web-tree-sitter@0.27.2: {}

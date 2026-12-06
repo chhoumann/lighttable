@@ -3,6 +3,7 @@ import path from "node:path"
 import { build, createServer, preview } from "vite"
 import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
 import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
+import { classify } from "./classify"
 import { init } from "./init"
 import { DEFAULT_QA_OUT, qa } from "./qa"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
@@ -99,10 +100,30 @@ const COMMANDS: Command[] = [
     name: "verify",
     summary: "Check packets against their rules and, with --target-repo, against git.",
     details:
-      "Checks schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff and matches every anchor and hunk against git, read-only. Without --review it checks every packet. Exits 1 on any failure.",
+      "Checks schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff and matches every anchor and hunk against git, read-only, and with --sem-jiff summarizes structural vs behavioral changes. Without --review it checks every packet. Exits 1 on any failure.",
     positionals: [],
-    flags: [DIR_FLAG, REVIEW_FLAG, { name: "target-repo", value: "<path>", help: "A clone of the repository under review." }],
+    flags: [
+      DIR_FLAG,
+      REVIEW_FLAG,
+      { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
+      { name: "sem-jiff", help: "Run @plannotator/sem-jiff read-only over --target-repo and report mechanical vs behavioral diff breakdown." },
+    ],
     run: verify,
+  },
+  {
+    name: "classify",
+    summary: "Classify structural vs behavioral diff changes with @plannotator/sem-jiff.",
+    details:
+      "Runs @plannotator/sem-jiff read-only against --target-repo over each selected packet's base..head range, reporting moved, renamed, extracted, inlined, reformatted and edited changes plus mechanical-motion ratio. Files in unsupported languages fall back to plain diffs cleanly. Pass --write to store optional structural metadata in packet JSON.",
+    positionals: [],
+    flags: [
+      DIR_FLAG,
+      REVIEW_FLAG,
+      { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
+      { name: "json", help: "Print structured JSON output." },
+      { name: "write", help: "Write structural metadata into data/review-core.json and data/implications-risk.json." },
+    ],
+    run: classify,
   },
   {
     name: "qa",

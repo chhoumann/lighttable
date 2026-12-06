@@ -290,6 +290,26 @@ const MUTANTS: Mutant[] = [
     },
     expect: /FAIL database-schema\.json table orders lists migration m2, whose touchedTables leaves it out/,
   },
+  {
+    defect: "bad structural tag vocabulary",
+    mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralTags = ["rewritten"]),
+    expect: /FAIL hunks\[0\]\.structuralTags\[0\]: "rewritten" is not one of moved, renamed, extracted, inlined, reformatted, edited/,
+  },
+  {
+    defect: "structural span outside code hunk range",
+    mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralSpans = [{ startLine: 9, endLine: 12, tag: "moved" }]),
+    expect: /FAIL hunks\[0\]\.structuralSpans\[0\] \(9-12\) is outside 11-13/,
+  },
+  {
+    defect: "bad subsystem uncertainty rating",
+    mutate: (p) => ((p.core.subsystems[0] as Record<string, unknown>).uncertainty = "urgent"),
+    expect: /FAIL subsystems\[0\]\.uncertainty: "urgent" is not one of low, medium, high/,
+  },
+  {
+    defect: "empty safeToSkim reason",
+    mutate: (p) => ((p.core as Record<string, unknown>).safeToSkim = [{ label: "Renames", reason: "   " }]),
+    expect: /FAIL safeToSkim\[0\]\.reason must be non-empty/,
+  },
 ]
 
 test("the clean packet passes verify on structure alone", () => {
@@ -322,7 +342,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     assert.match(result.stdout, /verify acme-shop-pr9: 1 failure$/m, `${mutant.defect}: expected exactly one failure\n${result.output}`)
     ran++
   }
-  assert.equal(ran, 17)
+  assert.equal(ran, 21)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {

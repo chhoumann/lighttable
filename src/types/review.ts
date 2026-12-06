@@ -6,9 +6,11 @@ import type {
   CORE_PAGE_IDS,
   ERD_CARDINALITIES,
   MIGRATION_OPERATION_KINDS,
+  REVIEWER_NOTE_KINDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
   SIGN_OFF_STATUSES,
+  STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
   TONES,
   TRANSITION_KINDS,
@@ -30,6 +32,51 @@ export type ChangeStatus = (typeof CHANGE_STATUSES)[number]
 
 /** The five status colors every kit part shares. */
 export type ToneName = (typeof TONES)[number]
+
+/** Structural diff tag produced by @plannotator/sem-jiff or authored on a file or hunk. */
+export type StructuralTag = (typeof STRUCTURAL_TAGS)[number]
+
+export interface StructuralBreakdown {
+  /** Changed lines classified as mechanical motion (moved, renamed, extracted, inlined, reformatted). */
+  mechanicalLines: number
+  /** Changed lines that alter or introduce behavior (edited, added, deleted, movedWithEdit, or plain-diff fallback). */
+  behavioralLines: number
+  /** Fraction of classified changed lines that are mechanical (0..1). */
+  mechanicalRatio?: number
+  /** Changed files analyzed with a tree-sitter grammar. */
+  supportedFiles?: number
+  /** Changed files whose language fell back to a plain diff. */
+  unsupportedFiles?: number
+  /** Per-tag counts across operations or files. */
+  tagCounts?: Partial<Record<StructuralTag, number>>
+}
+
+/** Mechanical or boilerplate files explicitly accounted for outside the core subsystem walkthroughs. */
+export interface SafeToSkimItem {
+  label: string
+  count?: number
+  reason: string
+  paths?: string[]
+}
+
+export type ReviewerNoteKind = (typeof REVIEWER_NOTE_KINDS)[number]
+
+export interface ReviewerNote {
+  id: string
+  targetKey: string
+  kind: ReviewerNoteKind
+  label: string
+  subsystemId?: string
+  file?: string
+  line?: number
+  itemId?: string
+  anchor?: CodeAnchor
+  /** Relative route inside the review, e.g. "subsystem/orders" or "architecture/database/orders". */
+  routePath?: string
+  text: string
+  createdAt: string
+  updatedAt: string
+}
 
 export interface CiCheckEntry {
   name: string
@@ -89,6 +136,8 @@ export interface ReviewMeta {
   ci?: ReviewCiSummary
   verdict?: ReviewVerdict
   stackContext?: StackContext
+  /** Optional PR-wide mechanical vs behavioral diff breakdown from @plannotator/sem-jiff. */
+  structuralSummary?: StructuralBreakdown
 }
 
 export type VerdictStatus = (typeof VERDICT_STATUSES)[number]
@@ -177,6 +226,10 @@ export interface SubsystemEntry {
   fileCount: number
   additions: number
   deletions: number
+  /** Authoring uncertainty or review priority: "high" surfaces first when uncertainty triage is active. */
+  uncertainty?: RiskRating
+  /** Short note explaining where human scrutiny matters most in this subsystem. */
+  confidenceNote?: string
   /** Optional structured walkthrough rendered at the top of the subsystem page. */
   explainer?: SubsystemExplainerData
   architectureNodeIds?: string[]
@@ -392,6 +445,15 @@ export interface CodeAnnotation {
   text: string
 }
 
+export interface CodeStructuralSpan {
+  /** 1-based inclusive start line (new side, or old side for removed lines). */
+  startLine: number
+  /** 1-based inclusive end line (defaults to startLine). */
+  endLine?: number
+  tag: StructuralTag
+  detail?: string
+}
+
 interface CodeHunkBase {
   id: string
   title: string
@@ -401,6 +463,10 @@ interface CodeHunkBase {
   /** highlight.js language name. Inferred from the anchor's file extension when absent. */
   language?: string
   annotations?: CodeAnnotation[]
+  /** Optional hunk-level structural diff tags, e.g. ["moved"] or ["extracted", "edited"]. */
+  structuralTags?: StructuralTag[]
+  /** Optional line-range structural diff tags rendered inline without shifting row height. */
+  structuralSpans?: CodeStructuralSpan[]
 }
 
 /** A hunk is either a verbatim excerpt (`code`) or a unified diff (`diff`, starting at an `@@` header). */
@@ -624,6 +690,12 @@ export interface FileTreeNode {
   status?: string
   oldPath?: string | null
   directCounts?: FileTreeDirectCounts
+  /** Optional structural diff classifications for this file or directory. */
+  structuralTags?: StructuralTag[]
+  /** Optional mechanical vs behavioral line breakdown for this subtree or file. */
+  structuralBreakdown?: StructuralBreakdown
+  /** False when the file's language has no sem-jiff grammar and fell back to a plain diff. */
+  semJiffSupported?: boolean
   children: FileTreeNode[]
 }
 
@@ -765,7 +837,7 @@ export interface QaState {
   id: string
   /** The page inside this review, e.g. `"subsystem/<id>"`. Empty for the overview. */
   route: string
-  steps?: ({ click: string } | { scrollTo: string })[]
+  steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   /** A selector that must match once the steps ran. */
   expect?: string
 }
@@ -785,6 +857,8 @@ export interface ReviewDefinition {
   id: string
   meta: ReviewMeta
   subsystems: SubsystemEntry[]
+  /** Optional bucket of mechanical or boilerplate files safe to skim outside the main subsystem chapters. */
+  safeToSkim?: SafeToSkimItem[]
   implications?: ImplicationsAssessment
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]
@@ -808,5 +882,7 @@ export interface ReviewDefinition {
   extraRoutes?: ExtraRoute[]
   /** Names and colors for this PR's own `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
+  /** Optional HTTP endpoint URL to POST exported reviewer feedback JSON to. */
+  feedbackEndpoint?: string
   qaStates?: QaState[]
 }

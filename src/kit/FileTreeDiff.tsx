@@ -1,9 +1,11 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { ChevronDown, ChevronRight, FileText, Folder, FolderOpen, Search, X } from "lucide-react"
 import { useMemo, useState } from "react"
-import type { FileTreeNode, KindStyle } from "../types/review"
+import type { FileTreeNode, KindStyle, StructuralTag } from "../types/review"
+import { STRUCTURAL_TAGS } from "../types/vocab"
 import { fileTreeCounts, isLeafFile, type FileTreeCounts } from "./fileTreeCounts"
 import { useOptionalReview } from "./ReviewContext"
+import { formatMechanicalPercent, hasTreeStructuralData, isPurelyMechanical, STRUCTURAL_TAG_META } from "./structural"
 import { countOf, formatCount, formatNumber, kindStyle, Tone } from "./Typography"
 import "./FileTreeDiff.css"
 
@@ -15,6 +17,18 @@ const DEFAULT_KINDS: Record<string, KindStyle> = {
 }
 
 const ALL = "all"
+type StructuralFilter = "all" | "behavioral" | StructuralTag
+
+function* walkTreeNodes(node: FileTreeNode): Generator<FileTreeNode> {
+  yield node
+  for (const child of node.children) yield* walkTreeNodes(child)
+}
+
+function matchesStructural(node: FileTreeNode, filter: StructuralFilter): boolean {
+  if (filter === "all") return true
+  if (filter === "behavioral") return !isPurelyMechanical(node.structuralTags)
+  return Boolean(node.structuralTags?.includes(filter))
+}
 
 function collectAllPaths(node: FileTreeNode, out = new Set<string>()): Set<string> {
   if (node.children.length > 0) out.add(node.path)
@@ -36,13 +50,13 @@ interface FilteredNode {
   children: FilteredNode[]
 }
 
-function filterTree(node: FileTreeNode, query: string, kind: string): FilteredNode | null {
+function filterTree(node: FileTreeNode, query: string, kind: string, structural: StructuralFilter): FilteredNode | null {
   const q = query.trim().toLowerCase()
   const matchesKind = kind === ALL || node.kind === kind
   const matchesQuery = !q || node.path.toLowerCase().includes(q) || node.summary.toLowerCase().includes(q)
-  const directMatch = matchesKind && matchesQuery
+  const directMatch = matchesKind && matchesQuery && matchesStructural(node, structural)
   const children = node.children
-    .map((child) => filterTree(child, query, kind))
+    .map((child) => filterTree(child, query, kind, structural))
     .filter((child): child is FilteredNode => child !== null)
 
   if (!directMatch && children.length === 0) return null
@@ -120,6 +134,15 @@ function TreeRow({
               </span>
             </span>
             <span className="ftd-meta">
+              {node.structuralTags && node.structuralTags.length > 0 && (
+                <span className="ftd-struct-tags" data-node-structural="">
+                  {node.structuralTags.map((tag) => (
+                    <span key={tag} className="ftd-struct-badge" data-struct-tag={tag}>
+                      {STRUCTURAL_TAG_META[tag].short}
+                    </span>
+                  ))}
+                </span>
+              )}
               <Tone tone={kindInfo.tone}>{kindInfo.label}</Tone>
               <span className="ftd-files lt-mono">
                 {isLeaf ? (
@@ -175,17 +198,31 @@ export interface FileTreeDiffProps {
 
 /** Searchable, filterable hierarchical directory diff tree for refactor and structural scope. */
 export function FileTreeDiff({ root }: FileTreeDiffProps) {
-  const kinds = useOptionalReview()?.review.kinds
+  const reviewCtx = useOptionalReview()
+  const kinds = reviewCtx?.review.kinds
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState<string>(ALL)
+  const [structural, setStructural] = useState<StructuralFilter>("all")
   const [expanded, setExpanded] = useState<Set<string>>(() => initialExpanded(root))
 
   const counts = useMemo(() => fileTreeCounts(root), [root])
   const hasLeaves = counts.unit === "file"
+  const hasStructural = useMemo(() => hasTreeStructuralData(root), [root])
+  const structuralCounts = useMemo(() => {
+    const countedNodes = [...walkTreeNodes(root)].filter(counts.counts)
+    const byTag = new Map<StructuralTag, number>()
+    let behavioral = 0
+    for (const item of countedNodes) {
+      if (!isPurelyMechanical(item.structuralTags)) behavioral++
+      for (const tag of item.structuralTags ?? []) byTag.set(tag, (byTag.get(tag) ?? 0) + 1)
+    }
+    return { byTag, behavioral }
+  }, [root, counts])
+  const breakdown = root.structuralBreakdown ?? reviewCtx?.review.meta.structuralSummary
   const allExpandable = useMemo(() => collectAllPaths(root), [root])
-  const filtered = useMemo(() => filterTree(root, query, kind), [root, query, kind])
+  const filtered = useMemo(() => filterTree(root, query, kind, structural), [root, query, kind, structural])
   const matched = useMemo(() => countFilteredMatches(filtered, counts.counts), [filtered, counts])
-  const isFiltering = query.trim().length > 0 || kind !== ALL
+  const isFiltering = query.trim().length > 0 || kind !== ALL || structural !== "all"
   const maxChurn = Math.max(1, root.additions + root.deletions)
 
   const toggle = (path: string) => {
@@ -243,6 +280,54 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
         </SegmentedControl>
       </div>
 
+      {hasStructural && (
+        <div className="ftd-structural" data-structural-panel="">
+          {breakdown && (
+            <p className="ftd-structural-summary" data-structural-summary="">
+              <span className="ftd-structural-ratio">{formatMechanicalPercent(breakdown)}% mechanical motion</span>
+              <span>
+                {countOf(breakdown.mechanicalLines, "skim line")} · {countOf(breakdown.behavioralLines, "behavioral line")}
+                {(breakdown.unsupportedFiles ?? 0) > 0 && ` · ${countOf(breakdown.unsupportedFiles ?? 0, "plain-diff file")}`}
+              </span>
+            </p>
+          )}
+          <div className="ftd-struct-chips" role="group" aria-label="Filter by structural change">
+            <button
+              type="button"
+              className="ftd-chip"
+              aria-pressed={structural === "all"}
+              data-struct-filter="all"
+              onClick={() => setStructural("all")}
+            >
+              All changes ({formatNumber(counts.all)})
+            </button>
+            {structuralCounts.behavioral > 0 && structuralCounts.behavioral < counts.all && (
+              <button
+                type="button"
+                className="ftd-chip"
+                aria-pressed={structural === "behavioral"}
+                data-struct-filter="behavioral"
+                onClick={() => setStructural(structural === "behavioral" ? "all" : "behavioral")}
+              >
+                Focus: Edited ({formatNumber(structuralCounts.behavioral)})
+              </button>
+            )}
+            {STRUCTURAL_TAGS.filter((tag) => (structuralCounts.byTag.get(tag) ?? 0) > 0).map((tag) => (
+              <button
+                key={tag}
+                type="button"
+                className="ftd-chip"
+                aria-pressed={structural === tag}
+                data-struct-filter={tag}
+                onClick={() => setStructural(structural === tag ? "all" : tag)}
+              >
+                {STRUCTURAL_TAG_META[tag].label} ({formatNumber(structuralCounts.byTag.get(tag) ?? 0)})
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       <p className="lt-meta ftd-stats">
         <span>
           {countOf(root.fileCount, "file")} ·{" "}
@@ -270,7 +355,9 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
           />
         </ul>
       ) : (
-        <p className="ftd-empty">No directories match "{query}".</p>
+        <p className="ftd-empty">
+          {query ? `No entries match "${query}".` : "No entries match the active structural filter."}
+        </p>
       )}
     </div>
   )

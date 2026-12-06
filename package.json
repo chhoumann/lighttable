@@ -47,6 +47,7 @@
     "prepack": "npm run build"
   },
   "dependencies": {
+    "@plannotator/sem-jiff": "0.2.0",
     "@ui-sdk/core": "0.1.0-beta.17",
     "@ui-sdk/react": "0.1.0-beta.17",
     "@vitejs/plugin-react": "6.3.0",

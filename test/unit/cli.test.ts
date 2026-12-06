@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
-const COMMANDS = ["init", "dev", "build", "preview", "verify", "qa", "skill"]
+const COMMANDS = ["init", "dev", "build", "preview", "verify", "classify", "qa", "skill"]
 
 function filesUnder(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -22,7 +22,8 @@ test("--help lists every command and <command> --help prints its usage and flags
     dev: ["--dir", "--review", "--port"],
     build: ["--dir", "--review", "--out"],
     preview: ["--out", "--port"],
-    verify: ["--dir", "--review", "--target-repo"],
+    verify: ["--dir", "--review", "--target-repo", "--sem-jiff"],
+    classify: ["--dir", "--review", "--target-repo", "--json", "--write"],
     qa: ["--dir", "--review", "--all", "--out"],
     skill: ["--copy"],
   }

@@ -28,6 +28,18 @@ export const MIGRATION_OPERATION_KINDS = [
   "other",
 ] as const
 export const ROLLBACK_DOORS = ["two-way", "partial", "one-way"] as const
+export const STRUCTURAL_TAGS = ["moved", "renamed", "extracted", "inlined", "reformatted", "edited"] as const
+export const REVIEWER_NOTE_KINDS = [
+  "code-line",
+  "subsystem",
+  "explainer-section",
+  "specimen",
+  "architecture-node",
+  "architecture-edge",
+  "schema-table",
+  "schema-relation",
+  "schema-migration",
+] as const
 
 export const CORE_PAGE_IDS = ["overview", "implications", "architecture", "journeys", "decisions", "proof"] as const
 /** First segments a review's own routes use, so an extra route id may not take one. */

@@ -14,12 +14,14 @@ import {
   ROLLOUT_SECTION_KINDS,
   SIGN_OFF_STATUSES,
   SPECIMEN_VIEW_KINDS,
+  STRUCTURAL_TAGS,
   TRANSITION_KINDS,
   VERDICT_STATUSES,
 } from "../types/vocab"
 import { excerptLines } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { UsageError, type ParsedArgs } from "./args"
+import { classifyGitRange } from "./classify"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*
@@ -125,6 +127,34 @@ interface Ids {
   screens: Map<string, Data>
 }
 
+function checkStructuralTags(r: Report, tags: unknown, where: string): void {
+  if (tags === undefined) return
+  r.require(Array.isArray(tags), `${where} must be an array`)
+  for (const [i, tag] of list(tags).entries()) r.oneOf(STRUCTURAL_TAGS, tag, `${where}[${i}]`)
+}
+
+function checkStructuralBreakdown(r: Report, breakdown: Data, where: string): void {
+  if (breakdown === undefined) return
+  r.require(Boolean(breakdown && typeof breakdown === "object" && !Array.isArray(breakdown)), `${where} must be an object`)
+  if (!breakdown || typeof breakdown !== "object" || Array.isArray(breakdown)) return
+  for (const key of ["mechanicalLines", "behavioralLines"]) r.require(isCount(breakdown[key]), `${where}.${key} must be a count`)
+  if (breakdown.mechanicalRatio !== undefined) {
+    r.require(typeof breakdown.mechanicalRatio === "number" && breakdown.mechanicalRatio >= 0 && breakdown.mechanicalRatio <= 1, `${where}.mechanicalRatio must be within 0..1`)
+  }
+  for (const key of ["supportedFiles", "unsupportedFiles"]) {
+    if (breakdown[key] !== undefined) r.require(isCount(breakdown[key]), `${where}.${key} must be a count`)
+  }
+  if (breakdown.tagCounts !== undefined) {
+    r.require(Boolean(breakdown.tagCounts && typeof breakdown.tagCounts === "object" && !Array.isArray(breakdown.tagCounts)), `${where}.tagCounts must be an object`)
+    if (breakdown.tagCounts && typeof breakdown.tagCounts === "object" && !Array.isArray(breakdown.tagCounts)) {
+      for (const [tag, count] of Object.entries(breakdown.tagCounts)) {
+        r.oneOf(STRUCTURAL_TAGS, tag, `${where}.tagCounts.${tag}`)
+        r.require(isCount(count), `${where}.tagCounts.${tag} must be a count`)
+      }
+    }
+  }
+}
+
 /* Structure */
 
 function checkCore(r: Report, core: Data, ids: Ids): void {
@@ -136,6 +166,7 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
     r.require(!/^0+$/.test(meta[key] ?? ""), `meta.${key} is still the zero placeholder lighttable init wrote`)
   }
   for (const key of COUNT_KEYS) r.require(isCount(meta[key]), `meta.${key} must be a count`)
+  checkStructuralBreakdown(r, meta.structuralSummary, "meta.structuralSummary")
   if (meta.verdict) {
     r.oneOf(VERDICT_STATUSES, meta.verdict.status, "meta.verdict.status")
     r.require(meta.verdict.title && meta.verdict.summary, "meta.verdict needs a title and a summary")
@@ -150,16 +181,46 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
   for (const [i, subsystem] of list(core.subsystems).entries()) {
     r.require(typeof subsystem.label === "string" && subsystem.label, `subsystems[${i}] needs a label`)
     for (const key of COUNT_KEYS) r.require(isCount(subsystem[key]), `subsystems[${i}].${key} must be a count`)
+    if (subsystem.uncertainty !== undefined) r.oneOf(RISK_RATINGS, subsystem.uncertainty, `subsystems[${i}].uncertainty`)
+    if (subsystem.confidenceNote !== undefined) r.require(typeof subsystem.confidenceNote === "string" && subsystem.confidenceNote.trim().length > 0, `subsystems[${i}].confidenceNote must be non-empty`)
+  }
+  if (core.safeToSkim !== undefined) {
+    r.require(Array.isArray(core.safeToSkim), "safeToSkim must be an array")
+    for (const [i, item] of list(core.safeToSkim).entries()) {
+      r.require(typeof item?.label === "string" && item.label.trim().length > 0, `safeToSkim[${i}].label must be non-empty`)
+      r.require(typeof item?.reason === "string" && item.reason.trim().length > 0, `safeToSkim[${i}].reason must be non-empty`)
+      if (item?.count !== undefined) r.require(isCount(item.count), `safeToSkim[${i}].count must be a count`)
+      if (item?.paths !== undefined) {
+        r.require(Array.isArray(item.paths) && item.paths.every((p: unknown) => typeof p === "string" && p.length > 0), `safeToSkim[${i}].paths must list file paths`)
+      }
+    }
   }
   for (const [i, decision] of list(core.decisions).entries()) {
     r.oneOf(AUDIT_STATUSES, decision.auditStatus, `decisions[${i}].auditStatus`)
     if (decision.subsystemId) r.refs([decision.subsystemId], ids.subsystems, `decisions[${i}].subsystemId`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
-    r.require(ANCHOR.test(hunk.anchor ?? ""), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
+    const anchorMatch = ANCHOR.exec(hunk.anchor ?? "")
+    r.require(Boolean(anchorMatch), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
     r.require((typeof hunk.code === "string") !== (typeof hunk.diff === "string"), `hunks[${i}] needs exactly one of code or diff`)
     if (hunk.subsystemId) r.refs([hunk.subsystemId], ids.subsystems, `hunks[${i}].subsystemId`)
     for (const [j, note] of list(hunk.annotations).entries()) r.oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`)
+    checkStructuralTags(r, hunk.structuralTags, `hunks[${i}].structuralTags`)
+    if (hunk.structuralSpans !== undefined) {
+      r.require(Array.isArray(hunk.structuralSpans), `hunks[${i}].structuralSpans must be an array`)
+      const start = anchorMatch ? Number(anchorMatch[3]) : 1
+      const end = anchorMatch ? Number(anchorMatch[4] ?? anchorMatch[3]) : Infinity
+      for (const [j, span] of list(hunk.structuralSpans).entries()) {
+        const where = `hunks[${i}].structuralSpans[${j}]`
+        r.oneOf(STRUCTURAL_TAGS, span?.tag, `${where}.tag`)
+        const startLine = span?.startLine
+        const endLine = span?.endLine ?? startLine
+        r.require(Number.isInteger(startLine) && startLine >= 1 && Number.isInteger(endLine) && endLine >= startLine, `${where} must have valid startLine..endLine`)
+        if (typeof hunk.code === "string" && anchorMatch && Number.isInteger(startLine) && Number.isInteger(endLine)) {
+          r.require(startLine >= start && endLine <= end, `${where} (${startLine}-${endLine}) is outside ${start}-${end}`)
+        }
+      }
+    }
   }
   const proof = core.proof ?? {}
   for (const key of ["provenByExecution", "independentAudit", "notTestedLiveYet", "openFollowUps", "signOffChecklist"]) r.index(proof[key], `proof.${key}`)
@@ -213,6 +274,9 @@ function checkImplications(r: Report, implications: Data, receipts: Set<string>)
 /** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
 function checkFileTree(r: Report, node: Data, at = "refactorFileTree"): void {
   for (const key of COUNT_KEYS) r.require(isCount(node[key]), `${at}.${key} must be a count`)
+  checkStructuralTags(r, node.structuralTags, `${at}.structuralTags`)
+  checkStructuralBreakdown(r, node.structuralBreakdown, `${at}.structuralBreakdown`)
+  if (node.semJiffSupported !== undefined) r.require(typeof node.semJiffSupported === "boolean", `${at}.semJiffSupported must be a boolean`)
   const children = list(node.children)
   if (children.length && node.directCounts) {
     const leafChildren = children.filter((child) => typeof child.status === "string")
@@ -475,7 +539,7 @@ function firstDifference(have: readonly string[], expected: readonly string[], s
 }
 
 /** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
-function checkProvenance(r: Report, repo: string, core: Data, data: Data[]): void {
+async function checkProvenance(r: Report, repo: string, core: Data, data: Data[], runSemJiff: boolean): Promise<void> {
   const state = () => [git(repo, ["rev-parse", "HEAD"])?.trim(), git(repo, ["status", "--short"])] as const
   const before = state()
   if (!before[0]) {
@@ -545,6 +609,19 @@ function checkProvenance(r: Report, repo: string, core: Data, data: Data[]): voi
   }
   r.pass(`${countOf(anchors.size, "unique anchor")} resolved across ${countOf(blobs.size, "blob")}, ${countOf(verbatim, "hunk")} verbatim`)
 
+  if (runSemJiff && typeof meta.base === "string" && typeof meta.head === "string") {
+    try {
+      const classified = await classifyGitRange(repo, meta.base, meta.head)
+      const pct = Math.round((classified.summary.mechanicalRatio ?? 0) * 100)
+      r.pass(
+        `structural diff (sem-jiff): ${pct}% mechanical (${countOf(classified.summary.mechanicalLines, "skim line")} vs ${countOf(classified.summary.behavioralLines, "behavioral line")}, ${countOf(classified.summary.supportedFiles ?? 0, "grammar-parsed file")}, ${countOf(classified.summary.unsupportedFiles ?? 0, "plain-diff fallback")})`,
+      )
+    } catch (error) {
+      r.fail(`sem-jiff classification failed: ${(error as Error).message}`)
+      r.pass("structural diff (sem-jiff)")
+    }
+  }
+
   const after = state()
   r.require(before[0] === after[0] && before[1] === after[1], `the target repo's HEAD or git status changed during the check`)
   r.pass(`target repo HEAD and git status --short unchanged (${after[0]}, ${countOf((after[1] ?? "").split("\n").filter(Boolean).length, "status row")})`)
@@ -560,7 +637,7 @@ function readJson(r: Report, file: string, name: string): Data {
 }
 
 /** Verifies one packet, printing a line per check group and its failures last. Returns the failure count. */
-function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
+async function verifyPacket(packet: Packet, targetRepo: string | undefined, runSemJiff: boolean): Promise<number> {
   const r = new Report()
   const dataDir = path.join(packet.dir, "data")
   const present = DATA_FILES.filter((name) => existsSync(path.join(dataDir, name)))
@@ -614,7 +691,7 @@ function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
   const verbatim = new Set<string>(list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff].filter((text) => typeof text === "string")))
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean))
+  if (targetRepo) await checkProvenance(r, targetRepo, core, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean), runSemJiff)
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length
 }
@@ -622,13 +699,15 @@ function verifyPacket(packet: Packet, targetRepo: string | undefined): number {
 export async function verify(args: ParsedArgs): Promise<number> {
   const dir = reviewsDir(args)
   const target = args.get("target-repo")
+  const runSemJiff = args.has("sem-jiff")
+  if (runSemJiff && target === undefined) throw new UsageError("--sem-jiff requires --target-repo <path>.")
   const targetRepo = target === undefined ? undefined : path.resolve(target)
   if (targetRepo !== undefined && !existsSync(targetRepo)) throw new UsageError(`--target-repo ${targetRepo} does not exist.`)
   const packets = requirePackets(dir, args.get("review"))
   let failed = 0
   for (const packet of packets) {
     console.log(`\n${packet.slug}`)
-    const failures = verifyPacket(packet, targetRepo)
+    const failures = await verifyPacket(packet, targetRepo, runSemJiff)
     console.log(failures ? `verify ${packet.slug}: ${countOf(failures, "failure")}` : `verify ${packet.slug}: PASS`)
     if (failures) failed++
   }
