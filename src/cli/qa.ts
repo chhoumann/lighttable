@@ -75,8 +75,9 @@ async function stop(child: ChildProcess | null) {
 
 /* In-page checks. Each runs inside the page through Tab.evaluate, so it may use only its arguments. */
 
-function checkOverflow() {
-  const width = window.innerWidth
+/** A phone's layout viewport grows to fit a line too wide for it, so innerWidth can match the overflow; the configured width cannot. */
+function checkOverflow(viewportWidth: number) {
+  const width = Math.min(window.innerWidth, viewportWidth)
   const scrollWidth = document.documentElement.scrollWidth
   const offenders: string[] = []
   if (scrollWidth > width) {
@@ -91,7 +92,7 @@ function checkOverflow() {
       if (rect.right > width + 0.5 && !clips(el)) offenders.push(`${el.tagName.toLowerCase()}.${[...el.classList].join(".")} right=${Math.round(rect.right)}`)
     }
   }
-  return { innerWidth: width, scrollWidth, pass: scrollWidth <= width, offenders: offenders.slice(0, 12) }
+  return { innerWidth: window.innerWidth, viewportWidth, scrollWidth, pass: scrollWidth <= width, offenders: offenders.slice(0, 12) }
 }
 
 function checkContrast(normal: number, large: number) {
@@ -876,7 +877,7 @@ interface Capture {
  * touch on that route at rest.
  */
 async function commonChecks(tab: Tab, viewport: Viewport, url: string, touched: Set<string>) {
-  const checks = { overflow: await tab.evaluate(checkOverflow), stripsCut: await tab.evaluate(checkStrips), pluralCounts: await tab.evaluate(checkCounts) }
+  const checks = { overflow: await tab.evaluate(checkOverflow, viewport.width), stripsCut: await tab.evaluate(checkStrips), pluralCounts: await tab.evaluate(checkCounts) }
   if (!viewport.mobile || touched.has(url) || !(await tab.evaluate(() => [...document.querySelectorAll(".lt-canvas")].some((el) => el.getClientRects().length)))) return checks
   touched.add(url)
   return { ...checks, touch: await touchInFreshTab(tab.cdp, viewport, url) }
@@ -890,7 +891,10 @@ function reasons(capture: Capture): string[] {
   const out: string[] = []
   if (capture.error) out.push(`error: ${capture.error}`)
   out.push(...problems.exceptions.map((text) => `exception: ${text}`), ...problems.consoleErrors.map((text) => `console error: ${text}`), ...problems.failedRequests.map((text) => `failed request: ${text}`))
-  if (!overflow.pass) out.push(`overflow: page ${overflow.scrollWidth}px wide in ${overflow.innerWidth}px${overflow.offenders[0] ? `, ${overflow.offenders[0]}` : ""}`)
+  if (!overflow.pass) {
+    const widened = overflow.innerWidth > overflow.viewportWidth ? `, which Chrome widened to ${overflow.innerWidth}px` : ""
+    out.push(`overflow: page ${overflow.scrollWidth}px wide in a ${overflow.viewportWidth}px viewport${widened}${overflow.offenders[0] ? `, ${overflow.offenders[0]}` : ""}`)
+  }
   if (contrast && !contrast.pass) {
     out.push(...contrast.violations.slice(0, 3).map((v) => `contrast: ${v.selector} "${v.text}" ${v.ratio}:1, needs ${v.needed}:1`))
     if (contrast.violationCount > 3) out.push(`contrast: ${contrast.violationCount - 3} more`)
@@ -952,7 +956,7 @@ async function capturePage(tab: Tab, report: Report, touched: Set<string>, { vie
   const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0
   const capture: Capture = { config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, contrast, canvas, fit, brokenImages: broken, ...checks, pass }
   report.pages.push(capture)
-  logCapture(capture, viewport, hash.padEnd(44), `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.innerWidth}  problems ${problemCount(problems)}`)
+  logCapture(capture, viewport, hash.padEnd(44), `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}`)
 }
 
 /** Visits every page and state in every viewport, then writes report.json and prints the summary. Returns whether all passed. */

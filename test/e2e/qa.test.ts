@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { CLI, FIXTURES, ROOT, runAsync } from "../helpers.ts"
+import { CLI, FIXTURES, ROOT, runAsync, tempDir } from "../helpers.ts"
 
 /*
   lighttable qa for real, in Google Chrome, over both fixture packets and
@@ -89,6 +89,45 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   assert.ok(states("acme-billing-pr7").includes("decision-link"))
 
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
+})
+
+const WIDE_INDEX = `import { defineReview, fromDataPack } from "lighttable"
+import core from "./data/review-core.json"
+
+function Wide() {
+  return (
+    <div className="lt-page">
+      <p className="lt-prose">See keyedItems/createDropRecovery/moveByKeyboard/handleDrop for the path.</p>
+    </div>
+  )
+}
+
+export const review = defineReview({
+  ...fromDataPack({ core }),
+  extraRoutes: [{ id: "wide", label: "Wide", component: Wide }],
+})
+`
+
+test("qa fails a phone page that Chrome widens its viewport to fit", async () => {
+  const reviews = tempDir("qa-wide")
+  const out = tempDir("qa-wide-out")
+  const init = await runAsync(process.execPath, [CLI, "init", "acme-wide-pr1", "--dir", reviews, "--repo", "acme/wide", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
+  assert.equal(init.code, 0, init.output)
+  writeFileSync(path.join(reviews, "acme-wide-pr1", "index.tsx"), WIDE_INDEX)
+
+  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-wide-pr1", "--out", out])
+  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  const failed = report.pages.filter((page: Capture & { overflow: { pass: boolean } }) => !page.overflow.pass)
+  assert.deepEqual(
+    failed.map((page: Capture) => `${page.config} ${page.route}`),
+    ["mobile-light #/wide", "mobile-dark #/wide"],
+  )
+  // An unbreakable line makes a phone's layout viewport grow to fit it, so the page is no wider than innerWidth and only the configured 390 px shows the overflow.
+  for (const page of failed) assert.ok(page.overflow.scrollWidth > 390 && page.overflow.innerWidth === page.overflow.scrollWidth, JSON.stringify(page.overflow))
+  assert.match(qa.stdout, /FAIL\s+mobile-light .*#\/wide .*overflow: page \d+px wide in a 390px viewport, which Chrome widened to \d+px/)
+  assert.equal(report.summary.overflowFailures, 2)
+  rmSync(reviews, { recursive: true, force: true })
 })
 
 test("qa passes every gate in all four viewports over both demo reviews", async () => {

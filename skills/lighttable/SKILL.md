@@ -292,7 +292,7 @@ Built-in utility classes you can reuse directly: `lt-page` (page padding + grid)
 
 **Form controls**: `lighttable/styles.css` styles native `<input>`, `<select>`, `<textarea>` and any `<button>` with no class of its own from the same tokens in both themes, including focus, disabled and placeholder states, so a playground needs no CSS for them. These rules have zero specificity, so a class of yours overrides any of them. A `<button>` with a class of its own gets no base look, so give it `className="lt-button"` or style it fully.
 
-**Mobile (`390 px`)**: collapse multi-column grids to `minmax(0, 1fr)` under `@media (max-width: 720px)`, put `min-width: 0` on grid/flex children, and wrap wide tables in `overflow-x: auto` so `qa`'s horizontal overflow gate (`scrollWidth <= innerWidth`) passes.
+**Mobile (`390 px`)**: collapse multi-column grids to `minmax(0, 1fr)` under `@media (max-width: 720px)`, put `min-width: 0` on grid/flex children, and wrap wide tables in `overflow-x: auto` so `qa`'s horizontal overflow gate (`scrollWidth` within the configured `390` or `1440` px) passes. Break long unspaced identifiers (`overflow-wrap: anywhere`), since one line too wide for a phone makes its viewport grow to fit.
 
 ## What `verify` enforces and how to fix failures
 
@@ -328,7 +328,7 @@ For each of four viewports (`desktop-light` 1440x900, `desktop-dark` 1440x900, `
 A capture fails in `report.json` on any of the gates below. Each `FAIL` line in the terminal names the gates it failed with the element or value at fault (for example `contrast: button.cv-note-dot "1" 2.87:1, needs 4.5:1`), and `report.json`'s `summary` holds a total for each gate.
 - `consoleErrors`, `exceptions` or `failedRequests` > 0 (`problems` in the capture)
 - `brokenImages` > 0 (missing asset or zero `naturalWidth`)
-- `overflowFailures`: `documentElement.scrollWidth > window.innerWidth` (inspect `overflow.offenders` to find the offending selector)
+- `overflowFailures`: `documentElement.scrollWidth` wider than `window.innerWidth` or the configured viewport width (`390` on mobile, `1440` on desktop), so a phone viewport that grew to fit a wide line still fails (inspect `overflow.offenders` to find the offending selector)
 - `stripsCut`: a tab or segment cut off or hidden by its strip. Strips wrap onto another row when they run out of width; a packet's own strip should too.
 - `pluralCounts`: a count of one with a plural noun, as in `1 files` or `1 of 1 decisions` (a number after a word, like `step 1 runs`, is left alone)
 - `contrastViolations`: WCAG AA < 4.5:1 normal or < 3:1 large text, form fields' values and visible placeholders included; the code-note state lights every note marker in turn, so each annotation kind's colors are checked. Inspect `contrast.violations` and switch to `lighttable` tokens.
