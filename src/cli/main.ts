@@ -57,7 +57,8 @@ const COMMANDS: Command[] = [
   {
     name: "build",
     summary: "Build a static site.",
-    details: "Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images. The site opens from any path. --out is emptied first.",
+    details:
+      "Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images. The site works under any URL path, served over HTTP by lighttable preview or any static host; a browser will not run its modules from file://. --out is emptied first.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, OUT_FLAG],
     async run(args) {
@@ -67,7 +68,8 @@ const COMMANDS: Command[] = [
       const outDir = path.resolve(args.get("out") ?? defaultOutDir(dir))
       checkOutDir(outDir, dir)
       await build(appConfig({ dir, only, outDir }))
-      console.log(`Built ${only ? `${only} alone` : "the hub"} into ${outDir}. Open ${path.join(outDir, "index.html")} or run lighttable preview.`)
+      // A browser refuses the site's module script from file://, so it needs an HTTP server.
+      console.log(`Built ${only ? `${only} alone` : "the hub"} into ${outDir}. Serve it with lighttable preview --out ${outDir}, or from any static HTTP host.`)
       return 0
     },
   },
@@ -80,7 +82,15 @@ const COMMANDS: Command[] = [
       const dir = reviewsDir(args)
       const outDir = path.resolve(args.get("out") ?? defaultOutDir(dir))
       if (!existsSync(path.join(outDir, "index.html"))) throw new UsageError(`Nothing built at ${outDir}. Run lighttable build first.`)
-      const server = await preview({ configFile: false, root: outDir, base: "./", logLevel: "info", build: { outDir }, preview: { port: portArg(args) ?? 4173, strictPort: args.has("port") } })
+      // Vite serves build.outDir and warns when that is its root, so the root is the folder that holds the site.
+      const server = await preview({
+        configFile: false,
+        root: path.dirname(outDir),
+        base: "./",
+        logLevel: "info",
+        build: { outDir },
+        preview: { port: portArg(args) ?? 4173, strictPort: args.has("port") },
+      })
       server.printUrls()
       return serveUntilInterrupted(() => server.close())
     },

@@ -86,6 +86,36 @@ async function waitFor<T>(what: string, check: () => Promise<T | undefined>): Pr
   }
 }
 
+test("build points at preview, which serves the site over HTTP without a Vite warning", async () => {
+  const out = path.join(tempDir("preview"), "review-dist")
+  const built = lighttable(["build", "--dir", FIXTURES, "--review", "acme-billing-pr7", "--out", out])
+  assert.equal(built.code, 0, built.output)
+  // Browsers refuse a module script from file://, so opening index.html directly shows an empty page.
+  assert.doesNotMatch(built.stdout, /Open .*index\.html/)
+  assert.match(built.stdout, new RegExp(`lighttable preview --out ${out.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`))
+
+  const port = await freePort()
+  const server = spawn(process.execPath, [CLI, "preview", "--out", out, "--port", String(port)], { stdio: ["ignore", "pipe", "pipe"] })
+  let log = ""
+  server.stdout.on("data", (chunk) => (log += chunk))
+  server.stderr.on("data", (chunk) => (log += chunk))
+  try {
+    const html = await waitFor("the preview server", async () => {
+      const response = await fetch(`http://localhost:${port}/`)
+      return response.ok ? response.text() : undefined
+    })
+    const script = /src="\.\/(assets\/index-[\w-]+\.js)"/.exec(html)?.[1]
+    assert.ok(script, html)
+    const module = await fetch(`http://localhost:${port}/${script}`)
+    assert.equal(module.status, 200)
+    assert.match(module.headers.get("content-type") ?? "", /javascript/)
+  } finally {
+    server.kill("SIGINT")
+    await new Promise((resolve) => server.once("exit", resolve))
+  }
+  assert.doesNotMatch(log, /build\.outDir|\(!\)/, log)
+})
+
 test("dev serves the packets and picks up a packet added or removed while it runs", async () => {
   const reviews = tempDir("dev")
   cpSync(path.join(FIXTURES, "acme-billing-pr7"), path.join(reviews, "acme-billing-pr7"), { recursive: true })

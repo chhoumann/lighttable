@@ -70,7 +70,7 @@ Add `.lighttable/` to the reviewed repository's `.gitignore` so temporary review
 | --- | --- |
 | `init <slug>` | Scaffold a review packet under `.lighttable/<slug>/` (or `--dir <path>`). |
 | `dev` | Serve all packets as a hub, or one packet with `--review <slug>`, with hot reload. |
-| `build` | Build a static site for the hub, or one standalone packet with `--review <slug>`, into `--out <dir>`, which it empties first. |
+| `build` | Build a static site for the hub, or one standalone packet with `--review <slug>`, into `--out <dir>`, which it empties first. Serve it over HTTP: browsers will not run its modules from `file://`. |
 | `preview` | Serve a built static site from `--out <dir>`. |
 | `verify` | Check packet schemas, cross-references, counts, note rules, privacy, and (with `--target-repo`) git provenance. |
 | `qa` | Build and open every page and interactive state in Google Chrome (light/dark, desktop/mobile) and write `report.json`. |
