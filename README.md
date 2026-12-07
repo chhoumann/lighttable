@@ -1,29 +1,25 @@
 # lighttable
 
-Visual, proof-backed reviews for pull requests.
+Short, proven reviews for pull requests.
 
-A review is a small packet folder (`index.tsx` plus `data/*.json`, with optional screenshots and interactive playgrounds) pinned to a single `base..head` commit range. `lighttable` serves it with hot reload, verifies every file count, line anchor and verbatim code hunk against git without modifying the reviewed repository, classifies mechanical refactors vs behavioral edits with `@plannotator/sem-jiff`, tracks multi-sitting review progress and inline reviewer feedback notes per commit SHA, screenshot-checks every page and state in Google Chrome across light/dark and desktop/mobile viewports, and builds a self-contained static site. A packet needs no Vite config, `index.html`, or shell CSS.
+A review opens on one page: what the change is, what a user saw before and sees now, one real example, the verdict, and the findings as a decision table. Every finding rests on a proof: a command `lighttable prove` ran at the pinned commit, a quoted line of code, a CI check, or a doc. Maps, schemas, screenshots, primers and labs open only from a finding that cites them. `lighttable verify` fails a review that guesses, hedges, pads, names code symbols in the brief, or runs past a five-minute read.
+
+A review is a packet folder (`index.tsx`, `data/*.json`, `receipts/`) pinned to one `base..head` range. The CLI records runs, verifies the packet against the repository under review without touching it, serves and builds it, and screenshot-checks every page in Google Chrome. A packet needs no Vite config, `index.html` or CSS.
 
 ## What a review looks like
 
-These captures come from the bundled `acme/ledger` PR #42 demo (`examples/demo/acme-ledger-pr42/`).
+The brief of the bundled `acme/ledger` PR #42 demo (`examples/demo/acme-ledger-pr42/`), a 27-file feature. Its reading path is 697 words, about three minutes:
 
-**Database schema diff and migration timeline** (before/after ERD, `ON DELETE` rule changes, lock and rollback analysis, verbatim SQL inspection):
+![The brief: context, before and after, a ledger example, the verdict and the findings](docs/media/brief.png)
 
-![Database ERD and migration timeline in light mode](docs/media/database-erd.png)
+A finding opens in place to its claim, who it hurts, the ask, the skeptic's check and the run that proves it. The full log opens beside the page:
 
-**Bespoke interactive playground** (built in packet-local TSX using `lighttable` tokens so light and dark mode stay native):
-
-![Interactive idempotency lab in dark mode](docs/media/interactive-lab-dark.png)
-
-**Guided user journey over real UI captures** (before/after screenshots with pinned callouts and step transitions):
-
-![User journey walkthrough with callout pins](docs/media/journey-walkthrough.png)
+![An opened finding with its run, and the run's log in the evidence drawer](docs/media/finding-receipt.png)
 
 ## Requirements
 
 - Node.js 22 or newer.
-- Google Chrome for `lighttable qa` (set `CHROME_PATH` if Chrome is not installed at its default OS path).
+- Google Chrome for `lighttable qa` (`CHROME_PATH` points at another Chrome).
 
 ## Install
 
@@ -31,104 +27,67 @@ These captures come from the bundled `acme/ledger` PR #42 demo (`examples/demo/a
 npm install --save-dev lighttable
 ```
 
-Repository: `https://github.com/chhoumann/lighttable`
-
 ## Quick start
 
-Run these commands inside a git repository on the branch you want to review:
+Inside the repository you are reviewing:
 
 ```sh
-# 1. Scaffold a packet pinned to main..HEAD (written under .lighttable/)
-npx lighttable init pr-42 \
-  --repo owner/repo \
-  --pr 42 \
-  --base "$(git rev-parse main)" \
-  --head "$(git rev-parse HEAD)"
+npx lighttable init pr-42 --repo owner/repo --pr 42 --base "$(git rev-parse main)" --head "$(git rev-parse HEAD)"
 
-# 2. Preview the packet immediately with hot reload
-npx lighttable dev --review pr-42
+# Record a run at the head (or --sha base): the repo itself is never touched
+npx lighttable prove pr-42 --target-repo . --id tests-head --sha head -- npm test
 
-# 3. Fill .lighttable/pr-42/data/*.json (or let an agent follow skills/lighttable/SKILL.md),
-#    then verify every anchor, count and verbatim hunk read-only against git
+# Write the brief and findings in .lighttable/pr-42/data/review-core.json, then
 npx lighttable verify --review pr-42 --target-repo .
-
-# 4. Run automated Chrome QA across light/dark and desktop/mobile viewports
-npx lighttable qa --review pr-42 --out /tmp/lighttable-qa
-
-# 5. Build a portable static site for this review alone, and the hub of every
-#    packet in another folder: each build empties its --out folder first
-npx lighttable build --review pr-42 --out ./review-dist
-npx lighttable build --out ./hub-dist
-npx lighttable preview --out ./review-dist
+npx lighttable dev --review pr-42
+npx lighttable qa --review pr-42 --out /tmp/pr-42-qa
+npx lighttable build --review pr-42 --out ./pr-42-dist && npx lighttable preview --out ./pr-42-dist
 ```
 
-Add `.lighttable/` to the reviewed repository's `.gitignore` so temporary review packets are never committed to the codebase under review.
+Add `.lighttable/` to the reviewed repository's `.gitignore`.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `init <slug>` | Scaffold a review packet under `.lighttable/<slug>/` (or `--dir <path>`). |
-| `dev` | Serve all packets as a hub, or one packet with `--review <slug>`, with hot reload. |
-| `build` | Build a static site for the hub, or one standalone packet with `--review <slug>`, into `--out <dir>`, which it empties first. Serve it over HTTP: browsers will not run its modules from `file://`. |
-| `preview` | Serve a built static site from `--out <dir>`. |
-| `verify` | Check packet schemas, cross-references, counts, note rules, privacy, and (with `--target-repo`) git provenance plus optional `--sem-jiff` structural diff breakdown. |
-| `classify` | Run `@plannotator/sem-jiff` read-only against `--target-repo` to report (or `--write` into packet JSON) `moved`, `renamed`, `extracted`, `inlined`, `reformatted`, and `edited` tags with graceful plain-diff fallback for unsupported languages. |
-| `qa` | Build and open every page and interactive state in Google Chrome (light/dark, desktop/mobile) and write `report.json`. |
-| `skill` | Print the bundled agent skill path and text, or copy it into a skills folder with `--copy <dest>`. |
+| `init <slug>` | Scaffold a packet whose empty brief `verify` rejects until it is written. |
+| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of the pinned base or head and record its exit code, log and digest as a receipt. |
+| `verify` | Check the brief, every proof, the verdict, plain wording, reading budgets and citations, and with `--target-repo` the diff counts, anchors, hunks and quotes against git, read-only. |
+| `classify` | Tag moved, renamed, extracted, inlined, reformatted and edited lines with `@plannotator/sem-jiff`. |
+| `dev`, `build`, `preview` | Serve with hot reload, build a static site (one review with `--review`, otherwise a hub), serve a build. |
+| `qa` | Capture every page and state in Chrome at desktop and phone size, light and dark, and check overflow, contrast, layout and that the verdict sits above the fold. |
+| `skill` | Print the bundled agent skill, or copy it with `--copy <dir>`. |
 
-Run `lighttable <command> --help` for the full flag list of any command.
+Run `lighttable <command> --help` for flags.
 
-## Reviewer workflow features
+## For agents
 
-- **Structural diff classification (`@plannotator/sem-jiff`)**: Run `npx lighttable classify --review <slug> --target-repo . --write` in Node to tag files and code hunks as `moved`, `renamed`, `extracted`, `inlined`, `reformatted`, or `edited` with zero browser WASM overhead. `FileTreeDiff` shows the mechanical-motion percentage and filter chips (such as `Focus: Edited` to hide pure moves and formatting), and `CodeViewer` renders non-warping structural badges with 0px row shift.
-- **Multi-sitting state and uncertainty triage**: Mark subsystems and walkthrough sections **Reviewed** (button or `R` key on a subsystem page), persisted in `localStorage` strictly keyed by `slug + headSha` so a new commit resets stale marks cleanly. Subsystems can declare optional `uncertainty` (`high`, `medium`, `low`) and `confidenceNote` so highest-uncertainty areas surface first, plus an optional collapsible `safeToSkim` card on Overview and Architecture for mechanical or boilerplate files.
-- **Inline note pinning and agent feedback export**: Click any line number in `CodeViewer` or `Add note` on a subsystem section, data specimen, architecture node/edge, or schema table/relation/migration to pin notes (persisted per `slug + headSha`). Open the **Review feedback** drawer from the top bar to edit or delete notes, click **Copy review feedback** for structured Markdown (`file:line`, hunk/node anchors, full `head` SHA), download `.md`, or POST JSON to an optional `feedbackEndpoint`.
-
-## Install the agent skill
-
-`lighttable` bundles a complete workflow and package reference in [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) and [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) so coding agents can generate verified reviews end to end.
-
-Install via the skills CLI:
+[skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) is the reference and [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) the procedure: owner context first, a plain-words brief, a proof for every finding, a skeptic pass that tries to disprove each one, findings clustered by cause, and a list of what to leave out.
 
 ```sh
 npx skills add chhoumann/lighttable --skill lighttable
-```
-
-Or copy the bundled skill from an installed `lighttable` package into any agent skills directory:
-
-```sh
+# or, from an installed package
 npx lighttable skill --copy <dir>
 ```
 
-## Run the bundled demo
+## The bundled demo
 
-`examples/demo/` contains two contrasting reviews built against a deterministic fictional repository (`acme/ledger`, generated by `examples/fixture/build.mjs`):
+`examples/demo/` reviews two pull requests in a generated fictional repository (`acme/ledger`, built by `examples/fixture/build.mjs`). Every receipt was recorded with `lighttable prove` against it.
 
-- **`acme-ledger-pr42`** (27 files, +1,187 / -56, verdict **HOLD**): full-stack feature covering SQL migrations (`004`-`006`), ERD, architecture map, UI state flows, 2 user journeys over 9 headless-Chrome captures, backend request-to-side-effects paths, 5-dimension merge-risk audit, concept primers, data specimens, a hand-written overview page, and two interactive playgrounds.
-- **`acme-ledger-pr57`** (19 files, +424 / -396, verdict **APPROVE**): pure backend refactor with no database, journey, screen, or playground views, showing how optional sections drop out cleanly while `@plannotator/sem-jiff` structural tags, uncertainty-first triage, `safeToSkim` buckets, reviewed marks, inline reviewer feedback, and base-vs-head proof carry the review.
-
-From a clone of this repository:
+| | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
+| --- | --- | --- |
+| Reading path | 697 words, 3.0 min | 263 words, 1.1 min |
+| Authored words | 3,778 | 960 |
+| Findings resting on a run | 9 of 10 | 3 of 4 |
 
 ```sh
-npm install
-npm run build
-
-# Build the deterministic acme/ledger target repository
-node examples/fixture/build.mjs /tmp/lighttable-demo-target
-
-# Verify both demo packets against the pinned commits (read-only)
-node dist/cli.js verify --dir examples/demo --target-repo /tmp/lighttable-demo-target
-
-# Open the demo hub in your browser
+npm install && npm run build
+node examples/fixture/build.mjs /tmp/acme-ledger
+node dist/cli.js verify --dir examples/demo --target-repo /tmp/acme-ledger
 node dist/cli.js dev --dir examples/demo
-
-# Build a static site or run full Chrome QA
-node dist/cli.js build --dir examples/demo --out /tmp/lighttable-demo-dist
-node dist/cli.js qa --dir examples/demo --all --out /tmp/lighttable-demo-qa
 ```
 
-See [examples/demo/README.md](examples/demo/README.md) for packet details.
+See [examples/demo/README.md](examples/demo/README.md).
 
 ## License
 
