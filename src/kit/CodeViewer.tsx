@@ -150,12 +150,10 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
                     targetKey: `code-line:${hunk.id}:${pinSide}:${pinLine}`,
                     kind: "code-line",
                     label: `${anchor.path}:${pinLine}`,
-                    subsystemId: hunk.subsystemId,
                     file: anchor.path,
                     line: pinLine,
                     itemId: hunk.id,
                     anchor: hunk.anchor,
-                    routePath: hunk.subsystemId ? `subsystem/${hunk.subsystemId}` : undefined,
                   }
                 : undefined
             const hasUserNote = lineTarget ? Boolean(reviewCtx?.noteForTarget(lineTarget.targetKey)) : false

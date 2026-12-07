@@ -301,10 +301,8 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
           targetKey: `specimen:${specimen.id}`,
           kind: "specimen",
           label: `Specimen: ${specimen.title}`,
-          subsystemId: specimen.subsystemId,
           itemId: specimen.id,
           anchor: anchors[0],
-          routePath: specimen.subsystemId ? `subsystem/${specimen.subsystemId}` : undefined,
         }}
       />
       <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copy} aria-label={copied ? "Copied" : "Copy data"}>

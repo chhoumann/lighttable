@@ -61,12 +61,13 @@ export interface ReviewerNote {
   targetKey: string
   kind: ReviewerNoteKind
   label: string
-  subsystemId?: string
+  /** The finding a note is about, when it is about one. */
+  findingId?: string
   file?: string
   line?: number
   itemId?: string
   anchor?: CodeAnchor
-  /** Relative route inside the review, e.g. "subsystem/orders" or "architecture/database/orders". */
+  /** Relative route inside the review, e.g. "finding/webhook-key" or "architecture/database/orders". */
   routePath?: string
   text: string
   createdAt: string
@@ -239,10 +240,6 @@ export interface SubsystemEntry {
   skim?: boolean
   /** Mechanical vs behavioral lines from @plannotator/sem-jiff. */
   structuralBreakdown?: StructuralBreakdown
-  architectureNodeIds?: string[]
-  specimenIds?: string[]
-  hunkIds?: string[]
-  screenIds?: string[]
 }
 
 /* Architecture */
@@ -260,7 +257,6 @@ export interface ArchitectureNode {
   subtitle?: string
   layer: string
   status: ChangeStatus
-  subsystemId?: string | null
   fileCount?: number
   additions?: number
   deletions?: number
@@ -331,7 +327,6 @@ export interface JourneyScreen {
   asset2xSha256?: string
   provenance?: string
   sourceComponents?: string[]
-  subsystemIds?: string[]
   pins: JourneyPin[]
 }
 
@@ -415,7 +410,6 @@ export interface DataSpecimenItem {
   id: string
   title: string
   summary?: string
-  subsystemId?: string
   provenance?: string
   anchors?: CodeAnchor[]
   scenarios: SpecimenScenario[]
@@ -445,7 +439,6 @@ export interface CodeStructuralSpan {
 interface CodeHunkBase {
   id: string
   title: string
-  subsystemId?: string
   /** Where the code lives. Its start line numbers an excerpt. */
   anchor: CodeAnchor
   /** highlight.js language name. Inferred from the anchor's file extension when absent. */
@@ -704,6 +697,8 @@ export interface ReviewDefinition {
   history?: string
   subsystems: SubsystemEntry[]
   receipts?: Receipt[]
+  /** Log URLs keyed by receipt id. The app fills it from the packet's receipts/ folder. */
+  receiptLogs?: Record<string, string>
   primers?: ConceptPrimerData[]
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]

@@ -123,7 +123,7 @@ function checkStructuralBreakdown(r: Report, breakdown: Data, where: string): vo
 
 /* Structure */
 
-function checkCore(r: Report, core: Data, ids: Ids): void {
+function checkCore(r: Report, core: Data): void {
   const meta = core.meta ?? {}
   r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
   r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
@@ -149,7 +149,6 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
     const anchorMatch = ANCHOR.exec(hunk.anchor ?? "")
     r.require(Boolean(anchorMatch), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
     r.require((typeof hunk.code === "string") !== (typeof hunk.diff === "string"), `hunks[${i}] needs exactly one of code or diff`)
-    if (hunk.subsystemId) r.refs([hunk.subsystemId], ids.subsystems, `hunks[${i}].subsystemId`)
     for (const [j, note] of list(hunk.annotations).entries()) r.oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`)
     checkStructuralTags(r, hunk.structuralTags, `hunks[${i}].structuralTags`)
     if (hunk.structuralSpans !== undefined) {
@@ -175,7 +174,6 @@ function checkArchitecture(r: Report, architecture: Data, ids: Ids): void {
   for (const [i, node] of list(architecture.nodes).entries()) {
     r.oneOf(CHANGE_STATUSES, node.status, `architecture.nodes[${i}].status`)
     r.refs([node.layer], layers, `architecture.nodes[${i}].layer`)
-    if (node.subsystemId) r.refs([node.subsystemId], ids.subsystems, `architecture.nodes[${i}].subsystemId`)
   }
   for (const [i, edge] of list(architecture.edges).entries()) {
     r.oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`)
@@ -184,9 +182,8 @@ function checkArchitecture(r: Report, architecture: Data, ids: Ids): void {
   }
 }
 
-function checkSpecimens(r: Report, specimens: Data, ids: Ids): void {
+function checkSpecimens(r: Report, specimens: Data): void {
   for (const [i, specimen] of list(specimens.specimens).entries()) {
-    if (specimen.subsystemId) r.refs([specimen.subsystemId], ids.subsystems, `specimens[${i}].subsystemId`)
     for (const [j, scenario] of list(specimen.scenarios).entries()) {
       if (scenario?.view) r.oneOf(SPECIMEN_VIEW_KINDS, scenario.view.kind, `specimens[${i}].scenarios[${j}].view.kind`)
     }
@@ -240,7 +237,6 @@ function checkJourneys(r: Report, journeys: Data, ids: Ids, packetDir: string): 
   }
   let files = 0
   for (const screen of ids.screens.values()) {
-    r.refs(screen.subsystemIds, ids.subsystems, `screen ${screen.id}.subsystemIds`)
     for (const [file, digest] of [
       [screen.assetFile, screen.assetSha256],
       [screen.asset2xFile, screen.asset2xSha256],
@@ -627,16 +623,10 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.index(architecture?.edges, "architecture.edges")
   r.pass(`${countOf(present.length, "data file")} (${present.join(", ")})`)
 
-  checkCore(r, core, ids)
+  checkCore(r, core)
   if (architecture) checkArchitecture(r, architecture, ids)
-  if (specimens) checkSpecimens(r, specimens, ids)
+  if (specimens) checkSpecimens(r, specimens)
   if (implications) checkImplications(r, implications)
-  for (const [subsystemId, subsystem] of ids.subsystems) {
-    r.refs(subsystem.architectureNodeIds, ids.nodes, `subsystem ${subsystemId}.architectureNodeIds`)
-    r.refs(subsystem.specimenIds, ids.specimens, `subsystem ${subsystemId}.specimenIds`)
-    r.refs(subsystem.hunkIds, ids.hunks, `subsystem ${subsystemId}.hunkIds`)
-    r.refs(subsystem.screenIds, ids.screens, `subsystem ${subsystemId}.screenIds`)
-  }
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
     `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,

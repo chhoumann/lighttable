@@ -1,5 +1,5 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { ArrowRight, Database, FileCode2, Layers, X } from "lucide-react"
+import { ArrowRight, Database, FileCode2, X } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
@@ -168,7 +168,6 @@ function Inspector({
 
   if (node) {
     const layer = graph.layers.find((item) => item.id === node.layer)
-    const subsystem = node.subsystemId ? review?.index.subsystems.get(node.subsystemId) : undefined
     return (
       <div className="am-inspector-body" data-inspector-kind="node">
         <p className="lt-eyebrow">{layer?.label}</p>
@@ -201,12 +200,6 @@ function Inspector({
           </section>
         )}
         <div className="am-inspector-actions">
-          {subsystem && review && (
-            <button type="button" className="lt-button" onClick={() => review.navigate({ page: "subsystem", id: subsystem.id })}>
-              <Layers aria-hidden="true" />
-              {subsystem.label}
-            </button>
-          )}
           {(node.anchors?.length ?? 0) > 0 && review && (
             <button
               type="button"
@@ -222,7 +215,6 @@ function Inspector({
               targetKey: `architecture-node:${node.id}`,
               kind: "architecture-node",
               label: `Node: ${node.label}`,
-              subsystemId: node.subsystemId ?? undefined,
               itemId: node.id,
               anchor: node.anchors?.[0],
               routePath: `architecture/system/${node.id}`,

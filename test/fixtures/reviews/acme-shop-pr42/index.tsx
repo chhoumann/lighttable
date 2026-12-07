@@ -50,15 +50,15 @@ export const review = defineReview({
     {
       // Pointing at a takeaway lights its field in the http view, as it does in the compare and json views.
       id: "specimen-takeaway",
-      route: "subsystem/refunds-api",
-      steps: [{ click: '[data-specimen="refund-request"] .ds-takeaways li' }],
-      expect: '[data-specimen="refund-request"] .ds-http .ds-json-line[data-highlight]',
+      route: "finding/one-refund-wins",
+      steps: [{ click: '[data-see="specimen:refund-request"]' }, { click: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-takeaways li' }],
+      expect: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-http .ds-json-line[data-highlight]',
     },
     {
       id: "reviewed-toggle",
-      route: "subsystem/refunds-api",
-      steps: [{ click: '[data-reviewed-toggle="refunds-api"]' }],
-      expect: '[data-reviewed-toggle="refunds-api"][aria-pressed="true"]',
+      route: "",
+      steps: [{ click: '[data-reviewed-toggle="backfill-locks"]' }],
+      expect: '[data-reviewed-toggle="backfill-locks"][aria-pressed="true"]',
     },
     {
       id: "structural-filter-chips",
@@ -68,9 +68,9 @@ export const review = defineReview({
     },
     {
       id: "feedback-note-drawer",
-      route: "subsystem/refunds-api",
+      route: "finding/backfill-locks",
       steps: [
-        { click: '[data-specimen="refund-request"] [data-note-pin="specimen:refund-request"]' },
+        { click: '[data-note-pin="finding:backfill-locks"]' },
         { click: '[data-note-starter="verify"]' },
         { click: "[data-note-save]" },
         { click: "[data-feedback-button]" },

@@ -13,7 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57",
     "verdict": {
       "status": "APPROVE",
-      "title": "Ship it. Every request gets the same answer as before, and nothing needs fixing first."
+      "title": "Every request gets the same answer as before, and nothing needs fixing first."
     },
     "structuralSummary": {
       "mechanicalLines": 41,

@@ -3,7 +3,6 @@
     {
       "id": "send-attempts",
       "title": "A job that succeeds on the third try",
-      "subsystemId": "invoice-mailer",
       "scenarios": [
         {
           "id": "attempts",

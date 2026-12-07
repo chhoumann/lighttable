@@ -5,10 +5,10 @@ import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 
 /*
-  Pure backend structural refactor: no database schema changes, no UI screens,
-  no UI flows, and no new backend request paths, so those tabs and pages drop
-  out cleanly while structural diff tags, reviewed marks, and inline
-  reviewer feedback carry the review.
+  Pure backend structural refactor: no database schema changes, no UI
+  screens, no UI flows and no new request paths, so those views drop out.
+  The brief's example is the same probe run at base and head, and the
+  structural tags, reviewed marks and inline feedback carry the rest.
 */
 export const review = defineReview({
   ...fromDataPack({ core, receipts, architecture, implications }),
@@ -21,24 +21,21 @@ export const review = defineReview({
     },
     {
       id: "reviewed-toggle",
-      route: "subsystem/storage-repos",
-      steps: [{ click: '[data-reviewed-toggle="storage-repos"]' }],
-      expect: '[data-reviewed-toggle="storage-repos"][aria-pressed="true"]',
+      route: "",
+      steps: [{ click: '[data-reviewed-toggle="status-codes-in-core"]' }],
+      expect: '[data-reviewed-toggle="status-codes-in-core"][aria-pressed="true"]',
     },
     {
       id: "inline-note-composer",
-      route: "subsystem/storage-repos",
-      steps: [
-        { click: '[data-hunk-link="h57-uow"]' },
-        { click: '[data-evidence-drawer] [data-line-pin="22"]' },
-      ],
+      route: "finding/rollback-holds",
+      steps: [{ click: '[data-see="hunk:h57-uow"]' }, { click: '[data-evidence-drawer] [data-line-pin="22"]' }],
       expect: "[data-note-composer]",
     },
     {
       id: "feedback-drawer-export",
-      route: "subsystem/storage-repos",
+      route: "finding/rollback-holds",
       steps: [
-        { click: '[data-hunk-link="h57-uow"]' },
+        { click: '[data-see="hunk:h57-uow"]' },
         { click: '[data-evidence-drawer] [data-line-pin="22"]' },
         { fill: "[data-note-input]", value: "Confirm nested ctx.transaction() calls cannot overwrite outer savedSeq." },
         { click: "[data-note-save]" },

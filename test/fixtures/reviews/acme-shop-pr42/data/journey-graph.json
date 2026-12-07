@@ -28,9 +28,6 @@
       "asset2xFile": "j1-01-order-page@2x.png",
       "asset2xSha256": "7d6ce64cf9e5f69d83f4727023dc0a0aa9cfef48c6583144e62e1fb37ced3a84",
       "provenance": "Drawn by test/fixtures/make-screens.ts",
-      "subsystemIds": [
-        "refund-ui"
-      ],
       "pins": [
         {
           "id": "p1",
@@ -53,9 +50,6 @@
       "asset2xFile": "j1-02-refund-dialog@2x.png",
       "asset2xSha256": "2553a5d8bad2b7ed32634cc24b4d7b58674b373fe18aa7069441f53586ebad62",
       "provenance": "Drawn by test/fixtures/make-screens.ts",
-      "subsystemIds": [
-        "refund-ui"
-      ],
       "pins": [
         {
           "id": "p1",
@@ -85,9 +79,6 @@
       "asset2xFile": "j1-03-refund-sent@2x.png",
       "asset2xSha256": "f864dc6eb5e9d8a44093de2b69146af25af528bff30d03a8220afa7e36ece17d",
       "provenance": "Drawn by test/fixtures/make-screens.ts",
-      "subsystemIds": [
-        "refund-ui"
-      ],
       "pins": [
         {
           "id": "p1",
@@ -110,9 +101,6 @@
       "asset2xFile": "j1-04-refund-declined@2x.png",
       "asset2xSha256": "ab6da57f7a428fdfc033eba76428d16ecd2fc876ee4151dae6d6a77923614fad",
       "provenance": "Drawn by test/fixtures/make-screens.ts",
-      "subsystemIds": [
-        "refund-ui"
-      ],
       "pins": [
         {
           "id": "p1",

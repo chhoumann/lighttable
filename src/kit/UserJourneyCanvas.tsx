@@ -33,12 +33,12 @@ export interface UserJourneyCanvasProps {
 }
 
 /** A file missing from `assets` keeps its bare name, so it fails as a request instead of rendering nothing. */
-function assetUrl(graph: JourneyGraph, file: string): string {
+export function screenSrc(graph: JourneyGraph, file: string): string {
   return graph.assets?.[file] ?? file
 }
 
-function srcSetFor(graph: JourneyGraph, screen: JourneyScreen): string | undefined {
-  return screen.asset2xFile ? `${assetUrl(graph, screen.assetFile)} 1x, ${assetUrl(graph, screen.asset2xFile)} 2x` : undefined
+export function screenSrcSet(graph: JourneyGraph, screen: JourneyScreen): string | undefined {
+  return screen.asset2xFile ? `${screenSrc(graph, screen.assetFile)} 1x, ${screenSrc(graph, screen.asset2xFile)} 2x` : undefined
 }
 
 function useSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
@@ -176,7 +176,7 @@ function SpatialView({
                 <span className="jc-node-title">{screen.title}</span>
               </span>
               <span className="jc-node-shot">
-                <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt="" draggable={false} />
+                <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt="" draggable={false} />
               </span>
             </button>
           )
@@ -226,7 +226,8 @@ function SpatialView({
   )
 }
 
-function Lightbox({ graph, screen, open, onOpenChange }: { graph: JourneyGraph; screen: JourneyScreen; open: boolean; onOpenChange: (open: boolean) => void }) {
+/** A screenshot at actual size, scrollable, over the page. */
+export function ScreenLightbox({ graph, screen, open, onOpenChange }: { graph: JourneyGraph; screen: JourneyScreen; open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogBackdrop className="jc-lightbox-backdrop" />
@@ -239,7 +240,7 @@ function Lightbox({ graph, screen, open, onOpenChange }: { graph: JourneyGraph; 
           </DialogClose>
         </div>
         <div className="jc-lightbox-scroll">
-          <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt={screen.caption} />
+          <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
         </div>
       </DialogContent>
     </Dialog>
@@ -362,7 +363,7 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
           <div className="jc-shot-frame">
             <div className="jc-shot">
               <button type="button" className="jc-shot-zoom" onClick={() => setZoomed(true)} aria-label={`View ${screen.title} at actual size`}>
-                <img src={assetUrl(graph, screen.assetFile)} srcSet={srcSetFor(graph, screen)} alt={screen.caption} />
+                <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
               </button>
               <Callouts screen={screen} markers={markers} activePin={activePin} onActive={setActivePin} />
             </div>
@@ -402,7 +403,7 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
           )}
         </aside>
       </div>
-      <Lightbox graph={graph} screen={screen} open={zoomed} onOpenChange={setZoomed} />
+      <ScreenLightbox graph={graph} screen={screen} open={zoomed} onOpenChange={setZoomed} />
     </div>
   )
 }

@@ -24,10 +24,11 @@ const APP_ROOT = path.join(PACKAGE_ROOT, "dist", "app")
 const VIRTUAL = "virtual:lighttable/packets"
 const RESOLVED = `\0${VIRTUAL}`
 const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg)$/i
+const LOG = /\.log$/
 /** Imports a packet may make that must resolve to the copy the shell uses. */
 const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-react"]
 
-/** The virtual module's source: each packet's index.tsx and its screens/ images, as imports. */
+/** The virtual module's source: each packet's index.tsx, its screens/ images and its receipts/ logs, as imports. */
 function packetsModule(dir: string, only: string | undefined): string {
   const lines: string[] = []
   const entries: string[] = []
@@ -37,7 +38,12 @@ function packetsModule(dir: string, only: string | undefined): string {
     const screens = existsSync(screensDir) ? readdirSync(screensDir).filter((file) => SCREEN.test(file)).sort() : []
     screens.forEach((file, j) => lines.push(`import p${i}s${j} from ${JSON.stringify(path.join(screensDir, file))}`))
     const urls = screens.map((file, j) => `${JSON.stringify(file)}: p${i}s${j}`).join(", ")
-    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} } }`)
+    const logsDir = path.join(packet.dir, "receipts")
+    const logs = existsSync(logsDir) ? readdirSync(logsDir).filter((file) => LOG.test(file)).sort() : []
+    // A log is fetched when its drawer opens, so it ships as a file, not in the bundle.
+    logs.forEach((file, j) => lines.push(`import p${i}l${j} from ${JSON.stringify(`${path.join(logsDir, file)}?url`)}`))
+    const logUrls = logs.map((file, j) => `${JSON.stringify(file.replace(LOG, ""))}: p${i}l${j}`).join(", ")
+    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} }, logs: { ${logUrls} } }`)
   })
   return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
 }
@@ -53,7 +59,7 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
       const changed = (file: string) => {
         const parts = path.relative(dir, file).split(path.sep)
         if (parts[0] === ".." || path.isAbsolute(parts[0] ?? "")) return
-        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && parts[1] === "screens")
+        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && (parts[1] === "screens" || parts[1] === "receipts"))
         if (!listed) return
         const module = server.moduleGraph.getModuleById(RESOLVED)
         if (module) server.moduleGraph.invalidateModule(module)

@@ -6,14 +6,14 @@ export interface StorageLike {
   removeItem(key: string): void
 }
 
+/** The findings a reviewer marked as reviewed, by id. */
 export interface ReviewedState {
-  subsystems: string[]
-  sections: string[]
+  findings: string[]
   updatedAt: string
 }
 
 interface StoredReviewedEnvelope extends ReviewedState {
-  version: 1
+  version: 2
   reviewId: string
   headSha: string
 }
@@ -44,16 +44,15 @@ export function notesStorageKey(reviewId: string, headSha: string): string {
 }
 
 export function loadReviewedState(reviewId: string, headSha: string, storage: StorageLike | null = defaultStorage()): ReviewedState {
-  const empty: ReviewedState = { subsystems: [], sections: [], updatedAt: "" }
+  const empty: ReviewedState = { findings: [], updatedAt: "" }
   if (!storage || !reviewId || !headSha) return empty
   try {
     const raw = storage.getItem(reviewedStorageKey(reviewId, headSha))
     if (!raw) return empty
     const parsed = JSON.parse(raw) as Partial<StoredReviewedEnvelope>
-    if (parsed.version !== 1 || parsed.reviewId !== reviewId || parsed.headSha !== headSha) return empty
+    if (parsed.version !== 2 || parsed.reviewId !== reviewId || parsed.headSha !== headSha) return empty
     return {
-      subsystems: Array.isArray(parsed.subsystems) ? parsed.subsystems.filter((id): id is string => typeof id === "string") : [],
-      sections: Array.isArray(parsed.sections) ? parsed.sections.filter((id): id is string => typeof id === "string") : [],
+      findings: Array.isArray(parsed.findings) ? parsed.findings.filter((id): id is string => typeof id === "string") : [],
       updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : "",
     }
   } catch {
@@ -65,16 +64,15 @@ export function saveReviewedState(reviewId: string, headSha: string, state: Revi
   if (!storage || !reviewId || !headSha) return
   const key = reviewedStorageKey(reviewId, headSha)
   try {
-    if (state.subsystems.length === 0 && state.sections.length === 0) {
+    if (state.findings.length === 0) {
       storage.removeItem(key)
       return
     }
     const payload: StoredReviewedEnvelope = {
-      version: 1,
+      version: 2,
       reviewId,
       headSha,
-      subsystems: [...new Set(state.subsystems)],
-      sections: [...new Set(state.sections)],
+      findings: [...new Set(state.findings)],
       updatedAt: state.updatedAt || new Date().toISOString(),
     }
     storage.setItem(key, JSON.stringify(payload))
@@ -179,11 +177,16 @@ function formatNoteHeading(index: number, note: ReviewerNote): string {
   return `### ${index}. ${note.label}${suffix}`
 }
 
+/** The notes grouped for reading: one group per finding with notes, in finding order, then the rest. */
+export function groupNotes(findings: ReviewDefinition["findings"], notes: readonly ReviewerNote[]): { id: string; label: string; notes: ReviewerNote[] }[] {
+  const groups = findings.map((finding) => ({ id: finding.id, label: finding.title, notes: notes.filter((note) => note.findingId === finding.id) }))
+  const known = new Set(findings.map((finding) => finding.id))
+  groups.push({ id: "", label: "Code and views", notes: notes.filter((note) => !note.findingId || !known.has(note.findingId)) })
+  return groups.filter((group) => group.notes.length > 0)
+}
+
 /** Formats reviewer notes into clean, agent-ready Markdown with zero em dashes. */
-export function formatFeedbackMarkdown(
-  review: Pick<ReviewDefinition, "id" | "meta" | "subsystems">,
-  notes: readonly ReviewerNote[],
-): string {
+export function formatFeedbackMarkdown(review: Pick<ReviewDefinition, "id" | "meta" | "findings">, notes: readonly ReviewerNote[]): string {
   const { meta } = review
   const baseShort = meta.baseShort ?? meta.base.slice(0, 9)
   const headShort = meta.headShort ?? meta.head.slice(0, 9)
@@ -196,29 +199,12 @@ export function formatFeedbackMarkdown(
     `- Notes: ${notes.length}`,
   ]
   if (notes.length === 0) return [...header, "", "No reviewer notes recorded."].join("\n")
-
-  const subsystemMap = new Map(review.subsystems.map((subsystem) => [subsystem.id, subsystem.label]))
-  const groups = new Map<string, ReviewerNote[]>()
-  for (const subsystem of review.subsystems) groups.set(subsystem.id, [])
-  const GENERAL = "__general__"
-  groups.set(GENERAL, [])
-
-  for (const note of notes) {
-    const key = note.subsystemId && subsystemMap.has(note.subsystemId) ? note.subsystemId : GENERAL
-    groups.set(key, [...(groups.get(key) ?? []), note])
-  }
-
   const sections: string[] = []
   let counter = 1
-  for (const [groupId, items] of groups) {
-    if (items.length === 0) continue
-    const heading = groupId === GENERAL ? "Architecture & General" : `${subsystemMap.get(groupId)} (\`${groupId}\`)`
-    sections.push("", `## ${heading}`)
-    for (const note of items) {
-      sections.push("", formatNoteHeading(counter++, note), note.text)
-    }
+  for (const group of groupNotes(review.findings, notes)) {
+    sections.push("", group.id ? `## ${group.label} (\`${group.id}\`)` : `## ${group.label}`)
+    for (const note of group.notes) sections.push("", formatNoteHeading(counter++, note), note.text)
   }
-
   return [...header, ...sections, ""].join("\n")
 }
 
@@ -235,7 +221,7 @@ export interface FeedbackExportPayload {
 }
 
 export function buildFeedbackPayload(
-  review: Pick<ReviewDefinition, "id" | "meta" | "subsystems">,
+  review: Pick<ReviewDefinition, "id" | "meta" | "findings">,
   notes: readonly ReviewerNote[],
   exportedAt = new Date().toISOString(),
 ): FeedbackExportPayload {

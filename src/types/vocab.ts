@@ -44,6 +44,6 @@ export const REVIEWER_NOTE_KINDS = [
   "schema-migration",
 ] as const
 
-export const CORE_PAGE_IDS = ["overview", "architecture", "journeys"] as const
+export const CORE_PAGE_IDS = ["brief", "architecture", "journeys"] as const
 /** First segments a review's own routes use, so an extra route id may not take one. */
-export const RESERVED_ROUTE_IDS = [...CORE_PAGE_IDS, "subsystem"] as const
+export const RESERVED_ROUTE_IDS = [...CORE_PAGE_IDS, "finding", "primer"] as const

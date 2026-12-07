@@ -70,6 +70,55 @@
   color: var(--ink-3);
 }
 
+.ev-receipt {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+
+.ev-receipt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0;
+}
+
+.ev-receipt-facts dt {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.ev-receipt-facts dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+}
+
+.ev-command,
+.ev-log {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ev-command {
+  color: var(--ink-2);
+}
+
+.ev-log mark {
+  border-radius: 2px;
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
 .ev-anchor {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;

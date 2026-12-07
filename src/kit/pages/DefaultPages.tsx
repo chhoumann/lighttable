@@ -1,199 +1,22 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
-import { ArrowRight, Check, Database, FileCode2, Image } from "lucide-react"
 import type { ArchitectureTab } from "../../types/review"
-import { anchorLabel, parseAnchor } from "../code/anchors"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { ComponentStateFlow } from "../ComponentStateFlow"
+import { ConceptPrimer } from "../ConceptPrimer"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
-import { DataSpecimen } from "../DataSpecimen"
 import { FileTreeDiff } from "../FileTreeDiff"
 import { RequestSideEffects } from "../RequestSideEffects"
 import { useReview } from "../ReviewContext"
-import { countOf, formatCount, formatNumber, PageHeader, Section, StatusMark, Tone, VERDICT_TONE, VerdictMark } from "../Typography"
+import { PageHeader } from "../Typography"
 import { UserJourneyCanvas } from "../UserJourneyCanvas"
 import { architectureTabs } from "./architectureTabs"
 import "./pages.css"
 
 /*
-  The default pages. Each renders from the ReviewDefinition alone.
+  The pages a finding can lead to: the architecture and change maps, the
+  user journeys and a concept primer. Each renders from the
+  ReviewDefinition alone. The brief is in BriefPage.tsx.
 */
-
-export function ReviewFacts() {
-  const { review, reviewedCount } = useReview()
-  const { meta } = review
-  return (
-    <dl className="lt-facts">
-      <div>
-        <dt>Range</dt>
-        <dd className="lt-mono">
-          {meta.baseShort ?? meta.base.slice(0, 9)}..{meta.headShort ?? meta.head.slice(0, 9)}
-        </dd>
-      </div>
-      <div>
-        <dt>Files</dt>
-        <dd>{formatNumber(meta.fileCount)}</dd>
-      </div>
-      <div>
-        <dt>Lines</dt>
-        <dd>
-          <span className="lt-num-add">+{formatNumber(meta.additions)}</span> <span className="lt-num-del">−{formatNumber(meta.deletions)}</span>
-        </dd>
-      </div>
-      <div>
-        <dt>Subsystems</dt>
-        <dd>
-          {review.subsystems.length > 0 ? (
-            <span data-overview-reviewed-count="">
-              {reviewedCount} / {review.subsystems.length} reviewed
-            </span>
-          ) : (
-            0
-          )}
-        </dd>
-      </div>
-    </dl>
-  )
-}
-
-export function VerdictBlock() {
-  const { review } = useReview()
-  const verdict = review.meta.verdict
-  if (!verdict) return null
-  return (
-    <aside className="lt-verdict" data-tone={VERDICT_TONE[verdict.status]}>
-      <VerdictMark status={verdict.status} />
-      <p className="lt-verdict-title">{verdict.title}</p>
-    </aside>
-  )
-}
-
-/** Where this PR sits in its stack: every PR in order, this one marked. */
-export function StackBreadcrumb() {
-  const { review } = useReview()
-  const stack = review.meta.stackContext
-  if (!stack) return null
-  const name = stack.stackName ?? "Stack"
-  return (
-    <nav className="lt-pr-stack" aria-label={name} data-stack-breadcrumb="">
-      <p className="lt-pr-stack-name">
-        {name} <span className="lt-pr-stack-position">{stack.position} of {stack.total}</span>
-      </p>
-      <ol className="lt-pr-stack-items">
-        {stack.items.map((item, i) => {
-          const current = item.prNumber === review.meta.pullRequest
-          const body = (
-            <>
-              <span className="lt-pr-stack-number">#{item.prNumber}</span>
-              <span className="lt-pr-stack-title">{item.title}</span>
-              {item.role && <span className="lt-pr-stack-role">{item.role}</span>}
-            </>
-          )
-          return (
-            <li key={item.prNumber} aria-current={current ? "step" : undefined}>
-              <span className="lt-pr-stack-step" aria-hidden="true">
-                {i + 1}
-              </span>
-              {item.url && !current ? (
-                <a className="lt-pr-stack-item" href={item.url} target="_blank" rel="noreferrer">
-                  {body}
-                </a>
-              ) : (
-                <span className="lt-pr-stack-item">{body}</span>
-              )}
-            </li>
-          )
-        })}
-      </ol>
-    </nav>
-  )
-}
-
-export function SubsystemIndex() {
-  const { review, navigate, isSubsystemReviewed } = useReview()
-  return (
-    <div className="lt-subsystems-wrap">
-      <ul className="lt-subsystems">
-        {review.subsystems.map((subsystem) => {
-          const reviewed = isSubsystemReviewed(subsystem.id)
-          return (
-            <li key={subsystem.id}>
-              <button
-                type="button"
-                className="lt-subsystem-row"
-                data-reviewed={reviewed ? "" : undefined}
-                onClick={() => navigate({ page: "subsystem", id: subsystem.id })}
-              >
-                <span className="lt-subsystem-name-col">
-                  <span className="lt-subsystem-name">{subsystem.label}</span>
-                  {reviewed && (
-                    <span className="lt-subsystem-badges">
-                      <Tone tone="good">Reviewed</Tone>
-                    </span>
-                  )}
-                </span>
-                <span className="lt-subsystem-summary-col">
-                  {subsystem.summary && <span className="lt-subsystem-summary">{subsystem.summary}</span>}
-                </span>
-                <span className="lt-subsystem-stats">
-                  {countOf(subsystem.fileCount, "file")} · <span className="lt-num-add">+{formatCount(subsystem.additions)}</span>{" "}
-                  <span className="lt-num-del">−{formatCount(subsystem.deletions)}</span>
-                </span>
-                <ArrowRight className="lt-subsystem-arrow" aria-hidden="true" />
-              </button>
-            </li>
-          )
-        })}
-      </ul>
-    </div>
-  )
-}
-
-export function DatabaseSummaryLink() {
-  const { review, navigate } = useReview()
-  const schema = review.databaseSchema
-  if (!schema) return null
-  const migrations = schema.migrations.length
-  const tables = schema.tables.length
-  const triggers = schema.tables.reduce((sum, table) => sum + (table.triggers?.length ?? 0), 0)
-  const parts = [
-    countOf(migrations, "SQL migration"),
-    countOf(tables, "ERD table"),
-    triggers > 0 ? countOf(triggers, "trigger") : null,
-  ].filter(Boolean)
-  return (
-    <button
-      type="button"
-      className="lt-schema-strip"
-      data-schema-summary-link=""
-      onClick={() => navigate({ page: "architecture", tab: "database" })}
-    >
-      <Database className="lt-schema-strip-icon" aria-hidden="true" />
-      <span className="lt-schema-strip-text">{parts.join(" · ")}</span>
-      <span className="lt-schema-strip-action">
-        Open ERD &amp; migrations <ArrowRight aria-hidden="true" />
-      </span>
-    </button>
-  )
-}
-
-export function OverviewPage() {
-  const { review } = useReview()
-  return (
-    <div className="lt-page">
-      <PageHeader eyebrow={`${review.meta.repository} #${review.meta.pullRequest}`} title={review.meta.title}>
-        <StackBreadcrumb />
-        <ReviewFacts />
-      </PageHeader>
-      <VerdictBlock />
-      <DatabaseSummaryLink />
-      {review.subsystems.length > 0 && (
-        <Section title="Subsystems">
-          <SubsystemIndex />
-        </Section>
-      )}
-    </div>
-  )
-}
 
 export function ArchitecturePage() {
   const { review, route, navigate } = useReview()
@@ -276,111 +99,14 @@ export function JourneysPage() {
   )
 }
 
-export function SubsystemPage({ id }: { id: string }) {
-  const { review, index, navigate, openEvidence, isSubsystemReviewed, toggleSubsystemReviewed } = useReview()
-  const subsystem = index.subsystems.get(id)
-  if (!subsystem) return <NotFound />
-  const reviewed = isSubsystemReviewed(id)
-  const nodes = (subsystem.architectureNodeIds ?? []).flatMap((nodeId) => index.nodes.get(nodeId) ?? [])
-  const screens = (subsystem.screenIds ?? []).flatMap((screenId) => index.screens.get(screenId) ?? [])
-  const specimens = (review.specimens ?? []).filter((specimen) => specimen.subsystemId === id || subsystem.specimenIds?.includes(specimen.id))
-  const hunks = (review.hunks ?? []).filter((hunk) => hunk.subsystemId === id || subsystem.hunkIds?.includes(hunk.id))
-
+export function PrimerPage({ id }: { id: string }) {
+  const { index } = useReview()
+  const primer = index.primers.get(id)
+  if (!primer) return <NotFound />
   return (
     <div className="lt-page">
-      <PageHeader eyebrow="Subsystem" title={subsystem.label} lead={subsystem.summary}>
-        <div className="lt-subsystem-header-bar">
-          <p className="lt-meta">
-            <span>{countOf(subsystem.fileCount, "file")}</span>
-            <span>
-              <span className="lt-num-add">+{formatNumber(subsystem.additions)}</span> <span className="lt-num-del">−{formatNumber(subsystem.deletions)}</span>
-            </span>
-          </p>
-          <div className="lt-subsystem-header-actions">
-            <button
-              type="button"
-              className="lt-button lt-reviewed-toggle"
-              data-variant={reviewed ? "solid" : undefined}
-              aria-pressed={reviewed}
-              aria-keyshortcuts="r"
-              data-reviewed-toggle={id}
-              title="Toggle reviewed (R)"
-              onClick={() => toggleSubsystemReviewed(id)}
-            >
-              <Check aria-hidden="true" />
-              <span>{reviewed ? "Reviewed" : "Mark reviewed"}</span>
-            </button>
-          </div>
-        </div>
-      </PageHeader>
-
-      {nodes.length > 0 && (
-        <Section title="Where it sits">
-          <div className="lt-cards">
-            {nodes.map((node) => (
-              <button key={node.id} type="button" className="lt-card" onClick={() => navigate({ page: "architecture", nodeId: node.id })}>
-                <span className="lt-card-head">
-                  <span className="lt-card-title">{node.label}</span>
-                  <StatusMark status={node.status} />
-                </span>
-                {node.afterSummary && <span className="lt-card-body">{node.afterSummary}</span>}
-                <span className="lt-card-link">
-                  Open in architecture map <ArrowRight aria-hidden="true" />
-                </span>
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {screens.length > 0 && (
-        <Section title="Screens">
-          <div className="lt-shots">
-            {screens.map((screen) => (
-              <button
-                key={screen.id}
-                type="button"
-                className="lt-shot"
-                onClick={() => navigate({ page: "journeys", journeyId: screen.journeyId, screenId: screen.id })}
-              >
-                <span className="lt-shot-frame">
-                  <img src={review.journeys?.assets?.[screen.assetFile] ?? screen.assetFile} alt="" />
-                </span>
-                <span className="lt-shot-title">
-                  <Image aria-hidden="true" />
-                  {screen.title}
-                </span>
-              </button>
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {specimens.length > 0 && (
-        <Section title="Real data">
-          <div className="lt-stack">
-            {specimens.map((specimen) => (
-              <DataSpecimen key={specimen.id} specimen={specimen} />
-            ))}
-          </div>
-        </Section>
-      )}
-
-      {hunks.length > 0 && (
-        <Section title="Code">
-          <ul className="lt-code-links">
-            {hunks.map((hunk) => (
-              <li key={hunk.id}>
-                <button type="button" className="lt-code-link" onClick={() => openEvidence({ kind: "hunk", id: hunk.id })} data-hunk-link={hunk.id}>
-                  <FileCode2 aria-hidden="true" />
-                  <span className="lt-code-link-title">{hunk.title}</span>
-                  <span className="lt-code-link-path">{anchorLabel(parseAnchor(hunk.anchor))}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
+      <PageHeader title={primer.title} />
+      <ConceptPrimer {...primer} />
     </div>
   )
 }
@@ -390,8 +116,8 @@ export function NotFound() {
   return (
     <div className="lt-page">
       <PageHeader title="Nothing here" />
-      <button type="button" className="lt-button" onClick={() => navigate({ page: "overview" })}>
-        Back to the overview
+      <button type="button" className="lt-button" onClick={() => navigate({ page: "brief" })}>
+        Back to the brief
       </button>
     </div>
   )

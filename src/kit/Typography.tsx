@@ -30,7 +30,7 @@ export function Tone({ tone, children }: { tone: ToneName; children: ReactNode }
 }
 
 export const VERDICT_TONE: Record<VerdictStatus, ToneName> = { APPROVE: "good", HOLD: "warn", BLOCK: "bad" }
-const VERDICT_LABEL: Record<VerdictStatus, string> = { APPROVE: "Approve", HOLD: "Hold", BLOCK: "Block" }
+const VERDICT_LABEL: Record<VerdictStatus, string> = { APPROVE: "Ship", HOLD: "Fix first", BLOCK: "Do not ship" }
 
 export function VerdictMark({ status }: { status: VerdictStatus }) {
   return <Tone tone={VERDICT_TONE[status]}>{VERDICT_LABEL[status]}</Tone>

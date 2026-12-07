@@ -15,7 +15,7 @@ export interface NoteTargetSpec {
   targetKey: string
   kind: ReviewerNoteKind
   label: string
-  subsystemId?: string
+  findingId?: string
   file?: string
   line?: number
   itemId?: string

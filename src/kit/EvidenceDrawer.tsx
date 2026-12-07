@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { ArrowLeft, ExternalLink, FileCode2, X } from "lucide-react"
-import { useRef, type ReactNode } from "react"
-import type { CodeAnchor } from "../types/review"
+import { useEffect, useRef, useState, type ReactNode } from "react"
+import type { CodeAnchor, Receipt } from "../types/review"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
@@ -31,7 +31,66 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>):
       return target.title
     case "specimen":
       return review.index.specimens.get(target.id)?.title ?? "Data example"
+    case "receipt":
+      return "Run log"
   }
+}
+
+/** A run's command, where and how it ended, and its whole log with the excerpt the finding quotes marked. */
+function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
+  const { review } = useReview()
+  const url = review.receiptLogs?.[receipt.id]
+  const [log, setLog] = useState<string | null>(null)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!url) return
+    let live = true
+    fetch(url)
+      .then((response) => (response.ok ? response.text() : Promise.reject(new Error(String(response.status)))))
+      .then((text) => live && setLog(text))
+      .catch(() => live && setFailed(true))
+    return () => {
+      live = false
+    }
+  }, [url])
+  const at = log?.indexOf(receipt.excerpt) ?? -1
+  const side = receipt.sha.startsWith(review.meta.base) ? "base" : "head"
+  return (
+    <div className="ev-receipt" data-receipt-log={receipt.id}>
+      <dl className="ev-receipt-facts">
+        <div>
+          <dt>Exit code</dt>
+          <dd>{receipt.exitCode}</dd>
+        </div>
+        <div>
+          <dt>Ran at</dt>
+          <dd className="lt-mono">
+            {side} {receipt.sha.slice(0, 9)}
+          </dd>
+        </div>
+        <div>
+          <dt>Took</dt>
+          <dd>{receipt.durationMs} ms</dd>
+        </div>
+      </dl>
+      <pre className="ev-command">$ {receipt.command}</pre>
+      {log === null ? (
+        <p className="ev-missing">{failed || !url ? "The log could not be loaded." : "Loading the log..."}</p>
+      ) : (
+        <pre className="ev-log">
+          {at === -1 ? (
+            log
+          ) : (
+            <>
+              {log.slice(0, at)}
+              <mark>{receipt.excerpt}</mark>
+              {log.slice(at + receipt.excerpt.length)}
+            </>
+          )}
+        </pre>
+      )}
+    </div>
+  )
 }
 
 function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
@@ -54,49 +113,47 @@ function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
   )
 }
 
+interface IndexItem {
+  key: string
+  title: string
+  detail?: string
+  target: EvidenceTarget
+}
+
+function IndexGroup({ title, items, onOpen }: { title: string; items: IndexItem[]; onOpen: (target: EvidenceTarget) => void }) {
+  if (items.length === 0) return null
+  return (
+    <section className="ev-index-group">
+      <h3 className="ev-index-heading">{title}</h3>
+      <ul>
+        {items.map((item) => (
+          <li key={item.key}>
+            <button type="button" className="ev-index-item" onClick={() => onOpen(item.target)} data-evidence-item={item.key}>
+              <span className="ev-index-title">{item.title}</span>
+              {item.detail && <span className="ev-index-path">{item.detail}</span>}
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void }) {
-  const { review, index } = useReview()
-  const hunks = review.hunks ?? []
-  const groups = new Map<string, typeof hunks>()
-  for (const hunk of hunks) {
-    const key = hunk.subsystemId ?? ""
-    groups.set(key, [...(groups.get(key) ?? []), hunk])
-  }
+  const { review } = useReview()
   return (
     <div className="ev-index">
-      {[...groups].map(([subsystemId, items]) => (
-        <section key={subsystemId} className="ev-index-group">
-          <h3 className="ev-index-heading">{index.subsystems.get(subsystemId)?.label ?? "Other"}</h3>
-          <ul>
-            {items.map((hunk) => {
-              const anchor = parseAnchor(hunk.anchor)
-              return (
-                <li key={hunk.id}>
-                  <button type="button" className="ev-index-item" onClick={() => onOpen({ kind: "hunk", id: hunk.id })} data-evidence-item={hunk.id}>
-                    <span className="ev-index-title">{hunk.title}</span>
-                    <span className="ev-index-path">{anchorLabel(anchor)}</span>
-                  </button>
-                </li>
-              )
-            })}
-          </ul>
-        </section>
-      ))}
-      {(review.specimens?.length ?? 0) > 0 && (
-        <section className="ev-index-group">
-          <h3 className="ev-index-heading">Data examples</h3>
-          <ul>
-            {review.specimens?.map((specimen) => (
-              <li key={specimen.id}>
-                <button type="button" className="ev-index-item" onClick={() => onOpen({ kind: "specimen", id: specimen.id })}>
-                  <span className="ev-index-title">{specimen.title}</span>
-                  {specimen.subsystemId && <span className="ev-index-path">{index.subsystems.get(specimen.subsystemId)?.label}</span>}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <IndexGroup
+        title="Code"
+        items={(review.hunks ?? []).map((hunk) => ({ key: hunk.id, title: hunk.title, detail: anchorLabel(parseAnchor(hunk.anchor)), target: { kind: "hunk", id: hunk.id } }))}
+        onOpen={onOpen}
+      />
+      <IndexGroup
+        title="Runs"
+        items={(review.receipts ?? []).map((receipt) => ({ key: receipt.id, title: receipt.excerpt.split("\n")[0]!, detail: `exit ${receipt.exitCode}`, target: { kind: "receipt", id: receipt.id } }))}
+        onOpen={onOpen}
+      />
+      <IndexGroup title="Data examples" items={(review.specimens ?? []).map((specimen) => ({ key: specimen.id, title: specimen.title, target: { kind: "specimen", id: specimen.id } }))} onOpen={onOpen} />
     </div>
   )
 }
@@ -124,6 +181,11 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
       const specimen = index.specimens.get(target.id)
       if (!specimen) return <p className="ev-missing">No data example "{target.id}" in this review.</p>
       return <DataSpecimen specimen={specimen} showHeader={false} />
+    }
+    case "receipt": {
+      const receipt = index.receipts.get(target.id)
+      if (!receipt) return <p className="ev-missing">No run "{target.id}" in this review.</p>
+      return <ReceiptEvidence receipt={receipt} />
     }
   }
 }

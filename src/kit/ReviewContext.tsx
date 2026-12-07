@@ -3,11 +3,13 @@ import type {
   ArchitectureNode,
   CodeAnchor,
   CodeHunk,
+  ConceptPrimerData,
   DataSpecimenItem,
+  Finding,
   JourneyScreen,
+  Receipt,
   ReviewDefinition,
   ReviewerNote,
-  SubsystemEntry,
 } from "../types/review"
 import {
   deleteReviewerNote,
@@ -22,15 +24,18 @@ import {
 } from "./reviewState"
 import type { Route } from "./router"
 
-/** What the evidence drawer shows. Any citation, node or specimen can open one. */
+/** What the evidence drawer shows. Any finding, citation, node or specimen can open one. */
 export type EvidenceTarget =
   | { kind: "index" }
   | { kind: "hunk"; id: string; line?: number }
   | { kind: "anchors"; title: string; anchors: CodeAnchor[] }
   | { kind: "specimen"; id: string }
+  | { kind: "receipt"; id: string }
 
 export interface ReviewIndex {
-  subsystems: Map<string, SubsystemEntry>
+  findings: Map<string, Finding>
+  receipts: Map<string, Receipt>
+  primers: Map<string, ConceptPrimerData>
   nodes: Map<string, ArchitectureNode>
   hunks: Map<string, CodeHunk>
   specimens: Map<string, DataSpecimenItem>
@@ -45,14 +50,10 @@ interface ReviewContextValue {
   href: (route: Route) => string
   navigate: (route: Route, options?: { replace?: boolean }) => void
   openEvidence: (target: EvidenceTarget) => void
-  /** Multi-sitting reviewed state, scoped to review.id + review.meta.head. */
-  reviewedSubsystems: ReadonlySet<string>
-  reviewedSections: ReadonlySet<string>
+  /** Multi-sitting reviewed marks on findings, scoped to review.id + review.meta.head. */
   reviewedCount: number
-  isSubsystemReviewed: (subsystemId: string) => boolean
-  toggleSubsystemReviewed: (subsystemId: string) => void
-  isSectionReviewed: (sectionKey: string) => boolean
-  toggleSectionReviewed: (sectionKey: string) => void
+  isFindingReviewed: (findingId: string) => boolean
+  toggleFindingReviewed: (findingId: string) => void
   /** Inline reviewer feedback notes, scoped to review.id + review.meta.head. */
   notes: readonly ReviewerNote[]
   noteForTarget: (targetKey: string) => ReviewerNote | undefined
@@ -70,7 +71,9 @@ function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<st
 
 export function buildIndex(review: ReviewDefinition): ReviewIndex {
   return {
-    subsystems: byId(review.subsystems),
+    findings: byId(review.findings),
+    receipts: byId(review.receipts),
+    primers: byId(review.primers),
     nodes: byId(review.architecture?.nodes),
     hunks: byId(review.hunks),
     specimens: byId(review.specimens),
@@ -109,46 +112,20 @@ export function ReviewProvider({
     setNotes(loadReviewerNotes(reviewId, headSha))
   }, [reviewId, headSha])
 
-  const validSubsystemIds = useMemo(() => new Set(review.subsystems.map((item) => item.id)), [review.subsystems])
-  const reviewedSubsystems = useMemo(
-    () => new Set(reviewed.subsystems.filter((id) => validSubsystemIds.has(id))),
-    [reviewed.subsystems, validSubsystemIds],
-  )
-  const reviewedSections = useMemo(() => new Set(reviewed.sections), [reviewed.sections])
-  const reviewedCount = reviewedSubsystems.size
+  const reviewedFindings = useMemo(() => new Set(reviewed.findings.filter((id) => index.findings.has(id))), [reviewed.findings, index])
+  const reviewedCount = reviewedFindings.size
 
-  const toggleSubsystemReviewed = useCallback(
-    (subsystemId: string) => {
+  const toggleFindingReviewed = useCallback(
+    (findingId: string) => {
       setReviewed((prev) => {
-        const next: ReviewedState = {
-          subsystems: toggleItemInList(prev.subsystems, subsystemId),
-          sections: prev.sections,
-          updatedAt: new Date().toISOString(),
-        }
+        const next: ReviewedState = { findings: toggleItemInList(prev.findings, findingId), updatedAt: new Date().toISOString() }
         saveReviewedState(reviewId, headSha, next)
         return next
       })
     },
     [reviewId, headSha],
   )
-
-  const toggleSectionReviewed = useCallback(
-    (sectionKey: string) => {
-      setReviewed((prev) => {
-        const next: ReviewedState = {
-          subsystems: prev.subsystems,
-          sections: toggleItemInList(prev.sections, sectionKey),
-          updatedAt: new Date().toISOString(),
-        }
-        saveReviewedState(reviewId, headSha, next)
-        return next
-      })
-    },
-    [reviewId, headSha],
-  )
-
-  const isSubsystemReviewed = useCallback((subsystemId: string) => reviewedSubsystems.has(subsystemId), [reviewedSubsystems])
-  const isSectionReviewed = useCallback((sectionKey: string) => reviewedSections.has(sectionKey), [reviewedSections])
+  const isFindingReviewed = useCallback((findingId: string) => reviewedFindings.has(findingId), [reviewedFindings])
 
   const notesByTarget = useMemo(() => new Map(notes.map((note) => [note.targetKey, note])), [notes])
   const noteForTarget = useCallback((targetKey: string) => notesByTarget.get(targetKey), [notesByTarget])
@@ -192,13 +169,9 @@ export function ReviewProvider({
       href,
       navigate,
       openEvidence,
-      reviewedSubsystems,
-      reviewedSections,
       reviewedCount,
-      isSubsystemReviewed,
-      toggleSubsystemReviewed,
-      isSectionReviewed,
-      toggleSectionReviewed,
+      isFindingReviewed,
+      toggleFindingReviewed,
       notes,
       noteForTarget,
       saveNote,
@@ -213,13 +186,9 @@ export function ReviewProvider({
       href,
       navigate,
       openEvidence,
-      reviewedSubsystems,
-      reviewedSections,
       reviewedCount,
-      isSubsystemReviewed,
-      toggleSubsystemReviewed,
-      isSectionReviewed,
-      toggleSectionReviewed,
+      isFindingReviewed,
+      toggleFindingReviewed,
       notes,
       noteForTarget,
       saveNote,
@@ -238,7 +207,7 @@ export function useOptionalReview(): ReviewContextValue | null {
 
 /**
  * The review a page or playground renders in. `review` is the packet, and
- * `href(route)` links to one of its pages, e.g. `{ page: "subsystem", id }`
+ * `href(route)` links to one of its pages, e.g. `{ page: "brief", findingId }`
  * or `{ page: "extra", id }`, correctly in a hub build (#/r/<slug>/...) and a
  * standalone build (#/...). `navigate(route)` goes there, and
  * `openEvidence(target)` opens the evidence drawer, as `Cite` does.

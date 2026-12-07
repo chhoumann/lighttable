@@ -17,10 +17,10 @@
     }
   },
   "ownerContext": {
-    "deploy": "Rolling deploys on weekday mornings; old and new servers serve traffic together for a few minutes",
-    "audience": "Three internal treasury clients with API keys; no public access",
+    "deploy": "Rolling weekday deploys; old and new servers overlap for minutes",
+    "audience": "Three internal treasury clients",
     "rules": [
-      "Change the database in two releases: add first, remove once no server reads the old shape",
+      "Database changes ship in two releases: add, then remove",
       "No limits without a measured reason"
     ]
   },

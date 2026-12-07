@@ -13,7 +13,7 @@ export { ArchitectureMap, type ArchitectureMapProps, type ArchitectureMode } fro
 export { Cite } from "./kit/Cite"
 export { CodeViewer, type CodeViewerProps } from "./kit/CodeViewer"
 export { ComponentStateFlow, type ComponentStateFlowProps } from "./kit/ComponentStateFlow"
-export { ConceptPrimer, type ConceptGroup, type ConceptItem, type ConceptPrimerProps, type ConceptWalkthrough } from "./kit/ConceptPrimer"
+export { ConceptPrimer, type ConceptPrimerProps } from "./kit/ConceptPrimer"
 export { DatabaseSchemaDiff, type DatabaseSchemaDiffProps } from "./kit/DatabaseSchemaDiff"
 export { DataSpecimen, type DataSpecimenProps } from "./kit/DataSpecimen"
 export { ErdDiagram, type ErdDiagramProps, type ErdMode } from "./kit/ErdDiagram"

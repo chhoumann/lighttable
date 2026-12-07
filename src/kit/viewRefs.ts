@@ -1,0 +1,83 @@
+import type { ArchitectureTab, ReviewDefinition, ViewRef } from "../types/review"
+import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
+import type { Route } from "./router"
+
+/*
+  Where a finding's `see` reference leads: a page (a map, a screen, a
+  primer, a lab) or the evidence drawer (code, data, a run's log). The
+  brief's "Go deeper" links and the rail list only the pages the brief or
+  a finding cites, so nothing shows that nothing points at.
+*/
+
+export const VIEW_LABEL: Record<ArchitectureTab, string> = {
+  system: "Architecture map",
+  "ui-flow": "UI state flow",
+  "side-effects": "Request side effects",
+  "file-tree": "File tree",
+  database: "Database schema",
+}
+
+export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget }
+
+/** The label and destination of one reference, or null when it points at nothing this review has. */
+export function refTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex): RefTarget | null {
+  switch (ref.kind) {
+    case "hunk": {
+      const hunk = index.hunks.get(ref.id)
+      return hunk ? { label: `Code: ${hunk.title}`, evidence: { kind: "hunk", id: ref.id, line: ref.line } } : null
+    }
+    case "specimen": {
+      const specimen = index.specimens.get(ref.id)
+      return specimen ? { label: `Data: ${specimen.title}`, evidence: { kind: "specimen", id: ref.id } } : null
+    }
+    case "receipt": {
+      const receipt = index.receipts.get(ref.id)
+      if (!receipt) return null
+      return { label: receipt.sha.startsWith(review.meta.base) ? "The same run at the base" : "Log of a run at the head", evidence: { kind: "receipt", id: ref.id } }
+    }
+    case "screen": {
+      const screen = index.screens.get(ref.id)
+      return screen ? { label: `Screen: ${screen.title}`, route: { page: "journeys", journeyId: screen.journeyId, screenId: screen.id } } : null
+    }
+    case "view":
+      return { label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view, nodeId: ref.id } }
+    case "primer": {
+      const primer = index.primers.get(ref.id)
+      return primer ? { label: `Primer: ${primer.title}`, route: { page: "primer", id: ref.id } } : null
+    }
+    case "route": {
+      const extra = review.extraRoutes?.find((item) => item.id === ref.id)
+      return extra ? { label: extra.label, route: { page: "extra", id: ref.id } } : null
+    }
+  }
+}
+
+export interface DeeperPage {
+  key: string
+  label: string
+  route: Route
+  kind: "architecture" | "journeys" | "primer" | "extra"
+}
+
+/** The pages the brief's example or a finding cites, once each, in the order they are first cited. */
+export function citedPages(review: ReviewDefinition, index: ReviewIndex): DeeperPage[] {
+  const pages = new Map<string, DeeperPage>()
+  const add = (page: DeeperPage) => pages.has(page.key) || pages.set(page.key, page)
+  const screens = new Set<string>()
+  const example = review.brief.example
+  if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => screens.add(id))
+  for (const finding of review.findings) {
+    for (const ref of finding.see ?? []) {
+      if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })
+      else if (ref.kind === "screen") screens.add(ref.id)
+      else if (ref.kind === "primer" && index.primers.has(ref.id)) add({ key: `primer:${ref.id}`, label: index.primers.get(ref.id)!.title, route: { page: "primer", id: ref.id }, kind: "primer" })
+      else if (ref.kind === "route") {
+        const extra = review.extraRoutes?.find((item) => item.id === ref.id)
+        if (extra) add({ key: `route:${ref.id}`, label: extra.label, route: { page: "extra", id: ref.id }, kind: "extra" })
+      }
+    }
+  }
+  const shown = [...screens].filter((id) => index.screens.has(id))
+  if (shown.length) add({ key: "journeys", label: shown.length === 1 ? "1 screen" : `${shown.length} screens`, route: { page: "journeys" }, kind: "journeys" })
+  return [...pages.values()]
+}

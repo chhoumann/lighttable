@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react"
 import type { ReviewerNote } from "../types/review"
 import { countOf } from "./count"
 import { useReview } from "./ReviewContext"
-import { buildFeedbackPayload, formatFeedbackMarkdown } from "./reviewState"
+import { buildFeedbackPayload, formatFeedbackMarkdown, groupNotes } from "./reviewState"
 import { parseRoute } from "./router"
 import "./FeedbackDrawer.css"
 
@@ -143,18 +143,7 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
     }
   }, [open])
 
-  const groupedNotes = useMemo(() => {
-    const subsystemLabels = new Map(review.subsystems.map((item) => [item.id, item.label]))
-    const groups = new Map<string, { label: string; items: ReviewerNote[] }>()
-    for (const subsystem of review.subsystems) groups.set(subsystem.id, { label: subsystem.label, items: [] })
-    const GENERAL = "__general__"
-    groups.set(GENERAL, { label: "Architecture & General", items: [] })
-    for (const note of notes) {
-      const key = note.subsystemId && subsystemLabels.has(note.subsystemId) ? note.subsystemId : GENERAL
-      groups.get(key)!.items.push(note)
-    }
-    return [...groups.entries()].filter(([, group]) => group.items.length > 0)
-  }, [notes, review.subsystems])
+  const groupedNotes = useMemo(() => groupNotes(review.findings, notes), [notes, review.findings])
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(markdown)
@@ -198,7 +187,7 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
       navigate(parseRoute(note.routePath.split("/").filter(Boolean)))
       return
     }
-    if (note.subsystemId) navigate({ page: "subsystem", id: note.subsystemId })
+    if (note.findingId) navigate({ page: "brief", findingId: note.findingId })
   }
 
   return (
@@ -262,17 +251,17 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
             <div className="fbd-empty" data-feedback-empty="">
               <p className="fbd-empty-title">No notes pinned yet</p>
               <p className="fbd-empty-copy">
-                Click any line number in a code block or use Add note on a subsystem section, data specimen, architecture node or schema table. Notes stay saved in this browser for commit{" "}
+                Click any line number in a code block, or add a note to a finding, data example, architecture node or schema table. Notes stay saved in this browser for commit{" "}
                 <code className="lt-mono">{headShort}</code> and export as structured Markdown ready to paste into your coding agent or PR review.
               </p>
             </div>
           ) : (
             <div className="fbd-groups">
-              {groupedNotes.map(([groupId, group]) => (
-                <section key={groupId} className="fbd-group">
+              {groupedNotes.map((group) => (
+                <section key={group.id} className="fbd-group">
                   <h3 className="fbd-group-heading">{group.label}</h3>
                   <ul className="fbd-list">
-                    {group.items.map((note) => (
+                    {group.notes.map((note) => (
                       <NoteItem key={note.id} note={note} onJump={handleJump} />
                     ))}
                   </ul>

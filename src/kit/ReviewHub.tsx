@@ -25,23 +25,24 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
         )}
       </p>
       <h2 className="hub-card-title">
-        <a className="hub-card-link" href={routeHref(reviewBase(review.id, false), { page: "overview" })}>
+        <a className="hub-card-link" href={routeHref(reviewBase(review.id, false), { page: "brief" })}>
           {meta.title}
         </a>
       </h2>
-      {meta.verdict && (
-        <p className="hub-card-verdict">
-          <VerdictMark status={meta.verdict.status} />
-          <span className="hub-card-headline">{meta.verdict.title}</span>
-        </p>
-      )}
+      <p className="hub-card-verdict">
+        <VerdictMark status={meta.verdict.status} />
+        <span className="hub-card-headline">{meta.verdict.title}</span>
+      </p>
       <div className="hub-card-foot">
         <p className="hub-card-facts">
           <span>{countOf(meta.fileCount, "file")}</span>
           <span>
             <span className="lt-num-add">+{formatNumber(meta.additions)}</span> <span className="lt-num-del">−{formatNumber(meta.deletions)}</span>
           </span>
-          {review.subsystems.length > 0 && <span>{countOf(review.subsystems.length, "subsystem")}</span>}
+          {(["blocker", "concern"] as const).map((severity) => {
+            const count = review.findings.filter((finding) => finding.severity === severity).length
+            return count > 0 && <span key={severity}>{countOf(count, severity)}</span>
+          })}
         </p>
         <span className="hub-card-open" aria-hidden="true">
           Open review <ArrowRight />

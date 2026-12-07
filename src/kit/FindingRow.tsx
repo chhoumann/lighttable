@@ -1,0 +1,219 @@
+import { Check, ChevronRight, ExternalLink, FileCode2, ScrollText } from "lucide-react"
+import { useEffect, useRef } from "react"
+import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
+import { anchorLabel, parseAnchor } from "./code/anchors"
+import { FeedbackNotePin } from "./FeedbackNotePin"
+import { useReview } from "./ReviewContext"
+import { refTarget } from "./viewRefs"
+
+/*
+  One finding as a row of the brief's decision table: its title, how it was
+  proven, and what to do about it. Opening the row shows the claim, who it
+  hurts, the ask, the skeptic's check and the proof itself, with links to
+  the views it cites. Code and logs open in the evidence drawer, never
+  inline, so the brief stays prose.
+*/
+
+export const PROOF_LABEL: Record<Proof["kind"], string> = {
+  executed: "Ran it",
+  "static-witness": "Read in code",
+  "ci-check": "CI",
+  "doc-citation": "Docs",
+}
+
+export const RECOMMENDATION_LABEL: Record<Recommendation, string> = {
+  "fix-now": "Fix now",
+  "known-limit": "Known limit",
+  drop: "Drop",
+}
+
+/** The command's first line, cut where an inline script begins, so a preview names the tool and not the script. */
+export function commandHead(command: string): string {
+  const line = command.split("\n")[0]!
+  const script = line.search(/ -e '| -e "| <<|'/)
+  return script > 0 ? `${line.slice(0, script)} ...` : line
+}
+
+function sideOf(receipt: Receipt, base: string): string {
+  return receipt.sha.startsWith(base) ? "base" : "head"
+}
+
+function ProofView({ finding }: { finding: Finding }) {
+  const { review, index, openEvidence } = useReview()
+  const proof = finding.proof
+  switch (proof.kind) {
+    case "executed": {
+      const receipt = index.receipts.get(proof.receiptId)
+      if (!receipt) return null
+      return (
+        <div className="br-proof" data-receipt={receipt.id}>
+          <p className="br-proof-head">
+            <code className="br-command" title={receipt.command}>
+              $ {commandHead(receipt.command)}
+            </code>
+            <span className="br-proof-meta">
+              exit {receipt.exitCode} at {sideOf(receipt, review.meta.base)} {receipt.sha.slice(0, 9)}
+            </span>
+          </p>
+          <pre className="br-excerpt">{receipt.excerpt}</pre>
+          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "receipt", id: receipt.id })} data-open-receipt={receipt.id}>
+            <ScrollText aria-hidden="true" />
+            Full log
+          </button>
+        </div>
+      )
+    }
+    case "static-witness":
+      return (
+        <div className="br-proof" data-witness="">
+          <p className="br-proof-head">
+            <span className="br-proof-meta">{anchorLabel(parseAnchor(proof.anchor))}</span>
+          </p>
+          <pre className="br-excerpt">{proof.quote}</pre>
+          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "anchors", title: finding.title, anchors: [proof.anchor] })} data-open-witness="">
+            <FileCode2 aria-hidden="true" />
+            Open the code
+          </button>
+        </div>
+      )
+    case "ci-check":
+      return (
+        <div className="br-proof" data-ci-check="">
+          <p className="br-proof-head">
+            <span>
+              {proof.name}: {proof.conclusion === "success" ? "passed" : "failed"}
+            </span>
+            <span className="br-proof-meta">at head {proof.headSha.slice(0, 9)}</span>
+          </p>
+          <a className="lt-link-button" href={proof.url} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" />
+            Open the run
+          </a>
+        </div>
+      )
+    case "doc-citation":
+      return (
+        <div className="br-proof" data-doc-citation="">
+          <blockquote className="br-quote">{proof.quote}</blockquote>
+          <a className="lt-link-button" href={proof.url} target="_blank" rel="noreferrer">
+            <ExternalLink aria-hidden="true" />
+            {proof.title ?? "Open the documentation"}
+          </a>
+        </div>
+      )
+  }
+}
+
+/** `focused` scrolls the row into view, as when a #/finding/<id> link opens it. */
+export function FindingRow({ finding, open, focused, onToggle }: { finding: Finding; open: boolean; focused: boolean; onToggle: () => void }) {
+  const { review, index, navigate, openEvidence, isFindingReviewed, toggleFindingReviewed } = useReview()
+  const row = useRef<HTMLLIElement>(null)
+  const reviewed = isFindingReviewed(finding.id)
+  const bodyId = `br-finding-${finding.id}`
+  const links = (finding.see ?? []).flatMap((ref) => {
+    const target = refTarget(ref, review, index)
+    return target ? [{ ...target, key: `${ref.kind}:${ref.kind === "view" ? ref.view : ref.id}` }] : []
+  })
+
+  useEffect(() => {
+    if (focused) row.current?.scrollIntoView({ block: "start" })
+  }, [focused])
+
+  return (
+    <li ref={row} className="br-finding" data-finding={finding.id} data-severity={finding.severity} data-open={open ? "" : undefined} data-reviewed={reviewed ? "" : undefined}>
+      <div className="br-finding-row">
+        <button type="button" className="br-finding-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} data-finding-toggle={finding.id}>
+          <ChevronRight className="br-chevron" aria-hidden="true" />
+          <span className="br-finding-title">{finding.title}</span>
+        </button>
+        <span className="br-finding-tags">
+          <span className="br-tag" data-proof={finding.proof.kind}>
+            {PROOF_LABEL[finding.proof.kind]}
+          </span>
+          {finding.recommendation && finding.severity !== "confirmed" && (
+            <span className="br-tag" data-recommendation={finding.recommendation}>
+              {RECOMMENDATION_LABEL[finding.recommendation]}
+            </span>
+          )}
+          <button
+            type="button"
+            className="br-reviewed"
+            aria-pressed={reviewed}
+            aria-label={reviewed ? `Reviewed: ${finding.title}` : `Mark reviewed: ${finding.title}`}
+            title={reviewed ? "Reviewed" : "Mark reviewed"}
+            onClick={() => toggleFindingReviewed(finding.id)}
+            data-reviewed-toggle={finding.id}
+          >
+            <Check aria-hidden="true" />
+          </button>
+        </span>
+      </div>
+      {open && (
+        <div className="br-finding-body" id={bodyId}>
+          <p className="br-claim">{finding.claim}</p>
+          {finding.impact && (
+            <dl className="br-facts">
+              <div>
+                <dt>Who is hurt</dt>
+                <dd>{finding.impact.whoIsHurt}</dd>
+              </div>
+              <div>
+                <dt>How</dt>
+                <dd>{finding.impact.how}</dd>
+              </div>
+              <div>
+                <dt>How likely</dt>
+                <dd>{finding.impact.likelihood}</dd>
+              </div>
+              {finding.productionEngineerCheck && (
+                <div>
+                  <dt>Worth changing?</dt>
+                  <dd>{finding.productionEngineerCheck}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          {(finding.ask || finding.recommendation) && (
+            <dl className="br-facts">
+              {finding.ask && (
+                <div>
+                  <dt>Change</dt>
+                  <dd>{finding.ask}</dd>
+                </div>
+              )}
+              {finding.recommendation && finding.reason && (
+                <div>
+                  <dt>{RECOMMENDATION_LABEL[finding.recommendation]}</dt>
+                  <dd>{finding.reason}</dd>
+                </div>
+              )}
+            </dl>
+          )}
+          {finding.disproveNote && (
+            <p className="br-skeptic">
+              <span className="br-skeptic-label">Skeptic check</span> {finding.disproveNote}
+            </p>
+          )}
+          <ProofView finding={finding} />
+          <div className="br-finding-foot">
+            {links.length > 0 && (
+              <ul className="br-see" aria-label="Go deeper">
+                {links.map((link) => (
+                  <li key={link.key}>
+                    <button type="button" className="lt-link-button" onClick={() => ("route" in link ? navigate(link.route) : openEvidence(link.evidence))} data-see={link.key}>
+                      {link.label}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <FeedbackNotePin
+              iconOnly
+              target={{ targetKey: `finding:${finding.id}`, kind: "finding", label: `Finding: ${finding.title}`, findingId: finding.id, itemId: finding.id, routePath: `finding/${finding.id}` }}
+            />
+          </div>
+        </div>
+      )}
+    </li>
+  )
+}

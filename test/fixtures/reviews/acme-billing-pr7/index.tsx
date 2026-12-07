@@ -1,4 +1,4 @@
-import { Cite, defineReview, fromDataPack, Prose } from "lighttable"
+import { Cite, defineReview, fromDataPack, Prose, useReview } from "lighttable"
 import { useState } from "react"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
@@ -7,14 +7,17 @@ import core from "./data/review-core.json"
 /*
   The minimal fixture: a backend-only PR with no architecture map, no
   journeys and no database, so those pages and tabs must drop out. Its
-  playground keeps its own state and cites code, which works only when it
-  shares one React and one lighttable module with the shell. Its fields and
+  playground keeps its own state, cites code and links back to the finding
+  it supports through useReview, which works only when it shares one React
+  and one lighttable module with the shell, and links right only when href
+  knows whether it runs in the hub or a standalone build. Its fields and
   its Reset button carry no CSS of their own, so qa checks the look they get
   from lighttable/styles.css alone.
 */
 const DELAYS = [0, 1, 2, 4, 8]
 
 function BackoffPlayground() {
+  const { href } = useReview()
   const [failures, setFailures] = useState(2)
   const [invoice, setInvoice] = useState("")
   const [provider, setProvider] = useState("Postmark")
@@ -58,6 +61,11 @@ function BackoffPlayground() {
           Reset
         </button>
       </p>
+      <p>
+        <a href={href({ page: "brief", findingId: "bounded-retries" })} data-backoff-finding="">
+          Back to the finding
+        </a>
+      </p>
     </Prose>
   )
 }
@@ -67,5 +75,6 @@ export const review = defineReview({
   extraRoutes: [{ id: "backoff", label: "Backoff playground", component: BackoffPlayground }],
   qaStates: [
     { id: "backoff-exhausted", route: "backoff", steps: [{ click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' },
+    { id: "finding-link", route: "backoff", steps: [{ click: "[data-backoff-finding]" }], expect: '[data-finding="bounded-retries"][data-open]' },
   ],
 })

@@ -1,18 +1,19 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
-import { Check, ChevronsUpDown, FileCode2, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { FeedbackDrawer } from "./FeedbackDrawer"
-import { CORE_PAGES, SUBSYSTEM_ICON } from "./pages/corePages"
-import { ArchitecturePage, JourneysPage, NotFound, OverviewPage, SubsystemPage } from "./pages/DefaultPages"
+import { BriefPage } from "./pages/BriefPage"
+import { ArchitecturePage, JourneysPage, NotFound, PrimerPage } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
 import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./router"
+import { citedPages, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
 
@@ -43,60 +44,35 @@ function NavLink({
   )
 }
 
+const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> = { architecture: Network, journeys: Image, primer: BookOpen, extra: FileStack }
+
+/** The brief, then only the pages the brief or a finding cites. */
 function NavRail({ onNavigate }: { onNavigate?: () => void }) {
-  const { review, reviewedCount, isSubsystemReviewed } = useReview()
-  const pages = CORE_PAGES.filter((page) => page.available(review))
-  const orderedSubsystems = review.subsystems
+  const { review, index } = useReview()
+  const pages = useMemo(() => citedPages(review, index), [review, index])
+  // One rail entry per page: the architecture page holds every map tab.
+  const entries = pages.filter((page, i) => page.kind !== "architecture" || pages.findIndex((other) => other.kind === "architecture") === i)
   return (
     <nav className="lt-nav" aria-label="Review">
       <ul>
-        {pages.map((page) => (
-          <li key={page.id}>
-            <NavLink to={page.route} label={page.label} icon={page.icon} onNavigate={onNavigate} />
-          </li>
-        ))}
+        <li>
+          <NavLink to={{ page: "brief" }} label="Brief" icon={LayoutDashboard} onNavigate={onNavigate} />
+        </li>
       </ul>
-      {orderedSubsystems.length > 0 && (
+      {entries.length > 0 && (
         <>
-          <p className="lt-nav-heading" id="lt-nav-subsystems">
-            <span>Subsystems</span>
-            <span className="lt-nav-count" data-rail-reviewed-count="">
-              {reviewedCount} / {orderedSubsystems.length} reviewed
-            </span>
+          <p className="lt-nav-heading" id="lt-nav-deeper">
+            Go deeper
           </p>
-          <ul aria-labelledby="lt-nav-subsystems">
-            {orderedSubsystems.map((subsystem) => {
-              const reviewed = isSubsystemReviewed(subsystem.id)
-              return (
-                <li key={subsystem.id}>
-                  <NavLink
-                    to={{ page: "subsystem", id: subsystem.id }}
-                    label={subsystem.label}
-                    icon={SUBSYSTEM_ICON}
-                    onNavigate={onNavigate}
-                    trailing={
-                      reviewed ? (
-                        <span className="lt-nav-reviewed" data-subsystem-reviewed={subsystem.id} aria-label="Reviewed">
-                          <Check size={13} aria-hidden="true" />
-                        </span>
-                      ) : undefined
-                    }
-                  />
-                </li>
-              )
-            })}
-          </ul>
-        </>
-      )}
-      {(review.extraRoutes?.length ?? 0) > 0 && (
-        <>
-          <p className="lt-nav-heading" id="lt-nav-extra">
-            This PR
-          </p>
-          <ul aria-labelledby="lt-nav-extra">
-            {review.extraRoutes?.map((extra) => (
-              <li key={extra.id}>
-                <NavLink to={{ page: "extra", id: extra.id }} label={extra.label} icon={extra.icon} onNavigate={onNavigate} />
+          <ul aria-labelledby="lt-nav-deeper">
+            {entries.map((page) => (
+              <li key={page.key}>
+                <NavLink
+                  to={page.kind === "architecture" ? { page: "architecture" } : page.route}
+                  label={page.kind === "architecture" ? "Architecture" : page.kind === "journeys" ? "Screens" : page.label}
+                  icon={page.kind === "extra" ? (review.extraRoutes?.find((extra) => page.route.page === "extra" && extra.id === page.route.id)?.icon ?? FileStack) : DEEPER_ICON[page.kind]}
+                  onNavigate={onNavigate}
+                />
               </li>
             ))}
           </ul>
@@ -139,7 +115,7 @@ function ReviewSwitcher({ reviews }: { reviews: ReviewDefinition[] }) {
               <li key={item.id}>
                 <a
                   className="lt-switcher-item"
-                  href={routeHref(reviewBase(item.id, false), { page: "overview" })}
+                  href={routeHref(reviewBase(item.id, false), { page: "brief" })}
                   aria-current={current ? "page" : undefined}
                   onClick={close}
                   data-review-link={item.id}
@@ -217,7 +193,7 @@ function TopBar({
 }) {
   const { review, notes } = useReview()
   const hunkCount = review.hunks?.length ?? 0
-  const hasEvidence = hunkCount > 0 || (review.specimens?.length ?? 0) > 0
+  const hasEvidence = hunkCount > 0 || (review.specimens?.length ?? 0) > 0 || (review.receipts?.length ?? 0) > 0
   const noteCount = notes.length
   const head = review.meta.headShort ?? review.meta.head.slice(0, 9)
   return (
@@ -272,37 +248,17 @@ function TopBar({
   )
 }
 
-function ReviewedKeyboardShortcut() {
-  const { route, toggleSubsystemReviewed } = useReview()
-  useEffect(() => {
-    if (route.page !== "subsystem") return
-    const subId = route.id
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
-      if (event.key !== "r") return
-      const target = event.target as HTMLElement | null
-      if (target && (target.matches("input, textarea, select, [contenteditable='true']") || target.isContentEditable)) return
-      if (document.querySelector('[role="dialog"][data-open], [data-note-composer]')) return
-      event.preventDefault()
-      toggleSubsystemReviewed(subId)
-    }
-    window.addEventListener("keydown", onKeyDown)
-    return () => window.removeEventListener("keydown", onKeyDown)
-  }, [route, toggleSubsystemReviewed])
-  return null
-}
-
 function CurrentPage() {
   const { review, route } = useReview()
   switch (route.page) {
-    case "overview":
-      return <OverviewPage />
+    case "brief":
+      return <BriefPage />
     case "architecture":
       return <ArchitecturePage />
     case "journeys":
       return <JourneysPage />
-    case "subsystem":
-      return <SubsystemPage key={route.id} id={route.id} />
+    case "primer":
+      return <PrimerPage key={route.id} id={route.id} />
     case "extra": {
       const extra = review.extraRoutes?.find((item) => item.id === route.id)
       return extra ? <extra.component /> : <NotFound />
@@ -332,11 +288,13 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const [feedbackOpen, setFeedbackOpen] = useState(false)
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
-  const pageKey = route.page === "subsystem" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
+  const pageKey = route.page === "primer" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
 
+  // A #/finding/<id> link scrolls to its finding instead (FindingRow).
+  const toFinding = route.page === "brief" && route.findingId !== undefined
   useEffect(() => {
-    window.scrollTo(0, 0)
-  }, [pageKey])
+    if (!toFinding) window.scrollTo(0, 0)
+  }, [pageKey, toFinding])
 
   useEffect(() => {
     document.title = `${review.meta.title} · Review`
@@ -353,7 +311,6 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
 
   return (
     <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={openEvidence} onOpenFeedback={openFeedback}>
-      <ReviewedKeyboardShortcut />
       <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
         {!narrow && (
           <aside className="lt-rail">

@@ -4,7 +4,6 @@
       "id": "hold-rows",
       "title": "The queue after a return",
       "summary": "Ada's copy comes back: her hold is fulfilled and everyone behind her moves up.",
-      "subsystemId": "holds",
       "scenarios": [
         {
           "id": "after-return",

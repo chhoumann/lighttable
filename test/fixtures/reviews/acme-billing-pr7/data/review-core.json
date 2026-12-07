@@ -13,7 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/billing/pull/7",
     "verdict": {
       "status": "APPROVE",
-      "title": "Ship it. A failing send retries with growing waits and is set aside when every try fails."
+      "title": "A failing send retries with growing waits and is set aside when every try fails."
     }
   },
   "brief": {
