@@ -14,6 +14,12 @@ function databaseTargets(review: ReviewDefinition) {
   }
 }
 
+/** The first finding proven each way, to open its proof; an open finding shows the brief with it unfolded. */
+function findingTargets(review: ReviewDefinition) {
+  const first = (kind: string) => review.findings.find((finding) => finding.proof.kind === kind)?.id ?? null
+  return { executed: first("executed"), staticWitness: first("static-witness") }
+}
+
 /**
  * What `lighttable qa` reads from `window.lighttable` to reach every review,
  * change map and packet QA state without knowing any review itself.
@@ -30,7 +36,10 @@ export function qaManifest(reviews: ReviewDefinition[], standalone: string | nul
         journey: firstJourney ? { journeyId: firstJourney.id, screenId: firstJourney.screenIds[0] } : null,
         hasEvidence: (review.hunks?.length ?? 0) > 0 || (review.specimens?.length ?? 0) > 0,
         annotatedHunk: review.hunks?.find((hunk) => hunk.annotations?.length)?.id ?? null,
-        searchText: (review.subsystems[0]?.label ?? review.meta.title).split(" ")[0]?.toLowerCase() ?? "",
+        searchText: (review.findings[0]?.title ?? review.meta.title).split(" ")[0]?.toLowerCase() ?? "",
+        findings: findingTargets(review),
+        hasAreas: review.subsystems.length > 0,
+        hasConfirmed: review.findings.some((finding) => finding.severity === "confirmed"),
         database: review.databaseSchema ? databaseTargets(review) : null,
         qaStates: review.qaStates ?? [],
       }

@@ -23,7 +23,7 @@ async function stopProcess(child: ChildProcess | null) {
   if (child.exitCode === null) child.kill("SIGKILL")
 }
 
-test("browser e2e: reviewed state, SHA rollover, 0px line-note shift, feedback edit/delete/endpoint and structural filters", async () => {
+test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedback edit/delete/endpoint and structural filters", async () => {
   const work = mkdtempSync(path.join(tmpdir(), "lighttable-e2e-interactive-"))
   const reviews = path.join(work, "reviews")
   const dist1 = path.join(work, "dist-sha1")
@@ -89,10 +89,10 @@ test("browser e2e: reviewed state, SHA rollover, 0px line-note shift, feedback e
     const tab = await Tab.open(cdp)
     await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
 
-    // 1. Uncertainty-first ordering: storage-repos ("high") appears first on Overview and rail.
+    // 1. The rail holds the brief, then only the pages a finding cites.
     await tab.load(baseUrl + "#/")
-    const firstRailSubsystem = await tab.evaluate(() => document.querySelector('[aria-labelledby="lt-nav-subsystems"] a.lt-nav-link .lt-nav-label')?.textContent)
-    assert.equal(firstRailSubsystem, "Storage unit-of-work & repositories")
+    const rail = await tab.evaluate(() => [...document.querySelectorAll(".lt-rail a.lt-nav-link .lt-nav-label")].map((label) => label.textContent))
+    assert.deepEqual(rail, ["Brief", "Architecture"])
 
     // 2. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
     await tab.load(baseUrl + "#/architecture/file-tree")
@@ -106,14 +106,16 @@ test("browser e2e: reviewed state, SHA rollover, 0px line-note shift, feedback e
     assert.equal(movedLeaves, 10)
     assert.equal(behavioralLeaves, 18, "pure R100 router.js move is hidden in Focus: Edited")
 
-    // 3. Toggle reviewed via 'r' keyboard shortcut on subsystem page and verify persistence across reload.
-    await tab.load(baseUrl + "#/subsystem/storage-repos")
-    await tab.key("r", "KeyR", 82, 0)
-    assert.equal(await tab.evaluate(() => document.querySelector('[data-reviewed-toggle="storage-repos"]')?.getAttribute("aria-pressed")), "true")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-rail-reviewed-count]")?.textContent?.trim()), "1 / 3 reviewed")
+    // 3. Mark a finding reviewed on the brief.
+    await tab.load(baseUrl + "#/")
+    await tab.click('[data-reviewed-toggle="status-codes-in-core"]')
+    assert.equal(await tab.evaluate(() => document.querySelector('[data-reviewed-toggle="status-codes-in-core"]')?.getAttribute("aria-pressed")), "true")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "1 of 4 findings reviewed")
 
-    // 4. Measure CodeViewer row heights before and after opening inline line-note composer + saving a note (0px shift).
-    await tab.click('[data-hunk-link="h57-uow"]')
+    // 4. Open a finding by its route, follow its code link into the drawer, and measure CodeViewer rows around a line note (0px shift).
+    await tab.load(baseUrl + "#/finding/rollback-holds")
+    assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-finding="rollback-holds"][data-open]'))), "the routed finding opens in place")
+    await tab.click('[data-see="hunk:h57-uow"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-evidence-drawer] [data-line-pin="22"]'))), { what: "hunk line 22" })
     await tab.settle()
     const rowsBefore = await tab.evaluate(() =>
@@ -151,8 +153,8 @@ test("browser e2e: reviewed state, SHA rollover, 0px line-note shift, feedback e
     assert.equal(new Set(rowsAfterSave.map((r) => r.height)).size, 1, "all CodeViewer rows keep one uniform height")
 
     // Reload at same SHA: reviewed mark and note count persist.
-    await tab.load(baseUrl + "#/subsystem/storage-repos")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-rail-reviewed-count]")?.textContent?.trim()), "1 / 3 reviewed")
+    await tab.load(baseUrl + "#/")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "1 of 4 findings reviewed")
     assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-count]")?.textContent?.trim()), "1")
 
     // 5. Open Review Feedback drawer, edit note, POST to feedbackEndpoint, then delete note.
@@ -176,8 +178,8 @@ test("browser e2e: reviewed state, SHA rollover, 0px line-note shift, feedback e
     await server1.close()
     server1 = null
     server2 = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist2 }, preview: { host: "127.0.0.1", port, strictPort: true } })
-    await tab.load(baseUrl + "#/subsystem/storage-repos")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-rail-reviewed-count]")?.textContent?.trim()), "0 / 3 reviewed", "new head SHA resets stale reviewed marks")
+    await tab.load(baseUrl + "#/")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "0 of 4 findings reviewed", "new head SHA resets stale reviewed marks")
     assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-count]")), null, "new head SHA hides stale notes")
   } finally {
     cdp?.close()

@@ -35,6 +35,7 @@ const GATES = [
   "canvasesOpenEmpty",
   "selectionsPushOut",
   "touchTraps",
+  "verdictBelowFold",
 ]
 
 interface Capture {
@@ -56,6 +57,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
+  assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the verdict fold in all four viewports")
   assert.deepEqual(summary.reviews, ["acme-billing-pr7", "acme-library-pr12", "acme-shop-pr42"])
 
   const captures: Capture[] = [...report.pages, ...report.interactions]
@@ -69,29 +71,29 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   const routes = (review: string) => report.pages.filter((page: Capture) => page.review === review).map((page: Capture) => page.route)
   const states = (review: string) => report.interactions.filter((item: Capture) => item.review === review).map((item: Capture) => item.id)
 
-  // The full packet has every page, tab and state.
-  for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/implications", "#/r/acme-shop-pr42/journeys", "#/r/acme-shop-pr42/refund-walkthrough"]) {
+  // The full packet cites every kind of view, so the rail and the captures reach each one.
+  for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys", "#/r/acme-shop-pr42/refund-walkthrough", "#/r/acme-shop-pr42/primer/request-ids"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer"]) {
+  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
-  for (const state of ["code-note", "architecture-before", "architecture-database-before", "architecture-database-table", "architecture-node"]) {
+  for (const state of ["code-note", "architecture-before", "architecture-database-before", "architecture-database-table", "architecture-node", "brief-finding-static"]) {
     assert.ok(states("acme-library-pr12").includes(state), `the sparse packet lacks state ${state}`)
   }
   const notes = report.interactions.filter((item: Capture & { result?: { markers?: number } }) => item.review === "acme-library-pr12" && item.id === "code-note")
   assert.ok(notes.length === 4 && notes.every((item: { result?: { markers?: number } }) => item.result?.markers === 6), "the code-note state opens all six note markers")
   // The backend-only packet drops what it has no data for.
-  assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys|implications/.test(route)), "the backend-only packet shows journeys or implications")
+  assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys|primer/.test(route)), "the backend-only packet shows journeys or a primer")
   assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|ui-flow|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
-  assert.ok(states("acme-billing-pr7").includes("backoff-exhausted"))
-  assert.ok(states("acme-billing-pr7").includes("decision-link"))
+  for (const state of ["backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
 
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
 })
 
 const WIDE_INDEX = `import { defineReview, fromDataPack } from "lighttable"
+import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 
 function Wide() {
@@ -103,7 +105,7 @@ function Wide() {
 }
 
 export const review = defineReview({
-  ...fromDataPack({ core }),
+  ...fromDataPack({ core, receipts }),
   extraRoutes: [{ id: "wide", label: "Wide", component: Wide }],
 })
 `
@@ -114,6 +116,11 @@ test("qa fails a phone page that Chrome widens its viewport to fit", async () =>
   const init = await runAsync(process.execPath, [CLI, "init", "acme-wide-pr1", "--dir", reviews, "--repo", "acme/wide", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
   assert.equal(init.code, 0, init.output)
   writeFileSync(path.join(reviews, "acme-wide-pr1", "index.tsx"), WIDE_INDEX)
+  // The rail lists an extra route only when a finding cites it.
+  const corePath = path.join(reviews, "acme-wide-pr1", "data", "review-core.json")
+  const core = JSON.parse(readFileSync(corePath, "utf8"))
+  core.findings = [{ id: "wide", severity: "confirmed", title: "Wide", claim: "Wide.", proof: { kind: "ci-check", name: "ci", url: "https://ci.acme.example/1", conclusion: "success", headSha: "2".repeat(40) }, see: [{ kind: "route", id: "wide" }] }]
+  writeFileSync(corePath, JSON.stringify(core))
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-wide-pr1", "--out", out])
   assert.equal(qa.code, 1, qa.output.slice(-4000))
@@ -142,9 +149,13 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
-  const pr57States = report.interactions.filter((item: Capture) => item.review === "acme-ledger-pr57").map((item: Capture) => item.id)
-  for (const state of ["safe-to-skim-open", "structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export"]) {
-    assert.ok(pr57States.includes(state), `acme-ledger-pr57 lacks state ${state}`)
+  assert.equal(summary.briefsChecked, 8, "both briefs are checked for the verdict fold in all four viewports")
+  const statesOf = (review: string) => report.interactions.filter((item: Capture) => item.review === review).map((item: Capture) => item.id)
+  for (const state of ["structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export", "brief-finding-executed", "brief-finding-static", "brief-areas-open"]) {
+    assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
+  }
+  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database"]) {
+    assert.ok(statesOf("acme-ledger-pr42").includes(state), `acme-ledger-pr42 lacks state ${state}`)
   }
   console.log(`demo qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${DEMO_OUT}`)
 })

@@ -15,18 +15,21 @@ import { requirePackets, reviewsDir } from "./reviews"
   Builds the reviews, serves the build, drives the installed Google Chrome
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
-  It checks console errors, failed requests, broken images, horizontal
-  overflow, tabs and segments cut off by their strip, counts of one with a
-  plural noun, CodeViewer row stability, WCAG text contrast (form fields'
-  values and placeholders and every code note marker included), canvas
-  label, marker and node overlap, edges that cross a node they do not
-  join, canvases that open clipped by their frame or emptier than their
-  zoom limits require, selections that push the drawing out of the frame
-  or sit under the inspector, and, on a phone, that a finger on a canvas
-  scrolls the page while two fingers zoom the drawing. It writes
-  <out>/report.json. It knows no review: the app publishes
-  window.lighttable (src/app/qa.ts) with the reviews the build holds, which
-  change maps and journeys each has, and each packet's own qaStates.
+  On the brief it checks the verdict ends within the first desktop screen
+  and the first two phone screens, so a reader meets the decision without
+  scrolling past the example. Everywhere it checks console errors, failed
+  requests, broken images, horizontal overflow, tabs and segments cut off
+  by their strip, counts of one with a plural noun, CodeViewer row
+  stability, WCAG text contrast (form fields' values and placeholders and
+  every code note marker included), canvas label, marker and node overlap,
+  edges that cross a node they do not join, canvases that open clipped by
+  their frame or emptier than their zoom limits require, selections that
+  push the drawing out of the frame or sit under the inspector, and, on a
+  phone, that a finger on a canvas scrolls the page while two fingers zoom
+  the drawing. It writes <out>/report.json. It knows no review: the app
+  publishes window.lighttable (src/app/qa.ts) with the reviews the build
+  holds, which findings, change maps and journeys each has, and each
+  packet's own qaStates.
 */
 
 const VIEWPORTS: Viewport[] = [
@@ -43,6 +46,8 @@ const WCAG_LARGE = 3
 const SHIFT_TOLERANCE = 0.5
 /** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
 const MIN_FILL = 0.5
+/** Screens a reader scrolls before the verdict must end: one on a desktop, two on a phone, where the example stacks. */
+const VERDICT_SCREENS = { desktop: 1, mobile: 2 }
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
@@ -404,6 +409,12 @@ function codeRows(scope: string) {
   })
 }
 
+/** Where the brief's verdict ends, in page pixels from the top, or null on a page without one. */
+function verdictBottom() {
+  const verdict = document.querySelector("[data-verdict]")
+  return verdict ? Math.round(verdict.getBoundingClientRect().bottom + window.scrollY) : null
+}
+
 function brokenImages() {
   return [...document.images].filter((image) => image.complete && image.naturalWidth === 0).map((image) => image.currentSrc || image.src)
 }
@@ -421,6 +432,9 @@ interface ManifestReview {
   hasEvidence: boolean
   annotatedHunk: string | null
   searchText: string
+  findings: { executed: string | null; staticWitness: string | null }
+  hasAreas: boolean
+  hasConfirmed: boolean
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
   qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]; expect?: string }[]
 }
@@ -483,6 +497,40 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   const states: Interaction[] = []
   const add = (id: string, route: string, run: Interaction["run"], options: { fullPage?: boolean } = {}) => states.push({ id, route, run, ...options })
   const tabs = review.architectureTabs
+
+  const { executed, staticWitness } = review.findings
+  if (executed) {
+    add("brief-finding-executed", `finding/${executed}`, async (tab) => {
+      const receipt = await tab.evaluate((id: string) => Boolean(document.querySelector(`[data-finding="${id}"] [data-receipt]`)), executed)
+      await tab.click(`[data-finding="${executed}"] [data-open-receipt]`)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the run log in the evidence drawer" })
+      const marked = await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log mark")))
+      return { receipt, drawerOpen: true, excerptMarked: marked }
+    })
+  }
+  if (staticWitness) {
+    add("brief-finding-static", `finding/${staticWitness}`, async (tab) => {
+      await tab.click(`[data-finding="${staticWitness}"] [data-open-witness]`)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))), { what: "the quoted code in the evidence drawer" })
+      return { drawerOpen: true }
+    })
+  }
+  if (review.hasAreas) {
+    add("brief-areas-open", "", async (tab) => {
+      await tab.click('[data-fold-toggle="areas"]')
+      const rows = await tab.evaluate(() => document.querySelectorAll("[data-areas] [data-area]").length)
+      await tab.evaluate(() => document.querySelector("[data-fold='areas']")?.scrollIntoView({ block: "start" }))
+      return { rows, pass: rows > 0 }
+    })
+  }
+  if (review.hasConfirmed) {
+    add("brief-checks-open", "", async (tab) => {
+      await tab.click("[data-checks-toggle]")
+      const shown = await tab.evaluate(() => document.querySelectorAll('[data-group="confirmed"] [data-finding]').length)
+      await tab.evaluate(() => document.querySelector('[data-group="confirmed"]')?.scrollIntoView({ block: "start" }))
+      return { shown, pass: shown > 0 }
+    })
+  }
 
   if (!standalone) {
     add("switcher", "", async (tab, viewport) => {
@@ -872,6 +920,8 @@ interface Capture {
   pluralCounts: string[]
   /** Phones only: touch on the first canvas in view. */
   touch?: TouchResult | null
+  /** The brief only: where the verdict ends and the most it may. */
+  fold?: { verdictBottom: number; limit: number; pass: boolean } | null
   pass: boolean
 }
 
@@ -887,7 +937,7 @@ async function commonChecks(tab: Tab, viewport: Viewport, url: string, touched: 
   return { ...checks, touch: await touchInFreshTab(tab.cdp, viewport, url) }
 }
 
-const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected"]
+const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected", "receipt", "excerptMarked"]
 
 /** Each gate a capture fails, with the element or value that fails it. */
 function reasons(capture: Capture): string[] {
@@ -923,6 +973,7 @@ function reasons(capture: Capture): string[] {
     if (selection.underInspector) out.push(`selection: ${selection.selected} sits under its inspector`)
     if (selection.pushedOut.length) out.push(`selection: selecting ${selection.selected} pushed out of the frame ${selection.pushedOut.join(", ")}`)
   }
+  if (capture.fold && !capture.fold.pass) out.push(`fold: the verdict ends ${capture.fold.verdictBottom}px down the page, past the ${capture.fold.limit}px a reader sees before scrolling`)
   out.push(...capture.stripsCut.map((label) => `strip: "${label}" is cut off by its strip`))
   out.push(...capture.pluralCounts.map((text) => `count: "${text}"`))
   const touch = capture.touch
@@ -955,12 +1006,20 @@ async function capturePage(tab: Tab, report: Report, touched: Set<string>, { vie
   const canvas = await tab.evaluate(checkCanvas)
   const fit = await tab.evaluate(checkCanvasFit, MIN_FILL)
   const broken = await tab.evaluate(brokenImages)
+  const bottom = await tab.evaluate(verdictBottom)
+  const limit = viewport.height * VERDICT_SCREENS[viewport.mobile ? "mobile" : "desktop"]
+  const fold = bottom === null ? null : { verdictBottom: bottom, limit, pass: bottom <= limit }
   const checks = await commonChecks(tab, viewport, url, touched)
   const problems = tab.takeProblems()
-  const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0
-  const capture: Capture = { config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, contrast, canvas, fit, brokenImages: broken, ...checks, pass }
+  const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0 && (fold?.pass ?? true)
+  const capture: Capture = { config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, contrast, canvas, fit, brokenImages: broken, fold, ...checks, pass }
   report.pages.push(capture)
-  logCapture(capture, viewport, hash.padEnd(44), `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}`)
+  logCapture(
+    capture,
+    viewport,
+    hash.padEnd(44),
+    `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}${fold ? `  verdict ends ${fold.verdictBottom}/${fold.limit}px` : ""}`,
+  )
 }
 
 /** Visits every page and state in every viewport, then writes report.json and prints the summary. Returns whether all passed. */
@@ -1000,7 +1059,7 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
         tab.takeProblems()
       }
       for (const hash of railRoutes.get(review.id) ?? [hashFor(review, "")]) {
-        const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "overview"
+        const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "brief"
         await tab.load(base + hash)
         await capturePage(tab, report, touched, { viewport, review: review.id, hash, file: path.join(out, `${viewport.id}--${review.id}--${id}.png`), url: base + hash })
       }
@@ -1070,6 +1129,8 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     selectionsPushOut: all.filter((item) => item.result?.selection && !item.result.selection.pass).length,
     touchChecked: all.filter((item) => item.touch).length,
     touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
+    briefsChecked: report.pages.filter((item) => item.fold).length,
+    verdictBelowFold: report.pages.filter((item) => item.fold && !item.fold.pass).length,
   }
   report.pass = (report.summary.failed as string[]).length === 0
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))

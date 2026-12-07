@@ -99,11 +99,15 @@ async function consumerFlow(manager: "npm" | "pnpm") {
 
   const init = npx(["init", "acme-api-pr3", "--repo", "acme/api", "--pr", "3", "--base", BASE, "--head", HEAD])
   assert.equal(init.code, 0, init.output)
-  const verify = npx(["verify"])
-  assert.equal(verify.code, 0, verify.output)
-  assert.match(verify.stdout, /verify acme-api-pr3: PASS/)
+  // A fresh packet is held to a written brief before it verifies.
+  const empty = npx(["verify"])
+  assert.equal(empty.code, 1, empty.output)
+  assert.match(empty.stdout, /FAIL brief\.context is empty/)
 
   cpSync(path.join(FIXTURES, "acme-billing-pr7"), path.join(consumer, ".lighttable", "acme-billing-pr7"), { recursive: true })
+  const verify = npx(["verify", "--review", "acme-billing-pr7"])
+  assert.equal(verify.code, 0, verify.output)
+  assert.match(verify.stdout, /verify acme-billing-pr7: PASS/)
   const hub = npx(["build", "--out", path.join(out, "hub")])
   assert.equal(hub.code, 0, hub.output)
   assert.ok(existsSync(path.join(out, "hub", "index.html")))
@@ -124,8 +128,8 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const report = JSON.parse(readFileSync(path.join(out, "qa", "report.json"), "utf8"))
   assert.equal(report.pass, true)
   assert.equal(report.summary.consoleErrors, 0)
-  // decision-link follows a useReview href, which in this standalone build has no #/r/<slug> prefix.
-  for (const state of ["backoff-exhausted", "decision-link"]) {
+  // finding-link follows a useReview href, which in this standalone build has no #/r/<slug> prefix.
+  for (const state of ["backoff-exhausted", "finding-link"]) {
     assert.ok(report.interactions.some((item: { id: string; pass: boolean; result?: { expected?: boolean } }) => item.id === state && item.pass && item.result?.expected === true), `${state} did not pass`)
   }
   console.log(`${manager}: qa ${report.summary.passed}/${report.summary.screenshots} captures pass`)
