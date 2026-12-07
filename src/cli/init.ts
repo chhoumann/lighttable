@@ -6,9 +6,10 @@ import { UsageError, type ParsedArgs } from "./args"
 import { reviewsDir } from "./reviews"
 
 /*
-  Scaffolds <dir>/<slug>/ with index.tsx, README.md and the data/*.json
-  files, empty but valid. Without --base and --head the SHAs are zeros,
-  which verify rejects until the real pinned range is filled in.
+  Scaffolds <dir>/<slug>/ with index.tsx, README.md, data/review-core.json
+  and data/receipts.json. The brief and verdict start empty, which verify
+  rejects until they are written, and without --base and --head the SHAs
+  are zeros, which verify rejects until the real pinned range is filled in.
 */
 
 const ZERO_SHA = "0".repeat(40)
@@ -27,26 +28,26 @@ function gitHome(dir: string): { root: string; ignored: boolean } | null {
 
 function indexTsx(): string {
   return `import { defineReview, fromDataPack } from "lighttable"
-import architecture from "./data/architecture-diff.json"
-import specimens from "./data/data-specimens.json"
-import implications from "./data/implications-risk.json"
+import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 
 /*
-  Every fact lives in data/*.json; README.md says what goes where.
-  Optional parts, each left out until this PR needs it:
+  Every fact lives in data/*.json; README.md says what goes where. Add a
+  view only when a finding cites it, by importing its file here and passing
+  it to fromDataPack:
 
-  - User journeys: add data/journey-graph.json, import it as \`journeys\` and
-    pass it to fromDataPack. Its screens' images go in screens/.
-  - Database changes: add data/database-schema.json, import it as
-    \`databaseSchema\` and pass it to fromDataPack.
-  - Playgrounds: write components in playgrounds/ and show one on a
-    subsystem page with \`subsystemPlaygrounds\`, or as a page of its own with
-    \`extraRoutes\`.
-  - QA states: name each playground state worth a screenshot in \`qaStates\`.
+  - data/data-specimens.json as \`specimens\`: real before and after data.
+  - data/journey-graph.json as \`journeys\`, with images in screens/.
+  - data/architecture-diff.json as \`architecture\`.
+  - data/implications-risk.json as \`implications\`: UI state flows,
+    backend side effects or a refactor file tree.
+  - data/database-schema.json as \`databaseSchema\`: required when the diff
+    changes migrations or a schema file.
+
+  A lab or walkthrough a finding cites goes in \`extraRoutes\`.
 */
 export const review = defineReview({
-  ...fromDataPack({ core, architecture, specimens, implications }),
+  ...fromDataPack({ core, receipts }),
 })
 `
 }
@@ -58,18 +59,14 @@ A lighttable review packet.
 
 | File | Holds |
 | --- | --- |
-| \`data/review-core.json\` | \`meta\` (repository, PR, title, pinned \`base\` and \`head\`, file and line counts, \`verdict\`), \`subsystems\`, \`decisions\`, verbatim \`hunks\` and \`proof\`. |
-| \`data/architecture-diff.json\` | \`layers\`, \`nodes\` and \`edges\` of the before and after system map. |
-| \`data/data-specimens.json\` | \`specimens\`, each with \`scenarios\` whose \`view\` is \`compare\`, \`http\`, \`table\` or \`json\`. |
-| \`data/implications-risk.json\` | The five merge-risk dimensions, all or none, and the change maps \`uiComponentFlow\`, \`backendSideEffectPaths\` and \`refactorFileTree\`. |
-| \`data/journey-graph.json\` | Optional. Journeys, screens with pins, and transitions over images in \`screens/\`. |
-| \`data/database-schema.json\` | Optional. Tables, foreign keys and migrations in run order. |
-| \`index.tsx\` | Maps the data into the review and adds prose, pages and playgrounds. |
+| \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\` and \`primers\`. |
+| \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
+| \`receipts/<id>.log\` | Each receipt's whole output. |
 
-Anything left empty drops out of the review.
+Every view (maps, data examples, screens, primers, extra routes) must be cited by the brief's example or a finding.
 
 \`\`\`sh
-npx lighttable dev${dirFlag} --review ${slug}
+npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test
 npx lighttable verify${dirFlag} --review ${slug} --target-repo <path to a clone>
 npx lighttable qa${dirFlag} --review ${slug}
 \`\`\`
@@ -112,15 +109,15 @@ export async function init(args: ParsedArgs): Promise<number> {
         additions: 0,
         deletions: 0,
         pullRequestUrl: `https://github.com/${repo}/pull/${pr}`,
+        verdict: { status: "HOLD", title: "" },
       },
+      brief: { context: "", problem: "", change: "", example: { kind: "receipts", baseReceiptId: "", headReceiptId: "" } },
+      findings: [],
+      unchecked: [],
       subsystems: [],
-      decisions: [],
       hunks: [],
-      proof: {},
     }),
-    "data/architecture-diff.json": json({ layers: [], nodes: [], edges: [] }),
-    "data/data-specimens.json": json({ specimens: [] }),
-    "data/implications-risk.json": json({ uiComponentFlow: [], backendSideEffectPaths: [] }),
+    "data/receipts.json": json({ receipts: [] }),
   }
   await mkdir(path.join(packetDir, "data"), { recursive: true })
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(packetDir, name), content)
@@ -133,6 +130,7 @@ export async function init(args: ParsedArgs): Promise<number> {
   const shown = shownPath(packetDir)
   console.log(`Created ${shown}/ (${Object.keys(files).join(", ")}).`)
   if (args.get("base") === undefined || args.get("head") === undefined) console.log("Fill in meta.base and meta.head in data/review-core.json: verify rejects the zero SHAs.")
+  console.log("Write the brief, the verdict and the findings in data/review-core.json: verify rejects them empty.")
   const home = gitHome(dir)
   if (home && !home.ignored) {
     const shownDir = shownPath(dir)

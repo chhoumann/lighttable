@@ -1,0 +1,5 @@
+panel states: idle, validating, submitting, succeeded, failed, conflict, deferred
+submitting + COMMIT_OK -> succeeded
+submitting + WEBHOOK_DEFERRED -> deferred
+submitting + CONFLICT -> conflict
+submitting + REJECTED -> failed

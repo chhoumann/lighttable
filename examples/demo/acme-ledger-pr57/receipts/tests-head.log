@@ -1,0 +1,31 @@
+▶ core/bookkeeping
+  ✔ accepts balanced debit and credit lines (0.32375ms)
+  ✔ rejects unbalanced journal lines (0.162375ms)
+  ✔ rejects non-positive line amounts (0.04925ms)
+  ✔ validates account payload rules (0.129125ms)
+  ✔ computes normal balances and trial balance across account types (0.101709ms)
+✔ core/bookkeeping (1.222375ms)
+▶ events/outboxWorker and audit
+  ✔ publishes all pending outbox events and stamps publishedAt (7.136125ms)
+  ✔ marks an outbox event as failed when publishing throws (1.168125ms)
+  ✔ filters audit log entries by resource (0.621542ms)
+✔ events/outboxWorker and audit (9.425166ms)
+▶ http API
+  ✔ creates accounts, posts a balanced entry, and reports a balanced trial balance (18.984958ms)
+  ✔ rejects readonly clients attempting to post entries (1.266709ms)
+  ✔ returns 422 for unbalanced entries and 404 for unknown entry IDs (1.804291ms)
+✔ http API (25.165041ms)
+▶ storage/unitOfWork
+  ✔ posts a balanced entry and enqueues an outbox event atomically (0.732334ms)
+  ✔ rolls back store mutations when a transaction throws (1.22975ms)
+  ✔ rejects duplicate references and inactive accounts (0.128708ms)
+  ✔ loads base SQL migrations in sequential order (0.327958ms)
+✔ storage/unitOfWork (2.956666ms)
+ℹ tests 15
+ℹ suites 4
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 83.468292

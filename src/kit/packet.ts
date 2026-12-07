@@ -1,23 +1,35 @@
 import type {
   ArchitectureGraph,
+  Brief,
+  BriefExample,
   CodeHunk,
   CodeStructuralSpan,
   DatabaseSchemaDiff,
   DataSpecimenItem,
   FileTreeNode,
+  Finding,
   JourneyGraph,
+  OwnerContext,
+  Proof,
+  Receipt,
   ReviewDefinition,
   ReviewMeta,
   SpecimenView,
   StructuralBreakdown,
   StructuralTag,
   SubsystemEntry,
+  ViewRef,
 } from "../types/review"
 import {
   ANNOTATION_KINDS,
+  BRIEF_EXAMPLE_KINDS,
   CHANGE_STATUSES,
+  CI_CONCLUSIONS,
   ERD_CARDINALITIES,
+  FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
+  PROOF_KINDS,
+  RECOMMENDATIONS,
   RESERVED_ROUTE_IDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
@@ -26,6 +38,7 @@ import {
   TABLE_ROW_CHANGES,
   TRANSITION_KINDS,
   VERDICT_STATUSES,
+  VIEW_REF_KINDS,
 } from "../types/vocab"
 
 /*
@@ -33,6 +46,7 @@ import {
   whose index.tsx exports `review = defineReview(...)`. Its data/*.json files
   come in through fromDataPack, which parses the closed vocabularies so a typo
   in a status fails loudly at load instead of rendering an uncolored dot.
+  Whether a finding's proof holds is `lighttable verify`'s job, not the app's.
 */
 
 /** A type as a JSON import infers it: closed vocabularies widen to string. */
@@ -56,10 +70,19 @@ function oneOf<const T extends readonly string[]>(allowed: T, value: string, whe
   return value
 }
 
+/** A tagged union as TypeScript infers a mixed-kind JSON array: a string kind and every branch's fields optional. */
+type LooseAny<T> = { kind: string } & { [K in T extends unknown ? Exclude<keyof T, "kind"> : never]?: unknown }
+
 export interface PackCore {
   meta: Loose<ReviewMeta>
+  ownerContext?: OwnerContext
+  brief: Omit<Brief, "example"> & { example: LooseAny<BriefExample> }
+  findings: (Omit<Loose<Finding>, "proof" | "see"> & { proof: LooseAny<Proof>; see?: LooseAny<ViewRef>[] })[]
+  unchecked?: string[]
+  history?: string
   subsystems: Loose<SubsystemEntry>[]
   hunks?: Loose<CodeHunk>[]
+  primers?: (Omit<Loose<NonNullable<ReviewDefinition["primers"]>[number]>, "example"> & { example: LooseSpecimenView })[]
 }
 
 /** data/implications-risk.json: the change maps. */
@@ -92,6 +115,8 @@ export type LooseSpecimenItem = Omit<Loose<DataSpecimenItem>, "scenarios"> & {
 /** A packet's data/ folder. Only review-core.json is required. */
 export interface DataPack {
   core: PackCore
+  /** receipts.json: what `lighttable prove` ran. */
+  receipts?: { receipts: Loose<Receipt>[] }
   architecture?: Loose<ArchitectureGraph>
   implications?: PackImplications
   /** data-specimens.json when its specimens are already in DataSpecimenItem shape. */
@@ -162,6 +187,26 @@ function parseFileTree(node: Loose<FileTreeNode>, where = "refactorFileTree"): F
   }
 }
 
+function parseFinding(finding: PackCore["findings"][number], i: number): Finding {
+  const where = `findings[${i}]`
+  return {
+    ...finding,
+    severity: oneOf(FINDING_SEVERITIES, finding.severity, `${where}.severity`),
+    recommendation: finding.recommendation === undefined ? undefined : oneOf(RECOMMENDATIONS, finding.recommendation, `${where}.recommendation`),
+    proof: parseProof(finding.proof, `${where}.proof`),
+    see: finding.see?.map((ref, j) => {
+      oneOf(VIEW_REF_KINDS, ref.kind, `${where}.see[${j}].kind`)
+      return ref as ViewRef
+    }),
+  }
+}
+
+function parseProof(proof: LooseAny<Proof>, where: string): Proof {
+  const kind = oneOf(PROOF_KINDS, proof.kind, `${where}.kind`)
+  if (kind === "ci-check") oneOf(CI_CONCLUSIONS, String(proof.conclusion), `${where}.conclusion`)
+  return proof as Proof
+}
+
 /** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
 export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
   const { core, architecture, implications, specimens, journeys, databaseSchema } = pack
@@ -170,13 +215,19 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     meta: {
       ...meta,
       structuralSummary: parseStructuralBreakdown(structuralSummary, "meta.structuralSummary"),
-      verdict: verdict && {
-        status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"),
-        title: verdict.title,
-        summary: verdict.summary,
-      },
+      verdict: { status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"), title: verdict.title },
     },
-    subsystems: core.subsystems,
+    ownerContext: core.ownerContext,
+    brief: { ...core.brief, example: { ...core.brief.example, kind: oneOf(BRIEF_EXAMPLE_KINDS, core.brief.example.kind, "brief.example.kind") } as BriefExample },
+    findings: core.findings.map(parseFinding),
+    unchecked: core.unchecked,
+    history: core.history,
+    receipts: pack.receipts?.receipts,
+    primers: core.primers?.map((primer, i) => ({ ...primer, example: parseView(primer.example, `primers[${i}].example`) })),
+    subsystems: core.subsystems.map((subsystem, i) => ({
+      ...subsystem,
+      structuralBreakdown: parseStructuralBreakdown(subsystem.structuralBreakdown, `subsystems[${i}].structuralBreakdown`),
+    })),
     hunks: core.hunks?.map((hunk, i) => ({
       ...hunk,
       annotations: hunk.annotations?.map((note, j) => ({ ...note, kind: oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`) })),

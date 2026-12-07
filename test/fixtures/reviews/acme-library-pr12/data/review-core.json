@@ -13,10 +13,68 @@
     "pullRequestUrl": "https://github.com/acme/library/pull/12",
     "verdict": {
       "status": "HOLD",
-      "title": "Hold for a queue limit decision",
-      "summary": "Holds queue in order under a row lock; the cap of 20 holds per book has no product sign-off yet."
+      "title": "Explain or remove the limit of twenty holds per book, then ship."
     }
   },
+  "ownerContext": {
+    "deploy": "Deploys on weekdays",
+    "audience": "Every library member",
+    "rules": [
+      "No limits without a measured reason"
+    ]
+  },
+  "brief": {
+    "context": "The library app lets members borrow books.",
+    "problem": "When a book was on loan, a member had to keep checking back to see whether it had returned.",
+    "change": "A member can now join a queue for a book on loan. Holds keep their order, and the next member hears when the book comes back.",
+    "example": {
+      "kind": "specimen",
+      "specimenId": "hold-rows"
+    }
+  },
+  "findings": [
+    {
+      "id": "hold-limit",
+      "severity": "concern",
+      "title": "Each book stops taking holds at twenty, with no stated reason",
+      "claim": "placeHold() throws QueueFull once a book has MAX_HOLDS holds.",
+      "ask": "Remove the limit, or state the measurement behind it.",
+      "recommendation": "fix-now",
+      "reason": "It breaks the team's rule against limits without a measured reason.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:services/library/src/holds.ts:6-6",
+        "quote": "if (queued >= MAX_HOLDS) throw new QueueFull(bookId)"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "system",
+          "id": "holds-api"
+        }
+      ]
+    },
+    {
+      "id": "queue-order",
+      "severity": "confirmed",
+      "title": "Two members asking at once get different places in line",
+      "claim": "placeHold() locks the book row before counting its holds, and the concurrent hold test passes in CI at the head.",
+      "proof": {
+        "kind": "ci-check",
+        "name": "library tests",
+        "url": "https://ci.acme.example/library/runs/12",
+        "conclusion": "success",
+        "headSha": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "holds"
+        }
+      ]
+    }
+  ],
   "subsystems": [
     {
       "id": "holds",
@@ -24,20 +82,12 @@
       "summary": "Members queue for a book on loan and are told when it is theirs.",
       "fileCount": 4,
       "additions": 64,
-      "deletions": 6,
-      "hunkIds": [
-        "place-hold",
-        "migration-0012"
-      ],
-      "specimenIds": [
-        "hold-rows"
-      ]
+      "deletions": 6
     }
   ],
   "hunks": [
     {
       "id": "place-hold",
-      "subsystemId": "holds",
       "title": "Placing a hold",
       "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:services/library/src/holds.ts:1-16",
       "code": "export async function placeHold(db: Db, bookId: string, memberId: string): Promise<Hold> {\n  return db.transaction(async (tx) => {\n    const book = await tx.books.lockById(bookId)\n    if (!book) throw new NotFound(`book ${bookId}`)\n    const queued = await tx.holds.countFor(bookId)\n    if (queued >= MAX_HOLDS) throw new QueueFull(bookId)\n    const hold = await tx.holds.insert({ bookId, memberId, position: queued + 1 })\n    await notices.enqueue({ memberId, bookId, kind: \"hold-placed\" })\n    return hold\n  })\n}\n\nexport async function nextInLine(db: Db, bookId: string): Promise<Hold | null> {\n  return db.holds.first({ bookId, orderBy: \"position\" })\n}\nconst MAX_HOLDS = 20",
@@ -76,7 +126,6 @@
     },
     {
       "id": "migration-0012",
-      "subsystemId": "holds",
       "title": "Migration 0012",
       "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:db/migrations/0012_holds.sql:1-10",
       "code": "CREATE TABLE holds (\n  book_id uuid NOT NULL REFERENCES books (id) ON DELETE CASCADE,\n  position integer NOT NULL,\n  member_id uuid NOT NULL,\n  PRIMARY KEY (book_id, position),\n  UNIQUE (book_id, member_id)\n);\n\nDROP INDEX books_reserved_by_idx;\nALTER TABLE books DROP COLUMN reserved_by, ALTER COLUMN due_at TYPE timestamptz;"

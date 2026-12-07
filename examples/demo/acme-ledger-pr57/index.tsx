@@ -1,7 +1,7 @@
 import { defineReview, fromDataPack } from "lighttable"
 import architecture from "./data/architecture-diff.json"
-import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
+import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 
 /*
@@ -11,7 +11,7 @@ import core from "./data/review-core.json"
   reviewer feedback carry the review.
 */
 export const review = defineReview({
-  ...fromDataPack({ core, architecture, implications, specimens }),
+  ...fromDataPack({ core, receipts, architecture, implications }),
   qaStates: [
     {
       id: "structural-filter-chips",

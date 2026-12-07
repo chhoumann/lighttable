@@ -154,12 +154,12 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   }
   git(["init", "-q", "-b", "main"])
   mkdirSync(path.join(repo, "src"), { recursive: true })
-  mkdirSync(path.join(repo, "db"), { recursive: true })
+  mkdirSync(path.join(repo, "docs"), { recursive: true })
   writeFileSync(
     path.join(repo, "src/users.ts"),
     "export function first() {\n  return 1\n}\n\nexport function second() {\n  return 2\n}\n",
   )
-  writeFileSync(path.join(repo, "db/schema.sql"), "CREATE TABLE t (id INT);\n")
+  writeFileSync(path.join(repo, "docs/notes.txt"), "Users come first.\n")
   git(["add", "."])
   git(["commit", "-q", "-m", "base"])
   const base = git(["rev-parse", "HEAD"])
@@ -168,7 +168,7 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
     path.join(repo, "src/users.ts"),
     "export function second() {\n  return 2\n}\n\nexport function first() {\n  return 1\n}\n",
   )
-  writeFileSync(path.join(repo, "db/schema.sql"), "CREATE TABLE t (id INT PRIMARY KEY);\n")
+  writeFileSync(path.join(repo, "docs/notes.txt"), "Users come first, then roles.\n")
   git(["add", "."])
   git(["commit", "-q", "-m", "head"])
   const head = git(["rev-parse", "HEAD"])
@@ -188,12 +188,32 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   core.meta.fileCount = 2
   core.meta.additions = 5
   core.meta.deletions = 5
-  core.subsystems = [{ id: "users", label: "Users", fileCount: 2, additions: 5, deletions: 5, hunkIds: ["h-users"] }]
+  core.meta.verdict = { status: "APPROVE", title: "Ship it." }
+  core.brief = {
+    context: "The users module holds two small helpers.",
+    problem: "They were in the opposite order from the one people read them in.",
+    change: "They swap places, and nothing else changes.",
+    example: { kind: "specimen", specimenId: "order" },
+  }
+  core.findings = [
+    {
+      id: "same-helpers",
+      severity: "confirmed",
+      title: "Both helpers keep their bodies; only their order changes",
+      claim: "first() and second() swap places unchanged, and the build passes in CI at the head.",
+      proof: { kind: "ci-check", name: "build", url: "https://ci.acme.example/users/runs/1", conclusion: "success", headSha: head },
+      see: [{ kind: "hunk", id: "h-users" }, { kind: "view", view: "file-tree" }],
+    },
+  ]
+  core.subsystems = [{ id: "users", label: "Users", summary: "Two helpers swap places.", fileCount: 2, additions: 5, deletions: 5 }]
+  writeFileSync(
+    path.join(reviews, "acme-users-pr1", "data", "data-specimens.json"),
+    JSON.stringify({ specimens: [{ id: "order", title: "Helper order", scenarios: [{ id: "order", label: "Order", view: { kind: "compare", before: ["first", "second"], after: ["second", "first"] } }] }] }) + "\n",
+  )
   core.hunks = [
     {
       id: "h-users",
       title: "Reordered user helpers",
-      subsystemId: "users",
       anchor: `${head}:src/users.ts:1-7`,
       code: "export function second() {\n  return 2\n}\n\nexport function first() {\n  return 1\n}",
     },
@@ -223,9 +243,9 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
               children: [],
             },
             {
-              path: "db/schema.sql",
+              path: "docs/notes.txt",
               kind: "modified-shared",
-              summary: "Primary key",
+              summary: "One note",
               status: "M",
               fileCount: 1,
               additions: 1,

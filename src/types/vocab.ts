@@ -5,6 +5,13 @@
 */
 
 export const VERDICT_STATUSES = ["APPROVE", "HOLD", "BLOCK"] as const
+export const FINDING_SEVERITIES = ["blocker", "concern", "confirmed"] as const
+export const RECOMMENDATIONS = ["fix-now", "known-limit", "drop"] as const
+export const PROOF_KINDS = ["executed", "static-witness", "ci-check", "doc-citation"] as const
+export const CI_CONCLUSIONS = ["success", "failure"] as const
+export const VIEW_REF_KINDS = ["hunk", "specimen", "screen", "receipt", "view", "primer", "route"] as const
+export const ARCHITECTURE_TABS = ["system", "ui-flow", "side-effects", "file-tree", "database"] as const
+export const BRIEF_EXAMPLE_KINDS = ["specimen", "screens", "receipts"] as const
 export const CHANGE_STATUSES = ["unchanged", "modified", "added", "removed"] as const
 export const TRANSITION_KINDS = ["next", "branch", "error", "recovery", "exit"] as const
 export const ANNOTATION_KINDS = ["contract", "security", "invariant", "boundary", "risk", "note"] as const
@@ -28,6 +35,7 @@ export const ROLLBACK_DOORS = ["two-way", "partial", "one-way"] as const
 export const STRUCTURAL_TAGS = ["moved", "renamed", "extracted", "inlined", "reformatted", "edited"] as const
 export const REVIEWER_NOTE_KINDS = [
   "code-line",
+  "finding",
   "specimen",
   "architecture-node",
   "architecture-edge",

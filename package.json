@@ -1,6 +1,6 @@
 {
   "name": "lighttable",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Write a visual, proof-backed review of a pull request as a folder of TSX and JSON, then dev, build, verify and screenshot-check it with one CLI.",
   "type": "module",
   "license": "MIT",

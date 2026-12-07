@@ -1,0 +1,11 @@
+before
+je_1004 INV-2026-0891 posted
+  line 1 debit acct_1010 14250.00
+  line 2 credit acct_1020 14250.00
+after
+je_1004 INV-2026-0891 reversed
+  line 1 debit acct_1010 14250.00
+  line 2 credit acct_1020 14250.00
+je_1011 REV-INV-2026-0891 reversal
+  line 1 credit acct_1010 14250.00
+  line 2 debit acct_1020 14250.00

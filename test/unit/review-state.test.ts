@@ -139,8 +139,9 @@ test("reviewer notes support create, edit, delete and structured Markdown export
       fileCount: 19,
       additions: 424,
       deletions: 396,
+      verdict: { status: "APPROVE" as const, title: "Ship it." },
     },
-    subsystems: [{ id: "storage-repos", label: "Storage unit-of-work & repositories", fileCount: 6, additions: 335, deletions: 299 }],
+    subsystems: [{ id: "storage-repos", label: "Storage unit-of-work & repositories", summary: "One unit of work wraps each write.", fileCount: 6, additions: 335, deletions: 299 }],
   }
 
   const md = formatFeedbackMarkdown(review, notes)

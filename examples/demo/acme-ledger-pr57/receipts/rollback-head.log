@@ -1,0 +1,3 @@
+inside the transaction: 1 new entry
+transaction threw: fail after the write
+after the rollback: 0 new entries

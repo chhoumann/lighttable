@@ -13,10 +13,65 @@
     "pullRequestUrl": "https://github.com/acme/billing/pull/7",
     "verdict": {
       "status": "APPROVE",
-      "title": "Safe to merge",
-      "summary": "Retries are bounded and idempotent; a send that keeps failing lands in the dead-letter table."
+      "title": "Ship it. A failing send retries with growing waits and is set aside when every try fails."
     }
   },
+  "brief": {
+    "context": "The billing service emails each customer their invoice.",
+    "problem": "When the email provider failed, the invoice email was lost and nobody knew.",
+    "change": "A failed send now tries again with growing waits, reuses one request key so the customer gets one email, and is set aside for a person if every try fails.",
+    "example": {
+      "kind": "specimen",
+      "specimenId": "send-attempts"
+    }
+  },
+  "findings": [
+    {
+      "id": "bounded-retries",
+      "severity": "confirmed",
+      "title": "A failing send stops after five tries and is set aside for a person",
+      "claim": "sendWithRetry() tries at most MAX_ATTEMPTS times, then inserts the job into deadLetters. The retry tests pass in CI at the head.",
+      "proof": {
+        "kind": "ci-check",
+        "name": "billing tests",
+        "url": "https://ci.acme.example/billing/runs/7",
+        "conclusion": "success",
+        "headSha": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b"
+      },
+      "see": [
+        {
+          "kind": "route",
+          "id": "backoff"
+        },
+        {
+          "kind": "hunk",
+          "id": "retry-loop",
+          "line": 13
+        },
+        {
+          "kind": "view",
+          "view": "side-effects",
+          "id": "send-invoice"
+        }
+      ]
+    },
+    {
+      "id": "total-wait",
+      "severity": "concern",
+      "title": "A send that keeps failing waits fifteen minutes before it is set aside",
+      "claim": "The wait doubles from one minute after each failed try: 1, 2, 4 and 8 minutes.",
+      "recommendation": "known-limit",
+      "reason": "Fifteen minutes is fine for an invoice email.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b:services/billing/src/retry.ts:17-17",
+        "quote": "await wait(BASE_DELAY_MS * 2 ** (attempt - 1))"
+      }
+    }
+  ],
+  "unchecked": [
+    "The provider's own retry behavior was not tested."
+  ],
   "subsystems": [
     {
       "id": "invoice-mailer",
@@ -24,19 +79,12 @@
       "summary": "Sends an invoice email once, retrying a failed send with backoff.",
       "fileCount": 3,
       "additions": 93,
-      "deletions": 7,
-      "hunkIds": [
-        "retry-loop"
-      ],
-      "specimenIds": [
-        "send-attempts"
-      ]
+      "deletions": 7
     }
   ],
   "hunks": [
     {
       "id": "retry-loop",
-      "subsystemId": "invoice-mailer",
       "title": "The retry loop",
       "anchor": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b:services/billing/src/retry.ts:12-27",
       "code": "export async function sendWithRetry(job: InvoiceJob, send: Send, wait: Wait): Promise<SendResult> {\n  for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {\n    const result = await send(job.invoiceId, { idempotencyKey: job.id })\n    if (result.ok) return result\n    if (!result.retryable) break\n    await wait(BASE_DELAY_MS * 2 ** (attempt - 1))\n  }\n  await deadLetters.insert({ jobId: job.id, invoiceId: job.invoiceId })\n  return { ok: false, retryable: false }\n}\n\nconst MAX_ATTEMPTS = 5\nconst BASE_DELAY_MS = 60_000\n\nexport type Wait = (ms: number) => Promise<void>\nexport type Send = (invoiceId: string, options: { idempotencyKey: string }) => Promise<SendResult>",

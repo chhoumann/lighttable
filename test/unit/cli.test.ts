@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
-const COMMANDS = ["init", "dev", "build", "preview", "verify", "classify", "qa", "skill"]
+const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "classify", "qa", "skill"]
 
 function filesUnder(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -23,6 +23,7 @@ test("--help lists every command and <command> --help prints its usage and flags
     build: ["--dir", "--review", "--out"],
     preview: ["--out", "--port"],
     verify: ["--dir", "--review", "--target-repo", "--sem-jiff"],
+    prove: ["--dir", "--target-repo", "--id", "--sha", "--excerpt", "<command...>"],
     classify: ["--dir", "--review", "--target-repo", "--json", "--write"],
     qa: ["--dir", "--review", "--all", "--out"],
     skill: ["--copy"],
@@ -31,7 +32,7 @@ test("--help lists every command and <command> --help prints its usage and flags
     const usage = lighttable([command, "--help"])
     assert.equal(usage.code, 0, usage.output)
     assert.match(usage.stdout, new RegExp(`^Usage: lighttable ${command}`, "m"))
-    for (const flag of flags[command]!) assert.match(usage.stdout, new RegExp(`^  ${flag}\\b`, "m"), `${command} --help lacks ${flag}`)
+    for (const flag of flags[command]!) assert.match(usage.stdout, new RegExp(`^  ${flag.replace(/[.]/g, "\\.")}(?:\\s|$)`, "m"), `${command} --help lacks ${flag}`)
   }
 })
 
@@ -69,7 +70,7 @@ test("init tells a packet inside a git repository to be ignored there, and says 
   assert.doesNotMatch(ignored.stdout, /gitignore/)
 })
 
-test("init scaffolds one packet folder and nothing else, and verify holds it to real SHAs", () => {
+test("init scaffolds one packet folder and nothing else, and verify holds it to real SHAs and a written brief", () => {
   const cwd = tempDir("init")
   const init = lighttable(["init", "acme-api-pr42", "--repo", "acme/api", "--pr", "42", "--title", "Paginate the orders list"], { cwd })
   assert.equal(init.code, 0, init.output)
@@ -77,9 +78,7 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   assert.doesNotMatch(init.stdout, /gitignore/)
   assert.deepEqual(filesUnder(cwd).sort(), [
     ".lighttable/acme-api-pr42/README.md",
-    ".lighttable/acme-api-pr42/data/architecture-diff.json",
-    ".lighttable/acme-api-pr42/data/data-specimens.json",
-    ".lighttable/acme-api-pr42/data/implications-risk.json",
+    ".lighttable/acme-api-pr42/data/receipts.json",
     ".lighttable/acme-api-pr42/data/review-core.json",
     ".lighttable/acme-api-pr42/index.tsx",
   ])
@@ -93,9 +92,10 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
 
   const pinned = lighttable(["init", "acme-api-pr43", "--repo", "acme/api", "--pr", "43", "--base", "a1b2c3d4e5f6", "--head", "0f9e8d7c6b5a"], { cwd })
   assert.equal(pinned.code, 0, pinned.output)
-  const pass = lighttable(["verify", "--review", "acme-api-pr43"], { cwd })
-  assert.equal(pass.code, 0, pass.output)
-  assert.match(pass.stdout, /verify acme-api-pr43: PASS/)
+  const empty = lighttable(["verify", "--review", "acme-api-pr43"], { cwd })
+  assert.equal(empty.code, 1)
+  assert.doesNotMatch(empty.stdout, /zero placeholder/)
+  for (const expected of [/^FAIL meta\.verdict\.title is empty/m, /^FAIL brief\.context is empty$/m, /^FAIL brief\.example points at "", which does not exist$/m]) assert.match(empty.stdout, expected)
 
   const again = lighttable(["init", "acme-api-pr43"], { cwd })
   assert.equal(again.code, 2)

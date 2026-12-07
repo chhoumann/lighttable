@@ -1,0 +1,94 @@
+{
+  "receipts": [
+    {
+      "id": "tests-head",
+      "command": "node --test",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "ℹ tests 22\nℹ suites 6\nℹ pass 22\nℹ fail 0",
+      "log": "receipts/tests-head.log",
+      "logSha256": "6f0f346621c24366757c9520fdaada7945cfe01404262f0ec42b2dbb9c6096ac",
+      "durationMs": 153
+    },
+    {
+      "id": "reverse-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\nconst app = createApp({ webhookTransport: async () => ({ ok: true, status: 200 }) });\nseedLedgerStore(app.store);\nconst show = (id) => { const e = app.store.findEntryById(id); console.log(`${id} ${e.reference} ${e.lifecycleState}`); for (const l of e.lines) console.log(`  line ${l.lineNo} ${l.direction} ${l.accountId} ${(l.amountCents / 100).toFixed(2)}`); };\nconsole.log('\\''before'\\''); show('\\''je_1004'\\'');\nconst r = await app.reversalService.reverseEntry({ clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' });\nconsole.log('\\''after'\\''); show('\\''je_1004'\\''); show(r.reversalEntry.id);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "je_1011 REV-INV-2026-0891 reversal\n  line 1 credit acct_1010 14250.00\n  line 2 debit acct_1020 14250.00",
+      "log": "receipts/reverse-head.log",
+      "logSha256": "8745b5b41f196703bd7d58a78776d36f860566916b1f3696f146ee4060f5f0ba",
+      "durationMs": 47
+    },
+    {
+      "id": "signing-key-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nconst app = createApp();\nconsole.log(`webhook signing key when none is configured: ${app.webhookDispatcher.signingKey}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "webhook signing key when none is configured: acme-ledger-webhook-demo-hmac-v1",
+      "log": "receipts/signing-key-head.log",
+      "logSha256": "62b26a83950affad2b6929c4cbd3ba3bf6485b0f82dd583650ea94d494d82bba",
+      "durationMs": 34
+    },
+    {
+      "id": "retry-other-client-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\nconst sent = [];\nconst app = createApp({ webhookTransport: async (url) => { sent.push(url); return { ok: true, status: 200 }; } });\nseedLedgerStore(app.store);\nconst first = await app.reversalService.reverseEntry({ clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' });\nconsole.log(`cli_treasury_01 reversed je_1004 as ${first.reversal.id}; webhook ${first.reversal.webhookStatus}`);\nconst retry = await app.reversalService.retryWebhook({ clientId: '\\''cli_admin_01'\\'', reversalId: first.reversal.id });\nconsole.log(`cli_admin_01 retried ${first.reversal.id}: webhook ${retry.webhookDelivery.status}; deliveries to the owner: ${sent.length}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "cli_treasury_01 reversed je_1004 as rev_1012; webhook delivered\ncli_admin_01 retried rev_1012: webhook delivered; deliveries to the owner: 2",
+      "log": "receipts/retry-other-client-head.log",
+      "logSha256": "bafd9557d0e16df4f60af48cfb3c69a66646a09b576ca8337da187bca6ac6932",
+      "durationMs": 41
+    },
+    {
+      "id": "conflict-audit-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\nconst app = createApp({ webhookTransport: async () => ({ ok: true, status: 200 }) });\nseedLedgerStore(app.store);\nconst call = { clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' };\nawait app.reversalService.reverseEntry(call);\nconst before = app.store.listAuditLogs().length;\ntry { await app.reversalService.reverseEntry({ ...call, reasonCode: '\\''wrong_account'\\'' }); } catch (err) { console.log(`same key, different reason: ${err.code}`); }\nconsole.log(`audit rows added by the rejected request: ${app.store.listAuditLogs().length - before}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "same key, different reason: IDEMPOTENCY_CONFLICT\naudit rows added by the rejected request: 0",
+      "log": "receipts/conflict-audit-head.log",
+      "logSha256": "864ee6dad893304f4d914d7df0e441ef5e213a88b669ecee8543f2393b8077f2",
+      "durationMs": 49
+    },
+    {
+      "id": "replay-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\nlet sent = 0;\nconst app = createApp({ webhookTransport: async () => { sent++; return { ok: true, status: 200 }; } });\nseedLedgerStore(app.store);\nconst call = { clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' };\nconst first = await app.reversalService.reverseEntry(call);\nconst again = await app.reversalService.reverseEntry(call);\nconsole.log(`first: ${first.reversal.id} replayed=${first.replayed}; second: ${again.reversal.id} replayed=${again.replayed}; webhooks sent: ${sent}; reversal entries: ${app.store.listEntries().filter((e) => e.lifecycleState === '\\''reversal'\\'').length}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "first: rev_1012 replayed=false; second: rev_1012 replayed=true; webhooks sent: 1; reversal entries: 1",
+      "log": "receipts/replay-head.log",
+      "logSha256": "aec98e0360b9522d7d58da284504555cb7fca9e449c3364649559e96a53f658b",
+      "durationMs": 49
+    },
+    {
+      "id": "closed-account-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\nconst app = createApp({ webhookTransport: async () => ({ ok: true, status: 200 }) });\nseedLedgerStore(app.store);\napp.store.setAccountStatus('\\''acct_1020'\\'', '\\''closed'\\'');\ntry { await app.reversalService.reverseEntry({ clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' }); console.log('\\''reversed'\\''); } catch (err) { console.log(`${err.code}: ${err.message}`); }\nconsole.log(`je_1004 is still ${app.store.findEntryById('\\''je_1004'\\'').lifecycleState}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "ACCOUNT_CLOSED: Account 1020 is closed and cannot receive reversals\nje_1004 is still posted",
+      "log": "receipts/closed-account-head.log",
+      "logSha256": "a1c022a22e0ae48397a062d3000f4b22b394617844ddd1ed3c2fda2453e978a8",
+      "durationMs": 40
+    },
+    {
+      "id": "stranded-pending-head",
+      "command": "node --input-type=module -e 'import { createApp } from '\\''./src/app.js'\\'';\nimport { seedLedgerStore } from '\\''./src/storage/seed.js'\\'';\n// A webhook send that never returns stands in for the process dying after the reversal commits.\nconst app = createApp({ webhookTransport: () => new Promise(() => {}) });\nseedLedgerStore(app.store);\napp.reversalService.reverseEntry({ clientId: '\\''cli_treasury_01'\\'', entryId: '\\''je_1004'\\'', idempotencyKey: '\\''idem-rev-je1004-01'\\'', reasonCode: '\\''duplicate_posting'\\'' });\nawait new Promise((resolve) => setTimeout(resolve, 50));\nconst [reversal] = app.store.listReversals();\nconsole.log(`committed ${reversal.id} with webhook ${reversal.webhookStatus}`);\nconsole.log(`the retry sweep picks up: ${JSON.stringify(app.store.listDeferredReversals().map((r) => r.id))}`);\nprocess.exit(0);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "committed rev_1012 with webhook pending\nthe retry sweep picks up: []",
+      "log": "receipts/stranded-pending-head.log",
+      "logSha256": "e945a143465cffdf9d181c1e4a1c5ee383f475315dbdc8360f2db58a317c7dd9",
+      "durationMs": 93
+    },
+    {
+      "id": "console-states-head",
+      "command": "node --input-type=module -e 'import { readFileSync } from '\\''node:fs'\\'';\nimport vm from '\\''node:vm'\\'';\nconst window = {};\nvm.runInNewContext(readFileSync('\\''web/reversalMachine.js'\\'', '\\''utf8'\\''), { window });\nconst { STATES, transition } = window.AcmeLedger.ReversalMachine;\nconsole.log(`panel states: ${STATES.join('\\'', '\\'')}`);\nfor (const event of ['\\''COMMIT_OK'\\'', '\\''WEBHOOK_DEFERRED'\\'', '\\''CONFLICT'\\'', '\\''REJECTED'\\'']) console.log(`submitting + ${event} -> ${transition('\\''submitting'\\'', event)}`);'",
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "panel states: idle, validating, submitting, succeeded, failed, conflict, deferred\nsubmitting + COMMIT_OK -> succeeded\nsubmitting + WEBHOOK_DEFERRED -> deferred\nsubmitting + CONFLICT -> conflict\nsubmitting + REJECTED -> failed",
+      "log": "receipts/console-states-head.log",
+      "logSha256": "b2be2e5e36a2999da767b30ab105464768350c277357e86eca769922caae6719",
+      "durationMs": 35
+    }
+  ]
+}

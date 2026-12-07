@@ -1,421 +1,67 @@
 {
   "specimens": [
     {
-      "id": "spec-ledger-rows",
-      "title": "Journal entries and lines before and after reversing je_1004",
-      "summary": "Reversing a $14,250.00 duplicate settlement capture never mutates historical entry_lines. It flips debits and credits in a new row (je_1007) and transitions je_1004 from posted to reversed.",
-      "subsystemId": "reversals-core",
-      "provenance": "Derived from seedLedgerStore (src/storage/seed.js) and reversalService.reverseEntry (src/services/reversalService.js) at 5ead60774.",
-      "anchors": [
-        "5ead60774:src/services/reversalService.js:81-102",
-        "5ead60774:src/domain/reversalRules.js:55-63"
-      ],
+      "id": "ledger-lines",
+      "title": "Entry je_1004 before and after it is reversed",
+      "provenance": "From the reversal probe run at the pinned head, receipts/reverse-head.log.",
       "scenarios": [
         {
-          "id": "entries-table",
-          "label": "journal_entries rows",
-          "note": "Original je_1004 stays in place with lifecycle_state updated to 'reversed' and reversed_by_entry_id pointing to the new compensating entry.",
-          "view": {
-            "kind": "table",
-            "table": "journal_entries",
-            "columns": ["id", "reference", "lifecycle_state", "reversed_by_entry_id", "currency"],
-            "rows": [
-              {
-                "change": "updated",
-                "cells": {
-                  "id": "je_1004",
-                  "reference": "INV-2026-0891",
-                  "lifecycle_state": "reversed",
-                  "reversed_by_entry_id": "je_1011",
-                  "currency": "USD"
-                },
-                "changedColumns": ["lifecycle_state", "reversed_by_entry_id"]
-              },
-              {
-                "change": "inserted",
-                "cells": {
-                  "id": "je_1011",
-                  "reference": "REV-INV-2026-0891",
-                  "lifecycle_state": "reversal",
-                  "reversed_by_entry_id": null,
-                  "currency": "USD"
-                }
-              }
-            ]
-          }
-        },
-        {
-          "id": "lines-table",
-          "label": "entry_lines debit/credit swap",
-          "note": "Original lines on je_1004 are immutable. Compensating lines on je_1011 swap debit and credit on the exact same accounts and cent amounts, keeping trial balance delta at $0.00.",
+          "id": "lines",
+          "label": "Journal lines",
           "view": {
             "kind": "table",
             "table": "entry_lines",
-            "columns": ["entry_id", "line_no", "account_id", "direction", "amount_cents", "memo"],
+            "columns": [
+              "entry",
+              "line",
+              "direction",
+              "account",
+              "amount"
+            ],
             "rows": [
               {
                 "change": "unchanged",
                 "cells": {
-                  "entry_id": "je_1004",
-                  "line_no": 1,
-                  "account_id": "acct_1010",
+                  "entry": "je_1004",
+                  "line": 1,
                   "direction": "debit",
-                  "amount_cents": 1425000,
-                  "memo": "Batch #891 receipt"
+                  "account": "acct_1010",
+                  "amount": "14,250.00"
                 }
               },
               {
                 "change": "unchanged",
                 "cells": {
-                  "entry_id": "je_1004",
-                  "line_no": 2,
-                  "account_id": "acct_1020",
+                  "entry": "je_1004",
+                  "line": 2,
                   "direction": "credit",
-                  "amount_cents": 1425000,
-                  "memo": "Clears AR-891"
+                  "account": "acct_1020",
+                  "amount": "14,250.00"
                 }
               },
               {
                 "change": "inserted",
                 "cells": {
-                  "entry_id": "je_1011",
-                  "line_no": 1,
-                  "account_id": "acct_1010",
+                  "entry": "je_1011",
+                  "line": 1,
                   "direction": "credit",
-                  "amount_cents": 1425000,
-                  "memo": "Reversal of INV-2026-0891: Batch #891 receipt"
+                  "account": "acct_1010",
+                  "amount": "14,250.00"
                 }
               },
               {
                 "change": "inserted",
                 "cells": {
-                  "entry_id": "je_1011",
-                  "line_no": 2,
-                  "account_id": "acct_1020",
+                  "entry": "je_1011",
+                  "line": 2,
                   "direction": "debit",
-                  "amount_cents": 1425000,
-                  "memo": "Reversal of INV-2026-0891: Clears AR-891"
+                  "account": "acct_1020",
+                  "amount": "14,250.00"
                 }
               }
             ]
           }
-        },
-        {
-          "id": "entry-compare",
-          "label": "Entry JSON before vs after",
-          "note": "Notice the breaking field rename: before PR #42 an entry serialized status='posted'; after PR #42 status is gone and replaced by lifecycleState and reversedByEntryId.",
-          "view": {
-            "kind": "compare",
-            "beforeLabel": "Before PR #42 (base 921bd6616)",
-            "afterLabel": "After reversal (head 5ead60774)",
-            "before": {
-              "id": "je_1004",
-              "reference": "INV-2026-0891",
-              "currency": "USD",
-              "status": "posted",
-              "postedAt": "2026-10-05T16:40:00.000Z",
-              "createdByClientId": "cli_treasury_01"
-            },
-            "after": {
-              "id": "je_1004",
-              "reference": "INV-2026-0891",
-              "currency": "USD",
-              "lifecycleState": "reversed",
-              "reversedByEntryId": "je_1011",
-              "postedAt": "2026-10-05T16:40:00.000Z",
-              "createdByClientId": "cli_treasury_01"
-            }
-          }
         }
-      ],
-      "takeaways": [
-        { "path": "after.lifecycleState", "text": "Replaces legacy status; moves from 'posted' to 'reversed' inside the same transaction as the compensating entry." },
-        { "path": "after.reversedByEntryId", "text": "Links original entry je_1004 directly to je_1011 so readers can trace the correction pair." }
-      ]
-    },
-    {
-      "id": "spec-reversal-http",
-      "title": "POST /v1/entries/je_1004/reverse: first commit, replay, conflict, and deferred webhook",
-      "summary": "Side-by-side HTTP contracts produced by src/http/handlers/reversals.js across the four primary outcomes.",
-      "subsystemId": "http-webhooks",
-      "provenance": "Observed against createApp() at 5ead60774 with deterministic clock 2026-10-07T12:00:00.000Z.",
-      "anchors": [
-        "5ead60774:src/http/handlers/reversals.js:27-53",
-        "5ead60774:src/services/reversalService.js:43-57",
-        "5ead60774:src/services/reversalService.js:139-146"
-      ],
-      "scenarios": [
-        {
-          "id": "http-created",
-          "label": "201 Created",
-          "note": "First call commits the reversal, enqueues evt_1013, delivers the signed webhook, and returns HTTP 201.",
-          "view": {
-            "kind": "http",
-            "request": {
-              "line": "POST /v1/entries/je_1004/reverse HTTP/1.1",
-              "headers": {
-                "content-type": "application/json",
-                "x-client-id": "cli_treasury_01",
-                "idempotency-key": "idem-rev-je1004-01"
-              },
-              "body": {
-                "reasonCode": "duplicate_posting",
-                "reasonNote": "Duplicate batch capture #891"
-              }
-            },
-            "response": {
-              "line": "HTTP/1.1 201 Created",
-              "headers": {
-                "content-type": "application/json; charset=utf-8"
-              },
-              "body": {
-                "reversal": {
-                  "id": "rev_1012",
-                  "originalEntryId": "je_1004",
-                  "reversalEntryId": "je_1011",
-                  "idempotencyKey": "idem-rev-je1004-01",
-                  "reasonCode": "duplicate_posting",
-                  "webhookStatus": "delivered"
-                },
-                "reversalEntry": {
-                  "id": "je_1011",
-                  "reference": "REV-INV-2026-0891",
-                  "lifecycleState": "reversal"
-                },
-                "outboxEventId": "evt_1013",
-                "webhookDelivery": {
-                  "status": "delivered",
-                  "deliveryId": "dlv_4e3ba2fc9e74",
-                  "httpStatus": 200
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "http-replay",
-          "label": "200 Replay",
-          "note": "Exact retry with matching fingerprint returns 200 + X-Idempotent-Replay: true without firing another webhook. Notice outboxEventId drops to null on replay.",
-          "view": {
-            "kind": "http",
-            "request": {
-              "line": "POST /v1/entries/je_1004/reverse HTTP/1.1",
-              "headers": {
-                "content-type": "application/json",
-                "x-client-id": "cli_treasury_01",
-                "idempotency-key": "idem-rev-je1004-01"
-              },
-              "body": {
-                "reasonCode": "duplicate_posting",
-                "reasonNote": "Duplicate batch capture #891"
-              }
-            },
-            "response": {
-              "line": "HTTP/1.1 200 OK",
-              "headers": {
-                "content-type": "application/json; charset=utf-8",
-                "x-idempotent-replay": "true"
-              },
-              "body": {
-                "reversal": {
-                  "id": "rev_1012",
-                  "originalEntryId": "je_1004",
-                  "reversalEntryId": "je_1011",
-                  "webhookStatus": "delivered"
-                },
-                "reversalEntry": {
-                  "id": "je_1011",
-                  "reference": "REV-INV-2026-0891",
-                  "lifecycleState": "reversal"
-                },
-                "outboxEventId": null,
-                "webhookDelivery": {
-                  "status": "delivered",
-                  "replayed": true
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "http-conflict",
-          "label": "409 Conflict",
-          "note": "Reusing the same key with a different reasonCode fails fingerprint comparison. No audit_logs row is written for this 409.",
-          "view": {
-            "kind": "http",
-            "request": {
-              "line": "POST /v1/entries/je_1004/reverse HTTP/1.1",
-              "headers": {
-                "content-type": "application/json",
-                "x-client-id": "cli_treasury_01",
-                "idempotency-key": "idem-rev-je1004-01"
-              },
-              "body": {
-                "reasonCode": "wrong_account",
-                "reasonNote": "Altered reason on same key"
-              }
-            },
-            "response": {
-              "line": "HTTP/1.1 409 Conflict",
-              "headers": {
-                "content-type": "application/json; charset=utf-8"
-              },
-              "body": {
-                "error": {
-                  "code": "IDEMPOTENCY_CONFLICT",
-                  "message": "Idempotency-Key was previously used with different reversal parameters",
-                  "details": {
-                    "existingReversalId": "rev_1012",
-                    "existingEntryId": "je_1004"
-                  }
-                }
-              }
-            }
-          }
-        },
-        {
-          "id": "http-deferred",
-          "label": "201 Deferred (504)",
-          "note": "Downstream HTTP 504 never rolls back the ledger commit. The response is still 201 with webhookStatus='deferred' for later retry.",
-          "view": {
-            "kind": "http",
-            "request": {
-              "line": "POST /v1/entries/je_1003/reverse HTTP/1.1",
-              "headers": {
-                "content-type": "application/json",
-                "x-client-id": "cli_treasury_01",
-                "idempotency-key": "idem-rev-je1003-01"
-              },
-              "body": {
-                "reasonCode": "customer_refund",
-                "reasonNote": "Annual plan refunded in full"
-              }
-            },
-            "response": {
-              "line": "HTTP/1.1 201 Created",
-              "headers": {
-                "content-type": "application/json; charset=utf-8"
-              },
-              "body": {
-                "reversal": {
-                  "id": "rev_1016",
-                  "originalEntryId": "je_1003",
-                  "reversalEntryId": "je_1015",
-                  "webhookStatus": "deferred"
-                },
-                "outboxEventId": "evt_1017",
-                "webhookDelivery": {
-                  "status": "deferred",
-                  "deliveryId": "dlv_7f21bc049a1e",
-                  "httpStatus": 504,
-                  "error": "Endpoint returned HTTP 504"
-                }
-              }
-            }
-          }
-        }
-      ],
-      "takeaways": [
-        { "path": "outboxEventId", "text": "Populated on 201 creation, but silently null on 200 idempotent replay because replay does not look up the stored outbox row." },
-        { "path": "webhookDelivery.status", "text": "Decoupled from the HTTP 201 ledger commit; returns 'deferred' on 5xx or timeout so callers know not to retry the reversal." }
-      ]
-    },
-    {
-      "id": "spec-webhook-payload",
-      "title": "Signed post-commit webhook request (journal.entry.reversed)",
-      "summary": "Outbound HTTP POST constructed by createWebhookDispatcher and signed with HMAC-SHA256 over '<unix_seconds>.<raw_json_body>'.",
-      "subsystemId": "http-webhooks",
-      "provenance": "Matches src/webhooks/webhookDispatcher.js:20-39 and src/webhooks/signer.js:3-7 at 5ead60774.",
-      "anchors": [
-        "5ead60774:src/webhooks/webhookDispatcher.js:20-39",
-        "5ead60774:src/webhooks/signer.js:3-7"
-      ],
-      "scenarios": [
-        {
-          "id": "webhook-post",
-          "label": "Outbound webhook HTTP request",
-          "note": "Warning: when src/server.js calls createApp() without webhookSigningKey, X-Acme-Signature is computed with the hardcoded literal 'acme-ledger-webhook-demo-hmac-v1'.",
-          "view": {
-            "kind": "http",
-            "request": {
-              "line": "POST https://hooks.acme.example/treasury/ledger HTTP/1.1",
-              "headers": {
-                "content-type": "application/json; charset=utf-8",
-                "x-acme-event": "journal.entry.reversed",
-                "x-acme-delivery-id": "dlv_4e3ba2fc9e74",
-                "x-acme-signature": "t=1791374400,v1=3e8c0a9d814b..."
-              },
-              "body": {
-                "event": "journal.entry.reversed",
-                "deliveryId": "dlv_4e3ba2fc9e74",
-                "reversal": {
-                  "id": "rev_1012",
-                  "originalEntryId": "je_1004",
-                  "reversalEntryId": "je_1011",
-                  "reasonCode": "duplicate_posting"
-                },
-                "entry": {
-                  "id": "je_1011",
-                  "reference": "REV-INV-2026-0891",
-                  "currency": "USD"
-                }
-              }
-            },
-            "response": {
-              "line": "HTTP/1.1 200 OK",
-              "headers": {
-                "content-type": "application/json"
-              },
-              "body": {
-                "received": true
-              }
-            }
-          }
-        }
-      ],
-      "takeaways": [
-        { "path": "x-acme-signature", "text": "Signs timestamp + body with HMAC-SHA256, but verifyWebhookSignature checks no timestamp freshness window against replay attacks." },
-        { "path": "body.deliveryId", "text": "Derived from sha256(reversal.id + ':' + now()).slice(0, 12); deterministic within identical clock ticks." }
-      ]
-    },
-    {
-      "id": "spec-outbox-event",
-      "title": "Transactional outbox event written atomically on reversal",
-      "summary": "Enqueued inside store.transaction() while postJournalEntry runs with skipOutbox: true so a reversal emits one journal.entry.reversed event instead of both posted and reversed.",
-      "subsystemId": "reversals-core",
-      "provenance": "Matches src/services/reversalService.js:82-117 at 5ead60774.",
-      "anchors": ["5ead60774:src/services/reversalService.js:82-117"],
-      "scenarios": [
-        {
-          "id": "outbox-json",
-          "label": "outbox_events record",
-          "note": "Stays status='pending' until createOutboxDispatcher().flushPending() runs; webhook delivery does not mark this outbox row published.",
-          "view": {
-            "kind": "json",
-            "label": "outbox_events row (evt_1013)",
-            "value": {
-              "id": "evt_1013",
-              "eventType": "journal.entry.reversed",
-              "aggregateType": "journal_reversal",
-              "aggregateId": "rev_1012",
-              "status": "pending",
-              "createdAt": "2026-10-07T12:00:00.000Z",
-              "publishedAt": null,
-              "payload": {
-                "reversalId": "rev_1012",
-                "originalEntryId": "je_1004",
-                "reversalEntryId": "je_1011",
-                "reasonCode": "duplicate_posting",
-                "amountCents": 1425000,
-                "currency": "USD"
-              }
-            }
-          }
-        }
-      ],
-      "takeaways": [
-        { "path": "aggregateType", "text": "Uses 'journal_reversal' (and aggregateId = reversal.id), distinct from 'journal_entry' events emitted by normal postings." },
-        { "path": "payload.amountCents", "text": "Carries total debit/credit volume in integer cents (1425000 = $14,250.00) from validateBalancedLines." }
       ]
     }
   ]

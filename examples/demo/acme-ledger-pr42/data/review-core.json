@@ -13,107 +13,279 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/42",
     "verdict": {
       "status": "HOLD",
-      "title": "Hold merge until migration 006 preserves status, adds the deferred-webhook index, and hardens webhook signing and retry guards",
-      "summary": "The core reversal math, client-scoped idempotency fingerprint, single-transaction outbox commit, and 7-state Treasury Console are clean and pass all 22 Node tests. Four concrete issues block a safe deploy: migration 006 drops journal_entries.status in contradiction to the PR description, omits the deferred-webhook index while taking full-table locks, leaves a hardcoded default HMAC signing key and unguarded cross-client webhook retry, and misses audit logging on IDEMPOTENCY_CONFLICT."
+      "title": "Keep the old column one more release, require a signing key, and stop stray or lost webhook resends. Then ship."
     }
   },
+  "ownerContext": {
+    "deploy": "Rolling deploys on weekday mornings; old and new servers serve traffic together for a few minutes",
+    "audience": "Three internal treasury clients with API keys; no public access",
+    "rules": [
+      "Change the database in two releases: add first, remove once no server reads the old shape",
+      "No limits without a measured reason"
+    ]
+  },
+  "brief": {
+    "context": "The ledger is Acme's internal bookkeeping service. Treasury systems post journal entries to it, each a balanced set of debits and credits.",
+    "problem": "A clerk who posted an entry by mistake had no way to undo it. Someone typed the opposite entry by hand, and nothing linked the two.",
+    "change": "Now a clerk asks the ledger to reverse the entry. It posts the mirror image, marks the original reversed and notifies the client by webhook.",
+    "example": {
+      "kind": "specimen",
+      "specimenId": "ledger-lines"
+    }
+  },
+  "findings": [
+    {
+      "id": "status-column-dropped",
+      "severity": "blocker",
+      "title": "The database change deletes the old status column in the same release",
+      "claim": "Migration 006 drops journal_entries.status in the release that adds its replacement, lifecycle_state.",
+      "impact": {
+        "whoIsHurt": "Treasury clients calling during a deploy.",
+        "how": "Requests on servers still on the old build fail once the column is gone.",
+        "likelihood": "Every deploy runs old and new servers together."
+      },
+      "productionEngineerCheck": "Yes: it breaks the team's two-release rule.",
+      "ask": "Move the column drop to the next release.",
+      "recommendation": "fix-now",
+      "reason": "Cheap to move now, hard to undo later.",
+      "disproveNote": "The old build uses the column: migration 006 first drops its check constraint.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:17-18",
+        "quote": "DROP COLUMN status;"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "mig-006"
+        }
+      ]
+    },
+    {
+      "id": "signing-key-default",
+      "severity": "blocker",
+      "title": "Webhooks fall back to a signing key that is written in the source code",
+      "claim": "With no key configured, createApp() signs every webhook with the fixed string acme-ledger-webhook-demo-hmac-v1.",
+      "impact": {
+        "whoIsHurt": "Every treasury client that acts on reversal webhooks.",
+        "how": "Anyone who can read the repository can sign a fake reversal notice.",
+        "likelihood": "Any deploy that misses the setting; nothing refuses to start without it."
+      },
+      "productionEngineerCheck": "Yes. A forgeable money notice is a security defect for any audience.",
+      "ask": "Refuse to start without a configured key, except in tests.",
+      "recommendation": "fix-now",
+      "reason": "A forged notice moves money in a client's books.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "signing-key-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "webhook-dispatcher",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "id": "resend-any-client",
+      "severity": "concern",
+      "title": "Any client that can write can resend another client's delivered notice",
+      "claim": "retryWebhook() checks only that the caller can write. The admin client resent rev_1012, owned by cli_treasury_01 and already delivered, so the owner got a second notice.",
+      "ask": "Allow a resend only for the owning client, and only while the notice is undelivered.",
+      "recommendation": "fix-now",
+      "reason": "A second notice can make a client book the reversal twice.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "retry-other-client-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "reversal-post-commit",
+          "line": 192
+        }
+      ]
+    },
+    {
+      "id": "pending-stranded",
+      "severity": "concern",
+      "title": "A reversal whose notice was cut off mid-send is never sent again",
+      "claim": "When the send never returns after the commit, the reversal stays pending, and listDeferredReversals() selects only deferred rows, so the sweep finds nothing.",
+      "ask": "Send notices from the outbox the reversal already writes, or let the sweep take old pending rows.",
+      "recommendation": "fix-now",
+      "reason": "The client never hears about a reversal that did happen.",
+      "disproveNote": "A send that fails is marked deferred and retried. Only a send that never returns, as in a crash, strands the row.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "stranded-pending-head"
+      },
+      "see": [
+        {
+          "kind": "route",
+          "id": "webhook-simulator"
+        },
+        {
+          "kind": "view",
+          "view": "side-effects",
+          "id": "path-reverse-entry"
+        },
+        {
+          "kind": "hunk",
+          "id": "store-tx-reversals",
+          "line": 291
+        },
+        {
+          "kind": "screen",
+          "id": "s-deferred"
+        }
+      ]
+    },
+    {
+      "id": "conflict-not-audited",
+      "severity": "concern",
+      "title": "A rejected repeat with changed details leaves no audit record",
+      "claim": "Reusing a key with a different reason fails with IDEMPOTENCY_CONFLICT and adds no audit row. Only already-reversed conflicts are logged.",
+      "ask": "Record the rejected attempt in the audit log.",
+      "recommendation": "known-limit",
+      "reason": "Nothing moves, so only the audit trail misses the attempt.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "conflict-audit-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "reversal-tx",
+          "line": 127
+        },
+        {
+          "kind": "screen",
+          "id": "s-conflict"
+        }
+      ]
+    },
+    {
+      "id": "mirror-entry",
+      "severity": "confirmed",
+      "title": "Reversing an entry posts its mirror image and leaves the original lines alone",
+      "claim": "Reversing je_1004 posts je_1011 with each debit and credit swapped and marks je_1004 reversed. The lines of je_1004 do not change.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "reverse-head"
+      }
+    },
+    {
+      "id": "replay-once",
+      "severity": "confirmed",
+      "title": "Sending the same request twice returns the first reversal and one notice",
+      "claim": "A second call with the same key and details returns rev_1012 marked as a replay, posts no second entry and sends no second webhook.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "replay-head"
+      },
+      "see": [
+        {
+          "kind": "primer",
+          "id": "idempotency-keys"
+        },
+        {
+          "kind": "route",
+          "id": "idempotency-lab"
+        }
+      ]
+    },
+    {
+      "id": "closed-account",
+      "severity": "confirmed",
+      "title": "Reversals that touch a closed account are refused",
+      "claim": "With account 1020 closed, reversing je_1004 fails with ACCOUNT_CLOSED and the entry stays posted.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "closed-account-head"
+      }
+    },
+    {
+      "id": "console-outcomes",
+      "severity": "confirmed",
+      "title": "The console shows a screen for every reversal outcome",
+      "claim": "The reversal panel has seven states, and a submitted request lands on its own screen when it is committed, deferred, in conflict or refused.",
+      "disproveNote": "The panel shows sample results instead of calling the ledger. The base console was already an offline demo with sample data, so this follows its design.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "console-states-head"
+      },
+      "see": [
+        {
+          "kind": "screen",
+          "id": "s-base"
+        },
+        {
+          "kind": "screen",
+          "id": "s-succeeded"
+        },
+        {
+          "kind": "view",
+          "view": "ui-flow"
+        }
+      ]
+    },
+    {
+      "id": "tests-pass",
+      "severity": "confirmed",
+      "title": "The project's own tests pass at the pinned head",
+      "claim": "The full suite passes at the head, including the new reversal, migration and storage tests.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "tests-head"
+      }
+    }
+  ],
+  "unchecked": [
+    "The migrations were not run against a real PostgreSQL database.",
+    "Webhooks were not sent to a real client endpoint.",
+    "Memory and latency under load were not measured."
+  ],
+  "history": "An earlier round also asked for an index on the resend sweep. The table is new and small, so that ask was dropped until the sweep runs at real volume.",
   "subsystems": [
     {
       "id": "schema-migrations",
       "label": "Database schema & migrations",
-      "summary": "Forward SQL migrations 004-006 adding journal_reversals, backfilling lifecycle_state, tightening entry_lines to RESTRICT, and prematurely dropping journal_entries.status.",
+      "summary": "Three migrations add the reversals table, backfill each entry's lifecycle, and drop the old status column.",
       "fileCount": 4,
       "additions": 124,
-      "deletions": 0,
-      "architectureNodeIds": [
-        "sql-migrations"
-      ],
-      "specimenIds": [],
-      "hunkIds": [
-        "mig-004",
-        "mig-005",
-        "mig-006"
-      ]
+      "deletions": 0
     },
     {
       "id": "reversals-core",
       "label": "Reversal rules, service & store",
-      "summary": "Pure validation, SHA-256 request fingerprinting, debit/credit inversion, single-transaction ledger+outbox commits, and audit logging.",
+      "summary": "The reversal rules, the service that posts the mirror entry in one transaction, and the store and outbox writes.",
       "fileCount": 7,
       "additions": 405,
-      "deletions": 17,
-      "architectureNodeIds": [
-        "domain-rules",
-        "reversal-service",
-        "ledger-store-audit"
-      ],
-      "specimenIds": [
-        "spec-ledger-rows",
-        "spec-outbox-event"
-      ],
-      "hunkIds": [
-        "reversal-rules",
-        "reversal-tx",
-        "store-tx-reversals"
-      ]
+      "deletions": 17
     },
     {
       "id": "http-webhooks",
       "label": "HTTP API & signed webhooks",
-      "summary": "Four reversal endpoints, 11 new error-code mappings, HMAC-SHA256 webhook signing, post-commit delivery, and manual webhook retries.",
+      "summary": "Four reversal endpoints, signed webhooks sent after the commit, and a manual resend.",
       "fileCount": 8,
       "additions": 305,
-      "deletions": 6,
-      "architectureNodeIds": [
-        "http-router-entries",
-        "http-reversals-handler",
-        "webhook-pipeline"
-      ],
-      "specimenIds": [
-        "spec-reversal-http",
-        "spec-webhook-payload"
-      ],
-      "hunkIds": [
-        "http-reversals",
-        "reversal-post-commit",
-        "webhook-signer",
-        "webhook-dispatcher"
-      ]
+      "deletions": 6
     },
     {
       "id": "treasury-console",
       "label": "Treasury console UI",
-      "summary": "Static zero-dependency console adding a 7-state URL-driven Reversal Workflow panel, lifecycle badges, and frozen-account indicators.",
+      "summary": "A reversal panel in the offline console, with a screen for each outcome.",
       "fileCount": 8,
       "additions": 353,
-      "deletions": 33,
-      "architectureNodeIds": [
-        "web-console",
-        "web-reversal-panel"
-      ],
-      "specimenIds": [],
-      "hunkIds": [
-        "web-machine",
-        "web-panel-actions"
-      ],
-      "screenIds": [
-        "s-base",
-        "s-idle",
-        "s-submitting",
-        "s-succeeded",
-        "s-deferred",
-        "s-validating",
-        "s-conflict",
-        "s-failed",
-        "s-accounts"
-      ]
+      "deletions": 33
     }
   ],
   "hunks": [
     {
       "id": "mig-004",
       "title": "Migration 004: journal_reversals table and entry_lines FK tightening",
-      "subsystemId": "schema-migrations",
       "anchor": "5ead60774:db/migrations/004_create_journal_reversals.sql:1-50",
       "language": "sql",
       "code": "-- 004_create_journal_reversals.sql\n-- Introduces journal_reversals, links reversed entries, and tightens\n-- entry_lines foreign-key deletion semantics to RESTRICT.\n\nCREATE TABLE journal_reversals (\n  id TEXT PRIMARY KEY,\n  original_entry_id TEXT NOT NULL,\n  reversal_entry_id TEXT NOT NULL,\n  idempotency_key TEXT NOT NULL,\n  reason_code TEXT NOT NULL,\n  reason_note TEXT NOT NULL DEFAULT '',\n  requested_by_client_id TEXT NOT NULL,\n  request_fingerprint TEXT NOT NULL,\n  webhook_status TEXT NOT NULL DEFAULT 'pending',\n  created_at TEXT NOT NULL,\n  CONSTRAINT uq_reversals_original_entry UNIQUE (original_entry_id),\n  CONSTRAINT uq_reversals_reversal_entry UNIQUE (reversal_entry_id),\n  CONSTRAINT uq_reversals_client_idempotency UNIQUE (requested_by_client_id, idempotency_key),\n  CONSTRAINT chk_reversals_reason_code CHECK (\n    reason_code IN (\n      'duplicate_posting',\n      'wrong_account',\n      'customer_refund',\n      'settlement_failed',\n      'manual_adjustment'\n    )\n  ),\n  CONSTRAINT chk_reversals_webhook_status CHECK (\n    webhook_status IN ('pending', 'delivered', 'deferred', 'skipped')\n  ),\n  CONSTRAINT fk_reversals_original_entry\n    FOREIGN KEY (original_entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT,\n  CONSTRAINT fk_reversals_reversal_entry\n    FOREIGN KEY (reversal_entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT,\n  CONSTRAINT fk_reversals_client\n    FOREIGN KEY (requested_by_client_id) REFERENCES api_clients (id) ON DELETE RESTRICT\n);\n\nALTER TABLE journal_entries\n  ADD COLUMN reversed_by_entry_id TEXT REFERENCES journal_entries (id) ON DELETE SET NULL;\n\nALTER TABLE journal_entries\n  ADD COLUMN lifecycle_state TEXT;\n\nALTER TABLE entry_lines\n  DROP CONSTRAINT fk_entry_lines_entry;\n\nALTER TABLE entry_lines\n  ADD CONSTRAINT fk_entry_lines_entry\n    FOREIGN KEY (entry_id) REFERENCES journal_entries (id) ON DELETE RESTRICT;",
@@ -143,7 +315,6 @@
     {
       "id": "mig-005",
       "title": "Migration 005: unbatched lifecycle_state backfill",
-      "subsystemId": "schema-migrations",
       "anchor": "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:1-10",
       "language": "sql",
       "code": "-- 005_backfill_entry_lifecycle_state.sql\n-- Populates lifecycle_state on existing journal_entries rows prior to\n-- enforcing NOT NULL and CHECK constraints in migration 006.\n\nUPDATE journal_entries\nSET lifecycle_state = CASE\n  WHEN reversed_by_entry_id IS NOT NULL THEN 'reversed'\n  ELSE 'posted'\nEND\nWHERE lifecycle_state IS NULL;",
@@ -163,7 +334,6 @@
     {
       "id": "mig-006",
       "title": "Migration 006: lifecycle enforcement, premature status drop, and indexes",
-      "subsystemId": "schema-migrations",
       "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:1-24",
       "language": "sql",
       "code": "-- 006_enforce_lifecycle_and_webhook_index.sql\n-- Enforces lifecycle_state invariants, adds query indexes, and removes\n-- the superseded status column from journal_entries.\n\nALTER TABLE journal_entries\n  ALTER COLUMN lifecycle_state SET DEFAULT 'posted',\n  ALTER COLUMN lifecycle_state SET NOT NULL;\n\nALTER TABLE journal_entries\n  ADD CONSTRAINT chk_journal_entries_lifecycle CHECK (\n    lifecycle_state IN ('posted', 'reversed', 'reversal')\n  );\n\nALTER TABLE journal_entries\n  DROP CONSTRAINT chk_journal_entries_status;\n\nALTER TABLE journal_entries\n  DROP COLUMN status;\n\nCREATE INDEX idx_journal_entries_lifecycle_posted\n  ON journal_entries (lifecycle_state, posted_at DESC);\n\nCREATE INDEX idx_reversals_client_created\n  ON journal_reversals (requested_by_client_id, created_at DESC);",
@@ -191,39 +361,8 @@
       ]
     },
     {
-      "id": "reversal-rules",
-      "title": "Pure idempotency, input validation, fingerprint, and line inversion",
-      "subsystemId": "reversals-core",
-      "anchor": "5ead60774:src/domain/reversalRules.js:19-63",
-      "language": "javascript",
-      "code": "export function validateIdempotencyKey(raw) {\n  if (typeof raw !== 'string') {\n    throw new LedgerError('INVALID_IDEMPOTENCY_KEY', 'Idempotency-Key header is required');\n  }\n  const key = raw.trim();\n  if (key.length < 8 || key.length > 128 || !/^[A-Za-z0-9._:-]+$/.test(key)) {\n    throw new LedgerError(\n      'INVALID_IDEMPOTENCY_KEY',\n      'Idempotency-Key must be 8 to 128 URL-safe characters'\n    );\n  }\n  return key;\n}\n\nexport function validateReversalInput(input) {\n  if (!input || typeof input !== 'object') {\n    throw new LedgerError('INVALID_REVERSAL', 'Reversal payload must be an object');\n  }\n  if (!REVERSAL_REASON_CODES.includes(input.reasonCode)) {\n    throw new LedgerError(\n      'INVALID_REASON_CODE',\n      `Unsupported reversal reasonCode: ${input.reasonCode}`\n    );\n  }\n  const note = typeof input.reasonNote === 'string' ? input.reasonNote.trim() : '';\n  if (note.length > 500) {\n    throw new LedgerError('INVALID_REASON_NOTE', 'reasonNote must not exceed 500 characters');\n  }\n  return { reasonCode: input.reasonCode, reasonNote: note };\n}\n\nexport function computeRequestFingerprint({ clientId, entryId, reasonCode, reasonNote }) {\n  const canonical = JSON.stringify({ clientId, entryId, reasonCode, reasonNote });\n  return crypto.createHash('sha256').update(canonical).digest('hex');\n}\n\nexport function buildCompensatingLines(originalLines, originalRef) {\n  const flipped = originalLines.map((line) => ({\n    accountId: line.accountId,\n    direction: line.direction === 'debit' ? 'credit' : 'debit',\n    amountCents: line.amountCents,\n    memo: line.memo ? `Reversal of ${originalRef}: ${line.memo}` : `Reversal of ${originalRef}`,\n  }));\n  return validateBalancedLines(flipped);\n}",
-      "annotations": [
-        {
-          "line": 24,
-          "kind": "contract",
-          "text": "Idempotency-Key must be 8 to 128 URL-safe characters matching [A-Za-z0-9._:-]."
-        },
-        {
-          "line": 43,
-          "kind": "note",
-          "text": "Empty reasonNote is accepted here, whereas the static console UI requires a non-empty note."
-        },
-        {
-          "line": 51,
-          "kind": "invariant",
-          "text": "Canonical JSON SHA-256 fingerprint binds clientId, entryId, reasonCode, and reasonNote together."
-        },
-        {
-          "line": 58,
-          "kind": "invariant",
-          "text": "Flips debit <-> credit while keeping exact accountId and positive integer amountCents, preserving trial balance."
-        }
-      ]
-    },
-    {
       "id": "reversal-tx",
       "title": "Reversal service atomic transaction and conflict catch block",
-      "subsystemId": "reversals-core",
       "anchor": "5ead60774:src/services/reversalService.js:29-137",
       "language": "javascript",
       "code": "  async function reverseEntry({ clientId, entryId, idempotencyKey, reasonCode, reasonNote }) {\n    const client = requireWriteClient(clientId, entryId);\n    const key = validateIdempotencyKey(idempotencyKey);\n    const validated = validateReversalInput({ reasonCode, reasonNote });\n    const fingerprint = computeRequestFingerprint({\n      clientId: client.id,\n      entryId,\n      reasonCode: validated.reasonCode,\n      reasonNote: validated.reasonNote,\n    });\n\n    let txResult;\n    try {\n      txResult = store.transaction(() => {\n        const existing = store.findReversalByClientKey(client.id, key);\n        if (existing) {\n          if (existing.requestFingerprint === fingerprint) {\n            return {\n              replayed: true,\n              reversal: existing,\n              reversalEntry: store.findEntryById(existing.reversalEntryId),\n            };\n          }\n          throw new LedgerError(\n            'IDEMPOTENCY_CONFLICT',\n            'Idempotency-Key was previously used with different reversal parameters',\n            { existingReversalId: existing.id, existingEntryId: existing.originalEntryId }\n          );\n        }\n\n        const original = store.findEntryById(entryId);\n        if (!original) throw new LedgerError('ENTRY_NOT_FOUND', `Journal entry ${entryId} was not found`);\n        if (original.lifecycleState === 'reversed') {\n          throw new LedgerError('ALREADY_REVERSED', `Entry ${entryId} has already been reversed`, {\n            reversedByEntryId: original.reversedByEntryId,\n          });\n        }\n        if (original.lifecycleState === 'reversal') {\n          throw new LedgerError('CANNOT_REVERSE_REVERSAL', `Entry ${entryId} is itself a reversal`);\n        }\n\n        for (const line of original.lines) {\n          const account = store.findAccountById(line.accountId);\n          if (!account) throw new LedgerError('ACCOUNT_NOT_FOUND', `Account ${line.accountId} does not exist`);\n          if (account.status === 'closed') {\n            throw new LedgerError('ACCOUNT_CLOSED', `Account ${account.code} is closed and cannot receive reversals`);\n          }\n          if (account.status === 'frozen') {\n            throw new LedgerError('ACCOUNT_FROZEN', `Account ${account.code} is frozen; unfreeze before reversing ${entryId}`);\n          }\n        }\n\n        const compensating = buildCompensatingLines(original.lines, original.reference);\n        const posted = store.postJournalEntry({\n          reference: `REV-${original.reference}`,\n          description: `Reversal of ${original.reference} (${validated.reasonCode})`,\n          currency: original.currency,\n          lifecycleState: 'reversal',\n          createdByClientId: client.id,\n          lines: compensating.lines,\n          skipOutbox: true,\n        });\n\n        store.markEntryReversed(original.id, posted.entry.id);\n        const reversal = store.createReversalRecord({\n          originalEntryId: original.id,\n          reversalEntryId: posted.entry.id,\n          idempotencyKey: key,\n          reasonCode: validated.reasonCode,\n          reasonNote: validated.reasonNote,\n          requestedByClientId: client.id,\n          requestFingerprint: fingerprint,\n          webhookStatus: client.webhookUrl ? 'pending' : 'skipped',\n        });\n\n        const outboxEvent = store.enqueueOutboxEvent({\n          eventType: 'journal.entry.reversed',\n          aggregateType: 'journal_reversal',\n          aggregateId: reversal.id,\n          payload: {\n            reversalId: reversal.id,\n            originalEntryId: original.id,\n            reversalEntryId: posted.entry.id,\n            reasonCode: reversal.reasonCode,\n            amountCents: compensating.totalCents,\n            currency: original.currency,\n          },\n          createdAt: reversal.createdAt,\n        });\n\n        return {\n          replayed: false,\n          reversal,\n          reversalEntry: { ...posted.entry, lines: posted.lines },\n          outboxEvent,\n        };\n      });\n    } catch (err) {\n      if (err instanceof LedgerError && err.code === 'ALREADY_REVERSED') {\n        auditLog.record({\n          actorClientId: client.id,\n          action: AUDIT_ACTIONS.ENTRY_REVERSAL_CONFLICT,\n          resourceType: 'journal_entry',\n          resourceId: entryId,\n          metadata: { reasonCode: validated.reasonCode, idempotencyKey: key },\n        });\n      }\n      throw err;\n    }",
@@ -263,7 +402,6 @@
     {
       "id": "reversal-post-commit",
       "title": "Post-commit replay, audit log, webhook dispatch, and manual retry",
-      "subsystemId": "http-webhooks",
       "anchor": "5ead60774:src/services/reversalService.js:139-214",
       "language": "javascript",
       "code": "    if (txResult.replayed) {\n      return {\n        replayed: true,\n        reversal: txResult.reversal,\n        reversalEntry: txResult.reversalEntry,\n        webhookDelivery: { status: txResult.reversal.webhookStatus, replayed: true },\n      };\n    }\n\n    auditLog.record({\n      actorClientId: client.id,\n      action: AUDIT_ACTIONS.ENTRY_REVERSED,\n      resourceType: 'journal_reversal',\n      resourceId: txResult.reversal.id,\n      metadata: {\n        originalEntryId: entryId,\n        reversalEntryId: txResult.reversalEntry.id,\n        reasonCode: txResult.reversal.reasonCode,\n        idempotencyKey: key,\n      },\n    });\n\n    if (!client.webhookUrl) {\n      return { ...txResult, outboxEventId: txResult.outboxEvent.id, webhookDelivery: { status: 'skipped' } };\n    }\n\n    const delivery = await webhookDispatcher.deliverReversalWebhook({\n      url: client.webhookUrl,\n      reversal: txResult.reversal,\n      reversalEntry: txResult.reversalEntry,\n    });\n    const updatedReversal = store.updateReversalWebhookStatus(txResult.reversal.id, delivery.status);\n\n    if (delivery.status === 'deferred') {\n      auditLog.record({\n        actorClientId: client.id,\n        action: AUDIT_ACTIONS.WEBHOOK_DEFERRED,\n        resourceType: 'journal_reversal',\n        resourceId: updatedReversal.id,\n        metadata: { deliveryId: delivery.deliveryId, error: delivery.error },\n      });\n    }\n\n    return {\n      replayed: false,\n      reversal: updatedReversal,\n      reversalEntry: txResult.reversalEntry,\n      outboxEventId: txResult.outboxEvent.id,\n      webhookDelivery: delivery,\n    };\n  }\n\n  async function retryWebhook({ clientId, reversalId }) {\n    const actor = requireWriteClient(clientId, reversalId);\n    const reversal = store.findReversalById(reversalId);\n    if (!reversal) throw new LedgerError('REVERSAL_NOT_FOUND', `Reversal ${reversalId} was not found`);\n    const owner = store.findClientById(reversal.requestedByClientId);\n    if (!owner?.webhookUrl) {\n      throw new LedgerError('WEBHOOK_NOT_CONFIGURED', `Client ${reversal.requestedByClientId} has no webhook URL`);\n    }\n    const reversalEntry = store.findEntryById(reversal.reversalEntryId);\n    const delivery = await webhookDispatcher.deliverReversalWebhook({\n      url: owner.webhookUrl,\n      reversal,\n      reversalEntry,\n    });\n    const updated = store.updateReversalWebhookStatus(reversal.id, delivery.status);\n    auditLog.record({\n      actorClientId: actor.id,\n      action: AUDIT_ACTIONS.WEBHOOK_RETRIED,\n      resourceType: 'journal_reversal',\n      resourceId: reversal.id,\n      metadata: { status: delivery.status, deliveryId: delivery.deliveryId },\n    });\n    return { reversal: updated, webhookDelivery: delivery };\n  }",
@@ -298,7 +436,6 @@
     {
       "id": "store-tx-reversals",
       "title": "Store reversal records, webhook status updates, and deferred sweep",
-      "subsystemId": "reversals-core",
       "anchor": "5ead60774:src/storage/ledgerStore.js:237-297",
       "language": "javascript",
       "code": "  function findReversalByClientKey(clientId, idempotencyKey) {\n    const revId = state.reversalByClientKey.get(`${clientId}::${idempotencyKey}`);\n    return revId ? structuredClone(state.reversals.get(revId)) : null;\n  }\n\n  function findReversalById(id) {\n    const rev = state.reversals.get(id);\n    return rev ? structuredClone(rev) : null;\n  }\n\n  function createReversalRecord(input) {\n    if (state.reversalByOriginal.has(input.originalEntryId)) {\n      throw new LedgerError('ALREADY_REVERSED', `Entry ${input.originalEntryId} is already reversed`);\n    }\n    const compositeKey = `${input.requestedByClientId}::${input.idempotencyKey}`;\n    if (state.reversalByClientKey.has(compositeKey)) {\n      throw new LedgerError('IDEMPOTENCY_CONFLICT', 'Idempotency key already bound to another request');\n    }\n    const id = input.id ?? nextId('rev');\n    const record = {\n      id,\n      originalEntryId: input.originalEntryId,\n      reversalEntryId: input.reversalEntryId,\n      idempotencyKey: input.idempotencyKey,\n      reasonCode: input.reasonCode,\n      reasonNote: input.reasonNote ?? '',\n      requestedByClientId: input.requestedByClientId,\n      requestFingerprint: input.requestFingerprint,\n      webhookStatus: input.webhookStatus ?? 'pending',\n      createdAt: input.createdAt ?? now(),\n    };\n    state.reversals.set(id, record);\n    state.reversalByOriginal.set(record.originalEntryId, id);\n    state.reversalByClientKey.set(compositeKey, id);\n    return structuredClone(record);\n  }\n\n  function updateReversalWebhookStatus(id, webhookStatus) {\n    const record = state.reversals.get(id);\n    if (!record) throw new LedgerError('REVERSAL_NOT_FOUND', `Reversal ${id} was not found`);\n    if (!WEBHOOK_STATUSES.includes(webhookStatus)) {\n      throw new LedgerError('INVALID_WEBHOOK_STATUS', `Unsupported webhook status: ${webhookStatus}`);\n    }\n    record.webhookStatus = webhookStatus;\n    return structuredClone(record);\n  }\n\n  function listReversals(filters = {}) {\n    let items = Array.from(state.reversals.values());\n    if (filters.clientId) items = items.filter((r) => r.requestedByClientId === filters.clientId);\n    if (filters.webhookStatus) items = items.filter((r) => r.webhookStatus === filters.webhookStatus);\n    return items.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id)).map((r) => structuredClone(r));\n  }\n\n  function listDeferredReversals(limit = 50) {\n    return Array.from(state.reversals.values())\n      .filter((r) => r.webhookStatus === 'deferred')\n      .sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id))\n      .slice(0, limit)\n      .map((r) => structuredClone(r));\n  }",
@@ -316,34 +453,8 @@
       ]
     },
     {
-      "id": "webhook-signer",
-      "title": "HMAC-SHA256 webhook signing and timing-safe verification",
-      "subsystemId": "http-webhooks",
-      "anchor": "5ead60774:src/webhooks/signer.js:1-23",
-      "language": "javascript",
-      "code": "import crypto from 'node:crypto';\n\nexport function signWebhookPayload(payloadString, timestamp, signingKey) {\n  const material = `${timestamp}.${payloadString}`;\n  const digest = crypto.createHmac('sha256', signingKey).update(material).digest('hex');\n  return `t=${timestamp},v1=${digest}`;\n}\n\nexport function verifyWebhookSignature(payloadString, headerValue, signingKey) {\n  if (typeof headerValue !== 'string') return false;\n  const parts = Object.fromEntries(\n    headerValue.split(',').map((segment) => {\n      const idx = segment.indexOf('=');\n      return idx === -1 ? [segment, ''] : [segment.slice(0, idx), segment.slice(idx + 1)];\n    })\n  );\n  if (!parts.t || !parts.v1) return false;\n  const expected = signWebhookPayload(payloadString, parts.t, signingKey);\n  const actualBuf = Buffer.from(headerValue, 'utf8');\n  const expectedBuf = Buffer.from(expected, 'utf8');\n  if (actualBuf.length !== expectedBuf.length) return false;\n  return crypto.timingSafeEqual(actualBuf, expectedBuf);\n}",
-      "annotations": [
-        {
-          "line": 4,
-          "kind": "security",
-          "text": "Binds Unix timestamp to raw payload string before computing HMAC-SHA256."
-        },
-        {
-          "line": 17,
-          "kind": "security",
-          "text": "No timestamp freshness tolerance checked; captured signatures remain valid indefinitely against replay."
-        },
-        {
-          "line": 22,
-          "kind": "security",
-          "text": "Uses crypto.timingSafeEqual after length check to avoid signature timing leaks."
-        }
-      ]
-    },
-    {
       "id": "webhook-dispatcher",
       "title": "Webhook HTTP transport, hardcoded default key, and deferral handling",
-      "subsystemId": "http-webhooks",
       "anchor": "5ead60774:src/webhooks/webhookDispatcher.js:1-52",
       "language": "javascript",
       "code": "import crypto from 'node:crypto';\nimport { signWebhookPayload } from './signer.js';\n\nconst DEFAULT_SIGNING_KEY = 'acme-ledger-webhook-demo-hmac-v1';\n\nexport function createWebhookDispatcher(options = {}) {\n  const signingKey = options.signingKey ?? DEFAULT_SIGNING_KEY;\n  const timeoutMs = options.timeoutMs ?? 4000;\n  const now = options.now ?? (() => new Date().toISOString());\n  const transport = options.transport ?? (async (url, request) => {\n    const res = await fetch(url, {\n      method: 'POST',\n      headers: request.headers,\n      body: request.body,\n      signal: AbortSignal.timeout(timeoutMs),\n    });\n    return { ok: res.ok, status: res.status };\n  });\n\n  async function deliverReversalWebhook({ url, reversal, reversalEntry }) {\n    const deliveryId = `dlv_${crypto.createHash('sha256').update(`${reversal.id}:${now()}`).digest('hex').slice(0, 12)}`;\n    const timestamp = String(Math.floor(Date.parse(now()) / 1000));\n    const body = JSON.stringify({\n      event: 'journal.entry.reversed',\n      deliveryId,\n      reversal: {\n        id: reversal.id,\n        originalEntryId: reversal.originalEntryId,\n        reversalEntryId: reversal.reversalEntryId,\n        reasonCode: reversal.reasonCode,\n      },\n      entry: { id: reversalEntry.id, reference: reversalEntry.reference, currency: reversalEntry.currency },\n    });\n    const headers = {\n      'content-type': 'application/json; charset=utf-8',\n      'x-acme-event': 'journal.entry.reversed',\n      'x-acme-delivery-id': deliveryId,\n      'x-acme-signature': signWebhookPayload(body, timestamp, signingKey),\n    };\n\n    try {\n      const response = await transport(url, { headers, body });\n      if (response?.ok) return { status: 'delivered', deliveryId, httpStatus: response.status ?? 200 };\n      const code = response?.status ?? 502;\n      return { status: 'deferred', deliveryId, httpStatus: code, error: `Endpoint returned HTTP ${code}` };\n    } catch (err) {\n      return { status: 'deferred', deliveryId, httpStatus: null, error: err instanceof Error ? err.message : 'Transport error' };\n    }\n  }\n\n  return { deliverReversalWebhook, signingKey };\n}",
@@ -369,76 +480,47 @@
           "text": "Exposes raw signingKey on the returned dispatcher object."
         }
       ]
-    },
+    }
+  ],
+  "primers": [
     {
-      "id": "http-reversals",
-      "title": "HTTP handlers for /v1/reversals and /v1/entries/:id/reverse",
-      "subsystemId": "http-webhooks",
-      "anchor": "5ead60774:src/http/handlers/reversals.js:1-65",
-      "language": "javascript",
-      "code": "import { readJsonBody, sendJson } from '../json.js';\nimport { parseLimit, sendNotFound } from '../responseHelpers.js';\n\nexport function createReversalHandlers({ store, reversalService }) {\n  function list(_req, res, { searchParams }) {\n    const webhookStatus = searchParams.get('webhookStatus') || undefined;\n    const clientId = searchParams.get('clientId') || undefined;\n    const limit = parseLimit(searchParams.get('limit'), 50);\n\n    const reversals =\n      webhookStatus === 'deferred' && !clientId\n        ? store.listDeferredReversals(limit)\n        : store.listReversals({ webhookStatus, clientId }).slice(0, limit);\n\n    sendJson(res, 200, { reversals });\n  }\n\n  function getById(_req, res, { params }) {\n    const reversal = store.findReversalById(params.id);\n    if (!reversal) {\n      sendNotFound(res, 'reversal', params.id);\n      return;\n    }\n    sendJson(res, 200, { reversal });\n  }\n\n  async function reverse(req, res, { params }) {\n    const clientId = req.headers['x-client-id'];\n    const idempotencyKey = req.headers['idempotency-key'];\n    const body = await readJsonBody(req);\n\n    const result = await reversalService.reverseEntry({\n      clientId,\n      entryId: params.id,\n      idempotencyKey,\n      reasonCode: body.reasonCode,\n      reasonNote: body.reasonNote,\n    });\n\n    const statusCode = result.replayed ? 200 : 201;\n    const headers = result.replayed ? { 'x-idempotent-replay': 'true' } : {};\n    sendJson(\n      res,\n      statusCode,\n      {\n        reversal: result.reversal,\n        reversalEntry: result.reversalEntry,\n        outboxEventId: result.outboxEventId ?? null,\n        webhookDelivery: result.webhookDelivery,\n      },\n      headers\n    );\n  }\n\n  async function retryWebhook(req, res, { params }) {\n    const clientId = req.headers['x-client-id'];\n    const result = await reversalService.retryWebhook({\n      clientId,\n      reversalId: params.id,\n    });\n    sendJson(res, 200, result);\n  }\n\n  return { list, getById, reverse, retryWebhook };\n}",
-      "annotations": [
-        {
-          "line": 11,
-          "kind": "note",
-          "text": "Routes webhookStatus=deferred (without clientId) to oldest-first FIFO listDeferredReversals()."
+      "id": "idempotency-keys",
+      "title": "Why asking twice does not reverse twice",
+      "intro": "A network can lose the answer to a request that did succeed, so the caller sends it again. An idempotency key lets the ledger spot the repeat.",
+      "scenario": {
+        "actors": [
+          "Dana, a treasury clerk",
+          "Treasury, the system that calls the ledger for Dana",
+          "The ledger"
+        ],
+        "steps": [
+          "Dana asks to reverse entry je_1004. Treasury sends the request with key idem-rev-je1004-01.",
+          "The ledger posts reversal rev_1012, but the answer is lost on the way back.",
+          "Treasury sends the same request again, with the same key.",
+          "The ledger finds the key, sees the same details, and returns rev_1012 again without posting anything.",
+          "Had the second request carried a different reason under the same key, the ledger would refuse it as a conflict."
+        ]
+      },
+      "example": {
+        "kind": "compare",
+        "beforeLabel": "First request",
+        "afterLabel": "Same request again",
+        "before": {
+          "status": 201,
+          "reversal": "rev_1012",
+          "replayed": false,
+          "reversalEntriesPosted": 1,
+          "webhooksSent": 1
         },
-        {
-          "line": 40,
-          "kind": "contract",
-          "text": "Distinguishes first commit (201 Created) from exact retry (200 OK + X-Idempotent-Replay: true)."
-        },
-        {
-          "line": 48,
-          "kind": "note",
-          "text": "Coalesces missing replay outboxEventId to null, diverging from the 201 payload."
+        "after": {
+          "status": 200,
+          "reversal": "rev_1012",
+          "replayed": true,
+          "reversalEntriesPosted": 1,
+          "webhooksSent": 1
         }
-      ]
-    },
-    {
-      "id": "web-machine",
-      "title": "Treasury Console 7-state reversal machine and presets",
-      "subsystemId": "treasury-console",
-      "anchor": "5ead60774:web/reversalMachine.js:4-86",
-      "language": "javascript",
-      "code": "  const STATES = Object.freeze(['idle', 'validating', 'submitting', 'succeeded', 'failed', 'conflict', 'deferred']);\n\n  const TRANSITIONS = Object.freeze({\n    idle: { SUBMIT: 'validating' },\n    validating: { VALID: 'submitting', INVALID: 'validating', EDIT: 'idle' },\n    submitting: { COMMIT_OK: 'succeeded', WEBHOOK_DEFERRED: 'deferred', CONFLICT: 'conflict', REJECTED: 'failed' },\n    failed: { EDIT: 'idle' },\n    conflict: { RESET_KEY: 'idle' },\n    deferred: { RETRY_OK: 'succeeded', RETRY_DEFERRED: 'deferred' },\n    succeeded: {},\n  });\n\n  function transition(current, event) {\n    return (TRANSITIONS[current] && TRANSITIONS[current][event]) || current;\n  }\n\n  const RESULT_BASE = {\n    reversalId: 'rev_1006',\n    reversalEntryId: 'je_1007',\n    reversalRef: 'REV-INV-2026-0891',\n    outboxEventId: 'evt_1008',\n    auditLogId: 'aud_1009',\n    deliveryId: 'dlv_9a4c21e0f18b',\n  };\n\n  function createPreset(stateName) {\n    const state = STATES.includes(stateName) ? stateName : 'idle';\n    const base = {\n      state,\n      entryId: 'je_1004',\n      reasonCode: 'duplicate_posting',\n      reasonNote: 'Duplicate capture from batch #891 confirmed by treasury ops',\n      idempotencyKey: 'idem-rev-je1004-01',\n      validationErrors: [],\n      errorCode: null,\n      errorMessage: null,\n      conflictDetail: null,\n      result: null,\n    };\n\n    const overrides = {\n      validating: {\n        reasonNote: '',\n        idempotencyKey: 'rev-1',\n        validationErrors: [\n          'Idempotency-Key must be at least 8 URL-safe characters.',\n          'Provide a concise reason note for the audit trail.',\n        ],\n      },\n      succeeded: {\n        result: { ...RESULT_BASE, webhookStatus: 'delivered', webhookHttpStatus: 200 },\n      },\n      failed: {\n        entryId: 'je_1005',\n        reasonCode: 'settlement_failed',\n        reasonNote: 'Clear interim hold after settlement timeout',\n        idempotencyKey: 'idem-rev-je1005-01',\n        errorCode: 'ACCOUNT_FROZEN',\n        errorMessage: 'Account 1050 (Settlement Clearing) is frozen; unfreeze before reversing entry je_1005.',\n      },\n      conflict: {\n        reasonCode: 'wrong_account',\n        reasonNote: 'Re-allocating to merchant payables',\n        errorCode: 'IDEMPOTENCY_CONFLICT',\n        errorMessage: 'Idempotency-Key idem-rev-je1004-01 is already bound to a different reversal payload.',\n        conflictDetail: {\n          existingReversalId: 'rev_1006',\n          storedReason: 'duplicate_posting',\n          submittedReason: 'wrong_account',\n        },\n      },\n      deferred: {\n        result: {\n          ...RESULT_BASE,\n          webhookStatus: 'deferred',\n          webhookHttpStatus: 504,\n          webhookError: 'Endpoint https://hooks.acme.example/treasury/ledger returned HTTP 504',\n        },\n      },\n    };\n\n    return { ...base, ...(overrides[state] || {}) };\n  }",
-      "annotations": [
-        {
-          "line": 6,
-          "kind": "contract",
-          "text": "Explicit finite transition table keeps succeeded terminal and routes deferred through RETRY_OK."
-        },
-        {
-          "line": 45,
-          "kind": "note",
-          "text": "Preset requires non-empty reasonNote, stricter than backend reversalRules.js line 43."
-        },
-        {
-          "line": 64,
-          "kind": "contract",
-          "text": "Conflict preset highlights bound vs submitted reason so operators know not to reuse the key."
-        }
-      ]
-    },
-    {
-      "id": "web-panel-actions",
-      "title": "Local click handlers in Treasury Console (offline preset simulation)",
-      "subsystemId": "treasury-console",
-      "anchor": "5ead60774:web/app.js:97-118",
-      "language": "javascript",
-      "code": "  function bindReversalHandlers(content) {\n    content.querySelector('[data-action=\"submit-reversal\"]')?.addEventListener('click', () => {\n      const key = (document.getElementById('rev-key')?.value || '').trim();\n      const note = (document.getElementById('rev-note')?.value || '').trim();\n      const next = key.length < 8 || !note ? 'validating' : uiState.selectedEntryId === 'je_1005' ? 'failed' : 'succeeded';\n      uiState.machine = ns.ReversalMachine.createPreset(next);\n      if (next !== 'failed') uiState.machine.entryId = uiState.selectedEntryId;\n      render();\n    });\n    content.querySelector('[data-action=\"retry-webhook\"]')?.addEventListener('click', () => {\n      uiState.machine = ns.ReversalMachine.createPreset('succeeded');\n      render();\n    });\n    content.querySelector('[data-action=\"reset-key\"]')?.addEventListener('click', () => {\n      uiState.machine = { ...ns.ReversalMachine.createPreset('idle'), idempotencyKey: 'idem-rev-je1004-02' };\n      render();\n    });\n    content.querySelector('[data-action=\"edit-reversal\"]')?.addEventListener('click', () => {\n      uiState.machine = { ...ns.ReversalMachine.createPreset('idle'), entryId: uiState.selectedEntryId };\n      render();\n    });\n  }",
-      "annotations": [
-        {
-          "line": 98,
-          "kind": "boundary",
-          "text": "Transitions local preset state without issuing live HTTP fetch() requests to the backend."
-        },
-        {
-          "line": 101,
-          "kind": "risk",
-          "text": "Blank note forces validating state, and no input listener re-enables the disabled submit button."
-        }
-      ]
+      },
+      "analogy": "Like a cloakroom ticket: showing the same ticket twice gets you the same coat, not a second one."
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import type { ArchitectureTab } from "../types/review"
+import { ARCHITECTURE_TABS } from "../types/vocab"
 
 /*
   Hash routes, so a built dist/ works from any static host or file server
@@ -17,7 +18,7 @@ export type Route =
 
 export type AppLocation = { view: "hub" } | { view: "review"; reviewId: string; route: Route }
 
-const ARCH_TABS = new Set<string>(["system", "ui-flow", "side-effects", "file-tree", "database"])
+const ARCH_TABS = new Set<string>(ARCHITECTURE_TABS)
 
 export function parseRoute(segments: string[]): Route {
   const [head, a, b] = segments

@@ -13,6 +13,8 @@ export interface FlagSpec {
 
 export interface ParsedArgs {
   positionals: string[]
+  /** Everything after `--`, for a command that takes one. */
+  rest: string[]
   /** A flag's value, or undefined when it was not given. */
   get(name: string): string | undefined
   has(name: string): boolean
@@ -26,6 +28,8 @@ export interface Command {
   details?: string
   positionals: { name: string; help: string }[]
   flags: FlagSpec[]
+  /** What follows `--`, e.g. a command to run. A command without it rejects `--`. */
+  rest?: { name: string; help: string }
   run(args: ParsedArgs): Promise<number>
 }
 
@@ -35,8 +39,14 @@ export class UsageError extends Error {}
 export function parseArgs(command: Command, argv: string[]): ParsedArgs {
   const values = new Map<string, string | true>()
   const positionals: string[] = []
+  let rest: string[] = []
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!
+    if (arg === "--") {
+      if (!command.rest) throw new UsageError(`lighttable ${command.name} takes nothing after --.`)
+      rest = argv.slice(i + 1)
+      break
+    }
     if (!arg.startsWith("--")) {
       positionals.push(arg)
       continue
@@ -60,8 +70,10 @@ export function parseArgs(command: Command, argv: string[]): ParsedArgs {
   }
   const missing = command.positionals[positionals.length]
   if (missing) throw new UsageError(`lighttable ${command.name} needs <${missing.name}>.`)
+  if (command.rest && rest.length === 0) throw new UsageError(`lighttable ${command.name} needs -- <${command.rest.name}...>.`)
   return {
     positionals,
+    rest,
     get: (name) => {
       const value = values.get(name)
       return typeof value === "string" ? value : undefined
@@ -81,11 +93,17 @@ export function portArg(args: ParsedArgs): number | undefined {
 
 export function usage(command: Command): string {
   const positionals = command.positionals.map((positional) => ` <${positional.name}>`).join("")
-  const flags = command.flags.map((flag) => ` [--${flag.name}${flag.value ? ` ${flag.value}` : ""}]`).join("")
-  const width = Math.max(0, ...[...command.positionals.map((p) => p.name.length + 2), ...command.flags.map((f) => f.name.length + 3 + (f.value ? f.value.length + 1 : 0))])
+  const flags = command.flags.map((flag) => ` [--${flag.name}${flag.value ? ` ${flag.value}` : ""}]`).join("") + (command.rest ? ` -- <${command.rest.name}...>` : "")
+  const width = Math.max(
+    0,
+    ...command.positionals.map((p) => p.name.length + 2),
+    ...command.flags.map((f) => f.name.length + 3 + (f.value ? f.value.length + 1 : 0)),
+    command.rest ? command.rest.name.length + 5 : 0,
+  )
   const rows = [
     ...command.positionals.map((positional) => `  ${`<${positional.name}>`.padEnd(width)}  ${positional.help}`),
     ...command.flags.map((flag) => `  ${`--${flag.name}${flag.value ? ` ${flag.value}` : ""}`.padEnd(width)}  ${flag.help}`),
+    ...(command.rest ? [`  ${`<${command.rest.name}...>`.padEnd(width)}  ${command.rest.help}`] : []),
   ]
   return [`Usage: lighttable ${command.name}${positionals}${flags}`, "", command.summary, ...(command.details ? [command.details] : []), ...(rows.length ? ["", ...rows] : [])].join("\n")
 }

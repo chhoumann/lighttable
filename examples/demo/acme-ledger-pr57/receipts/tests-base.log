@@ -1,0 +1,31 @@
+▶ domain/ledger
+  ✔ accepts balanced debit and credit lines (0.3165ms)
+  ✔ rejects unbalanced journal lines (0.160459ms)
+  ✔ rejects non-positive line amounts (0.048292ms)
+  ✔ validates account payload rules (0.109917ms)
+  ✔ computes normal balances and trial balance across account types (0.09675ms)
+✔ domain/ledger (1.186291ms)
+▶ http API
+  ✔ creates accounts, posts a balanced entry, and reports a balanced trial balance (18.486084ms)
+  ✔ rejects readonly clients attempting to post entries (1.067791ms)
+  ✔ returns 422 for unbalanced entries and 404 for unknown entry IDs (1.59425ms)
+✔ http API (27.517ms)
+▶ outbox and audit
+  ✔ publishes all pending outbox events and stamps publishedAt (6.486291ms)
+  ✔ marks an outbox event as failed when publishing throws (1.1ms)
+  ✔ filters audit log entries by resource (0.339583ms)
+✔ outbox and audit (8.390083ms)
+▶ storage/ledgerStore
+  ✔ posts a balanced entry and enqueues an outbox event atomically (1.009417ms)
+  ✔ rolls back store mutations when a transaction throws (0.996875ms)
+  ✔ rejects duplicate references and inactive accounts (0.137125ms)
+  ✔ loads base SQL migrations in sequential order (0.341958ms)
+✔ storage/ledgerStore (2.96625ms)
+ℹ tests 15
+ℹ suites 4
+ℹ pass 15
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 86.074625

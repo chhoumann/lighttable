@@ -1,10 +1,14 @@
 import type { ComponentType } from "react"
 import type {
   ANNOTATION_KINDS,
+  ARCHITECTURE_TABS,
   CHANGE_STATUSES,
+  CI_CONCLUSIONS,
   CORE_PAGE_IDS,
   ERD_CARDINALITIES,
+  FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
+  RECOMMENDATIONS,
   REVIEWER_NOTE_KINDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
@@ -18,9 +22,10 @@ import type {
 /*
   The review data model. Field names follow a packet's data/*.json files
   (reviews/<slug>/data/), so fromDataPack maps them with no per-review code.
-  Everything a page renders comes from here; a packet adds bespoke pages and
-  components on top. Every collection is optional unless a page cannot exist
-  without it, and a page or tab whose data is absent drops out of the app.
+  A review is a brief and a list of proven findings. Maps, screens, data
+  examples, primers and extra pages exist only as views a finding or the
+  brief's example cites, and `lighttable verify` fails one that nothing
+  cites.
 */
 
 /** `"<sha>:<path>:<start>-<end>"`, e.g. `"a1b2c3d4e:src/server/routes.ts:13-54"`. */
@@ -96,7 +101,7 @@ export interface ReviewMeta {
   additions: number
   deletions: number
   pullRequestUrl?: string
-  verdict?: ReviewVerdict
+  verdict: ReviewVerdict
   stackContext?: StackContext
   /** Optional PR-wide mechanical vs behavioral diff breakdown from @plannotator/sem-jiff. */
   structuralSummary?: StructuralBreakdown
@@ -106,18 +111,134 @@ export type VerdictStatus = (typeof VERDICT_STATUSES)[number]
 
 export interface ReviewVerdict {
   status: VerdictStatus
+  /** One or two short plain sentences that name the smallest action, e.g. "Fix the two webhook guards, then ship." */
   title: string
-  summary: string
 }
 
+/** How the owning team ships, read before any finding is kept. A finding that the deploy or audience model rules out is not a finding. */
+export interface OwnerContext {
+  /** How and when the change reaches users, e.g. "Night deploys, rolling across two servers". */
+  deploy: string
+  /** Who can reach it, e.g. "Behind the reversals flag, internal finance clients only". */
+  audience: string
+  /** Standing engineering rules, e.g. "No limits without a measured reason". */
+  rules?: string[]
+}
+
+/** One real before and after, shown on the brief. A pure refactor shows the same output from base and head. */
+export type BriefExample =
+  | { kind: "specimen"; specimenId: string; scenarioId?: string }
+  | { kind: "screens"; beforeScreenId: string; afterScreenId: string }
+  | { kind: "receipts"; baseReceiptId: string; headReceiptId: string }
+
+/** The landing page, in plain words for a reader with no context. No code symbols. */
+export interface Brief {
+  /** What the product or area does. */
+  context: string
+  /** What a user or operator saw before this change. */
+  problem: string
+  /** What they see now. */
+  change: string
+  example: BriefExample
+}
+
+export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
+export type Recommendation = (typeof RECOMMENDATIONS)[number]
+export type CiConclusion = (typeof CI_CONCLUSIONS)[number]
+
+/** What shows a finding is true. Only `executed` ran anything; a static witness may only say what the code says. */
+export type Proof =
+  | { kind: "executed"; receiptId: string }
+  | { kind: "static-witness"; anchor: CodeAnchor; quote: string }
+  | { kind: "ci-check"; name: string; url: string; conclusion: CiConclusion; headSha: string }
+  | { kind: "doc-citation"; url: string; quote: string; title?: string }
+
+export type ProofKind = Proof["kind"]
+
+/** A deeper view a finding points at. Every view a packet holds needs at least one of these, or the brief's example. */
+export type ViewRef =
+  | { kind: "hunk"; id: string; line?: number }
+  | { kind: "specimen"; id: string }
+  | { kind: "screen"; id: string }
+  | { kind: "receipt"; id: string }
+  | { kind: "view"; view: ArchitectureTab; id?: string }
+  | { kind: "primer"; id: string }
+  | { kind: "route"; id: string }
+
+/** Who a blocker hurts, how, and how often, each in one sentence. */
+export interface FindingImpact {
+  whoIsHurt: string
+  how: string
+  likelihood: string
+}
+
+export interface Finding {
+  /** A stable slug; reviewed marks and notes key on it. */
+  id: string
+  severity: FindingSeverity
+  /** Plain words, no code symbols, at most 90 characters. */
+  title: string
+  /** What is true, in the present tense. Symbols are fine here. */
+  claim: string
+  /** What to change. */
+  ask?: string
+  /** Required on a blocker. */
+  impact?: FindingImpact
+  /** Required on a blocker: why a careful engineer shipping to production would change the code for this. */
+  productionEngineerCheck?: string
+  /** Required unless the finding is confirmed. */
+  recommendation?: Recommendation
+  /** One line: why that recommendation. */
+  reason?: string
+  /** The strongest argument against the finding that the skeptic pass tried, and why it did not hold. */
+  disproveNote?: string
+  proof: Proof
+  see?: ViewRef[]
+}
+
+/** One command run by `lighttable prove` against an export of the pinned base or head. */
+export interface Receipt {
+  id: string
+  command: string
+  exitCode: number
+  /** The full SHA it ran at: meta.base or meta.head. */
+  sha: string
+  /** Verbatim lines from the log, shown on the finding. */
+  excerpt: string
+  /** The packet-relative log file, `receipts/<id>.log`. */
+  log: string
+  logSha256: string
+  durationMs: number
+}
+
+/** A short primer for a concept the reader likely lacks, told through named people and real data. Shown on demand only. */
+export interface ConceptPrimerData {
+  id: string
+  title: string
+  intro: string
+  scenario: {
+    /** Named people or systems, e.g. "Dana, a finance clerk". */
+    actors: string[]
+    steps: string[]
+  }
+  /** Real before and after data from the scenario. */
+  example: SpecimenView
+  analogy?: string
+}
+
+/** One row of the file accounting table: every changed file lands in exactly one area. */
 export interface SubsystemEntry {
   id: string
   label: string
-  /** One or two sentences: what this subsystem does after the PR. */
-  summary?: string
+  /** One sentence: what changed here. */
+  summary: string
   fileCount: number
   additions: number
   deletions: number
+  /** Mechanical or boilerplate files a reader can skip. */
+  skim?: boolean
+  /** Mechanical vs behavioral lines from @plannotator/sem-jiff. */
+  structuralBreakdown?: StructuralBreakdown
   architectureNodeIds?: string[]
   specimenIds?: string[]
   hunkIds?: string[]
@@ -539,7 +660,7 @@ export interface SchemaMigrationStep {
 
 export type CorePageId = (typeof CORE_PAGE_IDS)[number]
 
-export type ArchitectureTab = "system" | "ui-flow" | "side-effects" | "file-tree" | "database"
+export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number]
 
 /** How the kit names and colors a `kind` string from a flow node or edge, a pipeline step, or a file tree entry. */
 export interface KindStyle {
@@ -574,7 +695,16 @@ export interface ReviewDefinition {
   /** The packet's folder name in the reviews dir. */
   id: string
   meta: ReviewMeta
+  ownerContext?: OwnerContext
+  brief: Brief
+  findings: Finding[]
+  /** Facts about what this review did not test, e.g. "Migrations were not run on a real database." */
+  unchecked?: string[]
+  /** Earlier review rounds and superseded approaches, in one short note. */
+  history?: string
   subsystems: SubsystemEntry[]
+  receipts?: Receipt[]
+  primers?: ConceptPrimerData[]
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]
   backendSideEffectPaths?: BackendSideEffectPath[]

@@ -1,8 +1,17 @@
 {
   "layers": [
-    { "id": "entry", "label": "Entrypoint & Transport" },
-    { "id": "domain", "label": "Core Bookkeeping, Errors & Events" },
-    { "id": "storage", "label": "Storage Unit of Work & Repositories" }
+    {
+      "id": "entry",
+      "label": "Entrypoint & Transport"
+    },
+    {
+      "id": "domain",
+      "label": "Core Bookkeeping, Errors & Events"
+    },
+    {
+      "id": "storage",
+      "label": "Storage Unit of Work & Repositories"
+    }
   ],
   "nodes": [
     {
@@ -13,7 +22,9 @@
       "status": "unchanged",
       "beforeSummary": "Creates HTTP server from createApp() and seeds store.",
       "afterSummary": "Untouched by PR #57; keeps working unchanged because createApp() preserves its public signature and return keys.",
-      "anchors": ["53270279f:src/server.js:1-12"]
+      "anchors": [
+        "53270279f:src/server.js:1-12"
+      ]
     },
     {
       "id": "n-app",
@@ -21,13 +32,14 @@
       "subtitle": "src/app.js",
       "layer": "entry",
       "status": "modified",
-      "subsystemId": "transport-events",
       "fileCount": 1,
       "additions": 10,
       "deletions": 11,
       "beforeSummary": "Imported domain/ledger, http/*, outbox/dispatcher, and storage/ledgerStore.",
       "afterSummary": "Rewires imports to core/errors, transport/*, events/outboxWorker, and storage/unitOfWork while returning identical { store, auditLog, outboxDispatcher, handleRequest }.",
-      "anchors": ["53270279f:src/app.js:1-24"]
+      "anchors": [
+        "53270279f:src/app.js:1-24"
+      ]
     },
     {
       "id": "n-transport",
@@ -35,13 +47,15 @@
       "subtitle": "src/transport/* (renamed from src/http/*)",
       "layer": "entry",
       "status": "modified",
-      "subsystemId": "transport-events",
       "fileCount": 7,
       "additions": 24,
       "deletions": 64,
       "beforeSummary": "Split JSON framing (src/http/json.js) and error/limit helpers (src/http/responseHelpers.js) across two files under src/http/.",
       "afterSummary": "Relocated to src/transport/, merged parseLimit/sendNotFound/sendDomainError into httpJson.js, and deleted responseHelpers.js.",
-      "anchors": ["53270279f:src/transport/httpJson.js:35-48", "53270279f:src/transport/router.js:1-41"]
+      "anchors": [
+        "53270279f:src/transport/httpJson.js:35-48",
+        "53270279f:src/transport/router.js:1-41"
+      ]
     },
     {
       "id": "n-audit",
@@ -51,7 +65,9 @@
       "status": "unchanged",
       "beforeSummary": "Audit facade, SQL migrations 001-003, and static console.",
       "afterSummary": "Zero lines changed in db/, web/, src/audit/, src/storage/seed.js, or src/storage/migrations.js.",
-      "anchors": ["53270279f:src/audit/auditLog.js:1-22"]
+      "anchors": [
+        "53270279f:src/audit/auditLog.js:1-22"
+      ]
     },
     {
       "id": "n-events",
@@ -59,13 +75,14 @@
       "subtitle": "src/events/outboxWorker.js (from src/outbox/dispatcher.js)",
       "layer": "domain",
       "status": "modified",
-      "subsystemId": "transport-events",
       "fileCount": 2,
       "additions": 12,
       "deletions": 10,
       "beforeSummary": "Exported createOutboxDispatcher from src/outbox/dispatcher.js.",
       "afterSummary": "Relocated to src/events/outboxWorker.js, renamed to createOutboxWorker, and kept createOutboxDispatcher as a backwards-compatible alias.",
-      "anchors": ["53270279f:src/events/outboxWorker.js:1-27"]
+      "anchors": [
+        "53270279f:src/events/outboxWorker.js:1-27"
+      ]
     },
     {
       "id": "n-core",
@@ -73,13 +90,15 @@
       "subtitle": "src/core/bookkeeping.js, errors.js",
       "layer": "domain",
       "status": "modified",
-      "subsystemId": "core-errors",
       "fileCount": 3,
       "additions": 43,
       "deletions": 12,
       "beforeSummary": "LedgerError lived inside src/domain/ledger.js while HTTP status mappings lived in src/http/responseHelpers.js.",
       "afterSummary": "Renamed ledger.js to core/bookkeeping.js and extracted LedgerError plus HTTP_STATUS_BY_CODE into src/core/errors.js.",
-      "anchors": ["53270279f:src/core/errors.js:1-38", "53270279f:src/core/bookkeeping.js:1-20"]
+      "anchors": [
+        "53270279f:src/core/errors.js:1-38",
+        "53270279f:src/core/bookkeeping.js:1-20"
+      ]
     },
     {
       "id": "n-repos",
@@ -87,7 +106,6 @@
       "subtitle": "accountRepo, journalRepo, eventLogRepo",
       "layer": "storage",
       "status": "added",
-      "subsystemId": "storage-repos",
       "fileCount": 3,
       "additions": 280,
       "deletions": 0,
@@ -105,13 +123,14 @@
       "subtitle": "src/storage/unitOfWork.js (replaces ledgerStore.js)",
       "layer": "storage",
       "status": "added",
-      "subsystemId": "storage-repos",
       "fileCount": 3,
       "additions": 55,
       "deletions": 299,
       "beforeSummary": "296-line monolithic src/storage/ledgerStore.js owned state, snapshot transactions, and all 16 store methods.",
       "afterSummary": "52-line unitOfWork.js owns shared state, seq, and snapshot rollback via ctx.getState(), composing the three repositories into the exact same 16-method createLedgerStore() object.",
-      "anchors": ["53270279f:src/storage/unitOfWork.js:5-52"]
+      "anchors": [
+        "53270279f:src/storage/unitOfWork.js:5-52"
+      ]
     }
   ],
   "edges": [
@@ -138,8 +157,7 @@
       "label": "httpStatusForError",
       "status": "modified",
       "beforeNote": "Status map lived in src/http/responseHelpers.js",
-      "afterNote": "sendDomainError calls httpStatusForError() from src/core/errors.js",
-      "specimenId": "spec-pr57-surface"
+      "afterNote": "sendDomainError calls httpStatusForError() from src/core/errors.js"
     },
     {
       "id": "e57-app-events",
@@ -168,8 +186,7 @@
       "target": "n-repos",
       "label": "Shared ctx.getState()",
       "status": "added",
-      "afterNote": "Repositories always fetch current state via ctx.getState() so snapshot rollback restores every repo cleanly.",
-      "specimenId": "spec-pr57-surface"
+      "afterNote": "Repositories always fetch current state via ctx.getState() so snapshot rollback restores every repo cleanly."
     }
   ],
   "totals": {

@@ -63,7 +63,6 @@ export function VerdictBlock() {
     <aside className="lt-verdict" data-tone={VERDICT_TONE[verdict.status]}>
       <VerdictMark status={verdict.status} />
       <p className="lt-verdict-title">{verdict.title}</p>
-      <p className="lt-verdict-summary">{verdict.summary}</p>
     </aside>
   )
 }

@@ -13,8 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57",
     "verdict": {
       "status": "APPROVE",
-      "title": "Approve: behavior-preserving structural split with clean rollback semantics",
-      "summary": "Reorganizes the backend into core/, storage/repositories/, transport/, and events/ across 19 files (+424 / -396, 9 git renames) with zero db/ or web/ changes. All 15 tests pass identically at base 921bd6616 and head 53270279f with zero assertion edits, createLedgerStore() exposes the exact same 16 methods, and journalRepo re-reads ctx.getState() inside transactions to preserve rollback. Minor non-blocking note: HTTP_STATUS_BY_CODE now sits inside src/core/errors.js, and open feature branches (such as PR #42) will need a structural rebase."
+      "title": "Ship it. Every request gets the same answer as before, and nothing needs fixing first."
     },
     "structuralSummary": {
       "mechanicalLines": 41,
@@ -28,65 +27,159 @@
       }
     }
   },
+  "ownerContext": {
+    "deploy": "Rolling deploys on weekday mornings",
+    "audience": "Three internal treasury clients; no outside callers",
+    "rules": [
+      "Refactors ship alone, with no behavior change"
+    ]
+  },
+  "brief": {
+    "context": "The ledger is Acme's internal bookkeeping service. All of its storage code lived in one large module that every other part reached into.",
+    "problem": "Changing how entries or accounts are stored meant editing that one module, and the web layer and background worker sat in folders that no longer matched their jobs.",
+    "change": "Storage splits into one small store per kind of record behind the same entry point, and the web layer and worker move to folders named for their jobs.",
+    "example": {
+      "kind": "receipts",
+      "baseReceiptId": "surface-base",
+      "headReceiptId": "surface-head"
+    }
+  },
+  "findings": [
+    {
+      "id": "same-answers",
+      "severity": "confirmed",
+      "title": "The same requests get byte-identical answers before and after the split",
+      "claim": "The probe lists the store's methods and sends a good read, an unbalanced entry and a missing entry. Its output at the base and at the head is the same file, digest for digest.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "surface-head"
+      },
+      "see": [
+        {
+          "kind": "receipt",
+          "id": "surface-base"
+        },
+        {
+          "kind": "view",
+          "view": "file-tree"
+        }
+      ]
+    },
+    {
+      "id": "rollback-holds",
+      "severity": "confirmed",
+      "title": "A failed write inside a transaction still leaves nothing behind",
+      "claim": "An entry posted inside store.transaction() is visible there, and after the transaction throws the ledger holds no new entry, because journalRepo re-reads the live state inside each transaction.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "rollback-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "h57-journal-tx",
+          "line": 44
+        },
+        {
+          "kind": "hunk",
+          "id": "h57-uow"
+        },
+        {
+          "kind": "view",
+          "view": "system",
+          "id": "n-uow"
+        }
+      ]
+    },
+    {
+      "id": "tests-pass",
+      "severity": "confirmed",
+      "title": "The same tests pass at the base and at the head",
+      "claim": "node --test passes at both commits. The moved test files keep their assertions.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "tests-head"
+      },
+      "see": [
+        {
+          "kind": "receipt",
+          "id": "tests-base"
+        }
+      ]
+    },
+    {
+      "id": "status-codes-in-core",
+      "severity": "concern",
+      "title": "Web status codes now live in the core error file",
+      "claim": "src/core/errors.js defines HTTP_STATUS_BY_CODE, so the core folder knows about the web layer.",
+      "recommendation": "drop",
+      "reason": "A layering nit. Moving it buys nothing until a second transport exists.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "53270279f:src/core/errors.js:10-10",
+        "quote": "const HTTP_STATUS_BY_CODE = Object.freeze({"
+      }
+    }
+  ],
+  "unchecked": [
+    "The open branch for reversals was not rebased onto this split."
+  ],
   "subsystems": [
     {
       "id": "core-errors",
       "label": "Core bookkeeping & errors",
-      "summary": "Extracts LedgerError and HTTP_STATUS_BY_CODE into src/core/errors.js and renames src/domain/ledger.js to src/core/bookkeeping.js.",
+      "summary": "The bookkeeping rules move to a core folder, and the shared error type gets a file of its own.",
       "fileCount": 3,
       "additions": 43,
       "deletions": 12,
-      "architectureNodeIds": [
-        "n-core"
-      ],
-      "specimenIds": [],
-      "hunkIds": [
-        "h57-errors"
-      ]
+      "structuralBreakdown": {
+        "mechanicalLines": 0,
+        "behavioralLines": 55,
+        "mechanicalRatio": 0.0,
+        "tagCounts": {
+          "moved": 2,
+          "edited": 3
+        }
+      }
     },
     {
       "id": "storage-repos",
       "label": "Storage unit-of-work & repositories",
-      "summary": "Splits the 296-line monolithic ledgerStore.js into unitOfWork.js plus accountRepo, journalRepo, and eventLogRepo while keeping createLedgerStore() identical.",
+      "summary": "The single storage module splits into a unit of work and one store per kind of record.",
       "fileCount": 6,
       "additions": 335,
       "deletions": 299,
-      "architectureNodeIds": [
-        "n-uow",
-        "n-repos"
-      ],
-      "specimenIds": [
-        "spec-pr57-surface"
-      ],
-      "hunkIds": [
-        "h57-uow",
-        "h57-journal-tx"
-      ]
+      "structuralBreakdown": {
+        "mechanicalLines": 0,
+        "behavioralLines": 634,
+        "mechanicalRatio": 0.0,
+        "tagCounts": {
+          "edited": 6
+        }
+      }
     },
     {
       "id": "transport-events",
       "label": "Transport, events & app wiring",
-      "summary": "Relocates src/http/ to src/transport/ (merging responseHelpers into httpJson.js) and src/outbox/dispatcher.js to src/events/outboxWorker.js.",
+      "summary": "The web layer and the outbox worker move to folders named for their jobs, with app wiring updated.",
       "fileCount": 10,
       "additions": 46,
       "deletions": 85,
-      "architectureNodeIds": [
-        "n-app",
-        "n-transport",
-        "n-events"
-      ],
-      "specimenIds": [],
-      "hunkIds": [
-        "h57-httpjson",
-        "h57-outbox-worker"
-      ]
+      "structuralBreakdown": {
+        "mechanicalLines": 41,
+        "behavioralLines": 131,
+        "mechanicalRatio": 0.238,
+        "tagCounts": {
+          "edited": 9,
+          "moved": 8
+        }
+      }
     }
   ],
   "hunks": [
     {
       "id": "h57-uow",
       "title": "Unit of Work facade composing three repositories over shared state",
-      "subsystemId": "storage-repos",
       "anchor": "53270279f:src/storage/unitOfWork.js:1-52",
       "language": "javascript",
       "code": "import { createAccountRepo } from './repositories/accountRepo.js';\nimport { createEventLogRepo } from './repositories/eventLogRepo.js';\nimport { createJournalRepo } from './repositories/journalRepo.js';\n\nexport function createLedgerStore(options = {}) {\n  const now = options.now ?? (() => new Date().toISOString());\n  let seq = 1000;\n  let state = {\n    clients: new Map(),\n    accounts: new Map(),\n    accountCodeIndex: new Map(),\n    entries: new Map(),\n    entryRefIndex: new Map(),\n    linesByEntry: new Map(),\n    outbox: [],\n    auditLogs: [],\n  };\n\n  let store;\n  const ctx = {\n    now,\n    getState: () => state,\n    nextId: (prefix) => {\n      seq += 1;\n      return `${prefix}_${seq}`;\n    },\n    transaction(fn) {\n      const snapshot = structuredClone(state);\n      const savedSeq = seq;\n      try {\n        return fn(store);\n      } catch (err) {\n        state = snapshot;\n        seq = savedSeq;\n        throw err;\n      }\n    },\n  };\n\n  const accounts = createAccountRepo(ctx);\n  const eventLogs = createEventLogRepo(ctx);\n  const journals = createJournalRepo(ctx, eventLogs);\n\n  store = {\n    transaction: ctx.transaction,\n    ...accounts,\n    ...journals,\n    ...eventLogs,\n  };\n\n  return store;\n}",
@@ -121,7 +214,6 @@
     {
       "id": "h57-journal-tx",
       "title": "journalRepo re-reads live state inside ctx.transaction()",
-      "subsystemId": "storage-repos",
       "anchor": "53270279f:src/storage/repositories/journalRepo.js:42-87",
       "language": "javascript",
       "code": "\n    return ctx.transaction(() => {\n      const txState = ctx.getState();\n      const id = input.id ?? ctx.nextId('je');\n      const entry = {\n        id,\n        reference,\n        description: input.description.trim(),\n        currency,\n        status: 'posted',\n        postedAt: input.postedAt ?? ctx.now(),\n        createdByClientId: client.id,\n      };\n      const persistedLines = lines.map((line) => ({\n        entryId: id,\n        lineNo: line.lineNo,\n        accountId: line.accountId,\n        direction: line.direction,\n        amountCents: line.amountCents,\n        memo: line.memo,\n      }));\n      txState.entries.set(id, entry);\n      txState.entryRefIndex.set(reference, id);\n      txState.linesByEntry.set(id, persistedLines);\n\n      const outboxEvent = eventLogRepo.enqueueOutboxEvent({\n        eventType: 'journal.entry.posted',\n        aggregateType: 'journal_entry',\n        aggregateId: id,\n        payload: {\n          entryId: id,\n          reference,\n          currency,\n          totalCents,\n          lineCount: persistedLines.length,\n        },\n        createdAt: entry.postedAt,\n      });\n\n      return {\n        entry: structuredClone(entry),\n        lines: structuredClone(persistedLines),\n        outboxEvent,\n      };\n    });\n  }",
@@ -151,7 +243,6 @@
     {
       "id": "h57-errors",
       "title": "Extracted LedgerError and HTTP status mapping",
-      "subsystemId": "core-errors",
       "anchor": "53270279f:src/core/errors.js:1-38",
       "language": "javascript",
       "code": "export class LedgerError extends Error {\n  constructor(code, message, details = null) {\n    super(message);\n    this.name = 'LedgerError';\n    this.code = code;\n    this.details = details;\n  }\n}\n\nconst HTTP_STATUS_BY_CODE = Object.freeze({\n  INVALID_JSON: 400,\n  INVALID_ACCOUNT: 400,\n  INVALID_ACCOUNT_CODE: 400,\n  INVALID_ACCOUNT_NAME: 400,\n  INVALID_ACCOUNT_TYPE: 400,\n  INVALID_ACCOUNT_STATUS: 400,\n  INVALID_CURRENCY: 400,\n  INSUFFICIENT_LINES: 400,\n  INVALID_LINE: 400,\n  INVALID_AMOUNT: 400,\n  INVALID_REFERENCE: 400,\n  INVALID_DESCRIPTION: 400,\n  UNBALANCED_ENTRY: 422,\n  CURRENCY_MISMATCH: 422,\n  ACCOUNT_INACTIVE: 422,\n  UNKNOWN_CLIENT: 401,\n  FORBIDDEN: 403,\n  ACCOUNT_NOT_FOUND: 404,\n  ENTRY_NOT_FOUND: 404,\n  DUPLICATE_ACCOUNT_CODE: 409,\n  DUPLICATE_ACCOUNT_ID: 409,\n  DUPLICATE_REFERENCE: 409,\n  PAYLOAD_TOO_LARGE: 413,\n});\n\nexport function httpStatusForError(code) {\n  return HTTP_STATUS_BY_CODE[code] ?? 400;\n}",
@@ -180,71 +271,6 @@
           "startLine": 10,
           "endLine": 38,
           "tag": "extracted"
-        }
-      ]
-    },
-    {
-      "id": "h57-httpjson",
-      "title": "Consolidated HTTP JSON helpers in src/transport/httpJson.js",
-      "subsystemId": "transport-events",
-      "anchor": "53270279f:src/transport/httpJson.js:25-48",
-      "language": "javascript",
-      "code": "export function sendJson(res, statusCode, payload, extraHeaders = {}) {\n  const body = JSON.stringify(payload);\n  res.writeHead(statusCode, {\n    'content-type': 'application/json; charset=utf-8',\n    'content-length': Buffer.byteLength(body),\n    ...extraHeaders,\n  });\n  res.end(body);\n}\n\nexport function parseLimit(raw, fallback = 50) {\n  const parsed = raw ? Number.parseInt(raw, 10) : NaN;\n  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, 200) : fallback;\n}\n\nexport function sendNotFound(res, resource, id) {\n  sendJson(res, 404, { error: { code: `${resource.toUpperCase()}_NOT_FOUND`, message: `${resource} ${id} was not found` } });\n}\n\nexport function sendDomainError(res, err) {\n  sendJson(res, httpStatusForError(err.code), {\n    error: { code: err.code ?? 'INTERNAL_ERROR', message: err.message, ...(err.details ? { details: err.details } : {}) },\n  });\n}",
-      "annotations": [
-        {
-          "line": 35,
-          "kind": "contract",
-          "text": "Condensed parseLimit keeps the exact 1..200 clamp and 50 fallback for invalid query params."
-        },
-        {
-          "line": 44,
-          "kind": "contract",
-          "text": "Delegates status lookup to core/errors.js while keeping identical JSON error envelope."
-        }
-      ],
-      "structuralTags": [
-        "edited"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 34,
-          "endLine": 48,
-          "tag": "edited"
-        }
-      ]
-    },
-    {
-      "id": "h57-outbox-worker",
-      "title": "Relocated outbox worker with backwards-compatible export alias",
-      "subsystemId": "transport-events",
-      "anchor": "53270279f:src/events/outboxWorker.js:1-27",
-      "language": "javascript",
-      "code": "export function createOutboxWorker(store, options = {}) {\n  const publish = options.publish ?? (() => {});\n  const now = options.now ?? (() => new Date().toISOString());\n\n  async function flushPending() {\n    const pending = store.listOutboxEvents({ status: 'pending' });\n    const summary = { published: 0, failed: 0, events: [] };\n\n    for (const event of pending) {\n      try {\n        await publish(event);\n        const updated = store.updateOutboxStatus(event.id, 'published', now());\n        summary.published += 1;\n        summary.events.push(updated);\n      } catch {\n        const updated = store.updateOutboxStatus(event.id, 'failed', null);\n        summary.failed += 1;\n        summary.events.push(updated);\n      }\n    }\n    return summary;\n  }\n\n  return { flushPending };\n}\n\nexport const createOutboxDispatcher = createOutboxWorker;",
-      "annotations": [
-        {
-          "line": 1,
-          "kind": "note",
-          "text": "flushPending() body is byte-identical to src/outbox/dispatcher.js."
-        },
-        {
-          "line": 27,
-          "kind": "contract",
-          "text": "Preserves createOutboxDispatcher symbol alias alongside the renamed createOutboxWorker."
-        }
-      ],
-      "structuralTags": [
-        "moved",
-        "renamed"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 1,
-          "endLine": 25,
-          "tag": "moved"
-        },
-        {
-          "startLine": 27,
-          "tag": "renamed"
         }
       ]
     }

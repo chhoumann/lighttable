@@ -5,6 +5,7 @@ import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
 import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
 import { classify } from "./classify"
 import { init } from "./init"
+import { prove } from "./prove"
 import { DEFAULT_QA_OUT, qa } from "./qa"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
 import { skill } from "./skill"
@@ -100,7 +101,7 @@ const COMMANDS: Command[] = [
     name: "verify",
     summary: "Check packets against their rules and, with --target-repo, against git.",
     details:
-      "Checks schema, ids, cross references, closed vocabularies, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff and matches every anchor and hunk against git, read-only, and with --sem-jiff summarizes structural vs behavioral changes. Without --review it checks every packet. Exits 1 on any failure.",
+      "Checks the review: a plain-words brief with a real example, findings that each rest on a proof (a receipt, a quoted line of code, a CI check or a doc), receipts that match their logs, a verdict the findings support, no hedges, symbols, filler or internal codes on the reading path, reading-time budgets, and no view that nothing cites. Also checks schema, ids, cross references, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff, matches every anchor, hunk and quoted witness against git, and requires the database view when the diff changes migrations, read-only. With --sem-jiff it summarizes structural vs behavioral changes. Without --review it checks every packet. Exits 1 on any failure.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -109,6 +110,22 @@ const COMMANDS: Command[] = [
       { name: "sem-jiff", help: "Run @plannotator/sem-jiff read-only over --target-repo and report mechanical vs behavioral diff breakdown." },
     ],
     run: verify,
+  },
+  {
+    name: "prove",
+    summary: "Run a command at the pinned base or head and record it as a receipt.",
+    details:
+      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there, and writes its whole output to <slug>/receipts/<id>.log and the receipt (command, exit code, SHA, excerpt, log digest, duration) to data/receipts.json. A failing command still makes a receipt. The target repo is never touched. Cite the receipt from a finding with proof { kind: \"executed\", receiptId }.",
+    positionals: [{ name: "slug", help: "The packet the receipt belongs to." }],
+    flags: [
+      DIR_FLAG,
+      { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
+      { name: "id", value: "<id>", help: "The receipt's id, e.g. tests-head." },
+      { name: "sha", value: "<head|base>", help: "Run at meta.head or meta.base." },
+      { name: "excerpt", value: "<text>", help: "The output line(s) the finding shows (default the last line). Must appear in the output." },
+    ],
+    rest: { name: "command", help: "The command to run, e.g. -- npm test." },
+    run: prove,
   },
   {
     name: "classify",

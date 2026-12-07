@@ -13,8 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/shop/pull/42",
     "verdict": {
       "status": "HOLD",
-      "title": "Merge once the backfill is timed on production data",
-      "summary": "The refund path is correct under concurrency, but 0043 rewrites payments under row locks and was only timed on staging."
+      "title": "Batch the payments backfill or time it on real data, then ship."
     },
     "stackContext": {
       "stackName": "Refunds",
@@ -41,6 +40,160 @@
       ]
     }
   },
+  "ownerContext": {
+    "deploy": "Weekday deploys; migrations run before the new servers start",
+    "audience": "Every support agent, behind no flag"
+  },
+  "brief": {
+    "context": "The shop's support agents look after customers' orders and payments.",
+    "problem": "Agents had no refund button. They refunded by hand in the payment provider's dashboard and left a note on the order.",
+    "change": "The order page gets a Refund button. An agent refunds part or all of a payment, and the shop records it and shows the provider's answer.",
+    "example": {
+      "kind": "screens",
+      "beforeScreenId": "j1-01",
+      "afterScreenId": "j1-03"
+    }
+  },
+  "findings": [
+    {
+      "id": "backfill-locks",
+      "severity": "blocker",
+      "title": "The payments backfill updates every hand-refunded payment in one statement",
+      "claim": "Migration 0043 adds a NOT NULL column to payments, then copies every manual refund into it with a single UPDATE.",
+      "impact": {
+        "whoIsHurt": "Customers paying while the migration runs.",
+        "how": "Their payment writes wait until the update finishes.",
+        "likelihood": "Every deploy of this migration."
+      },
+      "productionEngineerCheck": "Yes: holding payment rows during checkout is a common deploy outage.",
+      "ask": "Batch the update, or time it on a copy of production data first.",
+      "recommendation": "fix-now",
+      "reason": "Checkout is the revenue path.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:4-7",
+        "quote": "UPDATE payments p\nSET refunded_cents = m.amount_cents"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "m0043"
+        },
+        {
+          "kind": "specimen",
+          "id": "payment-backfill"
+        }
+      ]
+    },
+    {
+      "id": "one-refund-wins",
+      "severity": "confirmed",
+      "title": "Two agents refunding the same order at once cannot both go through",
+      "claim": "refundOrder() locks the order row, so a second refund waits and then sees the first. The concurrent refund test passes in CI at the head.",
+      "proof": {
+        "kind": "ci-check",
+        "name": "api tests",
+        "url": "https://ci.acme.example/shop/runs/42",
+        "conclusion": "success",
+        "headSha": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e"
+      },
+      "see": [
+        {
+          "kind": "route",
+          "id": "refund-race"
+        },
+        {
+          "kind": "route",
+          "id": "refund-walkthrough"
+        },
+        {
+          "kind": "hunk",
+          "id": "refund-service",
+          "line": 37
+        },
+        {
+          "kind": "view",
+          "view": "side-effects",
+          "id": "post-refund"
+        },
+        {
+          "kind": "view",
+          "view": "system"
+        },
+        {
+          "kind": "specimen",
+          "id": "refund-request"
+        },
+        {
+          "kind": "specimen",
+          "id": "refund-row"
+        }
+      ]
+    },
+    {
+      "id": "retry-same-id",
+      "severity": "confirmed",
+      "title": "A retried refund reaches the provider with the same request id",
+      "claim": "useRefund() keeps one requestId until a refund succeeds, and the provider documents that a repeated key returns the first answer.",
+      "proof": {
+        "kind": "doc-citation",
+        "url": "https://docs.payments.example/idempotency",
+        "quote": "A request repeated with the same idempotency key returns the original response.",
+        "title": "Idempotent requests"
+      },
+      "see": [
+        {
+          "kind": "primer",
+          "id": "request-ids"
+        },
+        {
+          "kind": "hunk",
+          "id": "use-refund",
+          "line": 10
+        },
+        {
+          "kind": "view",
+          "view": "ui-flow",
+          "id": "refund-dialog"
+        },
+        {
+          "kind": "screen",
+          "id": "j1-02"
+        },
+        {
+          "kind": "screen",
+          "id": "j1-04"
+        },
+        {
+          "kind": "specimen",
+          "id": "provider-response"
+        }
+      ]
+    },
+    {
+      "id": "charge-not-awaited",
+      "severity": "concern",
+      "title": "Charges no longer wait inside the client, which callers cannot see",
+      "claim": "charge() now returns the post() promise directly instead of awaiting it.",
+      "recommendation": "drop",
+      "reason": "Same promise and same errors; only one stack frame changes.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:packages/payments/src/client.ts:20-20",
+        "quote": "charge(input: ChargeInput): Promise<ChargeResult> {"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "file-tree"
+        }
+      ]
+    }
+  ],
+  "unchecked": [
+    "The backfill was timed only on staging data."
+  ],
   "subsystems": [
     {
       "id": "refunds-api",
@@ -48,18 +201,7 @@
       "summary": "A support agent can refund part or all of a paid order; the API locks the order, asks the payment provider and records the result in one transaction.",
       "fileCount": 4,
       "additions": 350,
-      "deletions": 6,
-      "hunkIds": [
-        "refund-service"
-      ],
-      "specimenIds": [
-        "refund-request",
-        "refund-row"
-      ],
-      "architectureNodeIds": [
-        "refunds-api",
-        "orders-service"
-      ]
+      "deletions": 6
     },
     {
       "id": "orders-schema",
@@ -67,18 +209,7 @@
       "summary": "A refunds table, a refunded_cents column on payments with its backfill, and an index for the order page.",
       "fileCount": 3,
       "additions": 48,
-      "deletions": 0,
-      "hunkIds": [
-        "migration-0042",
-        "migration-0043",
-        "migration-0044"
-      ],
-      "specimenIds": [
-        "payment-backfill"
-      ],
-      "architectureNodeIds": [
-        "postgres"
-      ]
+      "deletions": 0
     },
     {
       "id": "refund-ui",
@@ -86,19 +217,7 @@
       "summary": "The order page gains a Refund button that opens a dialog with the amount, the reason and the provider's answer.",
       "fileCount": 3,
       "additions": 178,
-      "deletions": 4,
-      "hunkIds": [
-        "use-refund"
-      ],
-      "architectureNodeIds": [
-        "support-console"
-      ],
-      "screenIds": [
-        "j1-01",
-        "j1-02",
-        "j1-03",
-        "j1-04"
-      ]
+      "deletions": 4
     },
     {
       "id": "payments-client",
@@ -106,22 +225,12 @@
       "summary": "The provider client moves from gateway.ts to client.ts and gains refund().",
       "fileCount": 2,
       "additions": 14,
-      "deletions": 11,
-      "hunkIds": [
-        "payments-client-diff"
-      ],
-      "architectureNodeIds": [
-        "payments-client"
-      ],
-      "specimenIds": [
-        "provider-response"
-      ]
+      "deletions": 11
     }
   ],
   "hunks": [
     {
       "id": "migration-0042",
-      "subsystemId": "orders-schema",
       "title": "0042 creates refunds",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0042_create_refunds.sql:1-14",
       "language": "sql",
@@ -141,7 +250,6 @@
     },
     {
       "id": "migration-0043",
-      "subsystemId": "orders-schema",
       "title": "0043 adds refunded_cents and backfills it",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:1-9",
       "language": "sql",
@@ -161,7 +269,6 @@
     },
     {
       "id": "migration-0044",
-      "subsystemId": "orders-schema",
       "title": "0044 indexes refunds by order",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0044_refunds_order_index.sql:1-2",
       "language": "sql",
@@ -169,7 +276,6 @@
     },
     {
       "id": "refund-service",
-      "subsystemId": "refunds-api",
       "title": "The refund runs inside the order's row lock",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:services/api/src/refunds/refund-service.ts:31-52",
       "code": "export async function refundOrder(db: Db, provider: PaymentsClient, input: RefundInput): Promise<Refund> {\n  return db.transaction(async (tx) => {\n    const order = await lockForRefund(tx, input.orderId)\n    if (!order) throw new NotFound(\"order\", input.orderId)\n\n    const refundable = order.paidCents - order.refundedCents\n    if (input.amountCents > refundable) {\n      throw new Conflict(`At most ${refundable} cents of this order can be refunded.`)\n    }\n\n    const result = await provider.refund({ paymentId: order.paymentId, amountCents: input.amountCents, idempotencyKey: input.requestId })\n    if (result.status === \"declined\") throw new Declined(result.reason)\n\n    await tx.payments.addRefunded(order.paymentId, input.amountCents)\n    return tx.refunds.insert({\n      orderId: order.id,\n      amountCents: input.amountCents,\n      reason: input.reason,\n      providerRef: result.ref,\n      createdBy: input.agentId,\n    })\n  })",
@@ -198,7 +304,6 @@
     },
     {
       "id": "payments-client-diff",
-      "subsystemId": "payments-client",
       "title": "refund() joins the renamed client",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:packages/payments/src/client.ts:18-29",
       "diff": "@@ -18,9 +18,13 @@ export class PaymentsClient {\n   constructor(private readonly http: Http, private readonly apiKey: string) {}\n \n-  async charge(input: ChargeInput): Promise<ChargeResult> {\n-    return this.post(\"/charges\", input)\n+  charge(input: ChargeInput): Promise<ChargeResult> {\n+    return this.post(\"/charges\", input)\n+  }\n+\n+  refund(input: RefundRequest): Promise<RefundResult> {\n+    return this.post(\"/refunds\", input, { idempotencyKey: input.idempotencyKey })\n   }\n \n   private async post<T>(path: string, body: unknown, options: PostOptions = {}): Promise<T> {\n-    const response = await this.http.post(path, body, { headers: this.headers() })\n+    const response = await this.http.post(path, body, { headers: this.headers(options) })",
@@ -229,7 +334,6 @@
     },
     {
       "id": "use-refund",
-      "subsystemId": "refund-ui",
       "title": "The dialog keeps one request id per attempt",
       "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:web/src/orders/useRefund.ts:9-24",
       "code": "export function useRefund(orderId: string) {\n  const requestId = useRef(crypto.randomUUID())\n  const mutation = useMutation({\n    mutationFn: (input: RefundForm) => api.post(`/orders/${orderId}/refunds`, { ...input, requestId: requestId.current }),\n    onSuccess: () => {\n      requestId.current = crypto.randomUUID()\n      queryClient.invalidateQueries({ queryKey: [\"order\", orderId] })\n    },\n  })\n  return {\n    submit: mutation.mutate,\n    pending: mutation.isPending,\n    error: mutation.error,\n    reset: mutation.reset,\n  }\n}",
@@ -245,6 +349,42 @@
           "text": "Refreshing the order is what moves the refunded total on the page behind the dialog."
         }
       ]
+    }
+  ],
+  "primers": [
+    {
+      "id": "request-ids",
+      "title": "Why a retried refund does not pay out twice",
+      "intro": "A network error can hide whether a refund went through. Sending the same request id lets the provider answer a repeat without moving money again.",
+      "scenario": {
+        "actors": [
+          "Sam, a support agent",
+          "The shop",
+          "The payment provider"
+        ],
+        "steps": [
+          "Sam refunds 20.00 of order 1042. The shop sends the refund with request id r-77.",
+          "The provider pays it, but its answer is lost on the way back.",
+          "Sam clicks Refund again, and the shop sends the same request with r-77.",
+          "The provider sees r-77, returns its first answer and pays nothing more."
+        ]
+      },
+      "example": {
+        "kind": "compare",
+        "beforeLabel": "First click",
+        "afterLabel": "Second click",
+        "before": {
+          "requestId": "r-77",
+          "amount": "20.00",
+          "provider": "paid"
+        },
+        "after": {
+          "requestId": "r-77",
+          "amount": "20.00",
+          "provider": "returned the first answer; paid nothing"
+        }
+      },
+      "analogy": "Like a numbered cheque: the bank cashes cheque 77 once, however often it is presented."
     }
   ]
 }

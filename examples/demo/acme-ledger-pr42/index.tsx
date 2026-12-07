@@ -1,15 +1,15 @@
 import { defineReview, fromDataPack } from "lighttable"
-import architecture from "./data/architecture-diff.json"
 import databaseSchema from "./data/database-schema.json"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
 import journeys from "./data/journey-graph.json"
+import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 import { CommitWebhookSimulator } from "./playgrounds/CommitWebhookSimulator"
 import { IdempotencyLab } from "./playgrounds/IdempotencyLab"
 
 export const review = defineReview({
-  ...fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema }),
+  ...fromDataPack({ core, receipts, implications, specimens, journeys, databaseSchema }),
   extraRoutes: [
     { id: "idempotency-lab", label: "Idempotency lab", component: IdempotencyLab },
     { id: "webhook-simulator", label: "Webhook simulator", component: CommitWebhookSimulator },
