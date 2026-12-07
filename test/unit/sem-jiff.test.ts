@@ -269,6 +269,16 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   const writeRun = lighttable(["classify", "--dir", reviews, "--target-repo", repo, "--write"])
   assert.equal(writeRun.code, 0, writeRun.output)
   assert.match(writeRun.stdout, /Mechanical motion:/)
+  assert.match(writeRun.stdout, /Wrote meta\.structuralSummary, tags on 1 hunk of 1 and on the file tree into acme-users-pr1\/data\//)
+
+  // A packet with no hunk and no file tree gets the summary alone, and classify says so.
+  const bare = tempDir("sem-jiff-bare")
+  const bareInit = lighttable(["init", "acme-users-pr2", "--dir", bare, "--repo", "acme/users", "--pr", "2", "--base", base, "--head", head])
+  assert.equal(bareInit.code, 0, bareInit.output)
+  const bareRun = lighttable(["classify", "--dir", bare, "--target-repo", repo, "--write"])
+  assert.equal(bareRun.code, 0, bareRun.output)
+  assert.match(bareRun.stdout, /Wrote meta\.structuralSummary only into acme-users-pr2\/data\/review-core\.json: the packet has no hunk on a changed file and no file tree to tag\./)
+  assert.ok(JSON.parse(readFileSync(path.join(bare, "acme-users-pr2", "data", "review-core.json"), "utf8")).meta.structuralSummary)
 
   const verifyRun = lighttable(["verify", "--dir", reviews, "--target-repo", repo, "--sem-jiff"])
   assert.equal(verifyRun.code, 0, verifyRun.output)

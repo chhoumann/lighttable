@@ -394,6 +394,12 @@ const MUTANTS: Mutant[] = [
   { defect: "receipt at an unpinned SHA", mutate: (p) => (p.receipts.receipts[0]!.sha = "c".repeat(40)), expect: /FAIL receipt tests-head ran at "c{40}", which is neither meta\.base nor meta\.head/ },
   { defect: "receipt log missing", mutate: (p) => (p.log = null), expect: /FAIL receipt tests-head: receipts\/tests-head\.log does not exist/ },
   { defect: "receipt log edited after the run", mutate: (p) => (p.log = p.log!.replace("# fail 0", "# fail 1")), expect: /FAIL receipt tests-head: receipts\/tests-head\.log does not match its logSha256/ },
+  {
+    defect: "receipt whose probe snapshot is gone",
+    mutate: (p) => (p.receipts.receipts[0]!.probeFiles = ["receipts/probes/tests-head-check.mjs"]),
+    expect: /FAIL receipt tests-head: probe snapshot receipts\/probes\/tests-head-check\.mjs does not exist; rerun lighttable prove with --with/,
+  },
+  { defect: "see link with an empty label", mutate: (p) => (finding(p, "remainder").see[0].label = " "), expect: /FAIL finding remainder see\[0\] has an empty label/ },
   { defect: "receipt excerpt not in its log", mutate: (p) => (p.receipts.receipts[0]!.excerpt = "# pass 3"), expect: /FAIL receipt tests-head: excerpt is not in receipts\/tests-head\.log/ },
   {
     defect: "receipt that nothing ran",
@@ -464,12 +470,12 @@ const MUTANTS: Mutant[] = [
   {
     defect: "brief over its 30 seconds",
     mutate: (p) => (p.core.brief.context = Array(110).fill("orders").join(" ")),
-    expect: /FAIL brief is \d+ words, budget 115 \(30 s\)/,
+    expect: /FAIL brief \(context \+ problem \+ change \+ verdict\.title\) is \d+ words, budget 115 \(30 s\)/,
   },
   {
     defect: "finding over its 20 seconds",
     mutate: (p) => (finding(p, "remainder").claim = Array(80).fill("refunds").join(" ")),
-    expect: /FAIL finding remainder is \d+ words, budget 76 \(20 s\); split it or move detail into its proof/,
+    expect: /FAIL finding remainder \(claim \+ ask \+ reason\) is \d+ words, budget 76 \(20 s; the title has its own 90-character limit\); split it or move detail into its proof/,
   },
   { defect: "finding title over 90 characters", mutate: (p) => (finding(p, "remainder").title = "A refund subtracts what was already refunded from the total that the customer paid for the order"), expect: /FAIL finding remainder title is 96 characters, budget 90/ },
   {
@@ -559,7 +565,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     assert.match(result.stdout, new RegExp(`verify acme-shop-pr9: ${failures} failures?$`, "m"), `${mutant.defect}: expected exactly ${failures}\n${result.output}`)
     ran++
   }
-  assert.equal(ran, 60)
+  assert.equal(ran, 62)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {
@@ -647,7 +653,7 @@ test("the probe that passed verify before this gate fails it, naming each defect
     /^FAIL nothing cites receipt "trust-me"/m,
     /^FAIL finding filler-0 title reports nothing \("Nothing to report"\); delete the finding$/m,
     /^FAIL finding filler-39 claim reports nothing/m,
-    /^FAIL finding filler-0 is 163 words, budget 76 \(20 s\)/m,
+    /^FAIL finding filler-0 \(claim \+ reason\) is 163 words, budget 76 \(20 s/m,
     /^FAIL reading path is \d+\.\d min \(\d+ words\), budget 5\.0 min \(1150 words\)/m,
   ]) {
     assert.match(result.stdout, expected)

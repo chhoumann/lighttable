@@ -13,7 +13,7 @@ import { BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage, NotFound, PrimerPage } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
 import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./router"
-import { citedPages, type DeeperPage } from "./viewRefs"
+import { citedPages, evidenceCount, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
 
@@ -192,8 +192,8 @@ function TopBar({
   onFeedback: () => void
 }) {
   const { review, notes } = useReview()
-  const hunkCount = review.hunks?.length ?? 0
-  const hasEvidence = hunkCount > 0 || (review.specimens?.length ?? 0) > 0 || (review.receipts?.length ?? 0) > 0
+  // Code, runs and data examples: what the drawer's index lists. Reviewer notes have their own button.
+  const evidence = evidenceCount(review)
   const noteCount = notes.length
   const head = review.meta.headShort ?? review.meta.head.slice(0, 9)
   return (
@@ -227,7 +227,7 @@ function TopBar({
             </span>
           )}
         </button>
-        {hasEvidence && (
+        {evidence > 0 && (
           <button
             type="button"
             className="lt-button"
@@ -235,11 +235,13 @@ function TopBar({
             onClick={onEvidence}
             aria-pressed={evidenceOpen}
             data-evidence-button=""
-            aria-label={`Evidence, ${countOf(hunkCount, "code hunk")}`}
+            aria-label={`Evidence, ${countOf(evidence, "item")}`}
           >
             <FileCode2 aria-hidden="true" />
             {!narrow && <span>Evidence</span>}
-            <span className="lt-count">{hunkCount}</span>
+            <span className="lt-count" data-evidence-count="">
+              {evidence}
+            </span>
           </button>
         )}
         <ThemeToggle />

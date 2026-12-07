@@ -62,7 +62,7 @@ import { requirePackets, reviewsDir, type Packet } from "./reviews"
 */
 
 const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json"] as const
-const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".jsx", ".css", ".html", ".txt", ".svg", ".log"])
+const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 const EMAIL = /[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
 const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
 const CREDENTIAL =

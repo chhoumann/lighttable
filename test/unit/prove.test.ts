@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
 import { lighttable, run, tempDir } from "../helpers.ts"
@@ -50,7 +50,7 @@ test("prove runs a command at the pinned head and records a receipt that matches
   const statusBefore = git(["status", "--short"])
   const result = prove("total-head", "head", ["node", "total.mjs"], ["--excerpt", "total 7"])
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, new RegExp(`Receipt total-head: exit 0 in \\d+ ms at ${head.slice(0, 9)} \\(meta\\.head\\), log receipts/total-head\\.log, excerpt "total 7"`))
+  assert.match(result.stdout, new RegExp(`Receipt total-head: exit 0 in \\d+ ms at ${head.slice(0, 9)} \\(meta\\.head\\), log receipts/total-head\\.log\\nExcerpt \\(1 line\\):\\n  total 7`))
   const [receipt] = receipts()
   const log = readFileSync(path.join(packetDir(), "receipts", "total-head.log"))
   assert.equal(log.toString(), "total 7\n")
@@ -78,6 +78,7 @@ test("prove runs at the base, sees only committed files, keeps a failing command
   assert.equal(failing.code, 0, failing.output)
   const again = prove("total-head", "head", ["node", "total.mjs"])
   assert.equal(again.code, 0, again.output)
+  assert.match(again.stdout, new RegExp(`Replacing receipt total-head, which ran at ${head.slice(0, 9)} with exit 0\\.`))
 
   const byId = new Map(receipts().map((receipt) => [receipt.id, receipt]))
   assert.deepEqual([...byId.keys()], ["total-head", "total-base", "sees-local", "fails-head"])
@@ -103,6 +104,63 @@ test("prove refuses a call it cannot run, and an excerpt the output does not hol
   assert.ok(!existsSync(path.join(packetDir(), "receipts", "x.log")))
 })
 
+test("--with copies a probe in and snapshots it, --setup prepares the export outside the command and the log, and --label names the run", () => {
+  const probes = tempDir("prove-probes")
+  mkdirSync(path.join(probes, "deep"))
+  writeFileSync(path.join(probes, "deep", "check.mjs"), "import { readFileSync } from 'node:fs'\nconsole.log(`prepared: ${readFileSync('prepared.txt', 'utf8').trim()}`)\n")
+  const result = prove("checked-head", "head", ["node", "probes/check.mjs"], [
+    "--with",
+    `${path.join(probes, "deep", "check.mjs")}:probes/check.mjs`,
+    "--setup",
+    "echo setting up && echo ready > prepared.txt",
+    "--label",
+    "The probe sees what setup prepared",
+    "--excerpt",
+    "prepared: ready",
+  ])
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /Setting up the export: echo setting up && echo ready > prepared\.txt/)
+  const receipt = receipts().find((item) => item.id === "checked-head")!
+  assert.equal(receipt.command, "node probes/check.mjs", "setup stays out of the command")
+  assert.equal(receipt.setup, "echo setting up && echo ready > prepared.txt")
+  assert.equal(receipt.label, "The probe sees what setup prepared")
+  assert.deepEqual(receipt.probeFiles, ["receipts/probes/checked-head-check.mjs"])
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "probes", "checked-head-check.mjs"), "utf8"), readFileSync(path.join(probes, "deep", "check.mjs"), "utf8"))
+  const log = readFileSync(path.join(packetDir(), "receipts", "checked-head.log"), "utf8")
+  assert.equal(log, "prepared: ready\n", "setup output stays out of the log")
+
+  // Rerunning from the receipt's own snapshot keeps it, under the same name.
+  const snapshot = path.join(packetDir(), "receipts", "probes", "checked-head-check.mjs")
+  const rerun = prove("checked-head", "head", ["node", "probes/check.mjs"], ["--with", `${snapshot}:probes/check.mjs`, "--setup", "echo ready > prepared.txt"])
+  assert.equal(rerun.code, 0, rerun.output)
+  assert.deepEqual(receipts().find((item) => item.id === "checked-head")!.probeFiles, ["receipts/probes/checked-head-check.mjs"])
+  assert.ok(existsSync(snapshot))
+
+  const badDest = prove("x", "head", ["node", "x.mjs"], ["--with", `${path.join(probes, "deep", "check.mjs")}:../outside.mjs`])
+  assert.equal(badDest.code, 2)
+  assert.match(badDest.stderr, /the destination must be a path inside the export/)
+  const failedSetup = prove("x", "head", ["node", "total.mjs"], ["--setup", "exit 4"])
+  assert.equal(failedSetup.code, 1)
+  assert.match(failedSetup.stderr, /--setup exited 4; no receipt was written\./)
+  assert.ok(!receipts().some((item) => item.id === "x"))
+})
+
+test("--rm deletes a receipt, its log and its probe snapshots, and names findings that still cite it", () => {
+  const probes = tempDir("prove-rm")
+  writeFileSync(path.join(probes, "scratch.mjs"), "console.log('scratch')\n")
+  assert.equal(prove("scratch-head", "head", ["node", "scratch.mjs"], ["--with", path.join(probes, "scratch.mjs")]).code, 0)
+  assert.ok(existsSync(path.join(packetDir(), "receipts", "probes", "scratch-head-scratch.mjs")))
+  const removed = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "scratch-head"])
+  assert.equal(removed.code, 0, removed.output)
+  assert.match(removed.stdout, /Removed receipt scratch-head, its log and 1 probe snapshot\./)
+  assert.ok(!receipts().some((item) => item.id === "scratch-head"))
+  assert.ok(!existsSync(path.join(packetDir(), "receipts", "scratch-head.log")))
+  assert.ok(!existsSync(path.join(packetDir(), "receipts", "probes", "scratch-head-scratch.mjs")))
+  const unknown = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "scratch-head"])
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.stderr, /acme-calc-pr1 has no receipt "scratch-head"/)
+})
+
 test("a packet whose findings cite those receipts passes verify against the repo", () => {
   const corePath = path.join(packetDir(), "data", "review-core.json")
   const core = JSON.parse(readFileSync(corePath, "utf8"))
@@ -116,6 +174,7 @@ test("a packet whose findings cite those receipts passes verify against the repo
   core.subsystems = [{ id: "calc", label: "Calculator", summary: "The sum changes.", fileCount: 1, additions: 1, deletions: 1 }]
   core.findings = [
     { id: "total", severity: "confirmed", title: "The total reads seven at the head", claim: "Running the calculator prints total 7.", proof: { kind: "executed", receiptId: "total-head" } },
+    { id: "prepared", severity: "confirmed", title: "The probe sees what setup prepared", claim: "A copied probe reads a file setup wrote.", proof: { kind: "executed", receiptId: "checked-head" } },
     {
       id: "export-only",
       severity: "concern",
@@ -130,5 +189,13 @@ test("a packet whose findings cite those receipts passes verify against the repo
   writeFileSync(corePath, JSON.stringify(core, null, 2) + "\n")
   const result = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /PASS brief, verdict and 2 findings: 2 ran, 0 read in code, 0 from CI, 0 from docs, 4 receipts matching their logs/)
+  assert.match(result.stdout, /PASS brief, verdict and 3 findings: 3 ran, 0 read in code, 0 from CI, 0 from docs, 5 receipts matching their logs/)
+
+  // Citing a receipt and then removing it leaves verify a dangling proof to report.
+  const cited = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "checked-head"])
+  assert.equal(cited.code, 0, cited.output)
+  assert.match(cited.stdout, /Still cited by prepared: verify fails until those findings stop citing it\./)
+  const after = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
+  assert.equal(after.code, 1)
+  assert.match(after.stdout, /FAIL finding prepared cites receipt "checked-head", which receipts\.json does not have/)
 })

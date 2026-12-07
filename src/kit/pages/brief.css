@@ -26,14 +26,21 @@
 }
 
 .br-owner {
-  justify-self: start;
-  margin-top: 4px;
-  padding: 5px 10px;
-  border-radius: var(--radius);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.br-owner li {
+  padding: 1px 8px;
+  border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: 1.5;
+  font-size: var(--text-xs);
+  line-height: 20px;
 }
 
 /* What this is, before, after */
@@ -445,6 +452,23 @@
   overflow-wrap: anywhere;
 }
 
+.br .lt-inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+.br-run-label {
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
 .br-quote {
   margin: 0;
   padding-left: 10px;
@@ -617,5 +641,45 @@
 
   .br-finding-body {
     padding-left: 0;
+  }
+
+  /* On a phone each area is a block: its name and size on one line, what changed beneath at full width. */
+  .br-areas thead {
+    display: none;
+  }
+
+  .br-areas,
+  .br-areas tbody {
+    display: block;
+  }
+
+  .br-areas tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "name size"
+      "summary summary";
+    gap: 4px 12px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .br-areas tbody th,
+  .br-areas td {
+    padding: 0;
+    border-bottom: 0;
+  }
+
+  .br-areas tbody th {
+    grid-area: name;
+    min-width: 0;
+  }
+
+  .br-areas .br-area-size {
+    grid-area: size;
+  }
+
+  .br-areas .br-area-summary {
+    grid-area: summary;
   }
 }

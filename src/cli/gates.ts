@@ -120,6 +120,9 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
     const bytes = readFileSync(file)
     r.require(createHash("sha256").update(bytes).digest("hex") === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
     r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
+    for (const probe of list(receipt.probeFiles)) {
+      r.require(typeof probe === "string" && probe.startsWith("receipts/probes/") && existsSync(path.join(review.packetDir, probe)), `${at}: probe snapshot ${probe} does not exist; rerun lighttable prove with --with`)
+    }
   }
 }
 
@@ -218,6 +221,7 @@ function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: string[],
     r.fail(`${at}: "${ref?.kind}" is not one of ${VIEW_REF_KINDS.join(", ")}`)
     return
   }
+  r.require(ref.label === undefined || filled(ref.label), `${at} has an empty label`)
   const exists = (target: Map<string, Data> | Set<string>, name: string) => r.require(target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
   if (ref.kind === "hunk") exists(index.hunks, "hunk")
   else if (ref.kind === "specimen") exists(index.specimens, "specimen")
@@ -348,12 +352,17 @@ export function checkBudget(r: Report, review: ReviewData, findings: Map<string,
   const words = (text: unknown) => (typeof text === "string" ? countWords(text) : 0)
   const briefWords = ["context", "problem", "change"].reduce((sum, key) => sum + words(core.brief?.[key]), 0) + words(core.meta?.verdict?.title)
   const briefBudget = wordBudget(BUDGET_SECONDS.brief)
-  r.require(briefWords <= briefBudget, `brief is ${briefWords} words, budget ${briefBudget} (${BUDGET_SECONDS.brief} s); cut it to what changed for a user`)
+  r.require(briefWords <= briefBudget, `brief (context + problem + change + verdict.title) is ${briefWords} words, budget ${briefBudget} (${BUDGET_SECONDS.brief} s); cut it to what changed for a user`)
   const findingBudget = wordBudget(BUDGET_SECONDS.finding)
   let pathWords = briefWords
   for (const [id, finding] of findings) {
-    const body = FINDING_BODY.reduce((sum, key) => sum + words(finding[key]), 0) + IMPACT.reduce((sum, key) => sum + words(finding.impact?.[key]), 0)
-    r.require(body <= findingBudget, `finding ${id} is ${body} words, budget ${findingBudget} (${BUDGET_SECONDS.finding} s); split it or move detail into its proof`)
+    const parts: [string, unknown][] = [...FINDING_BODY.map((key): [string, unknown] => [key, finding[key]]), ...IMPACT.map((key): [string, unknown] => [`impact.${key}`, finding.impact?.[key]])]
+    const counted = parts.filter(([, text]) => words(text) > 0)
+    const body = counted.reduce((sum, [, text]) => sum + words(text), 0)
+    r.require(
+      body <= findingBudget,
+      `finding ${id} (${counted.map(([key]) => key).join(" + ")}) is ${body} words, budget ${findingBudget} (${BUDGET_SECONDS.finding} s; the title has its own ${FINDING_TITLE_CHARS}-character limit); split it or move detail into its proof`,
+    )
     pathWords += words(finding.title) + body
   }
   pathWords += list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)

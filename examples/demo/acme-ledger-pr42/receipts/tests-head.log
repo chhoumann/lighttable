@@ -1,37 +1,37 @@
 ▶ domain/ledger
-  ✔ accepts balanced debit and credit lines (0.356667ms)
-  ✔ rejects unbalanced journal lines (0.186583ms)
-  ✔ rejects non-positive line amounts (0.054042ms)
-  ✔ validates account payload rules (0.130916ms)
-  ✔ computes normal balances and trial balance across account types (0.103042ms)
-✔ domain/ledger (1.333583ms)
+  ✔ accepts balanced debit and credit lines (0.324833ms)
+  ✔ rejects unbalanced journal lines (0.165ms)
+  ✔ rejects non-positive line amounts (0.049041ms)
+  ✔ validates account payload rules (0.121209ms)
+  ✔ computes normal balances and trial balance across account types (0.099ms)
+✔ domain/ledger (1.222541ms)
 ▶ http API
-  ✔ creates accounts, posts a balanced entry, and reports a balanced trial balance (28.269916ms)
-  ✔ rejects readonly clients attempting to post entries (2.464292ms)
-  ✔ returns 422 for unbalanced entries and 404 for unknown entry IDs (1.654458ms)
-✔ http API (36.444792ms)
+  ✔ creates accounts, posts a balanced entry, and reports a balanced trial balance (18.801375ms)
+  ✔ rejects readonly clients attempting to post entries (1.425375ms)
+  ✔ returns 422 for unbalanced entries and 404 for unknown entry IDs (1.340458ms)
+✔ http API (24.79325ms)
 ▶ db/migrations
-  ✔ loads all six forward migrations in strict sequential order (0.890041ms)
-  ✔ defines reversal uniqueness and entry_lines RESTRICT rule in migration 004 (0.289417ms)
-  ✔ backfills lifecycle_state before enforcing NOT NULL in migration 006 (1.016208ms)
-✔ db/migrations (2.81425ms)
+  ✔ loads all six forward migrations in strict sequential order (0.826417ms)
+  ✔ defines reversal uniqueness and entry_lines RESTRICT rule in migration 004 (0.260625ms)
+  ✔ backfills lifecycle_state before enforcing NOT NULL in migration 006 (0.622875ms)
+✔ db/migrations (2.1575ms)
 ▶ outbox and audit
-  ✔ publishes all pending outbox events and stamps publishedAt (7.145458ms)
-  ✔ marks an outbox event as failed when publishing throws (2.486917ms)
-  ✔ filters audit log entries by resource (0.401875ms)
-✔ outbox and audit (11.145042ms)
+  ✔ publishes all pending outbox events and stamps publishedAt (6.207666ms)
+  ✔ marks an outbox event as failed when publishing throws (1.172791ms)
+  ✔ filters audit log entries by resource (0.321666ms)
+✔ outbox and audit (8.512708ms)
 ▶ reversals API and workflow
-  ✔ reverses a posted entry, keeps trial balance balanced, enqueues outbox, and signs webhook (25.751583ms)
-  ✔ replays matching idempotency key without re-firing webhook and rejects altered parameters (2.590958ms)
-  ✔ rejects double-reversal, reversing a reversal, frozen accounts, and readonly clients (4.567833ms)
-  ✔ commits reversal durably when webhook fails and supports manual retry (3.088208ms)
-✔ reversals API and workflow (41.364666ms)
+  ✔ reverses a posted entry, keeps trial balance balanced, enqueues outbox, and signs webhook (18.993333ms)
+  ✔ replays matching idempotency key without re-firing webhook and rejects altered parameters (2.360833ms)
+  ✔ rejects double-reversal, reversing a reversal, frozen accounts, and readonly clients (2.96575ms)
+  ✔ commits reversal durably when webhook fails and supports manual retry (2.078042ms)
+✔ reversals API and workflow (30.484584ms)
 ▶ storage/ledgerStore
-  ✔ posts a balanced entry and enqueues an outbox event atomically (0.781291ms)
-  ✔ rolls back store mutations when a transaction throws (1.13575ms)
-  ✔ rejects duplicate references and inactive accounts (0.158ms)
-  ✔ loads base SQL migrations in sequential order (0.430959ms)
-✔ storage/ledgerStore (3.01125ms)
+  ✔ posts a balanced entry and enqueues an outbox event atomically (0.704542ms)
+  ✔ rolls back store mutations when a transaction throws (1.234ms)
+  ✔ rejects duplicate references and inactive accounts (0.145208ms)
+  ✔ loads base SQL migrations in sequential order (0.406041ms)
+✔ storage/ledgerStore (2.952292ms)
 ℹ tests 22
 ℹ suites 6
 ℹ pass 22
@@ -39,4 +39,4 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 115.555292
+ℹ duration_ms 86.930958

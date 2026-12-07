@@ -2,7 +2,8 @@ import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus } from "../../types/review"
 import { DataSpecimen } from "../DataSpecimen"
-import { commandHead, FindingRow } from "../FindingRow"
+import { FindingRow, RunName } from "../FindingRow"
+import { inlineCode } from "../inlineCode"
 import { useReview } from "../ReviewContext"
 import { countOf, formatNumber, VERDICT_TONE } from "../Typography"
 import { ScreenLightbox, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
@@ -52,9 +53,11 @@ function MetaStrip({ review }: { review: ReviewDefinition }) {
         )}
       </p>
       {review.ownerContext && (
-        <p className="br-owner" data-owner-context="">
-          {[review.ownerContext.deploy, review.ownerContext.audience, ...(review.ownerContext.rules ?? [])].join(" · ")}
-        </p>
+        <ul className="br-owner" data-owner-context="" aria-label="How this ships">
+          {[review.ownerContext.deploy, review.ownerContext.audience, ...(review.ownerContext.rules ?? [])].map((item) => (
+            <li key={item}>{item}</li>
+          ))}
+        </ul>
       )}
     </header>
   )
@@ -111,9 +114,7 @@ function Example() {
                       {i === 0 ? "base" : "head"} {receipt.sha.slice(0, 9)}, exit {receipt.exitCode}
                     </span>
                   </figcaption>
-                  <code className="br-command" title={receipt.command}>
-                    $ {commandHead(receipt.command)}
-                  </code>
+                  <RunName receipt={receipt} />
                   <pre className="br-excerpt">{receipt.excerpt}</pre>
                   <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "receipt", id: receipt.id })}>
                     <ScrollText aria-hidden="true" />
@@ -209,10 +210,7 @@ function Areas({ review }: { review: ReviewDefinition }) {
             <th scope="col">Area</th>
             <th scope="col">What changed</th>
             <th scope="col" className="br-num">
-              Files
-            </th>
-            <th scope="col" className="br-num">
-              Lines
+              Size
             </th>
           </tr>
         </thead>
@@ -222,7 +220,7 @@ function Areas({ review }: { review: ReviewDefinition }) {
             const moved = breakdown && breakdown.mechanicalLines + breakdown.behavioralLines > 0 ? Math.round((breakdown.mechanicalLines / (breakdown.mechanicalLines + breakdown.behavioralLines)) * 100) : null
             return (
               <tr key={area.id} data-area={area.id}>
-                <th scope="row">
+                <th scope="row" className="br-area-name">
                   {area.label}
                   {(area.skim || moved !== null) && (
                     <span className="br-area-tags">
@@ -235,9 +233,10 @@ function Areas({ review }: { review: ReviewDefinition }) {
                     </span>
                   )}
                 </th>
-                <td>{area.summary}</td>
-                <td className="br-num">{formatNumber(area.fileCount)}</td>
-                <td className="br-num">
+                <td className="br-area-summary">{inlineCode(area.summary)}</td>
+                <td className="br-num br-area-size">
+                  {countOf(area.fileCount, "file")}
+                  <br />
                   <span className="lt-num-add">+{formatNumber(area.additions)}</span> <span className="lt-num-del">−{formatNumber(area.deletions)}</span>
                 </td>
               </tr>
@@ -278,7 +277,7 @@ export function BriefPage() {
       <Findings openId={route.page === "brief" ? route.findingId : undefined} />
       {review.unchecked && review.unchecked.length > 0 && (
         <p className="br-unchecked" data-unchecked="">
-          <span className="br-inline-label">Not checked</span> {review.unchecked.join(" ")}
+          <span className="br-inline-label">Not checked</span> {inlineCode(review.unchecked.join(" "))}
         </p>
       )}
       {pages.length > 0 && (
@@ -304,7 +303,7 @@ export function BriefPage() {
         )}
         {review.history && (
           <Fold id="history" title="Earlier rounds">
-            <p className="br-history">{review.history}</p>
+            <p className="br-history">{inlineCode(review.history)}</p>
           </Fold>
         )}
       </div>

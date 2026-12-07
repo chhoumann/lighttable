@@ -1,4 +1,4 @@
-import type { ArchitectureTab, ReviewDefinition, ViewRef } from "../types/review"
+import type { ArchitectureTab, Finding, ReviewDefinition, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 
@@ -19,8 +19,18 @@ export const VIEW_LABEL: Record<ArchitectureTab, string> = {
 
 export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget }
 
-/** The label and destination of one reference, or null when it points at nothing this review has. */
-export function refTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex): RefTarget | null {
+/** How many things the evidence drawer lists: code, runs and data examples. */
+export function evidenceCount(review: Pick<ReviewDefinition, "hunks" | "receipts" | "specimens">): number {
+  return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0)
+}
+
+/** The label and destination of one reference from `finding`, or null when it points at nothing this review has. */
+export function refTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex, finding?: Finding): RefTarget | null {
+  const target = derivedTarget(ref, review, index, finding)
+  return target && ref.label ? { ...target, label: ref.label } : target
+}
+
+function derivedTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex, finding?: Finding): RefTarget | null {
   switch (ref.kind) {
     case "hunk": {
       const hunk = index.hunks.get(ref.id)
@@ -33,7 +43,12 @@ export function refTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewI
     case "receipt": {
       const receipt = index.receipts.get(ref.id)
       if (!receipt) return null
-      return { label: receipt.sha.startsWith(review.meta.base) ? "The same run at the base" : "Log of a run at the head", evidence: { kind: "receipt", id: ref.id } }
+      const atBase = receipt.sha.startsWith(review.meta.base)
+      // "The same run" only when it is: the finding's own proof ran this command at the head.
+      const proof = finding?.proof.kind === "executed" ? index.receipts.get(finding.proof.receiptId) : undefined
+      const same = atBase && proof !== undefined && proof.id !== receipt.id && proof.command === receipt.command && proof.setup === receipt.setup
+      const label = same ? "The same run at the base" : (receipt.label ?? `${atBase ? "Base" : "Head"} run: ${receipt.id}`)
+      return { label, evidence: { kind: "receipt", id: ref.id } }
     }
     case "screen": {
       const screen = index.screens.get(ref.id)

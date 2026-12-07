@@ -69,7 +69,7 @@
       "id": "rollback-holds",
       "severity": "confirmed",
       "title": "A failed write inside a transaction still leaves nothing behind",
-      "claim": "An entry posted inside store.transaction() is visible there, and after the transaction throws the ledger holds no new entry, because journalRepo re-reads the live state inside each transaction.",
+      "claim": "An entry posted inside `store.transaction()` is visible there, and after the transaction throws the ledger holds no new entry, because `journalRepo` re-reads the live state inside each transaction.",
       "proof": {
         "kind": "executed",
         "receiptId": "rollback-head"
@@ -95,7 +95,7 @@
       "id": "tests-pass",
       "severity": "confirmed",
       "title": "The same tests pass at the base and at the head",
-      "claim": "node --test passes at both commits. The moved test files keep their assertions.",
+      "claim": "`node --test` passes at both commits. The moved test files keep their assertions.",
       "proof": {
         "kind": "executed",
         "receiptId": "tests-head"
@@ -111,7 +111,7 @@
       "id": "status-codes-in-core",
       "severity": "concern",
       "title": "Web status codes now live in the core error file",
-      "claim": "src/core/errors.js defines HTTP_STATUS_BY_CODE, so the core folder knows about the web layer.",
+      "claim": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, so the core folder knows about the web layer.",
       "recommendation": "drop",
       "reason": "A layering nit. Moving it buys nothing until a second transport exists.",
       "proof": {

@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
-import { requirePackets, reviewsDir } from "./reviews"
+import { requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*
   Runs one command against an export of a packet's pinned base or head and
@@ -15,6 +15,12 @@ import { requirePackets, reviewsDir } from "./reviews"
   `git archive`, so the target repo's checkout, index and HEAD stay as they
   were, and the command sees only committed files. A failing command still
   makes a receipt: a repro that fails on head is proof too.
+
+  --with copies a local probe file into the export and snapshots it into
+  receipts/probes/, so the receipt reruns after the original is gone.
+  --setup prepares the export (say, installs dependencies) before the
+  command; it is recorded but kept out of the command and the log.
+  --rm deletes a receipt, its log and its snapshots.
 */
 
 const ID = /^[a-z0-9][a-z0-9-]*$/
@@ -53,8 +59,66 @@ function runLogged(argv: readonly string[], cwd: string): Promise<{ exitCode: nu
   })
 }
 
+interface ReceiptsFile {
+  receipts?: Receipt[]
+}
+
+function readReceipts(packet: Packet): { file: ReceiptsFile; receipts: Receipt[]; save: () => void } {
+  const receiptsPath = path.join(packet.dir, "data", "receipts.json")
+  const file: ReceiptsFile = existsSync(receiptsPath) ? JSON.parse(readFileSync(receiptsPath, "utf8")) : {}
+  const receipts = file.receipts ?? []
+  return { file, receipts, save: () => writeFileSync(receiptsPath, json({ ...file, receipts })) }
+}
+
+/** Deletes a receipt's log and probe snapshots, which live inside the packet. */
+function removeFiles(packet: Packet, receipt: Receipt, keep: ReadonlySet<string> = new Set()) {
+  for (const file of [receipt.log, ...(receipt.probeFiles ?? [])]) {
+    if (!keep.has(file) && file.startsWith("receipts/")) rmSync(path.join(packet.dir, file), { force: true })
+  }
+}
+
+/** The findings in a packet that cite a receipt, by id. */
+function citing(packet: Packet, id: string): string[] {
+  const corePath = path.join(packet.dir, "data", "review-core.json")
+  if (!existsSync(corePath)) return []
+  const findings = (JSON.parse(readFileSync(corePath, "utf8")) as { findings?: { id: string; proof?: { receiptId?: string }; see?: { kind: string; id?: string }[] }[] }).findings ?? []
+  return findings.filter((finding) => finding.proof?.receiptId === id || finding.see?.some((ref) => ref.kind === "receipt" && ref.id === id)).map((finding) => finding.id)
+}
+
+function remove(packet: Packet, id: string): number {
+  const { receipts, save } = readReceipts(packet)
+  const at = receipts.findIndex((item) => item.id === id)
+  if (at === -1) throw new UsageError(`${packet.slug} has no receipt "${id}". Receipts there: ${receipts.map((item) => item.id).join(", ") || "none"}.`)
+  const [receipt] = receipts.splice(at, 1)
+  removeFiles(packet, receipt!)
+  save()
+  console.log(`Removed receipt ${id}, its log and ${countFiles(receipt!.probeFiles?.length ?? 0)}.`)
+  const cited = citing(packet, id)
+  if (cited.length) console.log(`Still cited by ${cited.join(", ")}: verify fails until those findings stop citing it.`)
+  return 0
+}
+
+const countFiles = (count: number) => `${count} probe ${count === 1 ? "snapshot" : "snapshots"}`
+
+/** A --with value, `<src>[:<dest>]`: a local file and where it goes inside the export (default its own name). */
+function parseWith(value: string): { src: string; dest: string } {
+  const colon = value.indexOf(":")
+  const src = path.resolve(colon === -1 ? value : value.slice(0, colon))
+  const dest = colon === -1 ? path.basename(src) : value.slice(colon + 1)
+  if (!existsSync(src) || !statSync(src).isFile()) throw new UsageError(`--with ${value}: ${src} is not a file.`)
+  if (!dest || path.isAbsolute(dest) || dest.split(/[\\/]/).includes("..")) throw new UsageError(`--with ${value}: the destination must be a path inside the export, like probes/check.mjs.`)
+  return { src, dest }
+}
+
 export async function prove(args: ParsedArgs): Promise<number> {
   const slug = args.positionals[0]!
+  const [packet] = requirePackets(reviewsDir(args), slug)
+  const removing = args.get("rm")
+  if (removing !== undefined) {
+    if (args.rest.length) throw new UsageError("--rm removes a receipt and runs nothing; drop the command after --.")
+    return remove(packet!, removing)
+  }
+  if (args.rest.length === 0) throw new UsageError("lighttable prove needs -- <command...>.")
   const id = args.get("id")
   if (id === undefined || !ID.test(id)) throw new UsageError(`--id must be lowercase letters, digits and dashes, e.g. tests-head, not "${id ?? ""}".`)
   const side = args.get("sha")
@@ -63,7 +127,12 @@ export async function prove(args: ParsedArgs): Promise<number> {
   if (target === undefined) throw new UsageError("--target-repo <path> is required: prove runs the command in an export of that repo.")
   const repo = path.resolve(target)
   if (!existsSync(repo)) throw new UsageError(`--target-repo ${repo} does not exist.`)
-  const [packet] = requirePackets(reviewsDir(args), slug)
+  const copies = args.all("with").map(parseWith)
+  // Named after where the file lands, so rerunning from a snapshot keeps its name.
+  const snapshots = copies.map(({ dest }) => `receipts/probes/${id}-${path.basename(dest)}`)
+  if (new Set(snapshots).size !== snapshots.length) throw new UsageError("Two --with files land under one name; give each its own destination name.")
+  const label = args.get("label")
+  const setup = args.get("setup")
   const corePath = path.join(packet!.dir, "data", "review-core.json")
   if (!existsSync(corePath)) throw new UsageError(`${slug}/data/review-core.json is missing.`)
   const pinned = (JSON.parse(readFileSync(corePath, "utf8")) as { meta?: Record<string, unknown> }).meta?.[side]
@@ -83,6 +152,18 @@ export async function prove(args: ParsedArgs): Promise<number> {
     if (archive.status !== 0) throw new Error(`git archive ${sha} failed: ${archive.stderr}`)
     const untar = spawnSync("tar", ["-x", "-f", tarball, "-C", tree], { encoding: "utf8" })
     if (untar.status !== 0) throw new Error(`tar could not unpack the export of ${sha}: ${untar.stderr}`)
+    for (const { src, dest } of copies) {
+      mkdirSync(path.dirname(path.join(tree, dest)), { recursive: true })
+      copyFileSync(src, path.join(tree, dest))
+    }
+    if (setup !== undefined) {
+      console.log(`Setting up the export: ${setup}`)
+      const prepared = spawnSync("sh", ["-c", setup], { cwd: tree, env: process.env, stdio: "inherit" })
+      if (prepared.status !== 0) {
+        console.error(`--setup exited ${prepared.status ?? prepared.signal}; no receipt was written.`)
+        return 1
+      }
+    }
 
     console.log(`Running ${shellJoin(args.rest)} at ${sha.slice(0, 9)} (meta.${side}) ...`)
     const run = await runLogged(args.rest, tree)
@@ -93,11 +174,25 @@ export async function prove(args: ParsedArgs): Promise<number> {
     if (!excerpt) throw new UsageError("The command printed nothing, so there is no excerpt to show; run a command whose output shows the claim.")
 
     const log = `receipts/${id}.log`
-    mkdirSync(path.join(packet!.dir, "receipts"), { recursive: true })
+    mkdirSync(path.join(packet!.dir, "receipts", "probes"), { recursive: true })
     writeFileSync(path.join(packet!.dir, log), run.log)
+    copies.forEach(({ src }, i) => {
+      const snapshot = path.join(packet!.dir, snapshots[i]!)
+      if (path.resolve(src) !== path.resolve(snapshot)) copyFileSync(src, snapshot)
+    })
+    const { receipts, save } = readReceipts(packet!)
+    const at = receipts.findIndex((item) => item.id === id)
+    const previous = at === -1 ? undefined : receipts[at]
+    if (previous) {
+      console.log(`Replacing receipt ${id}, which ran at ${previous.sha.slice(0, 9)} with exit ${previous.exitCode}.`)
+      removeFiles(packet!, previous, new Set([log, ...snapshots]))
+    }
     const receipt: Receipt = {
       id,
+      ...(label !== undefined && { label }),
       command: shellJoin(args.rest),
+      ...(setup !== undefined && { setup }),
+      ...(snapshots.length > 0 && { probeFiles: snapshots }),
       exitCode: run.exitCode,
       sha,
       excerpt,
@@ -105,19 +200,17 @@ export async function prove(args: ParsedArgs): Promise<number> {
       logSha256: createHash("sha256").update(run.log).digest("hex"),
       durationMs: run.durationMs,
     }
-    const receiptsPath = path.join(packet!.dir, "data", "receipts.json")
-    const file = existsSync(receiptsPath) ? (JSON.parse(readFileSync(receiptsPath, "utf8")) as { receipts?: Receipt[] }) : {}
-    const receipts = file.receipts ?? []
-    const at = receipts.findIndex((item) => item.id === id)
     if (at === -1) receipts.push(receipt)
     else receipts[at] = receipt
-    writeFileSync(receiptsPath, json({ ...file, receipts }))
+    save()
 
     if (state() !== before) {
       console.error(`The target repo's HEAD or git status changed while the command ran in its export. Check ${repo}.`)
       return 1
     }
-    console.log(`Receipt ${id}: exit ${run.exitCode} in ${run.durationMs} ms at ${sha.slice(0, 9)} (meta.${side}), log ${log}, excerpt "${excerpt.split("\n")[0]}"`)
+    const lines = excerpt.split("\n")
+    console.log(`Receipt ${id}: exit ${run.exitCode} in ${run.durationMs} ms at ${sha.slice(0, 9)} (meta.${side}), log ${log}${snapshots.length ? `, ${countFiles(snapshots.length)}` : ""}`)
+    console.log(`Excerpt (${lines.length === 1 ? "1 line" : `${lines.length} lines`}):\n${lines.map((line) => `  ${line}`).join("\n")}`)
     return 0
   } finally {
     rmSync(work, { recursive: true, force: true })

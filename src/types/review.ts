@@ -157,7 +157,7 @@ export type Proof =
 export type ProofKind = Proof["kind"]
 
 /** A deeper view a finding points at. Every view a packet holds needs at least one of these, or the brief's example. */
-export type ViewRef =
+export type ViewRef = (
   | { kind: "hunk"; id: string; line?: number }
   | { kind: "specimen"; id: string }
   | { kind: "screen"; id: string }
@@ -165,6 +165,10 @@ export type ViewRef =
   | { kind: "view"; view: ArchitectureTab; id?: string }
   | { kind: "primer"; id: string }
   | { kind: "route"; id: string }
+) & {
+  /** The link's text, over the one the kit derives. */
+  label?: string
+}
 
 /** Who a blocker hurts, how, and how often, each in one sentence. */
 export interface FindingImpact {
@@ -200,7 +204,13 @@ export interface Finding {
 /** One command run by `lighttable prove` against an export of the pinned base or head. */
 export interface Receipt {
   id: string
+  /** What the run shows, in plain words, displayed instead of the command, e.g. "Two refunds of one order". */
+  label?: string
   command: string
+  /** What ran before the command to prepare the export, e.g. a dependency install. Not part of the log. */
+  setup?: string
+  /** Snapshots of the local files copied into the export, `receipts/probes/<id>-<name>`, so the receipt reruns without them. */
+  probeFiles?: string[]
   exitCode: number
   /** The full SHA it ran at: meta.base or meta.head. */
   sha: string

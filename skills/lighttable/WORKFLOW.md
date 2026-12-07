@@ -25,7 +25,7 @@ If the PR removed something on purpose (a limit, a cache, a check), do not call 
 - `problem`: what a user or operator saw before.
 - `change`: what they see now.
 - `example`: one real case, before and after. Prefer real data (a `specimen` table or compare view taken from a run), a pair of screenshots, or for a refactor the same probe run at base and head (`receipts`), which shows identical output.
-- `meta.verdict.title`: the smallest action, in one or two sentences.
+- `meta.verdict.title`: the smallest action, in one or two sentences. The brief already prints "Ship", "Fix N items first" or "Do not ship" above it, so do not start with "Ship." or "Hold:".
 
 Write as you would to a smart colleague from another team. Name what a person sees, not the function that does it. No file names, `function()` calls, `snake_case`, dotted names or backticks in the brief, the verdict or a finding title: `verify` fails them. Symbols are fine inside a finding's claim, which the reader opens on purpose.
 
@@ -40,7 +40,7 @@ For each thing you think is true, pick the strongest proof you can get:
 | `ci-check` | a CI job at the pinned head | `{ kind: "ci-check", name, url, conclusion, headSha }` |
 | `doc-citation` | how a platform or library behaves | `{ kind: "doc-citation", url, quote, title? }` |
 
-A probe is usually a short script run with `node --input-type=module -e '...'` (or the repo's own test command) that prints the fact the finding claims. Make it print plain lines you can quote as the excerpt. Run the same probe at `--sha base` when the before matters. Never type a receipt by hand.
+A probe is usually a short script that prints the fact the finding claims, or the repo's own test command. Keep the script in a scratch folder and pass it with `--with ./probe.mjs:probes/probe.mjs`: `prove` copies it into the export and snapshots it into the packet, so the command reads `node probes/probe.mjs`, not a path on your machine. When the repo needs dependencies, pass the install as `--setup "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts"`; it runs first and stays out of the command and the log. Add `--label` with the run's plain meaning, and `--excerpt` with the lines that prove the claim (several lines are fine). Run the same probe at `--sha base` when the before matters. Remove an exploratory run with `--rm <id>`. Never type a receipt by hand.
 
 A static witness may only say what the code says. "The sweep selects only deferred rows" is a witness; "a crash strands the row" is a run. `verify` fails a static-witness finding that says crash, race, leak, slow, timeout or under load. A `confirmed` finding (a check that holds) needs a run, CI or a doc.
 

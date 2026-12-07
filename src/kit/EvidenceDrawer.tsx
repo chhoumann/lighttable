@@ -32,7 +32,7 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>):
     case "specimen":
       return review.index.specimens.get(target.id)?.title ?? "Data example"
     case "receipt":
-      return "Run log"
+      return review.index.receipts.get(target.id)?.label ?? "Run log"
   }
 }
 
@@ -73,7 +73,13 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
           <dd>{receipt.durationMs} ms</dd>
         </div>
       </dl>
+      {receipt.setup && <pre className="ev-command">set up: {receipt.setup}</pre>}
       <pre className="ev-command">$ {receipt.command}</pre>
+      {receipt.probeFiles && receipt.probeFiles.length > 0 && (
+        <p className="ev-anchor-note">
+          Copied in before the run, kept in the packet: <span className="lt-mono">{receipt.probeFiles.join(", ")}</span>
+        </p>
+      )}
       {log === null ? (
         <p className="ev-missing">{failed || !url ? "The log could not be loaded." : "Loading the log..."}</p>
       ) : (

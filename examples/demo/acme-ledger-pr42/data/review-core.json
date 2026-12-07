@@ -38,7 +38,7 @@
       "id": "status-column-dropped",
       "severity": "blocker",
       "title": "The database change deletes the old status column in the same release",
-      "claim": "Migration 006 drops journal_entries.status in the release that adds its replacement, lifecycle_state.",
+      "claim": "Migration 006 drops `journal_entries.status` in the release that adds its replacement, `lifecycle_state`.",
       "impact": {
         "whoIsHurt": "Treasury clients calling during a deploy.",
         "how": "Requests on servers still on the old build fail once the column is gone.",
@@ -66,7 +66,7 @@
       "id": "signing-key-default",
       "severity": "blocker",
       "title": "Webhooks fall back to a signing key that is written in the source code",
-      "claim": "With no key configured, createApp() signs every webhook with the fixed string acme-ledger-webhook-demo-hmac-v1.",
+      "claim": "With no key configured, `createApp()` signs every webhook with the fixed string `acme-ledger-webhook-demo-hmac-v1`.",
       "impact": {
         "whoIsHurt": "Every treasury client that acts on reversal webhooks.",
         "how": "Anyone who can read the repository can sign a fake reversal notice.",
@@ -92,7 +92,7 @@
       "id": "resend-any-client",
       "severity": "concern",
       "title": "Any client that can write can resend another client's delivered notice",
-      "claim": "retryWebhook() checks only that the caller can write. The admin client resent rev_1012, owned by cli_treasury_01 and already delivered, so the owner got a second notice.",
+      "claim": "`retryWebhook()` checks only that the caller can write. The admin client resent `rev_1012`, owned by `cli_treasury_01` and already delivered, so the owner got a second notice.",
       "ask": "Allow a resend only for the owning client, and only while the notice is undelivered.",
       "recommendation": "fix-now",
       "reason": "A second notice can make a client book the reversal twice.",
@@ -112,7 +112,7 @@
       "id": "pending-stranded",
       "severity": "concern",
       "title": "A reversal whose notice was cut off mid-send is never sent again",
-      "claim": "When the send never returns after the commit, the reversal stays pending, and listDeferredReversals() selects only deferred rows, so the sweep finds nothing.",
+      "claim": "When the send never returns after the commit, the reversal stays pending, and `listDeferredReversals()` selects only deferred rows, so the sweep finds nothing.",
       "ask": "Send notices from the outbox the reversal already writes, or let the sweep take old pending rows.",
       "recommendation": "fix-now",
       "reason": "The client never hears about a reversal that did happen.",
@@ -146,7 +146,7 @@
       "id": "conflict-not-audited",
       "severity": "concern",
       "title": "A rejected repeat with changed details leaves no audit record",
-      "claim": "Reusing a key with a different reason fails with IDEMPOTENCY_CONFLICT and adds no audit row. Only already-reversed conflicts are logged.",
+      "claim": "Reusing a key with a different reason fails with `IDEMPOTENCY_CONFLICT` and adds no audit row. Only already-reversed conflicts are logged.",
       "ask": "Record the rejected attempt in the audit log.",
       "recommendation": "known-limit",
       "reason": "Nothing moves, so only the audit trail misses the attempt.",
@@ -170,7 +170,7 @@
       "id": "mirror-entry",
       "severity": "confirmed",
       "title": "Reversing an entry posts its mirror image and leaves the original lines alone",
-      "claim": "Reversing je_1004 posts je_1011 with each debit and credit swapped and marks je_1004 reversed. The lines of je_1004 do not change.",
+      "claim": "Reversing `je_1004` posts `je_1011` with each debit and credit swapped and marks `je_1004` reversed. The lines of `je_1004` do not change.",
       "proof": {
         "kind": "executed",
         "receiptId": "reverse-head"
@@ -180,7 +180,7 @@
       "id": "replay-once",
       "severity": "confirmed",
       "title": "Sending the same request twice returns the first reversal and one notice",
-      "claim": "A second call with the same key and details returns rev_1012 marked as a replay, posts no second entry and sends no second webhook.",
+      "claim": "A second call with the same key and details returns `rev_1012` marked as a replay, posts no second entry and sends no second webhook.",
       "proof": {
         "kind": "executed",
         "receiptId": "replay-head"
@@ -200,7 +200,7 @@
       "id": "closed-account",
       "severity": "confirmed",
       "title": "Reversals that touch a closed account are refused",
-      "claim": "With account 1020 closed, reversing je_1004 fails with ACCOUNT_CLOSED and the entry stays posted.",
+      "claim": "With account 1020 closed, reversing `je_1004` fails with `ACCOUNT_CLOSED` and the entry stays posted.",
       "proof": {
         "kind": "executed",
         "receiptId": "closed-account-head"

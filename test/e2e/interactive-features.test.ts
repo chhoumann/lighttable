@@ -93,6 +93,8 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await tab.load(baseUrl + "#/")
     const rail = await tab.evaluate(() => [...document.querySelectorAll(".lt-rail a.lt-nav-link .lt-nav-label")].map((label) => label.textContent))
     assert.deepEqual(rail, ["Brief", "Architecture"])
+    // The evidence badge counts the drawer's items: 3 code hunks and 5 runs.
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "8")
 
     // 2. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
     await tab.load(baseUrl + "#/architecture/file-tree")

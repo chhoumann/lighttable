@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react"
 import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
+import { inlineCode } from "./inlineCode"
 import { useReview } from "./ReviewContext"
 import { refTarget } from "./viewRefs"
 
@@ -34,6 +35,19 @@ export function commandHead(command: string): string {
   return script > 0 ? `${line.slice(0, script)} ...` : line
 }
 
+/** A run's name for a reader: its plain-words label, or the head of its command. */
+export function RunName({ receipt }: { receipt: Receipt }) {
+  return receipt.label ? (
+    <span className="br-run-label" title={receipt.command}>
+      {receipt.label}
+    </span>
+  ) : (
+    <code className="br-command" title={receipt.command}>
+      $ {commandHead(receipt.command)}
+    </code>
+  )
+}
+
 function sideOf(receipt: Receipt, base: string): string {
   return receipt.sha.startsWith(base) ? "base" : "head"
 }
@@ -48,9 +62,7 @@ function ProofView({ finding }: { finding: Finding }) {
       return (
         <div className="br-proof" data-receipt={receipt.id}>
           <p className="br-proof-head">
-            <code className="br-command" title={receipt.command}>
-              $ {commandHead(receipt.command)}
-            </code>
+            <RunName receipt={receipt} />
             <span className="br-proof-meta">
               exit {receipt.exitCode} at {sideOf(receipt, review.meta.base)} {receipt.sha.slice(0, 9)}
             </span>
@@ -111,7 +123,7 @@ export function FindingRow({ finding, open, focused, onToggle }: { finding: Find
   const reviewed = isFindingReviewed(finding.id)
   const bodyId = `br-finding-${finding.id}`
   const links = (finding.see ?? []).flatMap((ref) => {
-    const target = refTarget(ref, review, index)
+    const target = refTarget(ref, review, index, finding)
     return target ? [{ ...target, key: `${ref.kind}:${ref.kind === "view" ? ref.view : ref.id}` }] : []
   })
 
@@ -150,25 +162,25 @@ export function FindingRow({ finding, open, focused, onToggle }: { finding: Find
       </div>
       {open && (
         <div className="br-finding-body" id={bodyId}>
-          <p className="br-claim">{finding.claim}</p>
+          <p className="br-claim">{inlineCode(finding.claim)}</p>
           {finding.impact && (
             <dl className="br-facts">
               <div>
                 <dt>Who is hurt</dt>
-                <dd>{finding.impact.whoIsHurt}</dd>
+                <dd>{inlineCode(finding.impact.whoIsHurt)}</dd>
               </div>
               <div>
                 <dt>How</dt>
-                <dd>{finding.impact.how}</dd>
+                <dd>{inlineCode(finding.impact.how)}</dd>
               </div>
               <div>
                 <dt>How likely</dt>
-                <dd>{finding.impact.likelihood}</dd>
+                <dd>{inlineCode(finding.impact.likelihood)}</dd>
               </div>
               {finding.productionEngineerCheck && (
                 <div>
                   <dt>Worth changing?</dt>
-                  <dd>{finding.productionEngineerCheck}</dd>
+                  <dd>{inlineCode(finding.productionEngineerCheck)}</dd>
                 </div>
               )}
             </dl>
@@ -178,20 +190,20 @@ export function FindingRow({ finding, open, focused, onToggle }: { finding: Find
               {finding.ask && (
                 <div>
                   <dt>Change</dt>
-                  <dd>{finding.ask}</dd>
+                  <dd>{inlineCode(finding.ask)}</dd>
                 </div>
               )}
               {finding.recommendation && finding.reason && (
                 <div>
                   <dt>{RECOMMENDATION_LABEL[finding.recommendation]}</dt>
-                  <dd>{finding.reason}</dd>
+                  <dd>{inlineCode(finding.reason)}</dd>
                 </div>
               )}
             </dl>
           )}
           {finding.disproveNote && (
             <p className="br-skeptic">
-              <span className="br-skeptic-label">Skeptic check</span> {finding.disproveNote}
+              <span className="br-skeptic-label">Skeptic check</span> {inlineCode(finding.disproveNote)}
             </p>
           )}
           <ProofView finding={finding} />

@@ -9,6 +9,8 @@ export interface FlagSpec {
   /** The placeholder shown in usage, e.g. "<slug>". A flag without one is a switch. */
   value?: string
   help: string
+  /** May be given more than once; read every value with `all`. */
+  repeat?: boolean
 }
 
 export interface ParsedArgs {
@@ -17,6 +19,8 @@ export interface ParsedArgs {
   rest: string[]
   /** A flag's value, or undefined when it was not given. */
   get(name: string): string | undefined
+  /** Every value of a repeatable flag, in the order given. */
+  all(name: string): string[]
   has(name: string): boolean
 }
 
@@ -28,7 +32,7 @@ export interface Command {
   details?: string
   positionals: { name: string; help: string }[]
   flags: FlagSpec[]
-  /** What follows `--`, e.g. a command to run. A command without it rejects `--`. */
+  /** What follows `--`, e.g. a command to run. A command without it rejects `--`; the command checks whether it needs one. */
   rest?: { name: string; help: string }
   run(args: ParsedArgs): Promise<number>
 }
@@ -37,7 +41,7 @@ export interface Command {
 export class UsageError extends Error {}
 
 export function parseArgs(command: Command, argv: string[]): ParsedArgs {
-  const values = new Map<string, string | true>()
+  const values = new Map<string, (string | true)[]>()
   const positionals: string[] = []
   let rest: string[] = []
   for (let i = 0; i < argv.length; i++) {
@@ -55,29 +59,29 @@ export function parseArgs(command: Command, argv: string[]): ParsedArgs {
     const name = arg.slice(2, eq === -1 ? undefined : eq)
     const spec = command.flags.find((flag) => flag.name === name)
     if (!spec) throw new UsageError(`Unknown flag --${name} for lighttable ${command.name}.`)
-    if (values.has(name)) throw new UsageError(`--${name} is given twice.`)
+    if (values.has(name) && !spec.repeat) throw new UsageError(`--${name} is given twice.`)
+    const given = values.get(name) ?? []
+    values.set(name, given)
     if (!spec.value) {
       if (eq !== -1) throw new UsageError(`--${name} takes no value.`)
-      values.set(name, true)
+      given.push(true)
       continue
     }
     const value = eq === -1 ? argv[++i] : arg.slice(eq + 1)
     if (value === undefined || value === "" || (eq === -1 && value.startsWith("--"))) throw new UsageError(`--${name} needs a value: --${name} ${spec.value}.`)
-    values.set(name, value)
+    given.push(value)
   }
   if (positionals.length > command.positionals.length) {
     throw new UsageError(`Unexpected argument "${positionals[command.positionals.length]}" for lighttable ${command.name}.`)
   }
   const missing = command.positionals[positionals.length]
   if (missing) throw new UsageError(`lighttable ${command.name} needs <${missing.name}>.`)
-  if (command.rest && rest.length === 0) throw new UsageError(`lighttable ${command.name} needs -- <${command.rest.name}...>.`)
+  const strings = (name: string) => (values.get(name) ?? []).filter((value): value is string => typeof value === "string")
   return {
     positionals,
     rest,
-    get: (name) => {
-      const value = values.get(name)
-      return typeof value === "string" ? value : undefined
-    },
+    get: (name) => strings(name)[0],
+    all: strings,
     has: (name) => values.has(name),
   }
 }
@@ -93,7 +97,7 @@ export function portArg(args: ParsedArgs): number | undefined {
 
 export function usage(command: Command): string {
   const positionals = command.positionals.map((positional) => ` <${positional.name}>`).join("")
-  const flags = command.flags.map((flag) => ` [--${flag.name}${flag.value ? ` ${flag.value}` : ""}]`).join("") + (command.rest ? ` -- <${command.rest.name}...>` : "")
+  const flags = command.flags.map((flag) => ` [--${flag.name}${flag.value ? ` ${flag.value}` : ""}]${flag.repeat ? "..." : ""}`).join("") + (command.rest ? ` -- <${command.rest.name}...>` : "")
   const width = Math.max(
     0,
     ...command.positionals.map((p) => p.name.length + 2),

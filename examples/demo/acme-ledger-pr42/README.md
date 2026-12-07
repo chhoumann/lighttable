@@ -14,8 +14,11 @@ node dist/cli.js dev --dir examples/demo --review acme-ledger-pr42
 node dist/cli.js qa --dir examples/demo --review acme-ledger-pr42 --out /tmp/lighttable-qa-pr42
 ```
 
-Each receipt in `data/receipts.json` names the command that made it. To record one again:
+Each receipt in `data/receipts.json` names its command, and `receipts/probes/` keeps the probe it ran. To record one again from its snapshot:
 
 ```sh
-node dist/cli.js prove acme-ledger-pr42 --dir examples/demo --target-repo /tmp/acme-ledger --id tests-head --sha head -- node --test
+node dist/cli.js prove acme-ledger-pr42 --dir examples/demo --target-repo /tmp/acme-ledger --id replay-head --sha head \
+  --label "Send the same reversal twice" \
+  --with examples/demo/acme-ledger-pr42/receipts/probes/replay-head-replay.mjs:replay.mjs \
+  -- node replay.mjs
 ```
