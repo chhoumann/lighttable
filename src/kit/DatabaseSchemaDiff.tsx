@@ -19,7 +19,7 @@ export interface DatabaseSchemaDiffProps {
   /** A table, relation or migration id, e.g. from the route. Pass it with onFocusChange to control it. */
   focusId?: string
   onFocusChange?: (id: string | undefined) => void
-  /** Cap the ERD canvas auto-height (defaults to 820, useful when embedded inside a subsystem page). */
+  /** Cap the ERD canvas auto-height (defaults to 820, useful when embedded in a lab). */
   maxHeight?: number
 }
 
@@ -27,7 +27,7 @@ export interface DatabaseSchemaDiffProps {
  * The database side of a PR: the diagram before and after, and the
  * migrations between them. Picking a migration narrows the diagram to the
  * tables and foreign keys it touches. Works full width on the Architecture
- * page or inside a subsystem page.
+ * page or inside a lab.
  */
 export function DatabaseSchemaDiff({ schema, focusId, onFocusChange, maxHeight }: DatabaseSchemaDiffProps) {
   const [ownFocus, setOwnFocus] = useState<string>()

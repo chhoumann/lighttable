@@ -667,14 +667,14 @@ export interface KindStyle {
  */
 export interface QaState {
   id: string
-  /** The page inside this review, e.g. `"subsystem/<id>"`. Empty for the overview. */
+  /** The page inside this review, e.g. `"finding/<id>"` or an extra route's id. Empty for the brief. */
   route: string
   steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   /** A selector that must match once the steps ran. */
   expect?: string
 }
 
-/** A PR-specific page. It gets a rail entry under the core pages and its own route, `#/r/<review>/<id>`. */
+/** A PR-specific page, such as a lab, at `#/<id>` (`#/r/<review>/<id>` in a hub). The rail lists it once a finding cites it. */
 export interface ExtraRoute {
   id: string
   label: string
