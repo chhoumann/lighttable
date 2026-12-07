@@ -4,19 +4,15 @@ import type { ArchitectureTab } from "../types/review"
 /*
   Hash routes, so a built dist/ works from any static host or file server
   with no rewrite rules. In a hub build #/ lists every review, and a review's
-  pages live under #/r/<review>/: implications[/<dimension>],
-  architecture[/<tab>][/<node>], journeys[/<journey>/<screen>],
-  subsystem/<id>, decisions[/<id>], proof[/<item>] and <extra route id>.
+  pages live under #/r/<review>/: architecture[/<tab>][/<node>],
+  journeys[/<journey>/<screen>], subsystem/<id> and <extra route id>.
   A standalone build drops the #/r/<review> prefix, so #/ is its overview.
 */
 export type Route =
   | { page: "overview" }
-  | { page: "implications"; dimension?: string }
   | { page: "architecture"; tab?: ArchitectureTab; nodeId?: string }
   | { page: "journeys"; journeyId?: string; screenId?: string }
   | { page: "subsystem"; id: string }
-  | { page: "decisions"; id?: string }
-  | { page: "proof"; itemId?: string }
   | { page: "extra"; id: string }
 
 export type AppLocation = { view: "hub" } | { view: "review"; reviewId: string; route: Route }
@@ -29,8 +25,6 @@ export function parseRoute(segments: string[]): Route {
     case undefined:
     case "overview":
       return { page: "overview" }
-    case "implications":
-      return { page: "implications", dimension: a || undefined }
     case "architecture":
       if (a && ARCH_TABS.has(a)) return { page: "architecture", tab: a as ArchitectureTab, nodeId: b || undefined }
       return { page: "architecture", tab: "system", nodeId: a || undefined }
@@ -38,10 +32,6 @@ export function parseRoute(segments: string[]): Route {
       return { page: "journeys", journeyId: a || undefined, screenId: b || undefined }
     case "subsystem":
       return a ? { page: "subsystem", id: a } : { page: "overview" }
-    case "decisions":
-      return { page: "decisions", id: a || undefined }
-    case "proof":
-      return { page: "proof", itemId: a || undefined }
     default:
       return { page: "extra", id: head }
   }
@@ -51,8 +41,6 @@ function routeSegments(route: Route): (string | undefined)[] {
   switch (route.page) {
     case "overview":
       return []
-    case "implications":
-      return ["implications", route.dimension]
     case "architecture":
       if (route.tab && route.tab !== "system") return ["architecture", route.tab, route.nodeId]
       return ["architecture", route.nodeId]
@@ -60,10 +48,6 @@ function routeSegments(route: Route): (string | undefined)[] {
       return ["journeys", route.journeyId, route.journeyId ? route.screenId : undefined]
     case "subsystem":
       return ["subsystem", route.id]
-    case "decisions":
-      return ["decisions", route.id]
-    case "proof":
-      return ["proof", route.itemId]
     case "extra":
       return [route.id]
   }

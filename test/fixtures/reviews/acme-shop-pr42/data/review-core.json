@@ -11,34 +11,10 @@
     "additions": 590,
     "deletions": 21,
     "pullRequestUrl": "https://github.com/acme/shop/pull/42",
-    "ci": {
-      "runId": 7001,
-      "jobsPassed": 9,
-      "jobsFailed": 0,
-      "observedAt": "2026-11-30T10:12:00Z",
-      "checks": [
-        {
-          "name": "api tests",
-          "status": "success"
-        },
-        {
-          "name": "web tests",
-          "status": "success"
-        }
-      ]
-    },
     "verdict": {
       "status": "HOLD",
       "title": "Merge once the backfill is timed on production data",
-      "summary": "The refund path is correct under concurrency, but 0043 rewrites payments under row locks and was only timed on staging.",
-      "conditions": [
-        {
-          "id": "C1",
-          "title": "Time 0043 on a production snapshot",
-          "summary": "Merge if the backfill finishes in under five seconds.",
-          "verification": "Run the migration against last night's snapshot."
-        }
-      ]
+      "summary": "The refund path is correct under concurrency, but 0043 rewrites payments under row locks and was only timed on staging."
     },
     "stackContext": {
       "stackName": "Refunds",
@@ -73,157 +49,9 @@
       "fileCount": 4,
       "additions": 350,
       "deletions": 6,
-      "uncertainty": "high",
-      "confidenceNote": "Provider HTTP call executes inside the database row lock; verify timeout behavior.",
       "hunkIds": [
         "refund-service"
       ],
-      "decisionIds": [
-        "d-row-lock",
-        "d-provider-in-tx"
-      ],
-      "explainer": {
-        "shift": {
-          "before": "A refund meant a support agent opening the provider's dashboard and writing the amount in an order note.",
-          "after": [
-            "The agent refunds from the order page.",
-            "The API checks the balance, calls the provider and records the refund in one locked transaction."
-          ]
-        },
-        "doesNotTouch": {
-          "summary": "Checkout and charging are unchanged; refunds reuse the provider client but not its charge path.",
-          "paths": [
-            "services/api/src/checkout/",
-            "web/src/checkout/"
-          ]
-        },
-        "primer": {
-          "eyebrow": "New to refunds?",
-          "title": "How a card refund moves money",
-          "intro": [
-            "A refund sends money from the shop back to the card that paid.",
-            "The shop asks its payment provider, which asks the card network; the shop never touches the card itself."
-          ],
-          "goldenRule": {
-            "label": "Golden rule",
-            "text": "Never refund more than was paid, even when two people click at once."
-          },
-          "groups": [
-            {
-              "title": "The players",
-              "items": [
-                {
-                  "title": "Support agent",
-                  "meta": "person",
-                  "body": "Decides the amount and the reason."
-                },
-                {
-                  "title": "Payment provider",
-                  "meta": "service",
-                  "body": "Moves the money and returns a reference for the refund."
-                },
-                {
-                  "title": "Refunds table",
-                  "meta": "data",
-                  "body": "Our record of every refund the provider accepted."
-                }
-              ]
-            }
-          ],
-          "walkthrough": {
-            "title": "One refund, step by step",
-            "steps": [
-              {
-                "title": "Agent asks",
-                "body": "The agent refunds 20 euros of a 60 euro order."
-              },
-              {
-                "title": "API locks the order",
-                "body": "No other refund of this order can start until this one ends."
-              },
-              {
-                "title": "Provider answers",
-                "body": "It accepts and returns re_8Ks2."
-              },
-              {
-                "title": "API records it",
-                "body": "refunds gains a row, and the order shows 40 euros left to refund."
-              }
-            ]
-          }
-        },
-        "sections": [
-          {
-            "id": "lock",
-            "title": "The order's row lock serializes refunds",
-            "symbol": "lockForRefund",
-            "body": "Every refund starts by locking its order row, so the balance it reads cannot change before it writes.",
-            "points": [
-              {
-                "label": "Waits",
-                "detail": "A second refund of the same order waits for the first to commit or roll back."
-              },
-              {
-                "label": "Scope",
-                "detail": "Refunds of different orders never wait on each other."
-              }
-            ],
-            "refs": [
-              {
-                "label": "refundOrder",
-                "hunkId": "refund-service",
-                "line": 33
-              }
-            ]
-          },
-          {
-            "id": "idempotency",
-            "title": "One request id per attempt",
-            "symbol": "requestId",
-            "body": "The dialog sends a request id that the API passes on as the provider's idempotency key.",
-            "refs": [
-              {
-                "label": "useRefund",
-                "hunkId": "use-refund",
-                "line": 10
-              },
-              {
-                "label": "PaymentsClient.refund",
-                "hunkId": "payments-client-diff"
-              }
-            ]
-          }
-        ],
-        "edgeCases": [
-          {
-            "condition": "Two agents refund the last 20 euros at once",
-            "outcome": "The second waits on the lock, then fails with 409 and the remaining balance.",
-            "tone": "good",
-            "refs": [
-              {
-                "label": "Balance check",
-                "hunkId": "refund-service",
-                "line": 37
-              }
-            ]
-          },
-          {
-            "condition": "The provider times out after accepting",
-            "outcome": [
-              "The transaction rolls back.",
-              "The money moved but no refund row exists until someone reconciles."
-            ],
-            "tone": "bad",
-            "refs": [
-              {
-                "label": "Provider call",
-                "hunkId": "refund-service",
-                "line": 42
-              }
-            ]
-          }
-        ]
-      },
       "specimenIds": [
         "refund-request",
         "refund-row"
@@ -245,9 +73,6 @@
         "migration-0043",
         "migration-0044"
       ],
-      "decisionIds": [
-        "d-backfill"
-      ],
       "specimenIds": [
         "payment-backfill"
       ],
@@ -265,7 +90,6 @@
       "hunkIds": [
         "use-refund"
       ],
-      "decisionIds": [],
       "architectureNodeIds": [
         "support-console"
       ],
@@ -283,95 +107,14 @@
       "fileCount": 2,
       "additions": 14,
       "deletions": 11,
-      "uncertainty": "low",
       "hunkIds": [
         "payments-client-diff"
-      ],
-      "decisionIds": [
-        "d-rename"
       ],
       "architectureNodeIds": [
         "payments-client"
       ],
       "specimenIds": [
         "provider-response"
-      ]
-    }
-  ],
-  "safeToSkim": [
-    {
-      "label": "Client re-export barrel",
-      "count": 1,
-      "reason": "packages/payments/src/index.ts only updates its re-export path from gateway to client.",
-      "paths": [
-        "packages/payments/src/index.ts"
-      ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "d-row-lock",
-      "title": "Serialize refunds with the order's row lock",
-      "subsystemId": "refunds-api",
-      "origin": {
-        "kind": "design doc",
-        "references": [
-          "docs/refunds.md section 3"
-        ]
-      },
-      "whatShips": "refundOrder takes SELECT ... FOR UPDATE on the order before it checks the refundable balance.",
-      "statedRationale": "Two agents refunding the same order at once must not exceed what was paid.",
-      "alternativesExplored": "An advisory lock keyed by order id, dropped because it does not roll back with the transaction.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "auditNote": "The lock and the balance check sit in one transaction.",
-      "anchors": [
-        "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:services/api/src/refunds/refund-service.ts:31-40"
-      ]
-    },
-    {
-      "id": "d-provider-in-tx",
-      "title": "Call the provider inside the transaction",
-      "subsystemId": "refunds-api",
-      "origin": {
-        "kind": "pull request description"
-      },
-      "whatShips": "provider.refund runs while the order row is locked.",
-      "statedRationale": "The lock must cover the provider call, or a second refund could start before the first is recorded.",
-      "alternativesExplored": "An outbox that records the intent first, deferred to a later PR.",
-      "auditStatus": "PARTIALLY_MATCHES",
-      "auditNote": "It holds the lock, but a provider timeout leaves the money moved and no local row.",
-      "anchors": [
-        "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:services/api/src/refunds/refund-service.ts:41-42"
-      ]
-    },
-    {
-      "id": "d-backfill",
-      "title": "Backfill refunded_cents from manual refunds in the migration",
-      "subsystemId": "orders-schema",
-      "origin": {
-        "kind": "review thread"
-      },
-      "whatShips": "Migration 0043 copies manual refund amounts into payments.refunded_cents.",
-      "statedRationale": "Without it an order refunded by hand would look fully refundable again.",
-      "auditStatus": "UNVERIFIED_LIVE",
-      "auditNote": "Not run against a production-sized copy; the lock time is an estimate.",
-      "anchors": [
-        "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:4-7"
-      ]
-    },
-    {
-      "id": "d-rename",
-      "title": "Rename gateway.ts to client.ts in the same PR",
-      "subsystemId": "payments-client",
-      "origin": {
-        "kind": "pull request description"
-      },
-      "whatShips": "The module moves and every import follows it.",
-      "statedRationale": "The file now does more than charge cards.",
-      "auditStatus": "CONTRADICTED_IN_CODE",
-      "auditNote": "One import in the admin tool still names gateway.ts and works only through the index re-export.",
-      "anchors": [
-        "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:packages/payments/src/index.ts:1-2"
       ]
     }
   ],
@@ -503,173 +246,5 @@
         }
       ]
     }
-  ],
-  "proof": {
-    "provenByExecution": [
-      {
-        "id": "T01",
-        "code": "T01",
-        "where": "pnpm --filter api test refunds",
-        "result": "14 tests pass: partial, full, over the balance, declined, and two concurrent refunds of one order.",
-        "observed_output": "Tests  14 passed (14)",
-        "executed_head": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e",
-        "anchors": [
-          "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:services/api/test/refunds.test.ts:1-96"
-        ]
-      },
-      {
-        "id": "T02",
-        "code": "T02",
-        "where": "Migrations 0042-0044 on a copy of the staging database",
-        "result": "All three apply; 0043 backfills 312 payments in 0.4 s.",
-        "observed_output": "ALTER TABLE\nUPDATE 312\nALTER TABLE",
-        "executed_head": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e"
-      }
-    ],
-    "independentAudit": [
-      {
-        "id": "A01",
-        "code": "A01",
-        "title": "The lock covers the balance check",
-        "summary": "lockForRefund runs before the balance is read, inside the same transaction.",
-        "verification": "Read refund-service.ts and order-repository.ts at the pinned head.",
-        "anchors": [
-          "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:services/api/src/orders/order-repository.ts:40-52"
-        ]
-      },
-      {
-        "id": "A02",
-        "code": "A02",
-        "title": "A provider timeout leaves no local record",
-        "summary": "If provider.refund times out after the provider accepted, the transaction rolls back and the refund exists only at the provider.",
-        "verification": "Traced the error path; no reconciliation job reads provider refunds.",
-        "next_step": "Add a reconciliation job or an outbox before raising the refund limit."
-      }
-    ],
-    "notTestedLiveYet": [
-      {
-        "id": "L01",
-        "code": "L01",
-        "title": "Backfill lock time on production data",
-        "summary": "Staging has 312 manual refunds; production has an estimated 9,000.",
-        "verification": "Run 0043 against a restored production snapshot."
-      }
-    ],
-    "rolloutSections": [
-      {
-        "kind": "table",
-        "id": "migrations",
-        "title": "Migrations and their locks",
-        "aside": "Run in order during the deploy",
-        "columns": [
-          {
-            "id": "migration",
-            "label": "Migration"
-          },
-          {
-            "id": "lock",
-            "label": "Lock"
-          },
-          {
-            "id": "effect",
-            "label": "Effect"
-          }
-        ],
-        "rows": [
-          {
-            "id": "m42",
-            "cells": {
-              "migration": {
-                "text": "0042",
-                "mono": true
-              },
-              "lock": "ACCESS EXCLUSIVE on a new table",
-              "effect": "None on live traffic"
-            }
-          },
-          {
-            "id": "m43",
-            "cells": {
-              "migration": {
-                "text": "0043",
-                "mono": true
-              },
-              "lock": {
-                "text": "ROW EXCLUSIVE on payments",
-                "detail": "Held for the backfill"
-              },
-              "effect": "Checkout writes to backfilled rows wait"
-            }
-          },
-          {
-            "id": "m44",
-            "cells": {
-              "migration": {
-                "text": "0044",
-                "mono": true
-              },
-              "lock": "SHARE UPDATE EXCLUSIVE",
-              "effect": "None; built concurrently"
-            }
-          }
-        ],
-        "anchors": [
-          "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:1-9"
-        ],
-        "anchorsLabel": "Open the backfill"
-      },
-      {
-        "kind": "rules",
-        "id": "deploy-rules",
-        "title": "Deploy rules",
-        "rules": [
-          {
-            "id": "R1",
-            "code": "R1",
-            "title": "Deploy the API before the web app",
-            "summary": "The dialog posts to a route the old API does not have."
-          },
-          {
-            "id": "R2",
-            "code": "R2",
-            "title": "Keep the refund limit at 500 euros until A02 is fixed",
-            "summary": "A timeout can leave a refund unrecorded; a low limit caps the cost."
-          }
-        ]
-      },
-      {
-        "kind": "notes",
-        "id": "notes",
-        "title": "Notes",
-        "notes": [
-          "The support console is behind a feature flag, refunds_v1, off by default."
-        ]
-      }
-    ],
-    "openFollowUps": [
-      {
-        "id": "F01",
-        "code": "F01",
-        "title": "Reconcile provider refunds nightly",
-        "summary": "Compare the provider's refund list with the refunds table and alert on a gap."
-      }
-    ],
-    "signOffChecklist": [
-      {
-        "id": "S1",
-        "completion": "Migrations reviewed by the database owner",
-        "status": "done"
-      },
-      {
-        "id": "S2",
-        "completion": "Backfill timed on a production snapshot",
-        "status": "open"
-      },
-      {
-        "id": "S3",
-        "completion": "Support team trained on the dialog",
-        "status": "pending"
-      }
-    ]
-  }
+  ]
 }

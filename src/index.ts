@@ -18,22 +18,13 @@ export { DatabaseSchemaDiff, type DatabaseSchemaDiffProps } from "./kit/Database
 export { DataSpecimen, type DataSpecimenProps } from "./kit/DataSpecimen"
 export { ErdDiagram, type ErdDiagramProps, type ErdMode } from "./kit/ErdDiagram"
 export { FileTreeDiff, type FileTreeDiffProps } from "./kit/FileTreeDiff"
-export { ImplicationsDashboard, type ImplicationsDashboardProps } from "./kit/ImplicationsDashboard"
 export { InteractiveStepper, type InteractiveStepperProps, type StepperStep } from "./kit/InteractiveStepper"
 export { MigrationTimeline, type MigrationTimelineProps } from "./kit/MigrationTimeline"
 export { PanZoomCanvas, type PanZoomCanvasHandle, type PanZoomCanvasProps } from "./kit/canvas/PanZoomCanvas"
 export { PeleDiagram, type PeleDiagramProps } from "./kit/PeleDiagram"
 export { RequestSideEffects, type RequestSideEffectsProps } from "./kit/RequestSideEffects"
 export { useReview } from "./kit/ReviewContext"
-export {
-  SubsystemExplainer,
-  type ExplainerEdgeCase,
-  type ExplainerPoint,
-  type ExplainerRef,
-  type ExplainerSection,
-  type SubsystemExplainerProps,
-} from "./kit/SubsystemExplainer"
-export { AuditMark, PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
+export { PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
 export { UserJourneyCanvas, type JourneyMode, type UserJourneyCanvasProps } from "./kit/UserJourneyCanvas"
 
 export type * from "./types/review"

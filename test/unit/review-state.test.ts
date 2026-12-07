@@ -7,14 +7,12 @@ import {
   loadReviewedState,
   loadReviewerNotes,
   notesStorageKey,
-  orderSubsystemsByUncertainty,
   reviewedStorageKey,
   saveReviewedState,
   saveReviewerNotes,
   upsertReviewerNote,
   type StorageLike,
 } from "../../src/kit/reviewState.ts"
-import type { SubsystemEntry } from "../../src/types/review.ts"
 
 function memoryStorage(): StorageLike & { keys: () => string[] } {
   const map = new Map<string, string>()
@@ -73,28 +71,6 @@ test("reviewed state and reviewer notes are strictly scoped by slug + headSha", 
   saveReviewerNotes("acme-ledger-pr57", sha1, [], storage)
   assert.ok(!storage.keys().includes(reviewedStorageKey("acme-ledger-pr57", sha1)))
   assert.ok(!storage.keys().includes(notesStorageKey("acme-ledger-pr57", sha1)))
-})
-
-test("orderSubsystemsByUncertainty sorts high, medium, low, unset while preserving tie order", () => {
-  const base = (id: string, uncertainty?: SubsystemEntry["uncertainty"]): SubsystemEntry => ({
-    id,
-    label: id,
-    fileCount: 1,
-    additions: 1,
-    deletions: 0,
-    uncertainty,
-  })
-  const input = [base("low-1", "low"), base("med-1", "medium"), base("high-1", "high"), base("unset-1"), base("high-2", "high")]
-  assert.deepEqual(
-    orderSubsystemsByUncertainty(input).map((item) => item.id),
-    ["high-1", "high-2", "med-1", "low-1", "unset-1"],
-  )
-
-  const noUncertainty = [base("first"), base("second")]
-  assert.deepEqual(
-    orderSubsystemsByUncertainty(noUncertainty).map((item) => item.id),
-    ["first", "second"],
-  )
 })
 
 test("reviewer notes support create, edit, delete and structured Markdown export with zero em dashes", () => {

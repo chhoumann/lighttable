@@ -162,16 +162,6 @@
   font-size: var(--text-xs);
 }
 
-.hub-risk {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-}
-
-.hub-risk .lt-status {
-  font-size: var(--text-xs);
-}
-
 .hub-card-open {
   display: inline-flex;
   align-items: center;

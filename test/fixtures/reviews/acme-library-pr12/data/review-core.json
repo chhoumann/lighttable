@@ -31,22 +31,6 @@
       ],
       "specimenIds": [
         "hold-rows"
-      ],
-      "decisionIds": [
-        "d-row-lock"
-      ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "d-row-lock",
-      "title": "A row lock on the book orders the queue",
-      "subsystemId": "holds",
-      "whatShips": "placeHold locks the book row, counts its holds and inserts the next position in one transaction.",
-      "statedRationale": "Two members asking at once must not share a position.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "anchors": [
-        "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:services/library/src/holds.ts:1-16"
       ]
     }
   ],
@@ -97,16 +81,5 @@
       "anchor": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1:db/migrations/0012_holds.sql:1-10",
       "code": "CREATE TABLE holds (\n  book_id uuid NOT NULL REFERENCES books (id) ON DELETE CASCADE,\n  position integer NOT NULL,\n  member_id uuid NOT NULL,\n  PRIMARY KEY (book_id, position),\n  UNIQUE (book_id, member_id)\n);\n\nDROP INDEX books_reserved_by_idx;\nALTER TABLE books DROP COLUMN reserved_by, ALTER COLUMN due_at TYPE timestamptz;"
     }
-  ],
-  "proof": {
-    "provenByExecution": [
-      {
-        "id": "T01",
-        "code": "T01",
-        "where": "npm test -- holds",
-        "result": "4 tests pass, including two members placing a hold on one book at once.",
-        "executed_head": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1"
-      }
-    ]
-  }
+  ]
 }

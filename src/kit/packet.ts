@@ -1,23 +1,13 @@
 import type {
-  AlignmentDimension,
   ArchitectureGraph,
   CodeHunk,
   CodeStructuralSpan,
   DatabaseSchemaDiff,
   DataSpecimenItem,
-  DecisionEntry,
-  ErrorDetectionDimension,
   FileTreeNode,
-  ImpactDimension,
-  ImplicationsAssessment,
   JourneyGraph,
-  OperationalRule,
-  ProofSummary,
   ReviewDefinition,
   ReviewMeta,
-  RollbackCostDimension,
-  RolloutSection,
-  SafeToSkimItem,
   SpecimenView,
   StructuralBreakdown,
   StructuralTag,
@@ -25,19 +15,15 @@ import type {
 } from "../types/review"
 import {
   ANNOTATION_KINDS,
-  AUDIT_STATUSES,
   CHANGE_STATUSES,
   ERD_CARDINALITIES,
   MIGRATION_OPERATION_KINDS,
   RESERVED_ROUTE_IDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
-  ROLLOUT_SECTION_KINDS,
-  SIGN_OFF_STATUSES,
   SPECIMEN_VIEW_KINDS,
   STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
-  TONES,
   TRANSITION_KINDS,
   VERDICT_STATUSES,
 } from "../types/vocab"
@@ -71,24 +57,13 @@ function oneOf<const T extends readonly string[]>(allowed: T, value: string, whe
 }
 
 export interface PackCore {
-  meta: Loose<Omit<ReviewMeta, "verdict">> & {
-    verdict?: Loose<Omit<NonNullable<ReviewMeta["verdict"]>, "conditions">> & { conditions?: OperationalRule[] }
-  }
+  meta: Loose<ReviewMeta>
   subsystems: Loose<SubsystemEntry>[]
-  safeToSkim?: Loose<SafeToSkimItem>[]
-  decisions?: Loose<DecisionEntry>[]
   hunks?: Loose<CodeHunk>[]
-  proof?: Loose<ProofSummary>
 }
 
-/** The five dimensions come together or not at all; the change maps stand on their own. */
+/** data/implications-risk.json: the change maps. */
 export interface PackImplications {
-  frameworkUrl?: string
-  alignment?: Loose<AlignmentDimension>
-  impact?: Loose<ImpactDimension>
-  verification?: Loose<ImplicationsAssessment["verification"]>
-  rollbackCost?: Loose<RollbackCostDimension>
-  errorDetection?: Loose<ErrorDetectionDimension>
   uiComponentFlow?: Loose<ReviewDefinition["uiComponentFlows"]>
   backendSideEffectPaths?: Loose<ReviewDefinition["backendSideEffectPaths"]>
   refactorFileTree?: Loose<ReviewDefinition["fileTree"]>
@@ -125,10 +100,6 @@ export interface DataPack {
   journeys?: Loose<Omit<JourneyGraph, "assets">>
   /** database-schema.json, for a PR that changes a database. */
   databaseSchema?: Loose<DatabaseSchemaDiff>
-}
-
-function rating<T extends { rating: string }>(dimension: T, where: string) {
-  return { ...dimension, rating: oneOf(RISK_RATINGS, dimension.rating, `${where}.rating`) }
 }
 
 function parseView(view: LooseSpecimenView, where: string): SpecimenView {
@@ -203,25 +174,9 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
         status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"),
         title: verdict.title,
         summary: verdict.summary,
-        conditions: verdict.conditions,
       },
     },
-    subsystems: core.subsystems.map((subsystem, i) => ({
-      ...subsystem,
-      uncertainty: subsystem.uncertainty ? oneOf(RISK_RATINGS, subsystem.uncertainty, `subsystems[${i}].uncertainty`) : undefined,
-      explainer: subsystem.explainer && {
-        ...subsystem.explainer,
-        edgeCases: subsystem.explainer.edgeCases?.map((edge, j) => ({
-          ...edge,
-          tone: edge.tone ? oneOf(TONES, edge.tone, `subsystems[${i}].explainer.edgeCases[${j}].tone`) : undefined,
-        })),
-      },
-    })),
-    safeToSkim: core.safeToSkim,
-    decisions: core.decisions?.map((decision, i) => ({
-      ...decision,
-      auditStatus: oneOf(AUDIT_STATUSES, decision.auditStatus, `decisions[${i}].auditStatus`),
-    })),
+    subsystems: core.subsystems,
     hunks: core.hunks?.map((hunk, i) => ({
       ...hunk,
       annotations: hunk.annotations?.map((note, j) => ({ ...note, kind: oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`) })),
@@ -233,16 +188,6 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
         }),
       ),
     })) as CodeHunk[] | undefined,
-    proof: core.proof && {
-      ...core.proof,
-      rolloutSections: core.proof.rolloutSections?.map(
-        (section, i) => ({ ...section, kind: oneOf(ROLLOUT_SECTION_KINDS, section.kind, `proof.rolloutSections[${i}].kind`) }) as RolloutSection,
-      ),
-      signOffChecklist: core.proof.signOffChecklist?.map((item, i) => ({
-        ...item,
-        status: oneOf(SIGN_OFF_STATUSES, item.status, `proof.signOffChecklist[${i}].status`),
-      })),
-    },
   }
   if (architecture) {
     review.architecture = {
@@ -252,17 +197,6 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     }
   }
   if (implications) {
-    const { alignment, impact, verification, rollbackCost, errorDetection } = implications
-    if (alignment && impact && verification && rollbackCost && errorDetection) {
-      review.implications = {
-        frameworkUrl: implications.frameworkUrl,
-        alignment: rating(alignment, "alignment"),
-        impact: rating(impact, "impact"),
-        verification: rating(verification, "verification"),
-        rollbackCost: rating(rollbackCost, "rollbackCost"),
-        errorDetection: rating(errorDetection, "errorDetection"),
-      }
-    }
     review.uiComponentFlows = implications.uiComponentFlow
     review.backendSideEffectPaths = implications.backendSideEffectPaths
     review.fileTree = implications.refactorFileTree ? parseFileTree(implications.refactorFileTree) : undefined

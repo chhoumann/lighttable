@@ -7,18 +7,12 @@ import core from "./data/review-core.json"
 /*
   Pure backend structural refactor: no database schema changes, no UI screens,
   no UI flows, and no new backend request paths, so those tabs and pages drop
-  out cleanly while structural diff tags, uncertainty triage, safe-to-skim
-  groups, reviewed marks, and inline reviewer feedback carry the review.
+  out cleanly while structural diff tags, reviewed marks, and inline
+  reviewer feedback carry the review.
 */
 export const review = defineReview({
   ...fromDataPack({ core, architecture, implications, specimens }),
   qaStates: [
-    {
-      id: "safe-to-skim-open",
-      route: "",
-      steps: [{ click: "[data-safe-to-skim-toggle]" }, { scrollTo: "[data-safe-to-skim]" }],
-      expect: "[data-safe-to-skim-list]",
-    },
     {
       id: "structural-filter-chips",
       route: "architecture/file-tree",

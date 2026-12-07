@@ -1,368 +1,4 @@
 {
-  "alignment": {
-    "rating": "high",
-    "verdict": "Core reversal workflow matches the PR body, but migration 006 drops journal_entries.status immediately in direct contradiction to the rolling-deploy claim.",
-    "anchors": [
-      "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
-      "5ead60774:src/storage/ledgerStore.js:159-168"
-    ],
-    "prDescription": {
-      "url": "https://github.com/acme/ledger/pull/42",
-      "title": "feat(reversals): add idempotent journal entry reversals with webhook notifications",
-      "base": "921bd6616305c7dd315a339c96a2728ab68d6158",
-      "head": "5ead607745f5f81875622f77ef5593122ab12bc2",
-      "matchesPinnedRange": true,
-      "observedAt": "2026-10-07T12:00:00Z",
-      "bodySha256": "ffcebd1e236245d748517a9f1b89e003f8155e34cc11b7c9349105d8e5fa7ad0",
-      "headings": ["Summary", "Test Plan"],
-      "comparisonScope": "examples/fixture/prs/42.md compared line-by-line against git diff 921bd6616..5ead60774"
-    },
-    "matchesDescription": [
-      {
-        "id": "align-match-service",
-        "title": "Single-transaction reversal commit with swapped lines and outbox",
-        "detail": "reversalService.reverseEntry runs idempotency checks, account status gates, buildCompensatingLines, markEntryReversed, createReversalRecord, and enqueueOutboxEvent('journal.entry.reversed') inside one store.transaction() call.",
-        "anchors": ["5ead60774:src/services/reversalService.js:42-125"],
-        "receiptIds": ["exec-unit-suite"]
-      },
-      {
-        "id": "align-match-http",
-        "title": "Four reversal endpoints and idempotent replay headers",
-        "detail": "src/app.js mounts POST /v1/entries/:id/reverse, GET /v1/reversals, GET /v1/reversals/:id, and POST /v1/reversals/:id/retry-webhook; exact replays return HTTP 200 with X-Idempotent-Replay: true and zero duplicate webhooks.",
-        "anchors": ["5ead60774:src/app.js:49-52", "5ead60774:src/http/handlers/reversals.js:40-52"],
-        "receiptIds": ["exec-unit-suite"]
-      },
-      {
-        "id": "align-match-ui",
-        "title": "Seven URL-addressable Treasury Console reversal states",
-        "detail": "web/reversalMachine.js defines idle, validating, submitting, succeeded, failed, conflict, and deferred, all reachable offline via web/index.html?state=<name>.",
-        "anchors": ["5ead60774:web/reversalMachine.js:4-86", "5ead60774:web/app.js:5-17"],
-        "receiptIds": ["exec-probe-chrome-ui"]
-      }
-    ],
-    "omissionsOrGaps": [
-      {
-        "id": "align-gap-status-drop",
-        "title": "PR description claims journal_entries.status stays; migration 006 drops it",
-        "detail": "The PR summary promises that legacy journal_entries.status is left in place alongside lifecycle_state for safe rolling deploys and rollback. Migration 006 lines 14-18 immediately drop chk_journal_entries_status and journal_entries.status, and ledgerStore.js stops emitting entry.status.",
-        "anchors": [
-          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
-          "5ead60774:src/storage/ledgerStore.js:159-168",
-          "5ead60774:test/storage.test.js:39-39"
-        ],
-        "receiptIds": ["audit-drop-status"]
-      },
-      {
-        "id": "align-gap-webhook-index",
-        "title": "Migration 006 name promises a webhook index that does not exist",
-        "detail": "006_enforce_lifecycle_and_webhook_index.sql creates idx_reversals_client_created on (requested_by_client_id, created_at DESC) but creates no index on webhook_status to back listDeferredReversals().",
-        "anchors": [
-          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:20-24",
-          "5ead60774:src/storage/ledgerStore.js:291-297"
-        ],
-        "receiptIds": ["audit-missing-webhook-idx"]
-      },
-      {
-        "id": "align-gap-ui-offline",
-        "title": "Treasury Console reversal form does not call the live HTTP API",
-        "detail": "web/app.js handles Post Reversal and Retry Webhook clicks by switching local ReversalMachine presets rather than issuing fetch() requests to /v1/entries/:id/reverse.",
-        "anchors": ["5ead60774:web/app.js:97-118"],
-        "receiptIds": ["audit-ui-drift"]
-      }
-    ],
-    "unrelatedOrDriveByChanges": [
-      {
-        "id": "align-driveby-seed",
-        "title": "Seed fixtures freeze acct_1050 and add closed acct_1090",
-        "detail": "src/storage/seed.js now adds closed Legacy Escrow (1090) and freezes Settlement Clearing (1050) after seeding je_1005. Existing tests pass because test/http.test.js creates fresh accounts, but any script relying on seeded 1050 being active will now receive 422 ACCOUNT_INACTIVE.",
-        "anchors": ["5ead60774:src/storage/seed.js:33-33", "5ead60774:src/storage/seed.js:121-121"]
-      }
-    ],
-    "documentedAssumptions": [
-      {
-        "id": "align-assume-inmemory",
-        "title": "SQL migrations model the target schema while runtime uses in-memory Maps",
-        "detail": "db/migrations/001-006 define PostgreSQL-style DDL loaded by src/storage/migrations.js, whereas src/storage/ledgerStore.js holds state in JavaScript Maps cloned on transaction(). Both layers must stay aligned when a SQL adapter lands.",
-        "anchors": ["5ead60774:src/storage/ledgerStore.js:23-47", "5ead60774:src/storage/migrations.js:4-27"]
-      }
-    ]
-  },
-  "impact": {
-    "rating": "high",
-    "verdict": "High blast radius on journal_entries and entry_lines from the immediate status drop, blocking DDL locks, and unguarded cross-client webhook retry.",
-    "anchors": [
-      "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50",
-      "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-24",
-      "5ead60774:src/services/reversalService.js:191-214"
-    ],
-    "sensitivePaths": [
-      {
-        "id": "impact-entry-shape",
-        "title": "Breaking API & DB contract on journal_entries (status removed)",
-        "detail": "Every existing caller of GET /v1/entries, GET /v1/entries/:id, and POST /v1/entries loses entry.status and receives entry.lifecycleState instead. In SQL, dropping journal_entries.status breaks any older application pod during a rolling deploy.",
-        "anchors": [
-          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
-          "5ead60774:src/storage/ledgerStore.js:159-168"
-        ],
-        "receiptIds": ["audit-drop-status"]
-      },
-      {
-        "id": "impact-ddl-locks",
-        "title": "Blocking table locks across journal_entries, entry_lines, and journal_reversals",
-        "detail": "Migration 004 drops/adds fk_entry_lines_entry without NOT VALID (ACCESS EXCLUSIVE scan on entry_lines), 005 runs an unbatched full-table UPDATE on journal_entries, and 006 runs SET NOT NULL, CHECK, and non-concurrent CREATE INDEX.",
-        "anchors": [
-          "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50",
-          "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:5-10",
-          "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:5-24"
-        ],
-        "receiptIds": ["audit-lock-hazards"]
-      },
-      {
-        "id": "impact-webhook-auth",
-        "title": "Hardcoded default HMAC secret and unguarded retry-webhook",
-        "detail": "src/server.js starts createApp() with no webhookSigningKey, silently falling back to the literal 'acme-ledger-webhook-demo-hmac-v1'. Separately, POST /v1/reversals/:id/retry-webhook lets any non-readonly client trigger duplicate deliveries on another client's already-delivered reversal.",
-        "anchors": [
-          "5ead60774:src/server.js:6-6",
-          "5ead60774:src/webhooks/webhookDispatcher.js:4-7",
-          "5ead60774:src/services/reversalService.js:191-214"
-        ],
-        "receiptIds": ["audit-default-hmac-key", "exec-probe-retry-guard"]
-      },
-      {
-        "id": "impact-nested-clone",
-        "title": "Nested full-state structuredClone inside store.transaction()",
-        "detail": "reversalService.reverseEntry wraps its write path in store.transaction() (clone #1) and calls store.postJournalEntry(), which opens a nested transaction() (clone #2). Each reversal deep-clones the entire ledger twice in memory.",
-        "anchors": [
-          "5ead60774:src/services/reversalService.js:42-90",
-          "5ead60774:src/storage/ledgerStore.js:37-47",
-          "5ead60774:src/storage/ledgerStore.js:157-158"
-        ]
-      }
-    ],
-    "isolatedViews": [
-      {
-        "id": "impact-iso-accounts",
-        "title": "Account creation, balance math, trial balance, and outbox worker untouched",
-        "detail": "src/http/handlers/accounts.js, health.js, outbox.js, src/outbox/dispatcher.js, and web/components/accountsView.js have zero diff lines. Trial balance remains invariant because compensating lines invert debit/credit amounts identically.",
-        "anchors": [
-          "5ead60774:src/http/handlers/health.js:14-18",
-          "5ead60774:src/outbox/dispatcher.js:1-25"
-        ],
-        "receiptIds": ["exec-unit-suite"]
-      }
-    ]
-  },
-  "verification": {
-    "rating": "medium",
-    "verdict": "22/22 Node tests pass at 5ead60774, but SQL migrations are regex-only and ACCOUNT_CLOSED, duplicate retries, live fetch, and races remain untested.",
-    "anchors": [
-      "5ead60774:test/reversals.test.js:1-129",
-      "5ead60774:test/migrations.test.js:1-40"
-    ],
-    "methods": [
-      {
-        "id": "method-unit-http",
-        "label": "Automated Node unit & HTTP suites",
-        "items": [
-          {
-            "id": "ver-node-test",
-            "title": "22/22 tests pass at head 5ead60774 (15/15 at base 921bd6616)",
-            "detail": "Executed node --test in clean git archive exports of both base and head. Covers happy reversal, trial balance, HMAC verification, 200 idempotent replay, 409 IDEMPOTENCY_CONFLICT, 409 ALREADY_REVERSED, 422 CANNOT_REVERSE_REVERSAL, 422 ACCOUNT_FROZEN, 403 FORBIDDEN, and 504 deferred retry.",
-            "status": "executed",
-            "executionHead": "5ead607745f5f81875622f77ef5593122ab12bc2",
-            "receiptIds": ["exec-unit-suite", "exec-base-suite"],
-            "anchors": ["5ead60774:test/reversals.test.js:43-128"]
-          }
-        ]
-      },
-      {
-        "id": "method-review-probes",
-        "label": "Independent behavioral probes & UI renders",
-        "items": [
-          {
-            "id": "ver-probes",
-            "title": "Direct service probes confirm unguarded retry, missing conflict audit, and ACCOUNT_CLOSED",
-            "detail": "Ran targeted scripts against exported 5ead60774 confirming: default signing key is hardcoded, replay returns outboxEventId: null, IDEMPOTENCY_CONFLICT adds 0 audit rows, cli_admin_01 can re-deliver cli_treasury_01's delivered webhook, and a closed account throws ACCOUNT_CLOSED.",
-            "status": "executed",
-            "executionHead": "5ead607745f5f81875622f77ef5593122ab12bc2",
-            "receiptIds": ["exec-probe-replay-conflict", "exec-probe-retry-guard", "exec-probe-closed-acct"]
-          },
-          {
-            "id": "ver-chrome",
-            "title": "All 9 console states verified in headless Google Chrome",
-            "detail": "Rendered base overview and all 8 head states directly via file:// at 1280x840 with zero console errors or network requests.",
-            "status": "executed",
-            "executionHead": "5ead607745f5f81875622f77ef5593122ab12bc2",
-            "receiptIds": ["exec-probe-chrome-ui"]
-          }
-        ]
-      },
-      {
-        "id": "method-untested-gaps",
-        "label": "Untested live SQL, transport, and race paths",
-        "items": [
-          {
-            "id": "ver-gap-sql",
-            "title": "SQL migrations 004-006 never run against a database engine",
-            "detail": "test/migrations.test.js runs regex checks on SQL text only. Constraint syntax, lock behavior, and rollback SQL have not been executed against PostgreSQL or SQLite.",
-            "status": "not-executed",
-            "receiptIds": ["gap-sql-engine"],
-            "anchors": ["5ead60774:test/migrations.test.js:26-39"]
-          },
-          {
-            "id": "ver-gap-suite",
-            "title": "ACCOUNT_CLOSED, duplicate retry, real fetch timeout, and races missing from test suite",
-            "detail": "test/reversals.test.js mocks webhookTransport and never covers ACCOUNT_CLOSED, retrying an already-delivered reversal, cross-client retry auth, or concurrent writers hitting SQL UNIQUE constraints.",
-            "status": "not-tested",
-            "receiptIds": ["gap-real-network-webhook", "gap-concurrent-races", "gap-account-closed-suite"],
-            "anchors": ["5ead60774:src/webhooks/webhookDispatcher.js:10-18"]
-          }
-        ]
-      }
-    ]
-  },
-  "rollbackCost": {
-    "rating": "high",
-    "verdict": "One-way schema door once migration 006 drops journal_entries.status; older pods break on rollback until status is recreated and backfilled.",
-    "anchors": [
-      "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18",
-      "5ead60774:db/migrations/004_create_journal_reversals.sql:45-50"
-    ],
-    "areas": [
-      {
-        "id": "rb-mig-006",
-        "title": "Migration 006 column drop (journal_entries.status)",
-        "detail": "Dropping chk_journal_entries_status and journal_entries.status prevents instant app rollback. Any pre-PR instance reading or inserting status fails immediately.",
-        "classification": "one-way-door",
-        "anchors": ["5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18"],
-        "receiptIds": ["audit-drop-status"]
-      },
-      {
-        "id": "rb-committed-reversals",
-        "title": "Committed compensating entries and outbox events",
-        "detail": "Once real reversals commit, compensating journal_entries rows and published journal.entry.reversed outbox/webhook events cannot be deleted without violating double-entry immutability and downstream reconciliation.",
-        "classification": "one-way-door",
-        "anchors": ["5ead60774:src/services/reversalService.js:81-118"]
-      },
-      {
-        "id": "rb-app-routes",
-        "title": "Reversal HTTP endpoints and static Treasury Console UI",
-        "detail": "The four new /v1/reversals routes and static web/ files have no backward dependencies and can be rolled back cleanly if migration 006 keeps status intact.",
-        "classification": "two-way-door",
-        "anchors": ["5ead60774:src/app.js:49-52", "5ead60774:web/index.html:35-41"]
-      },
-      {
-        "id": "rb-mig-004-005",
-        "title": "Additive schema in migrations 004 and 005",
-        "detail": "Before reversal rows exist, adding journal_reversals, nullable reversed_by_entry_id/lifecycle_state, and the 005 backfill can be reversed cleanly once entry_lines FK is swapped back.",
-        "classification": "two-way-door",
-        "anchors": [
-          "5ead60774:db/migrations/004_create_journal_reversals.sql:5-50",
-          "5ead60774:db/migrations/005_backfill_entry_lifecycle_state.sql:5-10"
-        ]
-      }
-    ],
-    "incidentRecoveryPlaybook": [
-      {
-        "id": "play-1",
-        "sequence": 1,
-        "title": "Freeze new reversals at the API gateway",
-        "detail": "Return 503 on POST /v1/entries/:id/reverse and POST /v1/reversals/:id/retry-webhook so no new compensating entries or webhook deliveries start during mitigation.",
-        "anchors": ["5ead60774:src/app.js:49-52"]
-      },
-      {
-        "id": "play-2",
-        "sequence": 2,
-        "title": "Audit stranded pending and deferred webhooks",
-        "detail": "Query journal_reversals WHERE webhook_status IN ('pending', 'deferred') (note: listDeferredReversals misses stranded 'pending' rows after a crash) and compare against outbox_events for journal.entry.reversed.",
-        "anchors": ["5ead60774:src/storage/ledgerStore.js:291-297", "5ead60774:src/services/reversalService.js:165-171"]
-      },
-      {
-        "id": "play-3",
-        "sequence": 3,
-        "title": "If migration 006 already dropped status, restore column before rolling back binaries",
-        "detail": "Run an emergency forward SQL patch: ALTER TABLE journal_entries ADD COLUMN status TEXT NOT NULL DEFAULT 'posted' CHECK (status IN ('posted')); keep lifecycle_state and journal_reversals read-only so existing reversal pairs stay auditable.",
-        "anchors": ["5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:14-18"]
-      },
-      {
-        "id": "play-4",
-        "sequence": 4,
-        "title": "Rotate webhook signing key if default demo key shipped",
-        "detail": "Pass an environment-backed webhookSigningKey into createApp() in src/server.js, rotate receiver secrets at every api_clients.webhook_url, and replay deferred deliveries once receivers accept the new key.",
-        "anchors": ["5ead60774:src/server.js:6-6", "5ead60774:src/webhooks/webhookDispatcher.js:4-7"]
-      }
-    ]
-  },
-  "errorDetection": {
-    "rating": "high",
-    "verdict": "Domain errors map cleanly to HTTP 4xx, but IDEMPOTENCY_CONFLICT writes no audit log, 500s log nothing, and post-commit crashes strand 'pending' rows.",
-    "anchors": [
-      "5ead60774:src/services/reversalService.js:126-180",
-      "5ead60774:src/app.js:71-79",
-      "5ead60774:src/webhooks/webhookDispatcher.js:41-48"
-    ],
-    "loudlyObserved": [
-      {
-        "id": "ed-loud-audit",
-        "title": "Audit log captures denied, double-reversal, reversed, deferred, and retried events",
-        "detail": "auditLog.record writes entry.reversal_denied (403), entry.reversal_conflict (409 ALREADY_REVERSED), entry.reversed (commit), webhook.deferred (5xx/timeout), and webhook.retried (manual retry).",
-        "anchors": [
-          "5ead60774:src/audit/auditLog.js:4-8",
-          "5ead60774:src/services/reversalService.js:16-24",
-          "5ead60774:src/services/reversalService.js:126-180"
-        ],
-        "receiptIds": ["exec-unit-suite"]
-      },
-      {
-        "id": "ed-loud-http",
-        "title": "Explicit domain error codes and HTTP status mappings",
-        "detail": "ERROR_STATUS_BY_CODE maps all 11 new LedgerError codes to 400, 404, 409, or 422 with structured { error: { code, message, details } } responses.",
-        "anchors": ["5ead60774:src/http/responseHelpers.js:16-38"],
-        "receiptIds": ["exec-unit-suite"]
-      }
-    ],
-    "silentOrBlindSpots": [
-      {
-        "id": "ed-blind-idem-conflict",
-        "title": "409 IDEMPOTENCY_CONFLICT writes zero audit records",
-        "detail": "The catch block at reversalService.js:126-137 only audits err.code === 'ALREADY_REVERSED'. A buggy client or attacker reusing an idempotency key with mutated parameters leaves no compliance trail.",
-        "anchors": [
-          "5ead60774:src/services/reversalService.js:52-56",
-          "5ead60774:src/services/reversalService.js:126-137"
-        ],
-        "receiptIds": ["exec-probe-replay-conflict"]
-      },
-      {
-        "id": "ed-blind-pending-crash",
-        "title": "Post-commit crash strands webhook_status = 'pending' outside deferred queries",
-        "detail": "If the process dies between store.transaction() commit (line 125) and updateReversalWebhookStatus() (line 170), webhook_status stays 'pending' forever. GET /v1/reversals?webhookStatus=deferred (listDeferredReversals) only queries 'deferred', so operators never see stranded deliveries.",
-        "anchors": [
-          "5ead60774:src/services/reversalService.js:101-170",
-          "5ead60774:src/storage/ledgerStore.js:291-297"
-        ],
-        "receiptIds": ["audit-pending-crash"]
-      },
-      {
-        "id": "ed-blind-500-swallow",
-        "title": "Unexpected exceptions and webhook failures emit no server logs or metrics",
-        "detail": "src/app.js:76-78 swallows non-LedgerError exceptions into HTTP 500 without logging the error or stack. webhookDispatcher.js catches transport errors into a return object with no structured log, counter, or alert hook.",
-        "anchors": [
-          "5ead60774:src/app.js:71-79",
-          "5ead60774:src/webhooks/webhookDispatcher.js:41-48"
-        ]
-      },
-      {
-        "id": "ed-blind-audit-key",
-        "title": "Audit resourceId mismatch between backend and UI",
-        "detail": "reversalService records entry.reversed and webhook.deferred under resourceType='journal_reversal', resourceId=reversal.id, whereas web/components/entryInspector.js filters auditLogs by entry.id. Querying GET /v1/audit?resourceId=je_1004 misses the reversal event.",
-        "anchors": [
-          "5ead60774:src/services/reversalService.js:148-159",
-          "5ead60774:web/components/entryInspector.js:45-45"
-        ],
-        "receiptIds": ["exec-probe-replay-conflict", "audit-ui-drift"]
-      }
-    ]
-  },
   "uiComponentFlow": [
     {
       "id": "flow-ui-happy",
@@ -374,43 +10,85 @@
           "kind": "route",
           "symbol": "parseInitialState()",
           "summary": "Reads ?state= (or #state=) from URL and builds a ReversalMachine preset plus selected entryId (je_1004).",
-          "anchors": ["5ead60774:web/app.js:5-17"]
+          "anchors": [
+            "5ead60774:web/app.js:5-17"
+          ]
         },
         {
           "id": "ui-state-idle",
           "kind": "store",
           "symbol": "state: idle",
           "summary": "Renders Reason Code select, Idempotency-Key input, Audit Note input, and enabled Post Reversal button.",
-          "anchors": ["5ead60774:web/components/reversalPanel.js:26-49"]
+          "anchors": [
+            "5ead60774:web/components/reversalPanel.js:26-49"
+          ]
         },
         {
           "id": "ui-state-submitting",
           "kind": "component",
           "symbol": "state: submitting",
           "summary": "Locks controls and renders 3-step stepper showing ledger + outbox committed and post-commit webhook in flight.",
-          "anchors": ["5ead60774:web/components/reversalPanel.js:50-65"]
+          "anchors": [
+            "5ead60774:web/components/reversalPanel.js:50-65"
+          ]
         },
         {
           "id": "ui-state-succeeded",
           "kind": "component",
           "symbol": "state: succeeded",
           "summary": "Prepends je_1007 (REV-INV-2026-0891) to journal table, flips je_1004 to reversed, updates cash KPI, and shows HTTP 200 receipt.",
-          "anchors": ["5ead60774:web/app.js:27-56", "5ead60774:web/components/reversalPanel.js:66-74"]
+          "anchors": [
+            "5ead60774:web/app.js:27-56",
+            "5ead60774:web/components/reversalPanel.js:66-74"
+          ]
         },
         {
           "id": "ui-state-deferred",
           "kind": "component",
           "symbol": "state: deferred",
           "summary": "Shows durable commit amber banner for HTTP 504 with Retry Webhook Delivery button (do not re-submit reversal).",
-          "anchors": ["5ead60774:web/components/reversalPanel.js:75-82", "5ead60774:web/app.js:106-109"]
+          "anchors": [
+            "5ead60774:web/components/reversalPanel.js:75-82",
+            "5ead60774:web/app.js:106-109"
+          ]
         }
       ],
       "edges": [
-        { "id": "ue-init-idle", "source": "ui-url-init", "target": "ui-state-idle", "kind": "props", "label": "Default ?state=idle" },
-        { "id": "ue-idle-sub", "source": "ui-state-idle", "target": "ui-state-submitting", "kind": "mutation", "label": "SUBMIT valid form" },
-        { "id": "ue-sub-ok", "source": "ui-state-submitting", "target": "ui-state-succeeded", "kind": "state-transition", "label": "COMMIT_OK (201/200)" },
-        { "id": "ue-sub-def", "source": "ui-state-submitting", "target": "ui-state-deferred", "kind": "state-transition", "label": "WEBHOOK_DEFERRED (504)" },
-        { "id": "ue-def-ok", "source": "ui-state-deferred", "target": "ui-state-succeeded", "kind": "user-trigger", "label": "Retry Webhook Delivery" }
+        {
+          "id": "ue-init-idle",
+          "source": "ui-url-init",
+          "target": "ui-state-idle",
+          "kind": "props",
+          "label": "Default ?state=idle"
+        },
+        {
+          "id": "ue-idle-sub",
+          "source": "ui-state-idle",
+          "target": "ui-state-submitting",
+          "kind": "mutation",
+          "label": "SUBMIT valid form"
+        },
+        {
+          "id": "ue-sub-ok",
+          "source": "ui-state-submitting",
+          "target": "ui-state-succeeded",
+          "kind": "state-transition",
+          "label": "COMMIT_OK (201/200)"
+        },
+        {
+          "id": "ue-sub-def",
+          "source": "ui-state-submitting",
+          "target": "ui-state-deferred",
+          "kind": "state-transition",
+          "label": "WEBHOOK_DEFERRED (504)"
+        },
+        {
+          "id": "ue-def-ok",
+          "source": "ui-state-deferred",
+          "target": "ui-state-succeeded",
+          "kind": "user-trigger",
+          "label": "Retry Webhook Delivery"
+        }
       ]
     },
     {
@@ -423,43 +101,86 @@
           "kind": "store",
           "symbol": "state: idle",
           "summary": "Form ready for je_1004 or je_1005; click handler in web/app.js dispatches into guard states.",
-          "anchors": ["5ead60774:web/app.js:97-118"]
+          "anchors": [
+            "5ead60774:web/app.js:97-118"
+          ]
         },
         {
           "id": "ug-validating",
           "kind": "store",
           "symbol": "state: validating",
           "summary": "Shows amber error list when key < 8 chars or note is empty. Submit stays disabled because app.js binds no input listener.",
-          "anchors": ["5ead60774:web/reversalMachine.js:45-52", "5ead60774:web/components/reversalPanel.js:30-44"]
+          "anchors": [
+            "5ead60774:web/reversalMachine.js:45-52",
+            "5ead60774:web/components/reversalPanel.js:30-44"
+          ]
         },
         {
           "id": "ug-conflict",
           "kind": "component",
           "symbol": "state: conflict",
           "summary": "Displays 409 IDEMPOTENCY_CONFLICT comparing stored vs submitted reason with Generate Fresh Key reset.",
-          "anchors": ["5ead60774:web/components/reversalPanel.js:83-95", "5ead60774:web/app.js:110-113"]
+          "anchors": [
+            "5ead60774:web/components/reversalPanel.js:83-95",
+            "5ead60774:web/app.js:110-113"
+          ]
         },
         {
           "id": "ug-failed",
           "kind": "component",
           "symbol": "state: failed",
           "summary": "Displays 422 ACCOUNT_FROZEN for je_1005 (frozen account 1050) confirming zero writes, with Back to Form action.",
-          "anchors": ["5ead60774:web/components/reversalPanel.js:96-103", "5ead60774:web/app.js:114-117"]
+          "anchors": [
+            "5ead60774:web/components/reversalPanel.js:96-103",
+            "5ead60774:web/app.js:114-117"
+          ]
         },
         {
           "id": "ug-accounts",
           "kind": "route",
           "symbol": "renderAccountsView()",
           "summary": "Accounts tab highlights frozen 1050 (Settlement Clearing) and closed 1090 (Legacy Escrow) driving 422 refusals.",
-          "anchors": ["5ead60774:web/components/accountsView.js:1-71"]
+          "anchors": [
+            "5ead60774:web/components/accountsView.js:1-71"
+          ]
         }
       ],
       "edges": [
-        { "id": "uge-idle-val", "source": "ug-idle", "target": "ug-validating", "kind": "user-trigger", "label": "Short key or blank note" },
-        { "id": "uge-idle-conf", "source": "ug-idle", "target": "ug-conflict", "kind": "mutation", "label": "409 IDEMPOTENCY_CONFLICT" },
-        { "id": "uge-idle-fail", "source": "ug-idle", "target": "ug-failed", "kind": "mutation", "label": "422 ACCOUNT_FROZEN (je_1005)" },
-        { "id": "uge-fail-acct", "source": "ug-failed", "target": "ug-accounts", "kind": "redirect", "label": "Inspect frozen/closed accounts" },
-        { "id": "uge-conf-idle", "source": "ug-conflict", "target": "ug-idle", "kind": "user-trigger", "label": "Generate Fresh Key" }
+        {
+          "id": "uge-idle-val",
+          "source": "ug-idle",
+          "target": "ug-validating",
+          "kind": "user-trigger",
+          "label": "Short key or blank note"
+        },
+        {
+          "id": "uge-idle-conf",
+          "source": "ug-idle",
+          "target": "ug-conflict",
+          "kind": "mutation",
+          "label": "409 IDEMPOTENCY_CONFLICT"
+        },
+        {
+          "id": "uge-idle-fail",
+          "source": "ug-idle",
+          "target": "ug-failed",
+          "kind": "mutation",
+          "label": "422 ACCOUNT_FROZEN (je_1005)"
+        },
+        {
+          "id": "uge-fail-acct",
+          "source": "ug-failed",
+          "target": "ug-accounts",
+          "kind": "redirect",
+          "label": "Inspect frozen/closed accounts"
+        },
+        {
+          "id": "uge-conf-idle",
+          "source": "ug-conflict",
+          "target": "ug-idle",
+          "kind": "user-trigger",
+          "label": "Generate Fresh Key"
+        }
       ]
     }
   ],
@@ -474,63 +195,87 @@
           "sequence": 1,
           "kind": "auth",
           "summary": "Parse JSON body (<=128 KiB) and authenticate active non-readonly X-Client-Id via requireWriteClient().",
-          "anchors": ["5ead60774:src/http/handlers/reversals.js:27-38", "5ead60774:src/services/reversalService.js:11-27"]
+          "anchors": [
+            "5ead60774:src/http/handlers/reversals.js:27-38",
+            "5ead60774:src/services/reversalService.js:11-27"
+          ]
         },
         {
           "id": "rs-2",
           "sequence": 2,
           "kind": "validate",
           "summary": "Validate Idempotency-Key (8-128 URL-safe chars), reasonCode, and reasonNote (<=500 chars), then compute SHA-256 requestFingerprint.",
-          "anchors": ["5ead60774:src/domain/reversalRules.js:19-53", "5ead60774:src/services/reversalService.js:31-38"]
+          "anchors": [
+            "5ead60774:src/domain/reversalRules.js:19-53",
+            "5ead60774:src/services/reversalService.js:31-38"
+          ]
         },
         {
           "id": "rs-3",
           "sequence": 3,
           "kind": "db-read",
           "summary": "Open store.transaction() (full-state clone) and look up (client.id, idempotencyKey) in reversalByClientKey.",
-          "anchors": ["5ead60774:src/services/reversalService.js:42-57", "5ead60774:src/storage/ledgerStore.js:37-47"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:42-57",
+            "5ead60774:src/storage/ledgerStore.js:37-47"
+          ]
         },
         {
           "id": "rs-4",
           "sequence": 4,
           "kind": "validate",
           "summary": "Verify original entry exists, lifecycleState is 'posted' (not 'reversed' or 'reversal'), and every line's account is neither closed nor frozen.",
-          "anchors": ["5ead60774:src/services/reversalService.js:59-79"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:59-79"
+          ]
         },
         {
           "id": "rs-5",
           "sequence": 5,
           "kind": "db-write",
           "summary": "Invert debit/credit directions via buildCompensatingLines and call store.postJournalEntry with lifecycleState='reversal', reference='REV-<ref>', skipOutbox: true.",
-          "anchors": ["5ead60774:src/domain/reversalRules.js:55-63", "5ead60774:src/services/reversalService.js:81-90"]
+          "anchors": [
+            "5ead60774:src/domain/reversalRules.js:55-63",
+            "5ead60774:src/services/reversalService.js:81-90"
+          ]
         },
         {
           "id": "rs-6",
           "sequence": 6,
           "kind": "db-write",
           "summary": "Atomically mark original entry lifecycleState='reversed', insert journal_reversals row (webhookStatus='pending' or 'skipped'), and enqueue outbox_events row ('journal.entry.reversed').",
-          "anchors": ["5ead60774:src/services/reversalService.js:92-125"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:92-125"
+          ]
         },
         {
           "id": "rs-7",
           "sequence": 7,
           "kind": "audit",
           "summary": "Post-commit: append entry.reversed to audit_logs under resourceType='journal_reversal', resourceId=reversal.id.",
-          "anchors": ["5ead60774:src/services/reversalService.js:148-159"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:148-159"
+          ]
         },
         {
           "id": "rs-8",
           "sequence": 8,
           "kind": "external-call",
           "summary": "Post-commit: if client.webhookUrl is set, sign JSON with HMAC-SHA256 and POST with 4000ms AbortSignal timeout.",
-          "anchors": ["5ead60774:src/services/reversalService.js:161-169", "5ead60774:src/webhooks/webhookDispatcher.js:20-49"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:161-169",
+            "5ead60774:src/webhooks/webhookDispatcher.js:20-49"
+          ]
         },
         {
           "id": "rs-9",
           "sequence": 9,
           "kind": "db-write",
           "summary": "Update journal_reversals.webhook_status to 'delivered' or 'deferred', audit webhook.deferred if failed, and reply HTTP 201.",
-          "anchors": ["5ead60774:src/services/reversalService.js:170-188", "5ead60774:src/http/handlers/reversals.js:40-52"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:170-188",
+            "5ead60774:src/http/handlers/reversals.js:40-52"
+          ]
         }
       ],
       "failureExits": [
@@ -539,63 +284,87 @@
           "afterStepId": "rs-1",
           "condition": "Missing/disabled X-Client-Id or readonly role",
           "outcome": "401 UNKNOWN_CLIENT (no audit) or 403 FORBIDDEN (records entry.reversal_denied audit row); zero ledger writes.",
-          "anchors": ["5ead60774:src/services/reversalService.js:13-25"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:13-25"
+          ]
         },
         {
           "id": "fx-invalid-input",
           "afterStepId": "rs-2",
           "condition": "Bad Idempotency-Key format, unsupported reasonCode, or reasonNote > 500 chars",
           "outcome": "400 INVALID_IDEMPOTENCY_KEY / INVALID_REASON_CODE / INVALID_REASON_NOTE; zero ledger writes.",
-          "anchors": ["5ead60774:src/domain/reversalRules.js:19-48"]
+          "anchors": [
+            "5ead60774:src/domain/reversalRules.js:19-48"
+          ]
         },
         {
           "id": "fx-replay",
           "afterStepId": "rs-3",
           "condition": "(clientId, idempotencyKey) already exists with identical requestFingerprint",
           "outcome": "200 OK with X-Idempotent-Replay: true, original reversal + reversalEntry, outboxEventId: null, and zero new webhook or outbox writes.",
-          "anchors": ["5ead60774:src/services/reversalService.js:45-50", "5ead60774:src/services/reversalService.js:139-146"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:45-50",
+            "5ead60774:src/services/reversalService.js:139-146"
+          ]
         },
         {
           "id": "fx-idem-conflict",
           "afterStepId": "rs-3",
           "condition": "(clientId, idempotencyKey) exists with a different requestFingerprint",
           "outcome": "409 IDEMPOTENCY_CONFLICT returning existingReversalId/existingEntryId; transaction rolls back; NO audit log recorded (blind spot).",
-          "anchors": ["5ead60774:src/services/reversalService.js:52-56", "5ead60774:src/services/reversalService.js:126-137"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:52-56",
+            "5ead60774:src/services/reversalService.js:126-137"
+          ]
         },
         {
           "id": "fx-entry-state",
           "afterStepId": "rs-4",
           "condition": "Entry missing, already reversed, itself a reversal, or touches a frozen/closed account",
           "outcome": "Transaction rolls back: 404 ENTRY_NOT_FOUND, 409 ALREADY_REVERSED (records entry.reversal_conflict), 422 CANNOT_REVERSE_REVERSAL, 422 ACCOUNT_FROZEN, or 422 ACCOUNT_CLOSED.",
-          "anchors": ["5ead60774:src/services/reversalService.js:59-79", "5ead60774:src/services/reversalService.js:126-135"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:59-79",
+            "5ead60774:src/services/reversalService.js:126-135"
+          ]
         },
         {
           "id": "fx-dup-ref",
           "afterStepId": "rs-5",
           "condition": "A pre-existing entry already used reference REV-<original.reference>",
           "outcome": "409 DUPLICATE_REFERENCE rolls back the entire transaction cleanly.",
-          "anchors": ["5ead60774:src/services/reversalService.js:82-84", "5ead60774:src/storage/ledgerStore.js:125-127"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:82-84",
+            "5ead60774:src/storage/ledgerStore.js:125-127"
+          ]
         },
         {
           "id": "fx-webhook-skipped",
           "afterStepId": "rs-7",
           "condition": "client.webhookUrl is null (e.g. cli_admin_01)",
           "outcome": "Returns HTTP 201 immediately with webhookStatus: 'skipped' and no outbound HTTP call.",
-          "anchors": ["5ead60774:src/services/reversalService.js:161-163"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:161-163"
+          ]
         },
         {
           "id": "fx-crash-pending",
           "afterStepId": "rs-7",
           "condition": "Process crashes after transaction commit before step 9 updates webhook_status",
           "outcome": "Reversal and outbox stay durable, but webhook_status remains 'pending' forever and is excluded from listDeferredReversals().",
-          "anchors": ["5ead60774:src/services/reversalService.js:101-170", "5ead60774:src/storage/ledgerStore.js:291-297"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:101-170",
+            "5ead60774:src/storage/ledgerStore.js:291-297"
+          ]
         },
         {
           "id": "fx-webhook-deferred",
           "afterStepId": "rs-8",
           "condition": "Downstream endpoint times out (>4000ms), throws network error, or returns non-2xx",
           "outcome": "Ledger commit stays intact; webhook_status becomes 'deferred'; webhook.deferred audit row written; response is still HTTP 201.",
-          "anchors": ["5ead60774:src/webhooks/webhookDispatcher.js:41-48", "5ead60774:src/services/reversalService.js:170-188"]
+          "anchors": [
+            "5ead60774:src/webhooks/webhookDispatcher.js:41-48",
+            "5ead60774:src/services/reversalService.js:170-188"
+          ]
         }
       ]
     },
@@ -609,21 +378,27 @@
           "sequence": 1,
           "kind": "auth",
           "summary": "Authenticate active non-readonly X-Client-Id (does NOT check whether actor owns the reversal).",
-          "anchors": ["5ead60774:src/services/reversalService.js:191-192"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:191-192"
+          ]
         },
         {
           "id": "rw-2",
           "sequence": 2,
           "kind": "db-read",
           "summary": "Load reversal by id and owner api_client; does NOT refuse reversals whose webhookStatus is already 'delivered'.",
-          "anchors": ["5ead60774:src/services/reversalService.js:193-199"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:193-199"
+          ]
         },
         {
           "id": "rw-3",
           "sequence": 3,
           "kind": "external-call",
           "summary": "Sign payload with HMAC-SHA256 and POST to owner.webhookUrl, then persist updated webhookStatus and audit webhook.retried.",
-          "anchors": ["5ead60774:src/services/reversalService.js:200-213"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:200-213"
+          ]
         }
       ],
       "failureExits": [
@@ -632,21 +407,27 @@
           "afterStepId": "rw-1",
           "condition": "Missing/disabled client or readonly role",
           "outcome": "401 UNKNOWN_CLIENT or 403 FORBIDDEN (audited as entry.reversal_denied).",
-          "anchors": ["5ead60774:src/services/reversalService.js:11-27"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:11-27"
+          ]
         },
         {
           "id": "rwx-not-found",
           "afterStepId": "rw-2",
           "condition": "Reversal missing or owner has no webhookUrl",
           "outcome": "404 REVERSAL_NOT_FOUND or 422 WEBHOOK_NOT_CONFIGURED.",
-          "anchors": ["5ead60774:src/services/reversalService.js:194-198"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:194-198"
+          ]
         },
         {
           "id": "rwx-duplicate-delivery",
           "afterStepId": "rw-2",
           "condition": "Reversal is already webhookStatus === 'delivered' or caller differs from requestedByClientId",
           "outcome": "No guard blocks this: fires a duplicate webhook delivery to owner.webhookUrl and returns 200 OK.",
-          "anchors": ["5ead60774:src/services/reversalService.js:191-213"]
+          "anchors": [
+            "5ead60774:src/services/reversalService.js:191-213"
+          ]
         }
       ]
     }

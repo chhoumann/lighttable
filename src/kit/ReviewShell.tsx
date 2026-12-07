@@ -2,7 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, Drawer
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
 import { Check, ChevronsUpDown, FileCode2, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
@@ -10,18 +10,8 @@ import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { FeedbackDrawer } from "./FeedbackDrawer"
 import { CORE_PAGES, SUBSYSTEM_ICON } from "./pages/corePages"
-import {
-  ArchitecturePage,
-  DecisionsPage,
-  ImplicationsPage,
-  JourneysPage,
-  NotFound,
-  OverviewPage,
-  ProofPage,
-  SubsystemPage,
-} from "./pages/DefaultPages"
+import { ArchitecturePage, JourneysPage, NotFound, OverviewPage, SubsystemPage } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
-import { orderSubsystemsByUncertainty } from "./reviewState"
 import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
@@ -56,13 +46,11 @@ function NavLink({
 function NavRail({ onNavigate }: { onNavigate?: () => void }) {
   const { review, reviewedCount, isSubsystemReviewed } = useReview()
   const pages = CORE_PAGES.filter((page) => page.available(review))
-  const before = pages.filter((page) => page.id === "overview" || page.id === "implications" || page.id === "architecture" || page.id === "journeys")
-  const after = pages.filter((page) => page.id === "decisions" || page.id === "proof")
-  const orderedSubsystems = useMemo(() => orderSubsystemsByUncertainty(review.subsystems), [review.subsystems])
+  const orderedSubsystems = review.subsystems
   return (
     <nav className="lt-nav" aria-label="Review">
       <ul>
-        {before.map((page) => (
+        {pages.map((page) => (
           <li key={page.id}>
             <NavLink to={page.route} label={page.label} icon={page.icon} onNavigate={onNavigate} />
           </li>
@@ -91,8 +79,6 @@ function NavRail({ onNavigate }: { onNavigate?: () => void }) {
                         <span className="lt-nav-reviewed" data-subsystem-reviewed={subsystem.id} aria-label="Reviewed">
                           <Check size={13} aria-hidden="true" />
                         </span>
-                      ) : subsystem.uncertainty === "high" ? (
-                        <span className="lt-nav-uncertainty" data-subsystem-uncertainty="high" title="High authoring uncertainty" aria-label="High uncertainty" />
                       ) : undefined
                     }
                   />
@@ -102,13 +88,6 @@ function NavRail({ onNavigate }: { onNavigate?: () => void }) {
           </ul>
         </>
       )}
-      <ul className="lt-nav-group">
-        {after.map((page) => (
-          <li key={page.id}>
-            <NavLink to={page.route} label={page.label} icon={page.icon} onNavigate={onNavigate} />
-          </li>
-        ))}
-      </ul>
       {(review.extraRoutes?.length ?? 0) > 0 && (
         <>
           <p className="lt-nav-heading" id="lt-nav-extra">
@@ -315,32 +294,13 @@ function ReviewedKeyboardShortcut() {
 
 function CurrentPage() {
   const { review, route } = useReview()
-  const pages = review.pages ?? {}
   switch (route.page) {
-    case "overview": {
-      const Page = pages.overview ?? OverviewPage
-      return <Page />
-    }
-    case "implications": {
-      const Page = pages.implications ?? ImplicationsPage
-      return <Page />
-    }
-    case "architecture": {
-      const Page = pages.architecture ?? ArchitecturePage
-      return <Page />
-    }
-    case "journeys": {
-      const Page = pages.journeys ?? JourneysPage
-      return <Page />
-    }
-    case "decisions": {
-      const Page = pages.decisions ?? DecisionsPage
-      return <Page />
-    }
-    case "proof": {
-      const Page = pages.proof ?? ProofPage
-      return <Page />
-    }
+    case "overview":
+      return <OverviewPage />
+    case "architecture":
+      return <ArchitecturePage />
+    case "journeys":
+      return <JourneysPage />
     case "subsystem":
       return <SubsystemPage key={route.id} id={route.id} />
     case "extra": {
@@ -362,7 +322,7 @@ interface ReviewShellProps {
 /**
  * The frame every review renders in: navigation rail, top bar, command
  * palette and evidence drawer around the current page. Pages come from the
- * review's data, its `pages` overrides and its `extraRoutes`.
+ * review's data and its `extraRoutes`.
  */
 export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) {
   const href = useCallback((to: Route) => routeHref(base, to), [base])

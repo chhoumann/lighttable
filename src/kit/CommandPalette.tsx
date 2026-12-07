@@ -10,7 +10,7 @@ import {
   CommandList,
 } from "@ui-sdk/react/command"
 import { Dialog, DialogBackdrop, DialogContent, DialogShortcut, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { Box, Database, FileCode2, FolderTree, GitBranch, Image, Layers, ListOrdered, Scale, Search, ShieldAlert, Table2, Workflow } from "lucide-react"
+import { Box, Database, FileCode2, FolderTree, GitBranch, Image, Layers, ListOrdered, Search, Table2, Workflow } from "lucide-react"
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { countOf } from "./count"
@@ -33,7 +33,7 @@ interface PaletteGroup {
   entries: PaletteEntry[]
 }
 
-/** Every page, subsystem, architecture node, screen, data example, decision and code hunk, one keystroke away. */
+/** Every page, subsystem, architecture node, screen, data example and code hunk, one keystroke away. */
 export function CommandPalette() {
   const { review, navigate, openEvidence } = useReview()
   const pages = usePages()
@@ -141,20 +141,6 @@ export function CommandPalette() {
             })),
         ],
       },
-      ...(review.implications
-        ? [
-            {
-              label: "Merge risk",
-              entries: [
-                { value: "risk:alignment", label: "Alignment: PR description vs. diff", detail: review.implications.alignment.rating, keywords: ["omissions", "drive-by", "assumptions"], icon: ShieldAlert, run: go({ page: "implications", dimension: "alignment" }) },
-                { value: "risk:impact", label: "Impact: blast radius and sensitive paths", detail: review.implications.impact.rating, keywords: ["blast radius", "sensitive paths"], icon: ShieldAlert, run: go({ page: "implications", dimension: "impact" }) },
-                { value: "risk:verification", label: "Verification: proof depth vs. gaps", detail: review.implications.verification.rating, keywords: ["tests", "ci", "gaps"], icon: ShieldAlert, run: go({ page: "implications", dimension: "verification" }) },
-                { value: "risk:rollback", label: "Rollback cost and 2am recovery playbook", detail: review.implications.rollbackCost.rating, keywords: ["two-way", "one-way", "playbook", "incident", "flag"], icon: ShieldAlert, run: go({ page: "implications", dimension: "rollback" }) },
-                { value: "risk:detection", label: "Error detection: loud vs. blind spots", detail: review.implications.errorDetection.rating, keywords: ["observability", "blind spots", "telemetry"], icon: ShieldAlert, run: go({ page: "implications", dimension: "detection" }) },
-              ],
-            },
-          ]
-        : []),
       {
         label: "Screens",
         entries: (review.journeys?.screens ?? []).map((screen) => ({
@@ -174,16 +160,6 @@ export function CommandPalette() {
           detail: subsystemLabel(specimen.subsystemId),
           icon: Database,
           run: evidence({ kind: "specimen", id: specimen.id }),
-        })),
-      },
-      {
-        label: "Decisions",
-        entries: (review.decisions ?? []).map((decision) => ({
-          value: `decision:${decision.id}`,
-          label: decision.title,
-          detail: subsystemLabel(decision.subsystemId),
-          icon: Scale,
-          run: go({ page: "decisions", id: decision.id }),
         })),
       },
       {
@@ -225,7 +201,7 @@ export function CommandPalette() {
         >
           <div className="cp-input-row">
             <Search aria-hidden="true" />
-            <CommandInput className="cp-input" aria-label="Search this review" placeholder="Pages, subsystems, tables, decisions, code…" />
+            <CommandInput className="cp-input" aria-label="Search this review" placeholder="Pages, subsystems, tables, code…" />
           </div>
           <CommandEmpty className="cp-empty">Nothing matches.</CommandEmpty>
           <CommandList className="cp-list">

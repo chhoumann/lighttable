@@ -4,7 +4,6 @@ import type {
   CodeAnchor,
   CodeHunk,
   DataSpecimenItem,
-  DecisionEntry,
   JourneyScreen,
   ReviewDefinition,
   ReviewerNote,
@@ -23,7 +22,7 @@ import {
 } from "./reviewState"
 import type { Route } from "./router"
 
-/** What the evidence drawer shows. Any citation, node, decision or specimen can open one. */
+/** What the evidence drawer shows. Any citation, node or specimen can open one. */
 export type EvidenceTarget =
   | { kind: "index" }
   | { kind: "hunk"; id: string; line?: number }
@@ -33,7 +32,6 @@ export type EvidenceTarget =
 export interface ReviewIndex {
   subsystems: Map<string, SubsystemEntry>
   nodes: Map<string, ArchitectureNode>
-  decisions: Map<string, DecisionEntry>
   hunks: Map<string, CodeHunk>
   specimens: Map<string, DataSpecimenItem>
   screens: Map<string, JourneyScreen>
@@ -74,7 +72,6 @@ export function buildIndex(review: ReviewDefinition): ReviewIndex {
   return {
     subsystems: byId(review.subsystems),
     nodes: byId(review.architecture?.nodes),
-    decisions: byId(review.decisions),
     hunks: byId(review.hunks),
     specimens: byId(review.specimens),
     screens: byId(review.journeys?.screens),

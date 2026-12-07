@@ -91,19 +91,8 @@ function cleanPacket() {
     core: {
       meta: { repository: "acme/shop", pullRequest: 9, title: "Track refunded amounts", base, head, fileCount: 2, additions: 11, deletions: 0 },
       subsystems: [
-        { id: "orders", label: "Orders", fileCount: 1, additions: 5, deletions: 0, hunkIds: ["refundable-fn"], decisionIds: ["d1"] },
+        { id: "orders", label: "Orders", summary: "Orders track what was refunded.", fileCount: 1, additions: 5, deletions: 0, hunkIds: ["refundable-fn"] },
         { id: "schema", label: "Schema", fileCount: 1, additions: 6, deletions: 0, hunkIds: ["migration-sql"], screenIds: ["s1"] },
-      ],
-      decisions: [
-        {
-          id: "d1",
-          title: "Store the refunded amount on the order",
-          subsystemId: "orders",
-          whatShips: "Order gains refundedCents.",
-          statedRationale: "The remainder is read on every refund.",
-          auditStatus: "CONFIRMED_IN_CODE",
-          anchors: [anchor("src/orders.ts", 11, 13)],
-        },
       ],
       hunks: [
         {
@@ -124,7 +113,6 @@ function cleanPacket() {
           annotations: [{ line: 3, kind: "contract", text: "The foreign key keeps every refund tied to a real order." }],
         },
       ],
-      proof: { provenByExecution: [{ id: "T01", where: "npm test", result: "4 tests pass." }] },
     },
     architecture: {
       layers: [{ id: "app", label: "App" }],
@@ -134,13 +122,6 @@ function cleanPacket() {
       ],
       edges: [{ id: "e1", source: "orders", target: "db", label: "SQL", status: "unchanged" }],
       totals: { fileCount: 2, additions: 11, deletions: 0 },
-    },
-    implications: {
-      alignment: { rating: "low", verdict: "As described.", matchesDescription: [], omissionsOrGaps: [], unrelatedOrDriveByChanges: [], documentedAssumptions: [] },
-      impact: { rating: "low", verdict: "Orders only.", sensitivePaths: [], isolatedViews: [] },
-      verification: { rating: "low", verdict: "Tested.", methods: [{ id: "unit", label: "Unit tests", items: [{ id: "v1", title: "Unit tests", detail: "Pass.", receiptIds: ["T01"] }] }] },
-      rollbackCost: { rating: "low", verdict: "Reversible.", areas: [], incidentRecoveryPlaybook: [] },
-      errorDetection: { rating: "low", verdict: "Loud.", loudlyObserved: [], silentOrBlindSpots: [] },
     },
     journeys: {
       journeys: [{ id: "j1", title: "Refund", screenIds: ["s1"] }],
@@ -185,7 +166,6 @@ function writePacket(packet: Packet): string {
   write(dir, "index.tsx", packet.index)
   write(dir, "data/review-core.json", json(packet.core))
   write(dir, "data/architecture-diff.json", json(packet.architecture))
-  write(dir, "data/implications-risk.json", json(packet.implications))
   write(dir, "data/journey-graph.json", json(packet.journeys))
   write(dir, "data/database-schema.json", json(packet.databaseSchema))
   write(dir, "screens/s1.png", SCREEN)
@@ -238,18 +218,13 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => (p.core.hunks[0]!.annotations[0]!.text = "Returns the refundable amount for the order."),
     expect: /FAIL hunk refundable-fn: note on line 12 restates the code/,
   },
-  { defect: "bad vocabulary value", mutate: (p) => (p.core.decisions[0]!.auditStatus = "LOOKS_FINE"), expect: /FAIL decisions\[0\]\.auditStatus: "LOOKS_FINE" is not one of CONFIRMED_IN_CODE/ },
-  { defect: "credential", mutate: (p) => (p.core.proof.provenByExecution[0]!.result = `4 tests pass with token ${FAKE_TOKEN}.`), expect: /FAIL data\/review-core\.json:\d+ looks like a credential/ },
-  { defect: "real email", mutate: (p) => (p.core.decisions[0]!.statedRationale = `Asked ${REAL_LOOKING_EMAIL} first.`), expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
-  {
-    defect: "dangling receipt",
-    mutate: (p) => (p.implications.verification.methods[0]!.items[0]!.receiptIds = ["T99"]),
-    expect: /FAIL verification\.methods\[0\]\.items\[0\]\.receiptIds\[0\] points at "T99", which no proof item has/,
-  },
+  { defect: "bad vocabulary value", mutate: (p) => (p.architecture.nodes[0]!.status = "rewritten"), expect: /FAIL architecture\.nodes\[0\]\.status: "rewritten" is not one of unchanged, modified, added, removed/ },
+  { defect: "credential", mutate: (p) => (p.core.subsystems[0]!.summary = `Orders track refunds with token ${FAKE_TOKEN}.`), expect: /FAIL data\/review-core\.json:\d+ looks like a credential/ },
+  { defect: "real email", mutate: (p) => (p.core.subsystems[0]!.summary = `Asked ${REAL_LOOKING_EMAIL} first.`), expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
   {
     defect: "reserved route id",
-    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core }),", '...fromDataPack({ core }),\n  extraRoutes: [{ id: "proof", label: "Proof", component: () => null }],')),
-    expect: /FAIL extra route "proof" takes a name the core pages use/,
+    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core }),", '...fromDataPack({ core }),\n  extraRoutes: [{ id: "architecture", label: "Architecture", component: () => null }],')),
+    expect: /FAIL extra route "architecture" takes a name the core pages use/,
   },
   {
     defect: "changed hunk byte",
@@ -260,7 +235,7 @@ const MUTANTS: Mutant[] = [
   {
     defect: "anchor past end of file",
     targetRepo: true,
-    mutate: (p) => (p.core.decisions[0]!.anchors = [`${head}:src/orders.ts:11-14`]),
+    mutate: (p) => ((p.databaseSchema.tables[0] as Record<string, unknown>).anchors = [`${head}:src/orders.ts:11-14`]),
     expect: () => new RegExp(`FAIL anchor ${head}:src/orders\\.ts:11-14: the file has 13 lines`),
   },
   { defect: "screenshot digest mismatch", mutate: (p) => (p.journeys.screens[0]!.assetSha256 = "0".repeat(64)), expect: /FAIL screens\/s1\.png does not match its sha256/ },
@@ -300,16 +275,6 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralSpans = [{ startLine: 9, endLine: 12, tag: "moved" }]),
     expect: /FAIL hunks\[0\]\.structuralSpans\[0\] \(9-12\) is outside 11-13/,
   },
-  {
-    defect: "bad subsystem uncertainty rating",
-    mutate: (p) => ((p.core.subsystems[0] as Record<string, unknown>).uncertainty = "urgent"),
-    expect: /FAIL subsystems\[0\]\.uncertainty: "urgent" is not one of low, medium, high/,
-  },
-  {
-    defect: "empty safeToSkim reason",
-    mutate: (p) => ((p.core as Record<string, unknown>).safeToSkim = [{ label: "Renames", reason: "   " }]),
-    expect: /FAIL safeToSkim\[0\]\.reason must be non-empty/,
-  },
 ]
 
 test("the clean packet passes verify on structure alone", () => {
@@ -342,7 +307,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     assert.match(result.stdout, /verify acme-shop-pr9: 1 failure$/m, `${mutant.defect}: expected exactly one failure\n${result.output}`)
     ran++
   }
-  assert.equal(ran, 21)
+  assert.equal(ran, 18)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {

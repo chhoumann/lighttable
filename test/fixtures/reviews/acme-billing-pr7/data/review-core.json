@@ -30,22 +30,6 @@
       ],
       "specimenIds": [
         "send-attempts"
-      ],
-      "decisionIds": [
-        "d-backoff"
-      ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "d-backoff",
-      "title": "Exponential backoff capped at five attempts",
-      "subsystemId": "invoice-mailer",
-      "whatShips": "Attempts wait 1, 2, 4 and 8 minutes, then the send goes to dead_letters.",
-      "statedRationale": "The mail provider rate-limits bursts; five attempts cover its longest documented outage.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "anchors": [
-        "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b:services/billing/src/retry.ts:12-27"
       ]
     }
   ],
@@ -74,16 +58,5 @@
         }
       ]
     }
-  ],
-  "proof": {
-    "provenByExecution": [
-      {
-        "id": "T01",
-        "code": "T01",
-        "where": "npm test -- retry",
-        "result": "6 tests pass, including a provider that fails four times then succeeds.",
-        "executed_head": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b"
-      }
-    ]
-  }
+  ]
 }

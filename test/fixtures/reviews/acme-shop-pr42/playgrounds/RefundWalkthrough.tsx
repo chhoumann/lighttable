@@ -1,4 +1,4 @@
-import { AuditMark, Cite, CodeViewer, ErdDiagram, PageHeader, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "lighttable"
+import { Cite, CodeViewer, ErdDiagram, PageHeader, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "lighttable"
 
 const SEQUENCE = `sequenceDiagram
   participant Agent
@@ -36,7 +36,7 @@ export function RefundWalkthrough({ hunk, schema }: { hunk: CodeHunk; schema: Da
       <Section title="The code that takes the lock">
         <Prose>
           <p>
-            The decision to lock is <AuditMark status="CONFIRMED_IN_CODE" />; the <Cite specimen="refund-request">request and its answer</Cite> show what the dialog sees.
+            The lock holds in the code; the <Cite specimen="refund-request">request and its answer</Cite> show what the dialog sees.
           </p>
         </Prose>
         <CodeViewer hunk={hunk} />

@@ -4,15 +4,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
 import {
   ANNOTATION_KINDS,
-  AUDIT_STATUSES,
   CHANGE_STATUSES,
   ERD_CARDINALITIES,
   MIGRATION_OPERATION_KINDS,
   RESERVED_ROUTE_IDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
-  ROLLOUT_SECTION_KINDS,
-  SIGN_OFF_STATUSES,
   SPECIMEN_VIEW_KINDS,
   STRUCTURAL_TAGS,
   TRANSITION_KINDS,
@@ -120,7 +117,6 @@ function walkFiles(dir: string): string[] {
 
 interface Ids {
   subsystems: Map<string, Data>
-  decisions: Map<string, Data>
   hunks: Map<string, Data>
   nodes: Map<string, Data>
   specimens: Map<string, Data>
@@ -170,7 +166,6 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
   if (meta.verdict) {
     r.oneOf(VERDICT_STATUSES, meta.verdict.status, "meta.verdict.status")
     r.require(meta.verdict.title && meta.verdict.summary, "meta.verdict needs a title and a summary")
-    r.index(meta.verdict.conditions, "meta.verdict.conditions")
   }
   if (meta.stackContext) {
     const stack = meta.stackContext
@@ -181,23 +176,6 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
   for (const [i, subsystem] of list(core.subsystems).entries()) {
     r.require(typeof subsystem.label === "string" && subsystem.label, `subsystems[${i}] needs a label`)
     for (const key of COUNT_KEYS) r.require(isCount(subsystem[key]), `subsystems[${i}].${key} must be a count`)
-    if (subsystem.uncertainty !== undefined) r.oneOf(RISK_RATINGS, subsystem.uncertainty, `subsystems[${i}].uncertainty`)
-    if (subsystem.confidenceNote !== undefined) r.require(typeof subsystem.confidenceNote === "string" && subsystem.confidenceNote.trim().length > 0, `subsystems[${i}].confidenceNote must be non-empty`)
-  }
-  if (core.safeToSkim !== undefined) {
-    r.require(Array.isArray(core.safeToSkim), "safeToSkim must be an array")
-    for (const [i, item] of list(core.safeToSkim).entries()) {
-      r.require(typeof item?.label === "string" && item.label.trim().length > 0, `safeToSkim[${i}].label must be non-empty`)
-      r.require(typeof item?.reason === "string" && item.reason.trim().length > 0, `safeToSkim[${i}].reason must be non-empty`)
-      if (item?.count !== undefined) r.require(isCount(item.count), `safeToSkim[${i}].count must be a count`)
-      if (item?.paths !== undefined) {
-        r.require(Array.isArray(item.paths) && item.paths.every((p: unknown) => typeof p === "string" && p.length > 0), `safeToSkim[${i}].paths must list file paths`)
-      }
-    }
-  }
-  for (const [i, decision] of list(core.decisions).entries()) {
-    r.oneOf(AUDIT_STATUSES, decision.auditStatus, `decisions[${i}].auditStatus`)
-    if (decision.subsystemId) r.refs([decision.subsystemId], ids.subsystems, `decisions[${i}].subsystemId`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
     const anchorMatch = ANCHOR.exec(hunk.anchor ?? "")
@@ -222,10 +200,6 @@ function checkCore(r: Report, core: Data, ids: Ids): void {
       }
     }
   }
-  const proof = core.proof ?? {}
-  for (const key of ["provenByExecution", "independentAudit", "notTestedLiveYet", "openFollowUps", "signOffChecklist"]) r.index(proof[key], `proof.${key}`)
-  for (const [i, item] of list(proof.signOffChecklist).entries()) r.oneOf(SIGN_OFF_STATUSES, item.status, `proof.signOffChecklist[${i}].status`)
-  for (const [i, section] of list(proof.rolloutSections).entries()) r.oneOf(ROLLOUT_SECTION_KINDS, section.kind, `proof.rolloutSections[${i}].kind`)
 }
 
 function checkArchitecture(r: Report, architecture: Data, ids: Ids): void {
@@ -251,14 +225,7 @@ function checkSpecimens(r: Report, specimens: Data, ids: Ids): void {
   }
 }
 
-function checkImplications(r: Report, implications: Data, receipts: Set<string>): void {
-  const dimensions = ["alignment", "impact", "verification", "rollbackCost", "errorDetection"]
-  const present = dimensions.filter((key) => implications[key])
-  r.require(present.length === 0 || present.length === dimensions.length, `implications-risk.json has ${present.join(", ")} but needs all five dimensions or none`)
-  for (const key of present) r.oneOf(RISK_RATINGS, implications[key].rating, `${key}.rating`)
-  for (const [at, value] of strings(implications)) {
-    if (/receiptIds\[\d+\]$/.test(at)) r.require(receipts.has(value), `${at} points at "${value}", which no proof item has`)
-  }
+function checkImplications(r: Report, implications: Data): void {
   for (const [i, flow] of list(implications.uiComponentFlow).entries()) {
     const nodes = r.index(flow.nodes, `uiComponentFlow[${i}].nodes`)
     r.refs([flow.entryNodeId], nodes, `uiComponentFlow[${i}].entryNodeId`)
@@ -656,7 +623,6 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkEntry(r, packet)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
-    decisions: r.index(core.decisions, "decisions"),
     hunks: r.index(core.hunks, "hunks"),
     nodes: r.index(architecture?.nodes, "architecture.nodes"),
     specimens: r.index(specimens?.specimens, "specimens"),
@@ -668,18 +634,16 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkCore(r, core, ids)
   if (architecture) checkArchitecture(r, architecture, ids)
   if (specimens) checkSpecimens(r, specimens, ids)
-  const proofItems = ["provenByExecution", "independentAudit", "notTestedLiveYet", "openFollowUps"].flatMap((key) => list(core.proof?.[key]))
-  if (implications) checkImplications(r, implications, new Set(proofItems.map((item) => item.id)))
+  if (implications) checkImplications(r, implications)
   for (const [subsystemId, subsystem] of ids.subsystems) {
     r.refs(subsystem.architectureNodeIds, ids.nodes, `subsystem ${subsystemId}.architectureNodeIds`)
     r.refs(subsystem.specimenIds, ids.specimens, `subsystem ${subsystemId}.specimenIds`)
-    r.refs(subsystem.decisionIds, ids.decisions, `subsystem ${subsystemId}.decisionIds`)
     r.refs(subsystem.hunkIds, ids.hunks, `subsystem ${subsystemId}.hunkIds`)
     r.refs(subsystem.screenIds, ids.screens, `subsystem ${subsystemId}.screenIds`)
   }
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
-    `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.decisions.size, "decision")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,
+    `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,
   )
   if (databaseSchema) {
     const schema = checkDatabaseSchema(r, databaseSchema, ids)

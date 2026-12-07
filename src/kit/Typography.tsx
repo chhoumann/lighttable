@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { AuditStatus, ChangeStatus, KindStyle, ToneName, VerdictStatus } from "../types/review"
+import type { ChangeStatus, KindStyle, ToneName, VerdictStatus } from "../types/review"
 
 /*
   Small typographic markers instead of pills: a colored dot and plain text
@@ -17,28 +17,6 @@ export function StatusMark({ status, children }: { status: ChangeStatus; childre
   return (
     <span className="lt-status" data-tone={status}>
       {children ?? STATUS_LABEL[status]}
-    </span>
-  )
-}
-
-export const AUDIT_LABEL: Record<AuditStatus, string> = {
-  CONFIRMED_IN_CODE: "Confirmed in code",
-  PARTIALLY_MATCHES: "Partially matches",
-  CONTRADICTED_IN_CODE: "Contradicted in code",
-  UNVERIFIED_LIVE: "Not verified live",
-}
-
-const AUDIT_TONE: Record<AuditStatus, string> = {
-  CONFIRMED_IN_CODE: "good",
-  PARTIALLY_MATCHES: "warn",
-  CONTRADICTED_IN_CODE: "bad",
-  UNVERIFIED_LIVE: "unchanged",
-}
-
-export function AuditMark({ status }: { status: AuditStatus }) {
-  return (
-    <span className="lt-status" data-tone={AUDIT_TONE[status]}>
-      {AUDIT_LABEL[status]}
     </span>
   )
 }

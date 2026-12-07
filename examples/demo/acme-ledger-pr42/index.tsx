@@ -7,17 +7,13 @@ import journeys from "./data/journey-graph.json"
 import core from "./data/review-core.json"
 import { CommitWebhookSimulator } from "./playgrounds/CommitWebhookSimulator"
 import { IdempotencyLab } from "./playgrounds/IdempotencyLab"
-import { Pr42Overview } from "./playgrounds/Pr42Overview"
 
 export const review = defineReview({
   ...fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema }),
-  pages: {
-    overview: Pr42Overview,
-  },
-  subsystemPlaygrounds: {
-    "reversals-core": <IdempotencyLab />,
-    "http-webhooks": <CommitWebhookSimulator />,
-  },
+  extraRoutes: [
+    { id: "idempotency-lab", label: "Idempotency lab", component: IdempotencyLab },
+    { id: "webhook-simulator", label: "Webhook simulator", component: CommitWebhookSimulator },
+  ],
   kinds: {
     auth: { label: "Auth", tone: "info" },
     validate: { label: "Validate", tone: "info" },
@@ -29,7 +25,7 @@ export const review = defineReview({
   qaStates: [
     {
       id: "lab-commit-and-conflict",
-      route: "subsystem/reversals-core",
+      route: "idempotency-lab",
       steps: [
         { click: '[data-pr42-preset="commit"]' },
         { click: '[data-pr42-preset="conflict"]' },
@@ -39,7 +35,7 @@ export const review = defineReview({
     },
     {
       id: "lab-replay-200",
-      route: "subsystem/reversals-core",
+      route: "idempotency-lab",
       steps: [
         { click: '[data-pr42-preset="commit"]' },
         { click: '[data-pr42-preset="replay"]' },
@@ -49,7 +45,7 @@ export const review = defineReview({
     },
     {
       id: "sim-crash-pending",
-      route: "subsystem/http-webhooks",
+      route: "webhook-simulator",
       steps: [
         { click: '[data-pr42-sim-btn="crash"]' },
         { click: '[data-stepper] .st-track li:last-child button' },
@@ -59,7 +55,7 @@ export const review = defineReview({
     },
     {
       id: "sim-duplicate-retry",
-      route: "subsystem/http-webhooks",
+      route: "webhook-simulator",
       steps: [
         { click: '[data-pr42-sim-btn="dup-retry"]' },
         { click: '[data-stepper] .st-track li:last-child button' },

@@ -1,4 +1,4 @@
-import type { ReviewDefinition, ReviewerNote, RiskRating, SubsystemEntry } from "../types/review"
+import type { ReviewDefinition, ReviewerNote } from "../types/review"
 
 export interface StorageLike {
   getItem(key: string): string | null
@@ -85,29 +85,6 @@ export function saveReviewedState(reviewId: string, headSha: string, state: Revi
 
 export function toggleItemInList(items: readonly string[], id: string): string[] {
   return items.includes(id) ? items.filter((item) => item !== id) : [...items, id]
-}
-
-const UNCERTAINTY_ORDER: Record<RiskRating, number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
-}
-
-export function hasSubsystemUncertainty(subsystems: readonly SubsystemEntry[]): boolean {
-  return subsystems.some((subsystem) => subsystem.uncertainty !== undefined)
-}
-
-/** Orders subsystems from highest authoring uncertainty ("high") to lowest ("low"), keeping relative order within ties. */
-export function orderSubsystemsByUncertainty(subsystems: readonly SubsystemEntry[]): SubsystemEntry[] {
-  if (!hasSubsystemUncertainty(subsystems)) return [...subsystems]
-  return subsystems
-    .map((subsystem, index) => ({ subsystem, index }))
-    .sort((a, b) => {
-      const rankA = a.subsystem.uncertainty ? UNCERTAINTY_ORDER[a.subsystem.uncertainty] : 3
-      const rankB = b.subsystem.uncertainty ? UNCERTAINTY_ORDER[b.subsystem.uncertainty] : 3
-      return rankA - rankB || a.index - b.index
-    })
-    .map(({ subsystem }) => subsystem)
 }
 
 export function loadReviewerNotes(reviewId: string, headSha: string, storage: StorageLike | null = defaultStorage()): ReviewerNote[] {

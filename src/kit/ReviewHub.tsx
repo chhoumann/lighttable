@@ -1,27 +1,10 @@
 import { ArrowRight } from "lucide-react"
 import { useEffect } from "react"
-import type { ImplicationsAssessment, ReviewDefinition } from "../types/review"
-import { RATING_LABEL, RATING_TONE, RISK_DIMENSIONS, ratingOf } from "./ImplicationsDashboard"
+import type { ReviewDefinition } from "../types/review"
 import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
-import { countOf, formatNumber, Tone, VerdictMark } from "./Typography"
+import { countOf, formatNumber, VerdictMark } from "./Typography"
 import "./ReviewHub.css"
-
-function RiskDots({ implications }: { implications: ImplicationsAssessment }) {
-  return (
-    <span className="hub-risk">
-      {RISK_DIMENSIONS.map((dimension) => {
-        const { rating } = ratingOf(implications, dimension.key)
-        return (
-          <Tone key={dimension.key} tone={RATING_TONE[rating]}>
-            {dimension.short}
-            <span className="lt-visually-hidden">, {RATING_LABEL[rating].toLowerCase()}</span>
-          </Tone>
-        )
-      })}
-    </span>
-  )
-}
 
 function ReviewCard({ review }: { review: ReviewDefinition }) {
   const { meta } = review
@@ -60,7 +43,6 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
           </span>
           {review.subsystems.length > 0 && <span>{countOf(review.subsystems.length, "subsystem")}</span>}
         </p>
-        {review.implications && <RiskDots implications={review.implications} />}
         <span className="hub-card-open" aria-hidden="true">
           Open review <ArrowRight />
         </span>

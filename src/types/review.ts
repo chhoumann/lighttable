@@ -1,7 +1,6 @@
-import type { ComponentType, ReactNode } from "react"
+import type { ComponentType } from "react"
 import type {
   ANNOTATION_KINDS,
-  AUDIT_STATUSES,
   CHANGE_STATUSES,
   CORE_PAGE_IDS,
   ERD_CARDINALITIES,
@@ -9,7 +8,6 @@ import type {
   REVIEWER_NOTE_KINDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
-  SIGN_OFF_STATUSES,
   STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
   TONES,
@@ -51,14 +49,6 @@ export interface StructuralBreakdown {
   tagCounts?: Partial<Record<StructuralTag, number>>
 }
 
-/** Mechanical or boilerplate files explicitly accounted for outside the core subsystem walkthroughs. */
-export interface SafeToSkimItem {
-  label: string
-  count?: number
-  reason: string
-  paths?: string[]
-}
-
 export type ReviewerNoteKind = (typeof REVIEWER_NOTE_KINDS)[number]
 
 export interface ReviewerNote {
@@ -76,33 +66,6 @@ export interface ReviewerNote {
   text: string
   createdAt: string
   updatedAt: string
-}
-
-export interface CiCheckEntry {
-  name: string
-  status: string
-  url?: string
-}
-
-export interface ReviewCiSummary {
-  runId?: number
-  jobsPassed: number
-  jobsFailed: number
-  previewRunId?: number
-  previewJobsSkipped?: number
-  observedAt?: string
-  checks?: CiCheckEntry[]
-}
-
-/** A condition the merge or rollout depends on, e.g. "drain old writers before resuming edits". */
-export interface OperationalRule {
-  id: string
-  /** Short reference shown beside the rule, e.g. `N01`. Give one only when prose cites the rule by it. */
-  code?: string
-  title: string
-  summary: string
-  verification?: string
-  anchors?: CodeAnchor[]
 }
 
 /** Where this PR sits in a stack of dependent PRs. */
@@ -133,7 +96,6 @@ export interface ReviewMeta {
   additions: number
   deletions: number
   pullRequestUrl?: string
-  ci?: ReviewCiSummary
   verdict?: ReviewVerdict
   stackContext?: StackContext
   /** Optional PR-wide mechanical vs behavioral diff breakdown from @plannotator/sem-jiff. */
@@ -146,76 +108,6 @@ export interface ReviewVerdict {
   status: VerdictStatus
   title: string
   summary: string
-  /** Rules the verdict holds only under. */
-  conditions?: OperationalRule[]
-}
-
-export interface ConceptItemData {
-  title: string
-  meta?: string
-  body: string
-}
-
-export interface ConceptGroupData {
-  title: string
-  lead?: string
-  items: ConceptItemData[]
-}
-
-export interface ConceptWalkthroughData {
-  title: string
-  lead?: string
-  steps: ConceptItemData[]
-}
-
-export interface ConceptPrimerData {
-  eyebrow?: string
-  title: string
-  defaultOpen?: boolean
-  intro: string | string[]
-  goldenRule?: { label?: string; text: string }
-  groups?: ConceptGroupData[]
-  walkthrough?: ConceptWalkthroughData
-}
-
-export interface ExplainerRefData {
-  label: string
-  hunkId?: string
-  line?: number
-  anchors?: CodeAnchor[]
-}
-
-export interface ExplainerSectionData {
-  id?: string
-  title: string
-  symbol?: string
-  body: string | string[]
-  points?: { label?: string; detail: string }[]
-  refs?: ExplainerRefData[]
-}
-
-export interface ExplainerEdgeCaseData {
-  condition: string
-  outcome: string | string[]
-  tone?: ToneName
-  refs?: ExplainerRefData[]
-}
-
-export interface SubsystemExplainerData {
-  shift?: {
-    before: string | string[]
-    after: string | string[]
-    beforeLabel?: string
-    afterLabel?: string
-  }
-  doesNotTouch?: {
-    title?: string
-    summary: string | string[]
-    paths?: string[]
-  }
-  primer?: ConceptPrimerData
-  sections?: ExplainerSectionData[]
-  edgeCases?: ExplainerEdgeCaseData[]
 }
 
 export interface SubsystemEntry {
@@ -226,15 +118,8 @@ export interface SubsystemEntry {
   fileCount: number
   additions: number
   deletions: number
-  /** Authoring uncertainty or review priority: "high" surfaces first when uncertainty triage is active. */
-  uncertainty?: RiskRating
-  /** Short note explaining where human scrutiny matters most in this subsystem. */
-  confidenceNote?: string
-  /** Optional structured walkthrough rendered at the top of the subsystem page. */
-  explainer?: SubsystemExplainerData
   architectureNodeIds?: string[]
   specimenIds?: string[]
-  decisionIds?: string[]
   hunkIds?: string[]
   screenIds?: string[]
 }
@@ -416,24 +301,6 @@ export interface DataSpecimenItem {
   takeaways?: SpecimenTakeaway[]
 }
 
-/* Decisions */
-
-export type AuditStatus = (typeof AUDIT_STATUSES)[number]
-
-export interface DecisionEntry {
-  id: string
-  title: string
-  subsystemId: string
-  whatShips: string
-  statedRationale: string
-  alternativesExplored?: string
-  auditStatus: AuditStatus
-  auditNote?: string
-  /** Where the decision was made, e.g. `{ kind: "design doc", references: ["DESIGN.md section 2"] }`. */
-  origin?: { kind: string; references?: string[] }
-  anchors?: CodeAnchor[]
-}
-
 /* Code */
 
 export type AnnotationKind = (typeof ANNOTATION_KINDS)[number]
@@ -471,156 +338,6 @@ interface CodeHunkBase {
 
 /** A hunk is either a verbatim excerpt (`code`) or a unified diff (`diff`, starting at an `@@` header). */
 export type CodeHunk = CodeHunkBase & ({ code: string; diff?: never } | { diff: string; code?: never })
-
-/* Proof */
-
-export interface ExecutionProof {
-  id: string
-  /** Short reference shown on the receipt, e.g. `T01`. Risk items cite proof items by `id`. */
-  code?: string
-  where: string
-  result: string
-  observed_output?: string
-  executed_head?: string
-  anchors?: CodeAnchor[]
-}
-
-export interface AuditFinding {
-  id: string
-  /** Short reference shown on the finding, e.g. `R01`. */
-  code?: string
-  title: string
-  summary: string
-  verification?: string
-  next_step?: string
-  anchors?: CodeAnchor[]
-}
-
-export interface ProofSummary {
-  provenByExecution?: ExecutionProof[]
-  independentAudit?: AuditFinding[]
-  notTestedLiveYet?: AuditFinding[]
-  /** Rollout tables, rules and notes, in page order, e.g. a lock-impact table and deploy rules. */
-  rolloutSections?: RolloutSection[]
-  openFollowUps?: AuditFinding[]
-  signOffChecklist?: { id: string; completion: string; status: (typeof SIGN_OFF_STATUSES)[number] }[]
-}
-
-/** A table cell: plain text, or text with a mono eyebrow above and a quieter detail line below. */
-export type RolloutCell = string | { text: string; eyebrow?: string; detail?: string; mono?: boolean }
-
-export type RolloutSection =
-  | {
-      kind: "table"
-      id: string
-      title: string
-      aside?: string
-      columns: { id: string; label: string }[]
-      rows: { id: string; cells: Record<string, RolloutCell> }[]
-      /** Code behind the whole table, opened from one link under it. */
-      anchors?: CodeAnchor[]
-      anchorsLabel?: string
-    }
-  | { kind: "rules"; id: string; title: string; aside?: string; rules: OperationalRule[] }
-  | { kind: "notes"; id: string; title: string; aside?: string; notes: string[] }
-
-/* Implications & merge risk (five-dimension framework) */
-
-export type RiskRating = (typeof RISK_RATINGS)[number]
-
-export interface RiskItem {
-  id: string
-  title: string
-  detail: string
-  anchors?: CodeAnchor[]
-  relationship?: string
-  classification?: string
-  /** Ids of the proof items (receipts, audit findings, live gaps) this item rests on. Each links to its place on the proof page. */
-  receiptIds?: string[]
-  /** Link to the run behind this item, e.g. a CI job. */
-  sourceUrl?: string
-  executionHead?: string
-  captureManifest?: string
-  status?: string
-}
-
-export interface PrDescriptionComparison {
-  url?: string
-  title: string
-  base?: string
-  head?: string
-  matchesPinnedRange?: boolean
-  observedAt?: string
-  bodySha256?: string
-  headings?: string[]
-  comparisonScope?: string
-}
-
-export interface AlignmentDimension {
-  rating: RiskRating
-  verdict: string
-  anchors?: CodeAnchor[]
-  prDescription?: PrDescriptionComparison
-  matchesDescription: RiskItem[]
-  omissionsOrGaps: RiskItem[]
-  unrelatedOrDriveByChanges: RiskItem[]
-  documentedAssumptions: RiskItem[]
-}
-
-export interface ImpactDimension {
-  rating: RiskRating
-  verdict: string
-  anchors?: CodeAnchor[]
-  sensitivePaths: RiskItem[]
-  isolatedViews: RiskItem[]
-}
-
-export interface VerificationDimension {
-  rating: RiskRating
-  verdict: string
-  anchors?: CodeAnchor[]
-  /** One group per way the change was checked, e.g. "HTTP endpoint tests". A group whose items all have a `not-` status reads as a gap. */
-  methods: VerificationMethod[]
-}
-
-export interface VerificationMethod {
-  id: string
-  label: string
-  items: RiskItem[]
-}
-
-export interface IncidentRecoveryStep {
-  id: string
-  sequence: number
-  title: string
-  detail: string
-  anchors?: CodeAnchor[]
-}
-
-export interface RollbackCostDimension {
-  rating: RiskRating
-  verdict: string
-  anchors?: CodeAnchor[]
-  areas: RiskItem[]
-  incidentRecoveryPlaybook: IncidentRecoveryStep[]
-}
-
-export interface ErrorDetectionDimension {
-  rating: RiskRating
-  verdict: string
-  anchors?: CodeAnchor[]
-  loudlyObserved: RiskItem[]
-  silentOrBlindSpots: RiskItem[]
-}
-
-export interface ImplicationsAssessment {
-  frameworkUrl?: string
-  alignment: AlignmentDimension
-  impact: ImpactDimension
-  verification: VerificationDimension
-  rollbackCost: RollbackCostDimension
-  errorDetection: ErrorDetectionDimension
-}
 
 /* Change-type maps: UI component state flows, backend request side-effects, structural file tree */
 
@@ -701,6 +418,7 @@ export interface FileTreeNode {
 
 /* Database schema: tables and foreign keys before and after, and the migrations between them */
 
+export type RiskRating = (typeof RISK_RATINGS)[number]
 export type ErdCardinality = (typeof ERD_CARDINALITIES)[number]
 export type MigrationOperationKind = (typeof MIGRATION_OPERATION_KINDS)[number]
 export type RollbackDoor = (typeof ROLLBACK_DOORS)[number]
@@ -857,9 +575,6 @@ export interface ReviewDefinition {
   id: string
   meta: ReviewMeta
   subsystems: SubsystemEntry[]
-  /** Optional bucket of mechanical or boilerplate files safe to skim outside the main subsystem chapters. */
-  safeToSkim?: SafeToSkimItem[]
-  implications?: ImplicationsAssessment
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]
   backendSideEffectPaths?: BackendSideEffectPath[]
@@ -868,17 +583,7 @@ export interface ReviewDefinition {
   databaseSchema?: DatabaseSchemaDiff
   journeys?: JourneyGraph
   specimens?: DataSpecimenItem[]
-  decisions?: DecisionEntry[]
   hunks?: CodeHunk[]
-  proof?: ProofSummary
-  /** Replace a core page with your own component, which can still use every kit part. */
-  pages?: Partial<Record<CorePageId, ComponentType>>
-  /** Extra prose rendered at the top of a subsystem page (measured at 66ch), keyed by subsystem id. */
-  subsystemIntros?: Record<string, ReactNode>
-  /** Structured SubsystemExplainer walkthroughs rendered at the top of a subsystem page, keyed by subsystem id. */
-  subsystemExplainers?: Record<string, ReactNode>
-  /** Full-width bespoke interactive components rendered on a subsystem page, keyed by subsystem id. */
-  subsystemPlaygrounds?: Record<string, ReactNode>
   extraRoutes?: ExtraRoute[]
   /** Names and colors for this PR's own `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>

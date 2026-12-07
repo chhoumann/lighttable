@@ -10,7 +10,6 @@ test("the built package exports the public API and nothing else", async () => {
   const api = await import(pathToFileURL(path.join(ROOT, "dist", "index.js")).href)
   assert.deepEqual(Object.keys(api).sort(), [
     "ArchitectureMap",
-    "AuditMark",
     "Cite",
     "CodeViewer",
     "ComponentStateFlow",
@@ -19,7 +18,6 @@ test("the built package exports the public API and nothing else", async () => {
     "DatabaseSchemaDiff",
     "ErdDiagram",
     "FileTreeDiff",
-    "ImplicationsDashboard",
     "InteractiveStepper",
     "MigrationTimeline",
     "PageHeader",
@@ -29,7 +27,6 @@ test("the built package exports the public API and nothing else", async () => {
     "RequestSideEffects",
     "Section",
     "StatusMark",
-    "SubsystemExplainer",
     "UserJourneyCanvas",
     "defineReview",
     "fromDataPack",

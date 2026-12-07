@@ -36,60 +36,13 @@
       "fileCount": 3,
       "additions": 43,
       "deletions": 12,
-      "uncertainty": "medium",
-      "confidenceNote": "HTTP status mapping moved into src/core/errors.js; confirm all 23 codes match deleted responseHelpers.js.",
       "architectureNodeIds": [
         "n-core"
       ],
       "specimenIds": [],
-      "decisionIds": [
-        "d57-errors-in-core"
-      ],
       "hunkIds": [
         "h57-errors"
-      ],
-      "explainer": {
-        "shift": {
-          "before": "LedgerError lived inside src/domain/ledger.js while its 23 HTTP status codes lived separately in src/http/responseHelpers.js.",
-          "after": "src/core/errors.js centralizes LedgerError and httpStatusForError(), while src/core/bookkeeping.js keeps all validation and trial-balance functions unchanged."
-        },
-        "doesNotTouch": {
-          "summary": "Validation rules, normal-balance math, and trial-balance computation in bookkeeping.js have zero logic edits.",
-          "paths": [
-            "src/core/bookkeeping.js",
-            "test/core/bookkeeping.test.js"
-          ]
-        },
-        "sections": [
-          {
-            "id": "s57-core-1",
-            "title": "Error class and HTTP mapping co-located",
-            "symbol": "src/core/errors.js",
-            "body": "Every one of the 23 error codes previously mapped in src/http/responseHelpers.js transfers verbatim into frozen HTTP_STATUS_BY_CODE with the same 400 fallback. Co-locating them removes the extra helper file, at the minor architectural cost of putting HTTP status numbers inside src/core/.",
-            "refs": [
-              {
-                "label": "src/core/errors.js",
-                "hunkId": "h57-errors",
-                "line": 10
-              }
-            ]
-          }
-        ],
-        "edgeCases": [
-          {
-            "condition": "Unknown LedgerError code passed to httpStatusForError()",
-            "outcome": "Falls back to HTTP 400, matching deleted responseHelpers.js line 57.",
-            "tone": "good",
-            "refs": [
-              {
-                "label": "httpStatusForError()",
-                "hunkId": "h57-errors",
-                "line": 36
-              }
-            ]
-          }
-        ]
-      }
+      ]
     },
     {
       "id": "storage-repos",
@@ -98,8 +51,6 @@
       "fileCount": 6,
       "additions": 335,
       "deletions": 299,
-      "uncertainty": "high",
-      "confidenceNote": "Snapshot rollback now crosses three separate repository closures via ctx.getState(); verify no stale Map reference survives an exception.",
       "architectureNodeIds": [
         "n-uow",
         "n-repos"
@@ -107,79 +58,10 @@
       "specimenIds": [
         "spec-pr57-surface"
       ],
-      "decisionIds": [
-        "d57-uow-split"
-      ],
       "hunkIds": [
         "h57-uow",
         "h57-journal-tx"
-      ],
-      "explainer": {
-        "shift": {
-          "before": "One 296-line src/storage/ledgerStore.js closure owned state, seq, snapshot rollback, clients, accounts, entries, outbox, and audit logs.",
-          "after": "src/storage/unitOfWork.js owns state, seq, and snapshot transaction(), passing a ctx object with dynamic getState() into accountRepo, journalRepo, and eventLogRepo."
-        },
-        "doesNotTouch": {
-          "summary": "db/migrations/001-003, src/storage/migrations.js, and src/storage/seed.js are completely untouched.",
-          "paths": [
-            "db/migrations/",
-            "src/storage/migrations.js",
-            "src/storage/seed.js"
-          ]
-        },
-        "sections": [
-          {
-            "id": "s57-uow-1",
-            "title": "Snapshot rollback stays intact across split repositories",
-            "symbol": "src/storage/unitOfWork.js & journalRepo.js",
-            "body": "The subtle risk in splitting an in-memory closure into modules is caching a stale reference to state that survives a rollback. unitOfWork.js avoids this by exposing ctx.getState(), and journalRepo.postJournalEntry explicitly re-reads const txState = ctx.getState() inside ctx.transaction() before mutating maps.",
-            "refs": [
-              {
-                "label": "unitOfWork ctx & transaction",
-                "hunkId": "h57-uow",
-                "line": 20
-              },
-              {
-                "label": "journalRepo txState re-read",
-                "hunkId": "h57-journal-tx",
-                "line": 43
-              }
-            ]
-          },
-          {
-            "id": "s57-uow-2",
-            "title": "Identical 16-method store surface",
-            "symbol": "createLedgerStore()",
-            "body": "unitOfWork.js spreads ...accounts, ...journals, and ...eventLogs alongside transaction into the returned store object. Direct execution at base and head verified all 16 method names match 1-for-1.",
-            "refs": [
-              {
-                "label": "Composed store facade",
-                "hunkId": "h57-uow",
-                "line": 44
-              }
-            ]
-          }
-        ],
-        "edgeCases": [
-          {
-            "condition": "Exception thrown mid-transaction across two repositories",
-            "outcome": "unitOfWork restores state = snapshot and seq = savedSeq; every repo reads the restored Maps on the next ctx.getState() call.",
-            "tone": "good",
-            "refs": [
-              {
-                "label": "Rollback block",
-                "hunkId": "h57-uow",
-                "line": 32
-              }
-            ]
-          },
-          {
-            "condition": "In-flight feature branches editing src/storage/ledgerStore.js",
-            "outcome": "Will hit delete/modify conflicts on rebase because ledgerStore.js is removed rather than kept as a re-export shim.",
-            "tone": "warn"
-          }
-        ]
-      }
+      ]
     },
     {
       "id": "transport-events",
@@ -188,177 +70,15 @@
       "fileCount": 10,
       "additions": 46,
       "deletions": 85,
-      "uncertainty": "low",
-      "confidenceNote": "Directory relocations and import updates; router.js is a 100% git rename (R100).",
       "architectureNodeIds": [
         "n-app",
         "n-transport",
         "n-events"
       ],
       "specimenIds": [],
-      "decisionIds": [
-        "d57-transport-consolidate",
-        "d57-outbox-alias"
-      ],
       "hunkIds": [
         "h57-httpjson",
         "h57-outbox-worker"
-      ],
-      "explainer": {
-        "shift": {
-          "before": "HTTP utilities were split across src/http/json.js and src/http/responseHelpers.js, and outbox lived under src/outbox/dispatcher.js.",
-          "after": "All HTTP framing and response helpers live in src/transport/httpJson.js, router.js moves untouched (R100), and src/events/outboxWorker.js exports createOutboxWorker plus a createOutboxDispatcher alias."
-        },
-        "doesNotTouch": {
-          "summary": "src/server.js, src/audit/auditLog.js, test/http.test.js, and all HTTP route paths and JSON payloads remain untouched.",
-          "paths": [
-            "src/server.js",
-            "src/audit/auditLog.js",
-            "test/http.test.js"
-          ]
-        },
-        "sections": [
-          {
-            "id": "s57-tr-1",
-            "title": "Consolidated HTTP JSON helpers and route preservation",
-            "symbol": "src/transport/httpJson.js",
-            "body": "parseLimit, sendNotFound, and sendDomainError move cleanly into src/transport/httpJson.js with identical status codes and payload shapes. router.js is a 100% pure git rename (R100), and all four handler files only update import paths.",
-            "refs": [
-              {
-                "label": "httpJson.js helpers",
-                "hunkId": "h57-httpjson",
-                "line": 35
-              }
-            ]
-          },
-          {
-            "id": "s57-tr-2",
-            "title": "Backwards-compatible outbox worker alias",
-            "symbol": "src/events/outboxWorker.js",
-            "body": "Relocates flushPending() unchanged and exports createOutboxDispatcher as an alias of createOutboxWorker so callers using the old function name continue working once their import path updates.",
-            "refs": [
-              {
-                "label": "outboxWorker.js alias",
-                "hunkId": "h57-outbox-worker",
-                "line": 27
-              }
-            ]
-          }
-        ],
-        "edgeCases": [
-          {
-            "condition": "Invalid or non-positive ?limit= query parameter in condensed parseLimit()",
-            "outcome": "parseLimit returns fallback (50) and caps valid integers at 200, matching previous multi-line guard for all string inputs.",
-            "tone": "good",
-            "refs": [
-              {
-                "label": "parseLimit()",
-                "hunkId": "h57-httpjson",
-                "line": 35
-              }
-            ]
-          }
-        ]
-      }
-    }
-  ],
-  "safeToSkim": [
-    {
-      "label": "Pure file relocations and import rewires",
-      "count": 6,
-      "reason": "router.js is a 100% git rename (R100) and the four HTTP handlers plus src/app.js only update relative import paths.",
-      "paths": [
-        "src/transport/router.js",
-        "src/transport/handlers/accounts.js",
-        "src/transport/handlers/entries.js",
-        "src/transport/handlers/health.js",
-        "src/transport/handlers/outbox.js",
-        "src/app.js"
-      ]
-    },
-    {
-      "label": "Relocated test suites with unchanged assertions",
-      "count": 3,
-      "reason": "Test files move to mirror src/core/ and src/events/ with zero assertion changes; all 15 tests pass at base and head.",
-      "paths": [
-        "test/core/bookkeeping.test.js",
-        "test/events/outboxWorker.test.js",
-        "test/storage.test.js"
-      ]
-    }
-  ],
-  "decisions": [
-    {
-      "id": "d57-uow-split",
-      "title": "Split ledgerStore.js via shared ctx.getState() Unit of Work facade",
-      "subsystemId": "storage-repos",
-      "whatShips": "unitOfWork.js manages state, seq, and structuredClone rollback while delegating domain methods to accountRepo, journalRepo, and eventLogRepo.",
-      "statedRationale": "Prepares the codebase for independent repository modules without changing the createLedgerStore() factory API.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "auditNote": "All 16 methods and rollback semantics verified by inspection and execution at 53270279f.",
-      "origin": {
-        "kind": "PR description",
-        "references": [
-          "PR #57 Summary, bullet 2"
-        ]
-      },
-      "anchors": [
-        "53270279f:src/storage/unitOfWork.js:5-52"
-      ]
-    },
-    {
-      "id": "d57-errors-in-core",
-      "title": "Co-locate HTTP_STATUS_BY_CODE inside src/core/errors.js",
-      "subsystemId": "core-errors",
-      "whatShips": "Moves LedgerError and all 23 HTTP status mappings into src/core/errors.js.",
-      "statedRationale": "Centralizes error codes and status lookup in one module while removing src/http/responseHelpers.js.",
-      "alternativesExplored": "Keep HTTP status mapping in src/transport/httpJson.js so src/core/ stays strictly transport-agnostic.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "auditNote": "Matches PR description and preserves every status code; minor domain/transport coupling is non-blocking.",
-      "origin": {
-        "kind": "PR description",
-        "references": [
-          "PR #57 Summary, bullet 1"
-        ]
-      },
-      "anchors": [
-        "53270279f:src/core/errors.js:10-38"
-      ]
-    },
-    {
-      "id": "d57-transport-consolidate",
-      "title": "Consolidate src/http/responseHelpers.js into src/transport/httpJson.js",
-      "subsystemId": "transport-events",
-      "whatShips": "Deletes responseHelpers.js and appends parseLimit, sendNotFound, and sendDomainError to httpJson.js.",
-      "statedRationale": "Removes a small redundant helper file during the src/http -> src/transport relocation.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "auditNote": "Verified all handlers import cleanly and test/http.test.js passes with zero edits.",
-      "origin": {
-        "kind": "PR description",
-        "references": [
-          "PR #57 Summary, bullet 3"
-        ]
-      },
-      "anchors": [
-        "53270279f:src/transport/httpJson.js:35-48"
-      ]
-    },
-    {
-      "id": "d57-outbox-alias",
-      "title": "Keep createOutboxDispatcher alias in src/events/outboxWorker.js",
-      "subsystemId": "transport-events",
-      "whatShips": "Exports createOutboxWorker and re-exports export const createOutboxDispatcher = createOutboxWorker.",
-      "statedRationale": "Renames the worker cleanly while preserving symbol compatibility for callers.",
-      "auditStatus": "CONFIRMED_IN_CODE",
-      "auditNote": "Confirmed at src/events/outboxWorker.js:27; createApp() still exposes outboxDispatcher on its returned object.",
-      "origin": {
-        "kind": "Code",
-        "references": [
-          "src/events/outboxWorker.js:27"
-        ]
-      },
-      "anchors": [
-        "53270279f:src/events/outboxWorker.js:1-27"
       ]
     }
   ],
@@ -528,103 +248,5 @@
         }
       ]
     }
-  ],
-  "proof": {
-    "provenByExecution": [
-      {
-        "id": "p57-exec-base",
-        "code": "T01",
-        "where": "node --test --test-reporter=spec (exported base main)",
-        "result": "15/15 tests passed across 4 suites (domain, http, outbox, storage) in 75 ms.",
-        "observed_output": "tests 15 | suites 4 | pass 15 | fail 0 | duration_ms 74.503292",
-        "executed_head": "921bd6616305c7dd315a339c96a2728ab68d6158",
-        "anchors": [
-          "921bd6616:test/http.test.js:1-114"
-        ]
-      },
-      {
-        "id": "p57-exec-head",
-        "code": "T02",
-        "where": "node --test --test-reporter=spec (exported PR #57 head)",
-        "result": "15/15 tests passed across 4 suites in 75 ms with zero edits to test/http.test.js and zero assertion changes in moved suites.",
-        "observed_output": "tests 15 | suites 4 | pass 15 | fail 0 | duration_ms 75.146166",
-        "executed_head": "53270279f17bfafcb93397050b49d51dcfb61e6c",
-        "anchors": [
-          "53270279f:test/http.test.js:1-114",
-          "53270279f:test/storage.test.js:1-101"
-        ]
-      },
-      {
-        "id": "p57-exec-surface",
-        "code": "T03",
-        "where": "Direct runtime export comparison (base 921bd6616 vs head 53270279f)",
-        "result": "Confirmed createLedgerStore() returns the exact same 16 sorted keys and createApp() returns the exact same 4 keys.",
-        "observed_output": "storeKeysMatch: true count: 16 | appKeysMatch: true ['auditLog', 'handleRequest', 'outboxDispatcher', 'store']",
-        "executed_head": "53270279f17bfafcb93397050b49d51dcfb61e6c",
-        "anchors": [
-          "53270279f:src/storage/unitOfWork.js:44-51",
-          "53270279f:src/app.js:63-64"
-        ]
-      }
-    ],
-    "independentAudit": [
-      {
-        "id": "p57-audit-diff",
-        "code": "A01",
-        "title": "Zero changes outside src/ and test/",
-        "summary": "Verified via git diff --numstat --find-renames=50% 921bd6616..53270279f: 19 files (+424 / -396), 9 renames, zero files under db/ or web/.",
-        "verification": "Full git diff inspection across all 19 files."
-      },
-      {
-        "id": "p57-audit-rollback",
-        "code": "A02",
-        "title": "Transaction rollback safety across split repositories",
-        "summary": "Audited every method in accountRepo, journalRepo, and eventLogRepo: all access state through ctx.getState() and journalRepo re-reads txState inside ctx.transaction().",
-        "verification": "Line-by-line review of unitOfWork.js and all 3 repository files.",
-        "anchors": [
-          "53270279f:src/storage/unitOfWork.js:20-38",
-          "53270279f:src/storage/repositories/journalRepo.js:43-45"
-        ]
-      },
-      {
-        "id": "p57-audit-errors",
-        "code": "A03",
-        "title": "23-code HTTP status table parity (minor core/transport coupling noted)",
-        "summary": "Compared deleted src/http/responseHelpers.js against src/core/errors.js: all 23 codes map identically; placing HTTP status numbers inside src/core/ is a minor architectural tradeoff.",
-        "verification": "Side-by-side table comparison of base vs head error maps.",
-        "anchors": [
-          "53270279f:src/core/errors.js:10-38"
-        ]
-      }
-    ],
-    "notTestedLiveYet": [
-      {
-        "id": "p57-gap-repo-unit",
-        "code": "G01",
-        "title": "No standalone unit tests per repository or edge-case parseLimit() inputs",
-        "summary": "Existing tests cover the repositories through createLedgerStore() and HTTP endpoints, which proves integration parity but does not test invalid ?limit= query strings directly.",
-        "next_step": "Add focused repository unit tests as future PRs expand accountRepo, journalRepo, and eventLogRepo independently.",
-        "anchors": [
-          "53270279f:src/transport/httpJson.js:35-38"
-        ]
-      }
-    ],
-    "signOffChecklist": [
-      {
-        "id": "so57-tests",
-        "completion": "All 15 unit and HTTP tests pass at base 921bd6616 and head 53270279f with zero assertion edits",
-        "status": "done"
-      },
-      {
-        "id": "so57-surface",
-        "completion": "createLedgerStore() (16 methods) and createApp() (4 keys) verified identical",
-        "status": "done"
-      },
-      {
-        "id": "so57-scope",
-        "completion": "Confirmed zero edits under db/, web/, or src/server.js",
-        "status": "done"
-      }
-    ]
-  }
+  ]
 }
