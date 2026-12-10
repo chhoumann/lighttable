@@ -92,7 +92,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
 })
 
-const WIDE_INDEX = `import { defineReview, fromDataPack } from "lighttable"
+const WIDE_INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 

@@ -8,7 +8,7 @@ import { CLI, FIXTURES, lighttable, tempDir } from "../helpers.ts"
 
 /*
   The fixture packets, run from this checkout with the reviews dir inside
-  the repo: the layout where "lighttable" must resolve to this package.
+  the repo: the layout where "@chhoumann/lighttable" must resolve to this package.
 */
 
 function builtText(dir: string): string {

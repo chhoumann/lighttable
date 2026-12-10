@@ -1,4 +1,4 @@
-import { Cite, CodeViewer, ErdDiagram, PageHeader, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "lighttable"
+import { Cite, CodeViewer, ErdDiagram, PageHeader, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "@chhoumann/lighttable"
 
 const SEQUENCE = `sequenceDiagram
   participant Agent

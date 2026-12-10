@@ -27,7 +27,7 @@ function gitHome(dir: string): { root: string; ignored: boolean } | null {
 }
 
 function indexTsx(): string {
-  return `import { defineReview, fromDataPack } from "lighttable"
+  return `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 

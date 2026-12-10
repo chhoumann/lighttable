@@ -1,7 +1,7 @@
 const THEME_KEY = "lighttable:theme"
 
 const INSTALL_COMMANDS = {
-  npm: "npm i lighttable",
+  npm: "npm i @chhoumann/lighttable",
   skill: "npx skills add chhoumann/lighttable --skill lighttable",
 }
 

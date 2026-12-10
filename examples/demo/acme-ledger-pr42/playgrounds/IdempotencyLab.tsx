@@ -1,4 +1,4 @@
-import { Cite, StatusMark } from "lighttable"
+import { Cite, StatusMark } from "@chhoumann/lighttable"
 import { useMemo, useState } from "react"
 import "./pr42.css"
 

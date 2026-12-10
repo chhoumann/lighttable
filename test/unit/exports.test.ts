@@ -4,7 +4,7 @@ import { test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { ROOT } from "../helpers.ts"
 
-/* What `import ... from "lighttable"` offers at runtime: the documented public API, and nothing internal. */
+/* What `import ... from "@chhoumann/lighttable"` offers at runtime: the documented public API, and nothing internal. */
 
 test("the built package exports the public API and nothing else", async () => {
   const api = await import(pathToFileURL(path.join(ROOT, "dist", "index.js")).href)

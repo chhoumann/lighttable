@@ -75,7 +75,7 @@ before(() => {
   head = git(["rev-parse", "HEAD"])
 })
 
-const INDEX = `import { defineReview, fromDataPack } from "lighttable"
+const INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 

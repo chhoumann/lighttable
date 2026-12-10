@@ -1,4 +1,4 @@
-import { defineReview, fromDataPack } from "lighttable"
+import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import databaseSchema from "./data/database-schema.json"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"

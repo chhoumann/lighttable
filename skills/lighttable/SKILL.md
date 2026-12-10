@@ -111,7 +111,7 @@ Gitignore `<reviewsDir>/` when it sits inside the repo under review.
 ## `index.tsx`
 
 ```tsx
-import { defineReview, fromDataPack } from "lighttable"
+import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 import { RetryLab } from "./playgrounds/RetryLab"

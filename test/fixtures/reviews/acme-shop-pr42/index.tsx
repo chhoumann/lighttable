@@ -1,4 +1,4 @@
-import { defineReview, fromDataPack } from "lighttable"
+import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import { Calculator } from "lucide-react"
 import architecture from "./data/architecture-diff.json"
 import databaseSchema from "./data/database-schema.json"

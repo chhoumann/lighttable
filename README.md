@@ -56,7 +56,7 @@ You need Node.js 22 or newer, and Google Chrome for `lighttable qa` (`CHROME_PAT
 Install the package and the agent skill in the repository you review. The skill teaches a coding agent the steps below.
 
 ```sh
-npm install --save-dev lighttable
+npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
@@ -106,7 +106,7 @@ Each command exits 1 when a gate fails. The rows marked with `--target-repo` rea
 A review is a folder: `index.tsx`, `data/*.json` and `receipts/`. It has no Vite config, `index.html` or CSS. The brief, the maps, the schema view and the evidence drawer come from the JSON you pass to `fromDataPack`. A lab is a React component that reaches the review through `useReview()`:
 
 ```tsx
-import { defineReview, fromDataPack, Section, useReview } from "lighttable"
+import { defineReview, fromDataPack, Section, useReview } from "@chhoumann/lighttable"
 import databaseSchema from "./data/database-schema.json"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"

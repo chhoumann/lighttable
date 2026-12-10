@@ -82,7 +82,7 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
     ".lighttable/acme-api-pr42/data/review-core.json",
     ".lighttable/acme-api-pr42/index.tsx",
   ])
-  assert.match(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/index.tsx"), "utf8"), /from "lighttable"/)
+  assert.match(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/index.tsx"), "utf8"), /from "@chhoumann\/lighttable"/)
   const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/data/review-core.json"), "utf8"))
   assert.equal(core.meta.title, "Paginate the orders list")
 

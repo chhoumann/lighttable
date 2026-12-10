@@ -1,4 +1,4 @@
-import { Cite, InteractiveStepper, StatusMark, type StepperStep } from "lighttable"
+import { Cite, InteractiveStepper, StatusMark, type StepperStep } from "@chhoumann/lighttable"
 import { useState } from "react"
 import "./playgrounds.css"
 

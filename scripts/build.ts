@@ -8,7 +8,7 @@
     dist/cli.js                   the lighttable command
 
   index.js and app/main.js share their chunks, so a packet importing
-  "lighttable" and the shell rendering it run one copy of the review context.
+  "@chhoumann/lighttable" and the shell rendering it run one copy of the review context.
   Dependencies stay bare imports; the CLI resolves them from this package.
 */
 import react from "@vitejs/plugin-react"
@@ -54,7 +54,7 @@ await build({
     rolldownOptions: {
       input: { index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx") },
       preserveEntrySignatures: "strict",
-      external: (id) => id === "virtual:lighttable/packets" || id === "lighttable/styles.css" || isDependency(id),
+      external: (id) => id === "virtual:lighttable/packets" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
       output: {
         format: "es",
         entryFileNames: "[name].js",

@@ -12,7 +12,7 @@ import { selectPackets } from "./reviews"
   The Vite app the CLI runs, with no config in the reviews dir. Vite's root
   is this package's dist/app, so the shell and its dependencies resolve from
   this package wherever it is installed. Packets live outside that root and
-  reach the app through one virtual module that lists them. "lighttable"
+  reach the app through one virtual module that lists them. "@chhoumann/lighttable"
   and its stylesheet are aliased to this package's own dist, and React and
   @ui-sdk are deduped to the copies beside it, so the shell and every packet
   share one React and one lighttable module whatever the install layout.
@@ -91,8 +91,8 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
     plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only)],
     resolve: {
       alias: [
-        { find: /^lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
-        { find: /^lighttable\/styles\.css$/, replacement: path.join(PACKAGE_ROOT, "dist", "styles.css") },
+        { find: /^@chhoumann\/lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
+        { find: /^@chhoumann\/lighttable\/styles\.css$/, replacement: path.join(PACKAGE_ROOT, "dist", "styles.css") },
       ],
       dedupe: SHARED,
     },

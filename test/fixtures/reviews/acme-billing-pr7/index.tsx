@@ -1,4 +1,4 @@
-import { Cite, defineReview, fromDataPack, Prose, useReview } from "lighttable"
+import { Cite, defineReview, fromDataPack, Prose, useReview } from "@chhoumann/lighttable"
 import { useState } from "react"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
@@ -12,7 +12,7 @@ import core from "./data/review-core.json"
   and one lighttable module with the shell, and links right only when href
   knows whether it runs in the hub or a standalone build. Its fields and
   its Reset button carry no CSS of their own, so qa checks the look they get
-  from lighttable/styles.css alone.
+  from @chhoumann/lighttable/styles.css alone.
 */
 const DELAYS = [0, 1, 2, 4, 8]
 

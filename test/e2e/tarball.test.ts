@@ -22,7 +22,7 @@ before(() => {
   assert.equal(pack.code, 0, pack.output)
   // npm prints prepack's build output before the JSON report.
   const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
-  assert.equal(report.filename, "lighttable-0.2.0.tgz")
+  assert.equal(report.filename, "chhoumann-lighttable-0.2.0.tgz")
   tarball = path.join(dest, report.filename)
   packed = report.files
   console.log(`packed ${report.filename}: ${report.size} bytes, ${report.unpackedSize} unpacked, ${report.files.length} files`)
@@ -92,7 +92,7 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const install = manager === "npm" ? run("npm", ["install", "--no-audit", "--no-fund", tarball], { cwd: consumer }) : run("pnpm", ["add", tarball], { cwd: consumer })
   assert.equal(install.code, 0, install.output)
   const pkg = JSON.parse(readFileSync(path.join(consumer, "package.json"), "utf8"))
-  assert.deepEqual(Object.keys(pkg.dependencies), ["lighttable"])
+  assert.deepEqual(Object.keys(pkg.dependencies), ["@chhoumann/lighttable"])
   if (manager === "pnpm") assert.ok(!existsSync(path.join(consumer, "node_modules", "react")), "pnpm's strict layout must not hoist react next to the consumer")
 
   const npx = (args: string[]) => run(manager === "npm" ? "npx" : "pnpm", manager === "npm" ? ["lighttable", ...args] : ["exec", "lighttable", ...args], { cwd: consumer })

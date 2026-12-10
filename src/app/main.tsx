@@ -1,6 +1,6 @@
 // The first import puts fonts, tokens and base styles ahead of every kit style when dist/styles.css is built; the second loads that file.
 import "../styles/global.css"
-import "lighttable/styles.css"
+import "@chhoumann/lighttable/styles.css"
 import { StrictMode } from "react"
 import { createRoot } from "react-dom/client"
 import { App } from "./App"
