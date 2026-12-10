@@ -58,6 +58,7 @@ Pick the strongest proof available for every claim:
 | `static-witness` | exact code text: a dropped column, hardcoded secret, missing check | `{ kind: "static-witness", anchor: "<sha>:<path>:<start>-<end>", quote: "<exact text on those lines>" }` |
 | `ci-check` | a CI job at the pinned head | `{ kind: "ci-check", name, url, conclusion, headSha }` |
 | `doc-citation` | documented platform or library behavior | `{ kind: "doc-citation", url, quote, title? }` |
+| `projection` | what changed in a structure Projections extracts: tables, public API, services | `npx lighttable extract --review <slug> --from <comparison.json>`, then paste the proof it prints |
 
 A probe is usually a small script that exercises the claimed behavior, or the repo's own test command.
 Keep probes in a scratch directory and pass them with `--with ./probe.mjs:probes/probe.mjs`: `prove` copies them into the export and snapshots them into `receipts/probes/` so the recorded command reads `node probes/probe.mjs` instead of a local path.
@@ -69,7 +70,8 @@ If a script regenerates `data/review-core.json`, rerun `lighttable classify --wr
 Set `--label` for a plain-English run name and `--excerpt` for the proving lines (multi-line excerpts work). Run the same probe at `--sha base` when before-and-after comparison matters, and delete exploratory runs with `--rm <id>`. Never author a receipt by hand.
 
 A static witness states only what the code says. "The sweep queries only deferred rows" is a static witness; "a crash strands the row" requires an executed run. `verify` fails static-witness findings that mention crash, race, leak, slow, timeout, or under load.
-A `confirmed` finding requires an executed run, CI check, or doc citation.
+A `confirmed` finding requires an executed run, CI check, doc citation, or projection.
+A projection proves what changed in the extracted structure, never what the code does at runtime. When the packet also draws that structure, draw it from the extraction (`--write-db` or `--write-map`) and add the prose; `verify` fails a drawing that disagrees with it.
 
 Record anything untested in `unchecked` as a plain fact, never as speculation: "Migrations were not run on a live database."
 

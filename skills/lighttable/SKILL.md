@@ -36,6 +36,7 @@ Usage errors exit 2; failed checks exit 1. Every command supports `--help`.
 | `prove <slug> --target-repo <path> --id <id> --sha head\|base [--excerpt] [--label] [--with]... [--setup] -- <command...>` | Exports the pinned commit via `git archive` to a temp folder, runs the command there without touching the target repo, saves `receipts/<id>.log`, and writes `{ id, label?, command, setup?, probeFiles?, exitCode, sha, excerpt, log, logSha256, durationMs }` to `data/receipts.json`. Failing commands still produce receipts; rerunning an id replaces it. |
 | `prove <slug> --rm <id>` | Deletes a receipt, its log, and its probe snapshots, and lists any findings that still cite it. |
 | `verify [--dir] [--review] [--target-repo <path>] [--sem-jiff]` | Runs all packet gates below. With `--target-repo`, recounts the diff, verifies anchors, hunks, and quoted witnesses against git, and requires the database view when migrations change. |
+| `extract --review <slug> --from <comparison.json> [--id] [--enforce <file>] [--write-db \| --write-map]` | Imports a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof. See [Projections](#projections-optional). |
 | `classify --target-repo <path> [--json] [--write]` | Runs `@plannotator/sem-jiff` over `base..head` to tag moved, renamed, extracted, inlined, reformatted, and edited lines. `--write` saves tags to hunks and the file tree. |
 | `dev`, `build`, `preview` | Serves with hot reload, builds a static site (`--review <slug>` for one packet, otherwise a hub), or previews a build over HTTP (never `file://`). |
 | `qa [--review <slug> \| --all] [--out <dir>]` | Captures every page and state at 1440x900 and 390x844 in light and dark using Chrome (`CHROME_PATH` overrides) and runs the visual gates below. |
@@ -58,6 +59,21 @@ npx lighttable prove <slug> --target-repo <clone> --id dedupe-head --sha head \
 - `--excerpt` accepts multi-line strings (`$'line one\nline two'` in bash or zsh) and must appear verbatim in the output. `prove` prints the recorded excerpt.
 - Run the same probe at `--sha base` and `--sha head` when before-and-after proof matters. A finding's `see` link to the base run reads "The same run at the base" only when commands match; otherwise it uses the run's label (or `see[].label` if set).
 
+## Projections (optional)
+
+[githubnext/projections](https://github.com/githubnext/projections) extracts a structure (a database schema, a public API, a service map) at two revisions and lists what changed. lighttable never runs it and does not depend on it; it imports what it saved.
+
+```sh
+projections compare <base>..<head> -p <id> --output /tmp/comparison.json
+projections enforce <head> -p <id> > /tmp/enforce.txt   # optional: its rules at head (or --json, or --sarif FILE)
+npx lighttable extract --review <slug> --from /tmp/comparison.json --enforce /tmp/enforce.txt [--write-db | --write-map]
+```
+
+- `extract` accepts only `projections.comparison` version 0, strips it to the changed items plus the context Projections names for them, and writes `projections/<id>.json`. It prints the proof to paste into a finding.
+- `--write-db` maps `database/v0` into `data/database-schema.json`; `--write-map` maps `architecture/v0` or `graph/v0` into `data/architecture-diff.json`, folding more than 8 alike leaves on one node into a count. An existing file keeps its prose, ids and migrations; the extraction sets which tables, columns, nodes and edges exist and their status.
+- Both revisions must be the packet's pinned base and head. Pick the severity as for any proof: a failing `enforce` on an `APPROVE` packet must sit on a concern or blocker.
+- When a packet cites a `database/v0` projection and draws `database-schema.json` (or an `architecture/v0` projection and `architecture-diff.json`), every table (component) the extraction changes is drawn with the same status, and nothing drawn as changed is missing from it.
+
 ## Packet layout
 
 ```text
@@ -69,6 +85,7 @@ npx lighttable prove <slug> --target-repo <clone> --id dedupe-head --sha head \
   data/walkthrough.json     optional: walkthrough sections and the concept map
   receipts/<id>.log         full output per run
   receipts/probes/          snapshots of files passed via --with
+  projections/<id>.json     written by lighttable extract
   data/*.json               optional views, included only when cited:
                             data-specimens.json, journey-graph.json (+ screens/),
                             architecture-diff.json, implications-risk.json
@@ -88,7 +105,7 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 | `ownerContext` | `{ deploy, audience, rules? }`: deploy model, audience, and standing team rules. Optional, but every finding is judged against it. |
 | `brief` | `{ context, problem, change, example }`: what the system is, before, after. `example` is `{ kind: "specimen", specimenId, scenarioId? }`, `{ kind: "screens", beforeScreenId, afterScreenId }`, or `{ kind: "receipts", baseReceiptId, headReceiptId }` (for refactors, identical output at base and head). |
 | `findings[]` | `{ id, severity: "blocker" \| "concern" \| "confirmed", title, claim, ask?, impact?, productionEngineerCheck?, recommendation?, reason?, disproveNote?, proof, see? }`. Wrap code identifiers in backticks inside `claim`, `ask`, `reason`, and notes. |
-| `findings[].proof` | `{ kind: "executed", receiptId }`, `{ kind: "static-witness", anchor, quote }`, `{ kind: "ci-check", name, url, conclusion, headSha }`, or `{ kind: "doc-citation", url, quote, title? }` |
+| `findings[].proof` | `{ kind: "executed", receiptId }`, `{ kind: "static-witness", anchor, quote }`, `{ kind: "ci-check", name, url, conclusion, headSha }`, `{ kind: "doc-citation", url, quote, title? }`, or the `{ kind: "projection", id, projectionId, schema, comparator, file, sha256, toolchain?, counts?, enforce? }` that `lighttable extract` prints |
 | `findings[].see` | Cited views: `{ kind: "hunk", id, line? }`, `specimen`, `screen`, `receipt`, `primer`, `route` (extra route), or `{ kind: "view", view: "system" \| "ui-flow" \| "side-effects" \| "file-tree" \| "database", id? }`. Optional `label` overrides the link text. |
 | `unchecked[]` | Facts about what was not tested ("Migrations were not run on a live database."). Never risk speculation. |
 | `history` | One folded note summarizing earlier review rounds. |
@@ -116,6 +133,7 @@ Register every visual in `index.tsx` with `visuals: [{ id: "<slot>", component: 
 | Brief | any brief field or verdict title is empty, or `example` points to a missing target |
 | Proof | a finding lacks proof; a receipt log or probe snapshot is missing, fails its SHA-256 check, lacks its excerpt, or ran off base/head; a CI check ran at another SHA; a doc citation has no quote |
 | Witness | with `--target-repo`, a quote is not found verbatim at its anchor |
+| Projection | a stored comparison is missing, fails its SHA-256 check, is not a stripped `projections.comparison` version 0, was extracted off base or head, or disagrees with its proof's schema, comparator, release, counts or rules verdict; a file in `projections/` is cited by nothing; failing rules sit on a `confirmed` finding of an `APPROVE` packet; the drawn schema or map disagrees with the extraction on what changed |
 | Confirmed | a `confirmed` finding relies on a static witness alone |
 | Earned severity | a blocker omits `impact.whoIsHurt`, `how`, `likelihood`, or `productionEngineerCheck`, or is not `fix-now` |
 | Decision | a blocker or concern omits `recommendation` (`fix-now`, `known-limit`, `drop`) or `reason` |
@@ -161,6 +179,7 @@ Inside a visual or lab, `useReview()` provides `review`, `href(route)`, `navigat
 ## Kit exports
 
 `ArchitectureMap`, `ComponentStateFlow`, `RequestSideEffects`, `FileTreeDiff`, `DatabaseSchemaDiff`, `ErdDiagram`, `MigrationTimeline`, `UserJourneyCanvas`, `DataSpecimen`, `ConceptPrimer`, `CodeViewer`, `Cite`, `InteractiveStepper`, `PeleDiagram`, `PanZoomCanvas`, `PageHeader`, `Section`, `Prose`, `StatusMark`, `useReview`, `defineReview`, `fromDataPack`.
+The Projections importer is pure and exported too: `parseComparison`, `stripComparison`, `changeCounts`, `changeRows`, `fieldDiff`, `parseEnforce`, `mapDatabaseComparisonToErd`, `mapArchitectureComparisonToGraph`, and `mapApiComparisonToTable`.
 Props live in `dist/types/index.d.ts`.
 Style visuals with the kit's CSS variables (`--ink`, `--surface`, `--line`, `--accent`, `--added`, `--removed`, `--modified`) under a packet-prefixed class so light and dark themes both work.
 

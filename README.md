@@ -122,6 +122,7 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` inspect th
 | Walkthrough | a block misses required fields, a citation points at nothing, a visual slot is unregistered, an unverified tradeoff omits `howToVerify`, a model check misses prompt/reveal or marks other than one right answer, `conceptMap` is not 3 to 8 distinct pillars, prose contains boilerplate, or a paragraph runs over 30 seconds, a section over 4 minutes (a `tradeoffs` section over 6), or the whole over 15 minutes |
 | Cited | any view, hunk, data sample, screenshot, run, primer, lab, or visual is uncited |
 | Stored data (`--target-repo`) | the diff touches migrations or schema files and no finding cites the database view |
+| Projections | a stored comparison fails its digest, was extracted off base or head, disagrees with its proof, or disagrees with the drawn schema or map on what changed; failing structural rules sit on a confirmed finding of an approved packet |
 | `qa` pages | console errors, failed requests, broken images, horizontal overflow, contrast below WCAG AA, or overlapping or clipped diagrams in light and dark at 1440x900 and 390x844 |
 | `qa` brief | the verdict ends below the first screen, or the example starts below the first desktop screen or the first two phone screens |
 | `qa` walkthrough | an inline visual has zero size or overflows its frame, a model check fails to reveal, or the "Quiz me" drawer fails to open, across all four viewports |
@@ -164,6 +165,17 @@ Agents carry the investigative and writing load so the human reviewer gets under
 
 Once the auditor finishes, the writer and visual engineer run in parallel on disjoint files with no merge conflicts. `verify` and `qa` gate the combined packet. See [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) for each role's brief.
 
+## Optional: proofs from Projections
+
+[githubnext/projections](https://github.com/githubnext/projections) extracts a structure, such as a database schema or a public API, at two commits and lists what changed. lighttable does not run it or depend on it. Save its comparison and import it:
+
+```sh
+projections compare <base>..<head> -p <id> --output /tmp/comparison.json
+npx lighttable extract --review pr-42 --from /tmp/comparison.json --write-db
+```
+
+`extract` keeps only what changed (in the demo, 129 KB becomes 59 KB) and prints a `projection` proof to cite. The evidence drawer shows its counts, digest, rules verdict, and the changes. `verify` checks the stored file against its proof and the pinned commits, and fails a hand-drawn schema or map that disagrees with the extraction.
+
 ## Commands
 
 | Command | Purpose |
@@ -171,6 +183,7 @@ Once the auditor finishes, the writer and visual engineer run in parallel on dis
 | `init <slug>` | Scaffold a packet with an empty brief that `verify` rejects until filled in. |
 | `prove <slug> -- <cmd>` | Run a command in a `git archive` export of base or head and record its exit code, log, and SHA-256 digest. |
 | `verify` | Run all content, proof, pacing, and citation gates, plus read-only git checks with `--target-repo`. |
+| `extract` | Import a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof, optionally mapped into the database schema or system map. |
 | `classify` | Tag moved, renamed, extracted, inlined, reformatted, and edited lines with `@plannotator/sem-jiff`. |
 | `dev`, `build`, `preview` | Serve with hot reload, build a static site (`--review` for one packet, otherwise a hub), or preview a build. |
 | `qa` | Capture every page and state in Chrome across desktop and phone, light and dark, and run all visual gates. |
@@ -184,10 +197,10 @@ Run `lighttable <command> --help` for flags.
 
 | | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
 | --- | --- | --- |
-| Reading path | 619 words, 2.7 min | 224 words, 1.0 min |
+| Reading path | 673 words, 2.9 min | 224 words, 1.0 min |
 | Walkthrough | 1,454 words, 5 sections, 2 inline visuals | 847 words, 4 sections, 1 inline visual |
 | Tradeoffs and model checks | 3 and 3 | 3 and 2 |
-| Findings resting on a run | 9 of 10 | 3 of 4 |
+| Findings resting on a run | 9 of 11, plus a projection proof | 3 of 4 |
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable
