@@ -1,5 +1,5 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
-import { ArrowLeft, ExternalLink, FileCode2, X } from "lucide-react"
+import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { CodeAnchor, Receipt } from "../types/review"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor } from "./code/anchors"
@@ -36,6 +36,23 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>):
   }
 }
 
+/** Two lines of the phone sheet: its 328 px of 12 px mono text hold 45 characters. A longer setup folds so the command and log lead. */
+const SETUP_INLINE_CHARS = 90
+
+/** A long setup command, folded under the run's command. */
+function FoldedSetup({ setup }: { setup: string }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="ev-setup" onToggle={(event) => setOpen(event.currentTarget.open)} data-receipt-setup="">
+      <summary className="lt-link-button">
+        <ChevronRight className="ev-setup-chevron" aria-hidden="true" />
+        {open ? "Hide" : "Show"} setup command
+      </summary>
+      <pre className="ev-command">{setup}</pre>
+    </details>
+  )
+}
+
 /** A run's command, where and how it ended, and its whole log with the excerpt the finding quotes marked. */
 function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
   const { review } = useReview()
@@ -55,6 +72,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
   }, [url])
   const at = log?.indexOf(receipt.excerpt) ?? -1
   const side = receipt.sha.startsWith(review.meta.base) ? "base" : "head"
+  const foldSetup = receipt.setup !== undefined && (receipt.setup.length > SETUP_INLINE_CHARS || receipt.setup.includes("\n"))
   return (
     <div className="ev-receipt" data-receipt-log={receipt.id}>
       <dl className="ev-receipt-facts">
@@ -73,8 +91,9 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
           <dd>{receipt.durationMs} ms</dd>
         </div>
       </dl>
-      {receipt.setup && <pre className="ev-command">set up: {receipt.setup}</pre>}
+      {receipt.setup && !foldSetup && <pre className="ev-command">set up: {receipt.setup}</pre>}
       <pre className="ev-command">$ {receipt.command}</pre>
+      {receipt.setup && foldSetup && <FoldedSetup setup={receipt.setup} />}
       {receipt.probeFiles && receipt.probeFiles.length > 0 && (
         <p className="ev-anchor-note">
           Copied in before the run, kept in the packet: <span className="lt-mono">{receipt.probeFiles.join(", ")}</span>

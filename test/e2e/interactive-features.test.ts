@@ -30,6 +30,12 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
   const dist2 = path.join(work, "dist-sha2")
   const profile = path.join(work, "chrome")
   cpSync(path.join(ROOT, "examples", "demo", "acme-ledger-pr57"), path.join(reviews, "acme-ledger-pr57"), { recursive: true })
+  // One run set up with a long command and one with a short one, so the drawer shows both.
+  const LONG_SETUP = "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts && node probes/link-deps.mjs --workspace packages"
+  const receiptsPath = path.join(reviews, "acme-ledger-pr57", "data", "receipts.json")
+  const receiptsJson = JSON.parse(readFileSync(receiptsPath, "utf8"))
+  for (const receipt of receiptsJson.receipts) receipt.setup = { "kept-state-head": LONG_SETUP, "tests-head": "npm ci" }[receipt.id as string]
+  writeFileSync(receiptsPath, JSON.stringify(receiptsJson, null, 2) + "\n")
 
   // Configure feedbackEndpoint via HTTP receiver.
   let postedBody: Record<string, unknown> | null = null
@@ -117,6 +123,32 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     // Its evidence link opens the run in the evidence drawer.
     await tab.click('[data-model-check="kept-object"] [data-see="receipt:kept-state-head"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the kept-state run in the evidence drawer" })
+    // Its long setup folds under the command, which leads the drawer; opening the fold shows the whole setup.
+    const setupFold = () =>
+      tab.evaluate(() => {
+        const fold = document.querySelector<HTMLDetailsElement>("[data-evidence-drawer] [data-receipt-setup]")
+        const command = [...document.querySelectorAll<HTMLElement>("[data-evidence-drawer] .ev-command")].find((pre) => pre.textContent?.startsWith("$ "))
+        const setup = fold?.querySelector<HTMLElement>(".ev-command")
+        return {
+          open: fold?.open,
+          summary: fold?.querySelector("summary")?.textContent,
+          commandFirst: Boolean(fold && command && command.compareDocumentPosition(fold) & Node.DOCUMENT_POSITION_FOLLOWING),
+          setupShown: Boolean(setup?.checkVisibility()),
+          setupText: setup?.textContent,
+        }
+      })
+    assert.deepEqual(await setupFold(), { open: false, summary: "Show setup command", commandFirst: true, setupShown: false, setupText: LONG_SETUP })
+    await tab.click("[data-evidence-drawer] [data-receipt-setup] summary")
+    assert.deepEqual(await setupFold(), { open: true, summary: "Hide setup command", commandFirst: true, setupShown: true, setupText: LONG_SETUP })
+    // A short setup stays inline above its command.
+    await tab.click('[aria-label="All evidence"]')
+    await tab.click('[data-evidence-item="tests-head"]')
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-evidence-drawer] [data-receipt-log="tests-head"]'))), { what: "the tests-head run in the evidence drawer" })
+    assert.deepEqual(
+      await tab.evaluate(() => [...document.querySelectorAll("[data-evidence-drawer] .ev-command")].map((pre) => pre.textContent)),
+      ["set up: npm ci", "$ node --test"],
+    )
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-receipt-setup]")), null)
     await tab.click('[aria-label="Close evidence"]')
 
     // Quiz me: the drawer lists the four pillars, and the prompt it copies holds the Socratic rules.

@@ -119,6 +119,30 @@
   color: var(--ink);
 }
 
+.ev-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.ev-setup summary {
+  justify-self: start;
+  list-style: none;
+  cursor: pointer;
+}
+
+.ev-setup summary::-webkit-details-marker {
+  display: none;
+}
+
+.ev-setup-chevron {
+  transition: transform 120ms ease;
+}
+
+.ev-setup[open] .ev-setup-chevron {
+  transform: rotate(90deg);
+}
+
 .ev-anchor {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr) auto;

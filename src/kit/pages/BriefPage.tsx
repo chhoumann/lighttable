@@ -55,13 +55,6 @@ function MetaStrip({ review }: { review: ReviewDefinition }) {
           </span>
         )}
       </p>
-      {review.ownerContext && (
-        <ul className="br-owner" data-owner-context="" aria-label="How this ships">
-          {[review.ownerContext.deploy, review.ownerContext.audience, ...(review.ownerContext.rules ?? [])].map((item) => (
-            <li key={item}>{item}</li>
-          ))}
-        </ul>
-      )}
     </header>
   )
 }
@@ -283,10 +276,19 @@ export function BriefPage() {
   return (
     <div className="lt-page br" data-brief="">
       <MetaStrip review={review} />
-      <section className="br-verdict" data-tone={VERDICT_TONE[meta.verdict.status]} data-verdict={meta.verdict.status}>
-        <p className="br-verdict-label">{verdictLabel(meta.verdict.status, review.findings)}</p>
-        <p className="br-verdict-title">{meta.verdict.title}</p>
-      </section>
+      <div className="br-decision">
+        <section className="br-verdict" data-tone={VERDICT_TONE[meta.verdict.status]} data-verdict={meta.verdict.status}>
+          <p className="br-verdict-label">{verdictLabel(meta.verdict.status, review.findings)}</p>
+          <p className="br-verdict-title">{meta.verdict.title}</p>
+        </section>
+        {review.ownerContext && (
+          <ul className="br-owner" data-owner-context="" aria-label="How this ships">
+            {[review.ownerContext.deploy, review.ownerContext.audience, ...(review.ownerContext.rules ?? [])].map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </div>
       <dl className="br-story">
         <div>
           <dt>What this is</dt>
