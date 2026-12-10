@@ -1,0 +1,2 @@
+outbox row: journal.entry.reversed for rev_1012, status pending
+outbox flush marked that row published; rev_1012 webhook is still pending

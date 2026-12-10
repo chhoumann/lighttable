@@ -1,0 +1,169 @@
+{
+  "sections": [
+    {
+      "id": "one-front-desk",
+      "kind": "first-principles",
+      "title": "One store object, three repositories behind it",
+      "lead": "Every part of the ledger talks to storage through one `store` object. This PR keeps that object exactly as it was and rebuilds what sits behind it.",
+      "blocks": [
+        {
+          "kind": "prose",
+          "text": "Before the change, one module held every table: API clients, accounts, journal entries and their lines, the outbox and the audit log. Any change to how entries are stored meant editing the same file that stores accounts."
+        },
+        {
+          "kind": "prose",
+          "text": "Now [the unit of work](hunk:h57-uow) builds three repositories, one for accounts and clients, one for journal entries, one for the outbox and audit log, and spreads their functions into a single `store` object. Callers still write `store.postJournalEntry(...)` and never learn which repository answered."
+        },
+        {
+          "kind": "analogy",
+          "text": "A front desk with three filing rooms behind it. Visitors hand their request to the same desk as before; the desk now walks it to the right room instead of digging through one overflowing cabinet."
+        },
+        {
+          "kind": "table",
+          "columns": ["Calls", "Before", "After"],
+          "rows": [
+            ["Clients and accounts", "`src/storage/ledgerStore.js`", "`src/storage/repositories/accountRepo.js`"],
+            ["Journal entries and lines", "`src/storage/ledgerStore.js`", "`src/storage/repositories/journalRepo.js`"],
+            ["Outbox and audit log", "`src/storage/ledgerStore.js`", "`src/storage/repositories/eventLogRepo.js`"],
+            ["`transaction`", "`src/storage/ledgerStore.js`", "`src/storage/unitOfWork.js`"]
+          ],
+          "caption": "The same sixteen functions answer at both commits; [the base run](receipt:surface-base) and [the head run](receipt:surface-head) print the same list."
+        }
+      ]
+    },
+    {
+      "id": "rollback",
+      "kind": "first-principles",
+      "title": "How a failed transaction undoes its writes",
+      "lead": "This store lives in memory, so a transaction is a copy: take a full snapshot, run the work, and if anything throws, swap the snapshot in.",
+      "blocks": [
+        {
+          "kind": "prose",
+          "text": "The swap is the part worth understanding. Rollback does not undo the failed write; it points the shared context at the copy with `state = snapshot`. The old state object, failed write included, still exists. Code that asks the context for the state gets the copy. Code that kept a reference to the old object keeps reading the failed write."
+        },
+        {
+          "kind": "prose",
+          "text": "Every repository in this PR asks the context on every call, through `ctx.getState()`. That is why [the rollback run](receipt:rollback-head) shows the entry gone after the throw. Step through both cases below."
+        },
+        {
+          "kind": "visual",
+          "slot": "rollback-lab",
+          "caption": "Both outcomes come from real runs: [asking the context](receipt:rollback-head) leaves no new entry, and [a repository that kept its object](receipt:kept-state-head) still lists the failed one."
+        }
+      ],
+      "checks": [
+        {
+          "id": "kept-object",
+          "kind": "predict",
+          "prompt": "A teammate adds a fourth repository that reads `const state = ctx.getState()` once, when it is created, and keeps it. A write through it inside `store.transaction()` succeeds, then the transaction throws. How many new entries does that repository list afterwards?",
+          "choices": [
+            { "id": "zero", "label": "None. The rollback removed the write.", "feedback": "The rollback swapped in a copy for everyone who asks the context. This repository never asks again." },
+            { "id": "one", "label": "One. It still reads the object that took the write.", "correct": true, "feedback": "Rollback replaces the object the context hands out; it does not clean the old one." }
+          ],
+          "reveal": "The probe gave the real journal repository a state object it kept, then failed a transaction after a write: it lists one new entry, while a repository that asks the context lists none. Any new repository has to call `ctx.getState()` inside each function.",
+          "evidence": [
+            { "kind": "receipt", "id": "kept-state-head" },
+            { "kind": "hunk", "id": "h57-journal-tx", "line": 44 }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "moves",
+      "kind": "what-changed",
+      "title": "What moved, and what did not change",
+      "lead": "Most of the diff is files changing folders. The behavior a client sees is the same, byte for byte, on the requests the probe sends.",
+      "blocks": [
+        {
+          "kind": "table",
+          "columns": ["Before", "After"],
+          "rows": [
+            ["`src/http/` handlers and router", "`src/transport/`"],
+            ["`src/http/json.js`", "`src/transport/httpJson.js`"],
+            ["`src/domain/ledger.js`", "`src/core/bookkeeping.js`"],
+            ["`src/outbox/dispatcher.js`", "`src/events/outboxWorker.js`"],
+            ["`src/http/responseHelpers.js`", "Removed; its table of status codes now lives in `src/core/errors.js`"]
+          ],
+          "caption": "The [file tree](view:file-tree) marks which of these moved untouched and which were edited on the way."
+        },
+        {
+          "kind": "prose",
+          "text": "The probe reads the trial balance, posts an unbalanced entry and asks for a missing one. Base and head print identical bytes for all three, including the error codes and messages: [base](receipt:surface-base), [head](receipt:surface-head). The project's own tests pass at [the base](receipt:tests-base) and [the head](receipt:tests-head)."
+        }
+      ],
+      "checks": [
+        {
+          "id": "same-bytes-scope",
+          "kind": "spot-flaw",
+          "prompt": "A reviewer writes: \"The probe printed identical bytes at base and head, so this refactor cannot have changed any behavior.\" What is wrong with that sentence?",
+          "reveal": "The probe proves the three requests it sends and the list of store functions. Everything else rests on the test suite passing at both commits. And the open reversals branch, which edits the files this PR moves, has not been rebased onto it, so its behavior on top of this split is untested.",
+          "evidence": [
+            { "kind": "receipt", "id": "surface-head" },
+            { "kind": "receipt", "id": "tests-head" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tradeoffs",
+      "kind": "tradeoffs",
+      "title": "Shortcuts, deliberate choices and open questions",
+      "lead": "What this design gives up, what it chooses on purpose, and what nobody has checked yet.",
+      "tradeoffs": [
+        {
+          "id": "flat-store",
+          "kind": "nonstandard-better",
+          "title": "The store stays one flat object",
+          "whatWeDid": "Spreads all three repositories into one `store` object, so callers keep calling `store.findEntryById(...)`.",
+          "standardOrWhy": "A repository split usually exposes each repository by name, such as `store.journals.find(...)`. Keeping the flat object means no caller changed, which is what lets the same-bytes runs stand for the whole app and keeps this refactor free of behavior changes, as the team requires.",
+          "impact": "Function names must stay unique across repositories: in the spread, a later repository's function would silently replace an earlier one's with the same name.",
+          "evidence": [{ "kind": "hunk", "id": "h57-uow" }]
+        },
+        {
+          "id": "shared-state",
+          "kind": "shortcut",
+          "title": "Repositories share one state object instead of owning their tables",
+          "whatWeDid": "Every repository reads and writes the same state through `ctx.getState()`. The journal repository reads `state.clients` directly to check who is posting.",
+          "standardOrWhy": "A repository normally owns its tables, and other code goes through its functions.",
+          "impact": "The split organizes the code but does not enforce the boundaries: any repository can still change any table.",
+          "evidence": [{ "kind": "hunk", "id": "h57-journal-client" }]
+        },
+        {
+          "id": "reversals-rebase",
+          "kind": "unverified",
+          "title": "The reversals work still fits on top",
+          "whatWeDid": "Moves the storage module and the web layer that the open reversals branch edits.",
+          "standardOrWhy": "Whether that branch rebases cleanly and still passes its tests on top of this split is unknown.",
+          "impact": "The reversals author would redo their storage changes inside the repositories, after this merges.",
+          "howToVerify": "Rebase the reversals branch onto this head, move its storage changes into the journal repository, and run `node --test`."
+        }
+      ]
+    }
+  ],
+  "conceptMap": [
+    {
+      "id": "facade",
+      "name": "One store, three repositories",
+      "summary": "Callers keep the same `store` object; behind it, accounts, journal entries and event logs each have their own repository.",
+      "sectionId": "one-front-desk"
+    },
+    {
+      "id": "snapshot-rollback",
+      "name": "Rollback by swapping in a snapshot",
+      "summary": "A transaction copies the whole state and, on a throw, points the context at the copy instead of undoing writes.",
+      "sectionId": "rollback"
+    },
+    {
+      "id": "ask-every-call",
+      "name": "Ask the context on every call",
+      "summary": "A repository that keeps the state object it saw first keeps reading writes that were rolled back.",
+      "sectionId": "rollback"
+    },
+    {
+      "id": "moves-not-behavior",
+      "name": "Moves, not behavior",
+      "summary": "Folders moved and one store split; the probe and the tests show the same answers at both commits.",
+      "sectionId": "moves"
+    }
+  ]
+}

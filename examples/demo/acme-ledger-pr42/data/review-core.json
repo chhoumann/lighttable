@@ -123,10 +123,6 @@
       },
       "see": [
         {
-          "kind": "route",
-          "id": "webhook-simulator"
-        },
-        {
           "kind": "view",
           "view": "side-effects",
           "id": "path-reverse-entry"
@@ -187,12 +183,8 @@
       },
       "see": [
         {
-          "kind": "primer",
-          "id": "idempotency-keys"
-        },
-        {
-          "kind": "route",
-          "id": "idempotency-lab"
+          "kind": "receipt",
+          "id": "wire-replay-head"
         }
       ]
     },
@@ -480,47 +472,6 @@
           "text": "Exposes raw signingKey on the returned dispatcher object."
         }
       ]
-    }
-  ],
-  "primers": [
-    {
-      "id": "idempotency-keys",
-      "title": "Why asking twice does not reverse twice",
-      "intro": "Networks drop responses even when a write succeeds, so callers retry. An idempotency key lets the ledger recognize a repeat.",
-      "scenario": {
-        "actors": [
-          "Dana, a treasury clerk",
-          "Treasury, the system calling the ledger for Dana",
-          "The ledger"
-        ],
-        "steps": [
-          "Dana reverses entry je_1004. Treasury sends the request with key idem-rev-je1004-01.",
-          "The ledger commits reversal rev_1012, but the response drops on the way back.",
-          "Treasury retries the exact same request with the same key.",
-          "The ledger matches the key and details, then returns rev_1012 without posting a second entry.",
-          "If the retry carried a different reason under that same key, the ledger would reject it as a conflict."
-        ]
-      },
-      "example": {
-        "kind": "compare",
-        "beforeLabel": "First request",
-        "afterLabel": "Same request again",
-        "before": {
-          "status": 201,
-          "reversal": "rev_1012",
-          "replayed": false,
-          "reversalEntriesPosted": 1,
-          "webhooksSent": 1
-        },
-        "after": {
-          "status": 200,
-          "reversal": "rev_1012",
-          "replayed": true,
-          "reversalEntriesPosted": 1,
-          "webhooksSent": 1
-        }
-      },
-      "analogy": "Like a coat check ticket: showing the same ticket twice gets you the same coat, not a second one."
     }
   ]
 }

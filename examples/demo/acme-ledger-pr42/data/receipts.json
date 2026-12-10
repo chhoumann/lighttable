@@ -122,6 +122,34 @@
       "log": "receipts/console-states-head.log",
       "logSha256": "b2be2e5e36a2999da767b30ab105464768350c277357e86eca769922caae6719",
       "durationMs": 30
+    },
+    {
+      "id": "wire-replay-head",
+      "label": "The same reversal request sent twice over HTTP",
+      "command": "node wire-replay.mjs",
+      "probeFiles": [
+        "receipts/probes/wire-replay-head-wire-replay.mjs"
+      ],
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "first: HTTP 201, x-idempotent-replay: absent\n  reversal rev_1012, entry je_1011, outboxEventId evt_1013, webhook delivered\nretry: HTTP 200, x-idempotent-replay: true\n  reversal rev_1012, entry je_1011, outboxEventId null, webhook delivered\nreversal entries posted: 1",
+      "log": "receipts/wire-replay-head.log",
+      "logSha256": "1f556317fb2b7ad75a67c32c746cbbd573080d1e30315029309fc3b173c77937",
+      "durationMs": 64
+    },
+    {
+      "id": "outbox-row-head",
+      "label": "Cut a notice off mid-send, then flush the outbox",
+      "command": "node outbox-row.mjs",
+      "probeFiles": [
+        "receipts/probes/outbox-row-head-outbox-row.mjs"
+      ],
+      "exitCode": 0,
+      "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
+      "excerpt": "outbox row: journal.entry.reversed for rev_1012, status pending\noutbox flush marked that row published; rev_1012 webhook is still pending",
+      "log": "receipts/outbox-row-head.log",
+      "logSha256": "f8a178e9ff98dbe675c95c60c6f19fdd61608c5e8cfa9a156dba67aa568cc8e1",
+      "durationMs": 85
     }
   ]
 }

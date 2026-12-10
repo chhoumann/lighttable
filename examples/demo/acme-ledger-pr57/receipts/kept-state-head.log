@@ -1,0 +1,3 @@
+transaction threw: fail after the write
+repository that asks ctx each call: 0 new entries after the rollback
+repository that kept its state object: 1 new entry after the rollback

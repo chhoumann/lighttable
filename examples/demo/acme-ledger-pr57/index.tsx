@@ -3,16 +3,26 @@ import architecture from "./data/architecture-diff.json"
 import implications from "./data/implications-risk.json"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
+import walkthrough from "./data/walkthrough.json"
+import { RollbackLab } from "./visuals/RollbackLab"
 
 /*
   Pure backend structural refactor: no database schema changes, no UI
   screens, no UI flows and no new request paths, so those views drop out.
-  The brief's example is the same probe run at base and head, and the
-  structural tags, reviewed marks and inline feedback carry the rest.
+  The brief's example is the same probe run at base and head, the
+  walkthrough teaches the one subtle part (how rollback swaps the state),
+  and the structural tags, reviewed marks and inline feedback carry the rest.
 */
 export const review = defineReview({
-  ...fromDataPack({ core, receipts, architecture, implications }),
+  ...fromDataPack({ core, receipts, architecture, implications, walkthrough }),
+  visuals: [{ id: "rollback-lab", component: RollbackLab }],
   qaStates: [
+    {
+      id: "rollback-kept-object",
+      route: "",
+      steps: [{ click: '[data-pr57-reader="kept"]' }, { scrollTo: '[data-visual="rollback-lab"]' }, { click: '[data-visual="rollback-lab"] .st-track li:last-child button' }],
+      expect: '[data-pr57-result="kept"][data-tone="bad"]',
+    },
     {
       id: "structural-filter-chips",
       route: "architecture/file-tree",

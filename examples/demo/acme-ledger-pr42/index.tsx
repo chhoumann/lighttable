@@ -5,14 +5,15 @@ import implications from "./data/implications-risk.json"
 import journeys from "./data/journey-graph.json"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
-import { CommitWebhookSimulator } from "./playgrounds/CommitWebhookSimulator"
-import { IdempotencyLab } from "./playgrounds/IdempotencyLab"
+import walkthrough from "./data/walkthrough.json"
+import { CommitWebhookSimulator } from "./visuals/CommitWebhookSimulator"
+import { IdempotencyLab } from "./visuals/IdempotencyLab"
 
 export const review = defineReview({
-  ...fromDataPack({ core, receipts, implications, specimens, journeys, databaseSchema }),
-  extraRoutes: [
-    { id: "idempotency-lab", label: "Idempotency lab", component: IdempotencyLab },
-    { id: "webhook-simulator", label: "Webhook simulator", component: CommitWebhookSimulator },
+  ...fromDataPack({ core, receipts, implications, specimens, journeys, databaseSchema, walkthrough }),
+  visuals: [
+    { id: "idempotency-lab", component: IdempotencyLab },
+    { id: "webhook-simulator", component: CommitWebhookSimulator },
   ],
   kinds: {
     auth: { label: "Auth", tone: "info" },
@@ -25,41 +26,41 @@ export const review = defineReview({
   qaStates: [
     {
       id: "lab-commit-and-conflict",
-      route: "idempotency-lab",
+      route: "",
       steps: [
+        { scrollTo: "[data-pr42-idem-lab]" },
         { click: '[data-pr42-preset="commit"]' },
         { click: '[data-pr42-preset="conflict"]' },
-        { scrollTo: "[data-pr42-idem-lab]" },
       ],
       expect: '[data-pr42-lab-outcome="409-IDEMPOTENCY_CONFLICT"]',
     },
     {
       id: "lab-replay-200",
-      route: "idempotency-lab",
+      route: "",
       steps: [
+        { scrollTo: "[data-pr42-idem-lab]" },
         { click: '[data-pr42-preset="commit"]' },
         { click: '[data-pr42-preset="replay"]' },
-        { scrollTo: "[data-pr42-idem-lab]" },
       ],
       expect: '[data-pr42-lab-outcome="200-REPLAY"]',
     },
     {
       id: "sim-crash-pending",
-      route: "webhook-simulator",
+      route: "",
       steps: [
-        { click: '[data-pr42-sim-btn="crash"]' },
-        { click: '[data-stepper] .st-track li:last-child button' },
         { scrollTo: "[data-pr42-sim-mode]" },
+        { click: '[data-pr42-sim-btn="crash"]' },
+        { click: '[data-pr42-sim-mode] [data-stepper] .st-track li:last-child button' },
       ],
       expect: '[data-pr42-sim-step="crash-1"]',
     },
     {
       id: "sim-duplicate-retry",
-      route: "webhook-simulator",
+      route: "",
       steps: [
-        { click: '[data-pr42-sim-btn="dup-retry"]' },
-        { click: '[data-stepper] .st-track li:last-child button' },
         { scrollTo: "[data-pr42-sim-mode]" },
+        { click: '[data-pr42-sim-btn="dup-retry"]' },
+        { click: '[data-pr42-sim-mode] [data-stepper] .st-track li:last-child button' },
       ],
       expect: '[data-pr42-sim-step="dup-retry-1"]',
     },

@@ -1,0 +1,5 @@
+first: HTTP 201, x-idempotent-replay: absent
+  reversal rev_1012, entry je_1011, outboxEventId evt_1013, webhook delivered
+retry: HTTP 200, x-idempotent-replay: true
+  reversal rev_1012, entry je_1011, outboxEventId null, webhook delivered
+reversal entries posted: 1

@@ -273,6 +273,12 @@
           "tag": "extracted"
         }
       ]
+    },
+    {
+      "id": "h57-journal-client",
+      "title": "journalRepo reads the clients table from the shared state",
+      "anchor": "53270279f:src/storage/repositories/journalRepo.js:5-7",
+      "code": "  function postJournalEntry(input) {\n    const state = ctx.getState();\n    const client = state.clients.get(input.createdByClientId);"
     }
   ]
 }

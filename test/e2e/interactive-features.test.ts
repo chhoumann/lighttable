@@ -93,8 +93,41 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await tab.load(baseUrl + "#/")
     const rail = await tab.evaluate(() => [...document.querySelectorAll(".lt-rail a.lt-nav-link .lt-nav-label")].map((label) => label.textContent))
     assert.deepEqual(rail, ["Brief", "Architecture"])
-    // The evidence badge counts the drawer's items: 3 code hunks and 5 runs.
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "8")
+    // The evidence badge counts the drawer's items: 4 code hunks and 6 runs.
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "10")
+
+    // The walkthrough sits between the first screen and the findings, in the packet's order.
+    assert.deepEqual(
+      await tab.evaluate(() => [...document.querySelectorAll("[data-walkthrough-section]")].map((section) => section.getAttribute("data-walkthrough-section"))),
+      ["one-front-desk", "rollback", "moves", "tradeoffs"],
+    )
+    assert.ok(
+      await tab.evaluate(() => {
+        const order = ["[data-verdict]", "[data-brief-example]", "[data-walkthrough]", "#br-findings"].map((sel) => document.querySelector(sel)!.getBoundingClientRect().top)
+        return order.every((top, i) => i === 0 || top > order[i - 1]!)
+      }),
+      "verdict, example, walkthrough, findings, top to bottom",
+    )
+
+    // A model check: a wrong pick says so, names why, and shows the reveal and its evidence; the right choice is marked.
+    await tab.click('[data-model-check="kept-object"] [data-check-choice="zero"]')
+    assert.equal(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] [data-check-result]')?.getAttribute("data-check-result")), "miss")
+    assert.match(String(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] .wt-check-verdict')?.textContent)), /^Not quite\. The rollback swapped in a copy/)
+    assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-model-check="kept-object"] [data-check-choice="one"][data-answer]'))))
+    // Its evidence link opens the run in the evidence drawer.
+    await tab.click('[data-model-check="kept-object"] [data-see="receipt:kept-state-head"]')
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the kept-state run in the evidence drawer" })
+    await tab.click('[aria-label="Close evidence"]')
+
+    // Quiz me: the drawer lists the four pillars, and the prompt it copies holds the Socratic rules.
+    await tab.click("[data-quiz-button]")
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-quiz-drawer] [data-quiz-prompt]"))), { what: "the quiz drawer" })
+    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-drawer] [data-quiz-pillar]").length), 4)
+    const prompt = String(await tab.evaluate(() => document.querySelector("[data-quiz-drawer] [data-quiz-prompt]")?.textContent))
+    assert.match(prompt, /Ask exactly one question at a time/)
+    assert.match(prompt, /`resume from:`/)
+    assert.match(prompt, /Unverified assumption: \*\*The reversals work still fits on top\*\*/)
+    await tab.key("Escape", "Escape", 27)
 
     // 2. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
     await tab.load(baseUrl + "#/architecture/file-tree")

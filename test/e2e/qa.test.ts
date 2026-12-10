@@ -36,6 +36,8 @@ const GATES = [
   "selectionsPushOut",
   "touchTraps",
   "verdictBelowFold",
+  "exampleBelowFold",
+  "visualsBroken",
 ]
 
 interface Capture {
@@ -154,8 +156,15 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const state of ["structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export", "brief-finding-executed", "brief-finding-static", "brief-areas-open"]) {
     assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
   }
-  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database"]) {
+  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database", "walkthrough-visuals", "model-checks-revealed", "quiz-drawer"]) {
     assert.ok(statesOf("acme-ledger-pr42").includes(state), `acme-ledger-pr42 lacks state ${state}`)
   }
+  for (const state of ["walkthrough-visuals", "model-checks-revealed", "quiz-drawer", "rollback-kept-object"]) {
+    assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
+  }
+  // Three inline visuals in four viewports, each with a size and nothing past its frame; every model check answered; the quiz drawer open in each viewport.
+  assert.equal(summary.visualsChecked, 12)
+  assert.equal(summary.modelCheckStates, 8)
+  assert.equal(summary.quizDrawerStates, 8)
   console.log(`demo qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${DEMO_OUT}`)
 })
