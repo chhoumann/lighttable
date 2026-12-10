@@ -1,3 +1,4 @@
+import { narrativeVisuals } from "../kit/narrative/inline"
 import { architectureTabs } from "../kit/pages/architectureTabs"
 import { reviewBase } from "../kit/router"
 import type { ReviewDefinition } from "../types/review"
@@ -41,6 +42,9 @@ export function qaManifest(reviews: ReviewDefinition[], standalone: string | nul
         hasAreas: review.subsystems.length > 0,
         hasConfirmed: review.findings.some((finding) => finding.severity === "confirmed"),
         database: review.databaseSchema ? databaseTargets(review) : null,
+        visuals: narrativeVisuals(review.walkthrough),
+        modelChecks: (review.walkthrough ?? []).flatMap((section) => (section.checks ?? []).map((check) => ({ id: check.id, choices: check.choices?.length ?? 0 }))),
+        hasQuiz: (review.conceptMap?.length ?? 0) > 0,
         qaStates: review.qaStates ?? [],
       }
     }),

@@ -15,9 +15,12 @@ import { requirePackets, reviewsDir } from "./reviews"
   Builds the reviews, serves the build, drives the installed Google Chrome
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
-  On the brief it checks the verdict ends within the first desktop screen
-  and the first two phone screens, so a reader meets the decision without
-  scrolling past the example. Everywhere it checks console errors, failed
+  On the brief it checks the verdict ends within the first screen and the
+  real example begins within the first desktop screen and the first two
+  phone screens, so a reader meets the decision and concrete data before
+  the walkthrough. It opens every inline visual and checks it renders with
+  a size and nothing past its frame, answers or reveals every model check,
+  and opens the "Quiz me" drawer. Everywhere it checks console errors, failed
   requests, broken images, horizontal overflow, tabs and segments cut off
   by their strip, counts of one with a plural noun, CodeViewer row
   stability, WCAG text contrast (form fields' values and placeholders and
@@ -46,8 +49,10 @@ const WCAG_LARGE = 3
 const SHIFT_TOLERANCE = 0.5
 /** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
 const MIN_FILL = 0.5
-/** Screens a reader scrolls before the verdict must end: one on a desktop, two on a phone, where the example stacks. */
-const VERDICT_SCREENS = { desktop: 1, mobile: 2 }
+/** The verdict leads the brief, so it ends within the first screen everywhere. */
+const VERDICT_SCREENS = { desktop: 1, mobile: 1 }
+/** Screens a reader scrolls before the real example begins: one on a desktop, two on a phone, where the takeaway stacks above it. */
+const EXAMPLE_SCREENS = { desktop: 1, mobile: 2 }
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
@@ -409,10 +414,26 @@ function codeRows(scope: string) {
   })
 }
 
-/** Where the brief's verdict ends, in page pixels from the top, or null on a page without one. */
-function verdictBottom() {
+/** Where the brief's verdict ends and its example begins, in page pixels from the top, or null on a page without them. */
+function briefFold() {
   const verdict = document.querySelector("[data-verdict]")
-  return verdict ? Math.round(verdict.getBoundingClientRect().bottom + window.scrollY) : null
+  const example = document.querySelector("[data-brief-example]")
+  if (!verdict) return null
+  return {
+    verdictBottom: Math.round(verdict.getBoundingClientRect().bottom + window.scrollY),
+    exampleTop: example ? Math.round(example.getBoundingClientRect().top + window.scrollY) : null,
+  }
+}
+
+/** Each inline visual's frame: its size, and whether its content runs wider than it. */
+function visualFrames(slots: string[]) {
+  return slots.map((slot) => {
+    const frame = document.querySelector(`[data-visual="${CSS.escape(slot)}"] .wt-visual-frame`)
+    if (!frame) return { slot, width: 0, height: 0, overflowPx: 0, pass: false }
+    const rect = frame.getBoundingClientRect()
+    const overflowPx = Math.max(0, frame.scrollWidth - frame.clientWidth, rect.right - document.documentElement.clientWidth)
+    return { slot, width: Math.round(rect.width), height: Math.round(rect.height), overflowPx: Math.round(overflowPx), pass: rect.width > 0 && rect.height > 0 && overflowPx <= 0.5 }
+  })
 }
 
 function brokenImages() {
@@ -436,6 +457,9 @@ interface ManifestReview {
   hasAreas: boolean
   hasConfirmed: boolean
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
+  visuals: string[]
+  modelChecks: { id: string; choices: number }[]
+  hasQuiz: boolean
   qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]; expect?: string }[]
 }
 
@@ -454,6 +478,7 @@ interface StateResult {
   maxShiftPx?: number
   /** Contrast checked inside the state, on top of the check after it. */
   contrast?: ContrastResult
+  visuals?: ReturnType<typeof visualFrames>
   selection?: SelectionResult
   [flag: string]: unknown
 }
@@ -529,6 +554,45 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const shown = await tab.evaluate(() => document.querySelectorAll('[data-group="confirmed"] [data-finding]').length)
       await tab.evaluate(() => document.querySelector('[data-group="confirmed"]')?.scrollIntoView({ block: "start" }))
       return { shown, pass: shown > 0 }
+    })
+  }
+
+  if (review.visuals.length) {
+    add("walkthrough-visuals", "", async (tab) => {
+      const visuals = []
+      for (const slot of review.visuals) {
+        await tab.evaluate((s: string) => document.querySelector(`[data-visual="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "start" }), slot)
+        await tab.settle()
+        visuals.push(...(await tab.evaluate(visualFrames, [slot])))
+      }
+      await tab.evaluate((s: string) => document.querySelector(`[data-visual="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "start" }), review.visuals[0]!)
+      await tab.settle()
+      return { visuals, pass: visuals.every((visual) => visual.pass) }
+    })
+  }
+  if (review.modelChecks.length) {
+    add("model-checks-revealed", "", async (tab) => {
+      // Each check answered a different way, so a right answer, a wrong one and a plain reveal all get measured.
+      for (const [i, check] of review.modelChecks.entries()) {
+        const scope = `[data-model-check="${check.id}"]`
+        await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
+        if (check.choices > 0) await tab.click(`${scope} [data-check-choice]:nth-of-type(${(i % check.choices) + 1})`)
+        else await tab.click(`${scope} [data-check-reveal]`)
+      }
+      const revealed = await tab.evaluate(() => [...document.querySelectorAll("[data-model-check]")].every((card) => card.hasAttribute("data-check-revealed") && card.querySelector("[data-check-result]")))
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-model-check="${review.modelChecks[0]!.id}"]`)
+      await tab.settle()
+      return { revealed, checks: review.modelChecks.length }
+    })
+  }
+  if (review.hasQuiz) {
+    add("quiz-drawer", "", async (tab) => {
+      await tab.click("[data-quiz-button]")
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-quiz-drawer] [data-quiz-prompt]"))), { what: "the quiz drawer" })
+      await tab.settle()
+      const pillars = await tab.evaluate(() => document.querySelectorAll("[data-quiz-drawer] [data-quiz-pillar]").length)
+      const prompt = await tab.evaluate(() => document.querySelector("[data-quiz-drawer] [data-quiz-prompt]")?.textContent?.length ?? 0)
+      return { quizOpen: pillars > 0 && prompt > 0, pillars }
     })
   }
 
@@ -920,8 +984,8 @@ interface Capture {
   pluralCounts: string[]
   /** Phones only: touch on the first canvas in view. */
   touch?: TouchResult | null
-  /** The brief only: where the verdict ends and the most it may. */
-  fold?: { verdictBottom: number; limit: number; pass: boolean } | null
+  /** The brief only: where the verdict ends and the example begins, and the most each may. */
+  fold?: { verdictBottom: number; verdictLimit: number; exampleTop: number | null; exampleLimit: number; pass: boolean } | null
   pass: boolean
 }
 
@@ -937,7 +1001,7 @@ async function commonChecks(tab: Tab, viewport: Viewport, url: string, touched: 
   return { ...checks, touch: await touchInFreshTab(tab.cdp, viewport, url) }
 }
 
-const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected", "receipt", "excerptMarked"]
+const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected", "receipt", "excerptMarked", "revealed", "quizOpen"]
 
 /** Each gate a capture fails, with the element or value that fails it. */
 function reasons(capture: Capture): string[] {
@@ -973,7 +1037,12 @@ function reasons(capture: Capture): string[] {
     if (selection.underInspector) out.push(`selection: ${selection.selected} sits under its inspector`)
     if (selection.pushedOut.length) out.push(`selection: selecting ${selection.selected} pushed out of the frame ${selection.pushedOut.join(", ")}`)
   }
-  if (capture.fold && !capture.fold.pass) out.push(`fold: the verdict ends ${capture.fold.verdictBottom}px down the page, past the ${capture.fold.limit}px a reader sees before scrolling`)
+  const fold = capture.fold
+  if (fold && fold.verdictBottom > fold.verdictLimit) out.push(`fold: the verdict ends ${fold.verdictBottom}px down the page, past the ${fold.verdictLimit}px a reader sees before scrolling`)
+  if (fold && fold.exampleTop !== null && fold.exampleTop > fold.exampleLimit) out.push(`fold: the example begins ${fold.exampleTop}px down the page, past ${fold.exampleLimit}px`)
+  for (const visual of result?.visuals ?? []) {
+    if (!visual.pass) out.push(`visual: ${visual.slot} renders ${visual.width}x${visual.height}px${visual.overflowPx > 0 ? ` and runs ${visual.overflowPx}px past its frame` : ""}`)
+  }
   out.push(...capture.stripsCut.map((label) => `strip: "${label}" is cut off by its strip`))
   out.push(...capture.pluralCounts.map((text) => `count: "${text}"`))
   const touch = capture.touch
@@ -1006,9 +1075,16 @@ async function capturePage(tab: Tab, report: Report, touched: Set<string>, { vie
   const canvas = await tab.evaluate(checkCanvas)
   const fit = await tab.evaluate(checkCanvasFit, MIN_FILL)
   const broken = await tab.evaluate(brokenImages)
-  const bottom = await tab.evaluate(verdictBottom)
-  const limit = viewport.height * VERDICT_SCREENS[viewport.mobile ? "mobile" : "desktop"]
-  const fold = bottom === null ? null : { verdictBottom: bottom, limit, pass: bottom <= limit }
+  const measured = await tab.evaluate(briefFold)
+  const form = viewport.mobile ? "mobile" : "desktop"
+  const verdictLimit = viewport.height * VERDICT_SCREENS[form]
+  const exampleLimit = viewport.height * EXAMPLE_SCREENS[form]
+  const fold = measured && {
+    ...measured,
+    verdictLimit,
+    exampleLimit,
+    pass: measured.verdictBottom <= verdictLimit && (measured.exampleTop === null || measured.exampleTop <= exampleLimit),
+  }
   const checks = await commonChecks(tab, viewport, url, touched)
   const problems = tab.takeProblems()
   const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0 && (fold?.pass ?? true)
@@ -1018,7 +1094,7 @@ async function capturePage(tab: Tab, report: Report, touched: Set<string>, { vie
     capture,
     viewport,
     hash.padEnd(44),
-    `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}${fold ? `  verdict ends ${fold.verdictBottom}/${fold.limit}px` : ""}`,
+    `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}${fold ? `  verdict ends ${fold.verdictBottom}/${fold.verdictLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px` : ""}`,
   )
 }
 
@@ -1089,7 +1165,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
             ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
             : result?.fit
               ? `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
-              : ""
+              : result?.visuals
+                ? result.visuals.map((visual) => `${visual.slot} ${visual.width}x${visual.height}px`).join(", ")
+                : ""
         logCapture(capture, viewport, `${review.id} state:${interaction.id.padEnd(28)}`, detail)
       }
     }
@@ -1130,7 +1208,12 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     touchChecked: all.filter((item) => item.touch).length,
     touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
     briefsChecked: report.pages.filter((item) => item.fold).length,
-    verdictBelowFold: report.pages.filter((item) => item.fold && !item.fold.pass).length,
+    verdictBelowFold: report.pages.filter((item) => item.fold && item.fold.verdictBottom > item.fold.verdictLimit).length,
+    exampleBelowFold: report.pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
+    visualsChecked: sum((item) => item.result?.visuals?.length ?? 0),
+    visualsBroken: sum((item) => item.result?.visuals?.filter((visual) => !visual.pass).length ?? 0),
+    modelCheckStates: all.filter((item) => item.id === "model-checks-revealed").length,
+    quizDrawerStates: all.filter((item) => item.id === "quiz-drawer").length,
   }
   report.pass = (report.summary.failed as string[]).length === 0
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))

@@ -81,6 +81,7 @@ import core from "./data/review-core.json"
 
 export const review = defineReview({
   ...fromDataPack({ core, receipts }),
+  visuals: [{ id: "refund-flow", component: () => null }],
 })
 `
 const TEST_LOG = "ok 1 - refundable subtracts refunds\nok 2 - a second refund sees the remainder\n# tests 2\n# pass 2\n# fail 0\n"
@@ -220,6 +221,56 @@ function cleanPacket() {
       screens: [{ id: "s1", journeyId: "j1", title: "Order", caption: "The order page.", assetFile: "s1.png", assetSha256: createHash("sha256").update(SCREEN).digest("hex"), pins: [] }],
       transitions: [],
     },
+    walkthrough: {
+      sections: [
+        {
+          id: "remainder",
+          kind: "first-principles",
+          title: "Why an order remembers what it refunded",
+          lead: "A second refund has to know how much the first one already returned.",
+          blocks: [
+            { kind: "prose", text: "Each order now keeps `refundedCents`, so [the second refund](specimen:refund-row) sees only what is left." },
+            { kind: "analogy", text: "A gift card balance: each purchase spends from what the last one left." },
+            { kind: "table", columns: ["", "Before", "After"], rows: [["Refunded so far", "not stored", "`refundedCents`"]] },
+            { kind: "visual", slot: "refund-flow", caption: "Two refunds in a row.", heightHint: 240 },
+          ],
+          checks: [
+            {
+              id: "second-refund",
+              kind: "predict",
+              prompt: "An order of 5,000 cents already refunded 3,000. What does a new refund see as refundable?",
+              choices: [
+                { id: "all", label: "5,000 cents" },
+                { id: "rest", label: "2,000 cents", correct: true, feedback: "It subtracts what was refunded." },
+              ],
+              reveal: "It sees 2,000 cents, the total minus what was refunded.",
+              evidence: [{ kind: "receipt", id: "tests-head" }],
+            },
+          ],
+        },
+        {
+          id: "tradeoffs",
+          kind: "tradeoffs",
+          title: "Shortcuts and open questions",
+          tradeoffs: [
+            {
+              id: "no-clamp",
+              kind: "unverified",
+              title: "Nothing stops a remainder below zero",
+              whatWeDid: "Subtracts refunds from the total without a floor.",
+              standardOrWhy: "Whether the provider ever reports more refunded than paid is unknown.",
+              impact: "A negative remainder would reach the refund form.",
+              howToVerify: "Refund an order twice for its full total against the provider's sandbox.",
+            },
+          ] as Record<string, unknown>[],
+        },
+      ] as Record<string, any>[],
+      conceptMap: [
+        { id: "remainder", name: "The refundable remainder", summary: "Total minus what was refunded.", sectionId: "remainder" },
+        { id: "column", name: "A stored refund total", summary: "Orders keep `refundedCents`." },
+        { id: "unverified", name: "The open question", summary: "Nothing floors the remainder at zero." },
+      ] as Record<string, unknown>[],
+    },
     databaseSchema: {
       engine: "PostgreSQL 16",
       summary: "A refunds table and a refunded_cents column.",
@@ -250,6 +301,11 @@ function cleanPacket() {
 
 type Packet = ReturnType<typeof cleanPacket>
 const finding = (p: Packet, id: string) => (p.core.findings as Record<string, any>[]).find((item) => item.id === id)!
+const section = (p: Packet, id: string) => p.walkthrough.sections.find((item) => item.id === id)!
+const check = (p: Packet) => section(p, "remainder").checks[0]
+const tradeoff = (p: Packet) => section(p, "tradeoffs").tradeoffs[0]
+/** A paragraph of `n` plain words. */
+const words = (n: number) => Array(n).fill("refunds").join(" ")
 
 /** Writes the packet as <reviews>/acme-shop-pr9/ and returns the reviews dir. */
 function writePacket(packet: Packet): string {
@@ -263,6 +319,7 @@ function writePacket(packet: Packet): string {
   write(dir, "data/architecture-diff.json", json(packet.architecture))
   write(dir, "data/journey-graph.json", json(packet.journeys))
   write(dir, "data/database-schema.json", json(packet.databaseSchema))
+  write(dir, "data/walkthrough.json", json(packet.walkthrough))
   write(dir, "screens/s1.png", SCREEN)
   if (packet.log !== null) write(dir, "receipts/tests-head.log", packet.log)
   return reviews
@@ -376,7 +433,7 @@ const MUTANTS: Mutant[] = [
   },
 
   /* The brief: C1, C2 */
-  { defect: "no brief", mutate: (p) => delete p.core.brief, expect: /FAIL brief is missing; write brief\.context, brief\.problem, brief\.change and brief\.example/, failures: 2 },
+  { defect: "no brief", mutate: (p) => delete p.core.brief, expect: /FAIL brief is missing; write brief\.context, brief\.problem, brief\.change and brief\.example/ },
   { defect: "empty brief field", mutate: (p) => (p.core.brief.problem = ""), expect: /FAIL brief\.problem is empty/ },
   {
     defect: "brief example scenario that does not exist",
@@ -448,7 +505,7 @@ const MUTANTS: Mutant[] = [
     },
     expect: /FAIL verdict HOLD needs a blocker or concern marked fix-now/,
   },
-  { defect: "dangling receipt on a finding", mutate: (p) => (finding(p, "tests-pass").proof.receiptId = "tests-base"), expect: /FAIL finding tests-pass cites receipt "tests-base", which receipts\.json does not have/, failures: 2 },
+  { defect: "dangling receipt on a finding", mutate: (p) => (finding(p, "tests-pass").proof.receiptId = "tests-base"), expect: /FAIL finding tests-pass cites receipt "tests-base", which receipts\.json does not have/ },
 
   /* Prose: P7, P8, filler, codes, tallies */
   { defect: "hedge in a claim", mutate: (p) => (finding(p, "remainder").claim = "refundable() might return a negative number."), expect: /FAIL finding remainder claim hedges \("might"\); prove it, or move it to unchecked/ },
@@ -488,7 +545,7 @@ const MUTANTS: Mutant[] = [
   {
     defect: "specimen nothing cites",
     mutate: (p) => p.specimens.specimens.push({ ...p.specimens.specimens[0]!, id: "refund-row-2" }),
-    expect: /FAIL nothing cites specimen "refund-row-2"; delete it, or cite it from a finding/,
+    expect: /FAIL nothing cites specimen "refund-row-2"; delete it, or cite it from the walkthrough or a finding/,
   },
   {
     defect: "hunk nothing cites",
@@ -511,6 +568,68 @@ const MUTANTS: Mutant[] = [
       finding(p, "default-rewrite").see = [{ kind: "primer", id: "refunds-101" }]
     },
     expect: /FAIL primer refunds-101 needs a scenario with named actors and steps/,
+  },
+
+  /* The walkthrough: structure, citations, visuals, tradeoffs, model checks, concept map, prose and pacing */
+  { defect: "em dash in the walkthrough", mutate: (p) => (section(p, "remainder").lead = `A second refund ${EM_DASH} after the first.`), expect: /FAIL data\/walkthrough\.json:\d+ holds an em dash; use a plain dash/ },
+  { defect: "unknown section kind", mutate: (p) => (section(p, "remainder").kind = "essay"), expect: /FAIL walkthrough section remainder kind: "essay" is not one of first-principles, what-changed, tradeoffs, rollout, custom/ },
+  { defect: "unknown block kind", mutate: (p) => (section(p, "remainder").blocks[1].kind = "quote"), expect: /FAIL walkthrough section remainder blocks\[1\]\.kind: "quote" is not one of prose, analogy, callout, specimen, payload, table, visual/ },
+  {
+    defect: "visual slot the entry does not register",
+    mutate: (p) => (p.index = p.index.replace('  visuals: [{ id: "refund-flow", component: () => null }],\n', "")),
+    expect: /FAIL walkthrough section remainder blocks\[3\] shows visual "refund-flow", which index\.tsx does not register in defineReview\(\{ visuals \}\)/,
+  },
+  {
+    defect: "registered visual nothing shows",
+    mutate: (p) => (p.index = p.index.replace('{ id: "refund-flow", component: () => null }', '{ id: "refund-flow", component: () => null }, { id: "refund-chart", component: () => null }')),
+    expect: /FAIL nothing shows visual "refund-chart"; delete it, or place it in the walkthrough with a visual block/,
+  },
+  { defect: "visual without a caption", mutate: (p) => (section(p, "remainder").blocks[3].caption = ""), expect: /FAIL walkthrough section remainder blocks\[3\] needs a caption/ },
+  { defect: "table row short a cell", mutate: (p) => section(p, "remainder").blocks[2].rows.push(["Refund form"]), expect: /FAIL walkthrough section remainder blocks\[2\]\.rows\[1\] needs one text cell per column \(3\)/ },
+  { defect: "inline citation of a missing hunk", mutate: (p) => (section(p, "remainder").blocks[0].text += " See [the code](hunk:refund-fn#12)."), expect: /FAIL walkthrough section remainder blocks\[0\]\.text points at hunk "refund-fn", which does not exist/ },
+  {
+    defect: "inline citation that is not a ref",
+    mutate: (p) => (section(p, "remainder").blocks[0].text += " See [the commit](commit:abc123)."),
+    expect: /FAIL walkthrough section remainder blocks\[0\]\.text cites "commit:abc123", which is not a ref/,
+  },
+  { defect: "model check without a reveal", mutate: (p) => (check(p).reveal = " "), expect: /FAIL walkthrough section remainder check second-refund has no reveal/ },
+  { defect: "model check without a prompt", mutate: (p) => delete check(p).prompt, expect: /FAIL walkthrough section remainder check second-refund has no prompt/ },
+  { defect: "model check with two right answers", mutate: (p) => (check(p).choices[0].correct = true), expect: /FAIL walkthrough section remainder check second-refund marks 2 choices correct; mark exactly one/ },
+  { defect: "model check with one choice", mutate: (p) => check(p).choices.shift(), expect: /FAIL walkthrough section remainder check second-refund offers 1 choice; offer two or more, or none/ },
+  {
+    defect: "model check evidence that does not exist",
+    mutate: (p) => (check(p).evidence = [{ kind: "receipt", id: "tests-base" }]),
+    expect: /FAIL walkthrough section remainder check second-refund evidence\[0\] points at receipt "tests-base", which does not exist/,
+  },
+  {
+    defect: "model check id used twice",
+    mutate: (p) => (section(p, "tradeoffs").checks = [{ ...check(p) }]),
+    expect: /FAIL walkthrough section tradeoffs check second-refund: id "second-refund" is also a check in walkthrough section remainder/,
+  },
+  { defect: "unverified tradeoff without a way to verify it", mutate: (p) => delete tradeoff(p).howToVerify, expect: /FAIL walkthrough section tradeoffs tradeoff no-clamp is unverified, so it needs howToVerify/ },
+  { defect: "tradeoff without its impact", mutate: (p) => (tradeoff(p).impact = ""), expect: /FAIL walkthrough section tradeoffs tradeoff no-clamp needs impact/ },
+  { defect: "unknown tradeoff kind", mutate: (p) => (tradeoff(p).kind = "hack"), expect: /FAIL walkthrough section tradeoffs tradeoff no-clamp\.kind: "hack" is not one of shortcut, nonstandard-better, unverified/ },
+  { defect: "tradeoffs outside a tradeoffs section", mutate: (p) => (section(p, "remainder").tradeoffs = [{ ...tradeoff(p), id: "elsewhere" }]), expect: /FAIL walkthrough section remainder holds tradeoffs, which only a tradeoffs section may/ },
+  { defect: "concept map of two pillars", mutate: (p) => p.walkthrough.conceptMap.pop(), expect: /FAIL conceptMap has 2 pillars; name 3 to 8/ },
+  { defect: "concept map pillar named twice", mutate: (p) => (p.walkthrough.conceptMap[2]!.name = "The Refundable Remainder"), expect: /FAIL conceptMap unverified repeats the pillar name "The Refundable Remainder"/ },
+  { defect: "concept map pillar on a missing section", mutate: (p) => (p.walkthrough.conceptMap[1]!.sectionId = "rollout"), expect: /FAIL conceptMap column points at walkthrough section "rollout", which does not exist/ },
+  { defect: "boilerplate in the walkthrough", mutate: (p) => (section(p, "remainder").blocks[1].text = "Let's dive into the refund flow."), expect: /FAIL walkthrough section remainder blocks\[1\]\.text is boilerplate \("Let's dive"\); say the specific thing/ },
+  { defect: "process tally in the walkthrough", mutate: (p) => (section(p, "remainder").lead = "Both refund tests pass, 2/2 tests green."), expect: /FAIL walkthrough section remainder lead holds a process tally \("2\/2 tests"\)/ },
+  {
+    defect: "paragraph over its 30 seconds",
+    mutate: (p) => (section(p, "remainder").blocks[0].text = words(120)),
+    expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 120 words, budget 115 \(30 s\); split it/,
+  },
+  {
+    defect: "section over its 3 minutes",
+    mutate: (p) => section(p, "remainder").blocks.push(...Array(7).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
+    expect: /FAIL walkthrough section remainder is \d+ words, budget 690 \(3 min\); split it into two sections/,
+  },
+  {
+    defect: "walkthrough over its 12 minutes",
+    mutate: (p) =>
+      p.walkthrough.sections.push(...Array(5).fill(0).map((_, i) => ({ id: `more-${i}`, kind: "custom", title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
+    expect: /FAIL walkthrough is \d+ words, budget 2760 \(12 min\); cut what the reader does not need to judge this PR/,
   },
 
   /* Against git: P3 and stored data */
@@ -536,7 +655,8 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.doesNotMatch(result.stdout, /^FAIL/m)
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
-  assert.match(result.stdout, /^PASS 7 views, hunks, specimens, screens, receipts, primers and extra routes cited by the brief or a finding$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 12\.0 min \(\d+ of 2760 words\), 1 inline visual, 1 tradeoff, 1 model check$/m)
+  assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts, primers, extra routes and visuals cited by the brief, the walkthrough or a finding$/m)
 })
 
 test("the clean packet passes verify against its git repo, which it leaves untouched", () => {
@@ -565,7 +685,8 @@ test("each single-defect mutant fails verify with one failure that names its def
     assert.match(result.stdout, new RegExp(`verify acme-shop-pr9: ${failures} failures?$`, "m"), `${mutant.defect}: expected exactly ${failures}\n${result.output}`)
     ran++
   }
-  assert.equal(ran, 62)
+  assert.equal(ran, MUTANTS.length)
+  assert.equal(ran, 89)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {

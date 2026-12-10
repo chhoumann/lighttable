@@ -35,6 +35,7 @@ import {
   type ReviewData,
 } from "./gates"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
+import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
 
 /*
   Checks review packets, whatever repo they review.
@@ -43,8 +44,11 @@ import { requirePackets, reviewsDir, type Packet } from "./reviews"
   a plain-words brief with one real example, findings that each rest on a
   proof and earn their severity, receipts that match their logs, a verdict
   the findings support, prose that states what is true, a reading path
-  inside its time budget, and no view, hunk, specimen, screen, receipt,
-  primer or extra route that nothing cites (src/cli/gates.ts). The
+  inside its time budget, a walkthrough whose sections, citations, visuals,
+  tradeoffs, model checks and concept map hold together inside its pacing
+  caps (src/cli/walkthrough.ts), and no view, hunk, specimen, screen,
+  receipt, primer, extra route or visual that nothing cites
+  (src/cli/gates.ts). The
   structure: the data/*.json files parse, ids are unique, closed
   vocabularies hold (the same lists the app parses with), every cross
   reference resolves, file counts agree across review-core.json,
@@ -61,7 +65,7 @@ import { requirePackets, reviewsDir, type Packet } from "./reviews"
   target repo's HEAD or `git status --short` moved.
 */
 
-const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json"] as const
+const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json", "walkthrough.json"] as const
 const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 const EMAIL = /[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
 const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
@@ -448,21 +452,27 @@ function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string
   return scanned
 }
 
-/** The entry exports a review, and its extra routes take no core page's name. Returns their ids. */
-function checkEntry(r: Report, packet: Packet): string[] {
-  const source = readFileSync(packet.entry, "utf8")
-  r.require(/export const review = defineReview\(/.test(source), `${packet.slug}/index.tsx must export \`review = defineReview(...)\``)
-  const start = source.indexOf("[", source.indexOf("extraRoutes:"))
-  if (source.indexOf("extraRoutes:") === -1 || start === -1) return []
+/** The `id: "..."` values in the array literal after `key:` in index.tsx, e.g. `extraRoutes: [{ id: "lab", ... }]`. */
+function entryIds(source: string, key: string): string[] {
+  const at = source.indexOf(`${key}:`)
+  const start = at === -1 ? -1 : source.indexOf("[", at)
+  if (start === -1) return []
   let depth = 0
   let end = start
   for (; end < source.length; end++) {
     if (source[end] === "[") depth++
     else if (source[end] === "]" && --depth === 0) break
   }
-  const ids = [...source.slice(start, end).matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1]!)
-  for (const id of ids) r.require(!(RESERVED_ROUTE_IDS as readonly string[]).includes(id), `extra route "${id}" takes a name the core pages use`)
-  return ids
+  return [...source.slice(start, end).matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1]!)
+}
+
+/** The entry exports a review, and its extra routes take no core page's name. Returns its extra route and visual ids. */
+function checkEntry(r: Report, packet: Packet): { extraRoutes: string[]; visuals: string[] } {
+  const source = readFileSync(packet.entry, "utf8")
+  r.require(/export const review = defineReview\(/.test(source), `${packet.slug}/index.tsx must export \`review = defineReview(...)\``)
+  const extraRoutes = entryIds(source, "extraRoutes")
+  for (const id of extraRoutes) r.require(!(RESERVED_ROUTE_IDS as readonly string[]).includes(id), `extra route "${id}" takes a name the core pages use`)
+  return { extraRoutes, visuals: entryIds(source, "visuals") }
 }
 
 /* Provenance against the target repo */
@@ -603,7 +613,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     console.log(`FAIL ${packet.slug}/data/review-core.json is missing`)
     return 1
   }
-  const [core, receipts, architecture, specimens, implications, journeys, databaseSchema] = DATA_FILES.map((name) =>
+  const [core, receipts, architecture, specimens, implications, journeys, databaseSchema, walkthrough] = DATA_FILES.map((name) =>
     present.includes(name) ? readJson(r, path.join(dataDir, name), `${packet.slug}/data/${name}`) : null,
   )
   if (!core) {
@@ -611,7 +621,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     return r.failures.length
   }
 
-  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, implications, journeys, databaseSchema, extraRoutes: checkEntry(r, packet) }
+  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, implications, journeys, databaseSchema, walkthrough, ...checkEntry(r, packet) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -646,7 +656,11 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkProse(r, review, findings)
   r.pass("plain prose: no hedge, code symbol, filler, internal code or process tally on the reading path")
   r.pass(formatSpend(checkBudget(r, review, findings)))
-  r.pass(`${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt, primer and extra route", "views, hunks, specimens, screens, receipts, primers and extra routes")} cited by the brief or a finding`)
+  const walk = checkWalkthrough(r, review, index)
+  if (walk) r.pass(formatWalkthroughSpend(walk))
+  r.pass(
+    `${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt, primer, extra route and visual", "views, hunks, specimens, screens, receipts, primers, extra routes and visuals")} cited by the brief, the walkthrough or a finding`,
+  )
   const counted = checkCounts(r, core, architecture, implications)
   r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
@@ -657,7 +671,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   )
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, [core, architecture, specimens, implications, journeys, databaseSchema].filter(Boolean), runSemJiff)
+  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, [core, architecture, specimens, implications, journeys, databaseSchema, walkthrough].filter(Boolean), runSemJiff)
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length
 }

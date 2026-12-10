@@ -14,13 +14,15 @@ import {
   VIEW_REF_KINDS,
 } from "../types/vocab"
 import { countOf } from "../kit/count"
+import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
 import { ANCHOR, filled, list, type Data, type Report } from "./check"
 
 /*
   The gates that make a packet a review instead of a form: a plain-words
   brief with one real example, findings that each rest on a proof, receipts
   that match their logs, prose that states what is true, a reading path
-  inside its time budget, and no view that nothing cites.
+  inside its time budget, and no view that nothing cites. The walkthrough's
+  own gates are in walkthrough.ts.
 */
 
 export interface ReviewData {
@@ -32,8 +34,11 @@ export interface ReviewData {
   implications: Data | null
   journeys: Data | null
   databaseSchema: Data | null
+  walkthrough: Data | null
   /** Extra route ids, read from index.tsx. */
   extraRoutes: string[]
+  /** Visual slot ids, read from index.tsx. */
+  visuals: string[]
 }
 
 export interface Index {
@@ -55,9 +60,9 @@ const RUNTIME = /\b(crash(?:es|ed|ing)?|races?|racing|deadlocks?|hangs?|hanging|
 /** A finding that reports nothing. */
 const FILLER = /\b(no issues?|nothing to report|none found|n\/a|as expected|looks good|works as intended)\b/i
 /** Internal finding and claim codes such as T01, R01, H1, C1. */
-const CODE = /\b[A-Z]\d{1,2}\b/
+export const CODE = /\b[A-Z]\d{1,2}\b/
 /** Process tallies such as "124/124 captures" or "10,000 contrast checks". */
-const TALLY = /\b\d[\d,]*\s*\/\s*\d[\d,]*\s+[a-z]+|\b\d[\d,]*\s+(?:captures?|screenshots?|contrast checks?)\b/i
+export const TALLY = /\b\d[\d,]*\s*\/\s*\d[\d,]*\s+[a-z]+|\b\d[\d,]*\s+(?:captures?|screenshots?|contrast checks?)\b/i
 const SYMBOLS = [
   /`[^`]+`/,
   /\b[A-Za-z_$][\w$]*\(\)/,
@@ -216,7 +221,7 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
   return findings
 }
 
-function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: string[], at: string): void {
+export function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: string[], at: string): void {
   if (!(VIEW_REF_KINDS as readonly string[]).includes(ref?.kind)) {
     r.fail(`${at}: "${ref?.kind}" is not one of ${VIEW_REF_KINDS.join(", ")}`)
     return
@@ -398,37 +403,42 @@ function covers(hunk: Data, anchor: string): boolean {
   return file === wantFile && Number(start) <= Number(wantEnd) && Number(wantStart) <= Number(end)
 }
 
-/** Every view, hunk, specimen, screen, receipt, primer and extra route is cited by the brief's example or a finding. Returns how many are. */
+/** Every view, hunk, specimen, screen, receipt, primer, extra route and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
 export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, Data>): number {
   const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), primer: new Set<string>(), route: new Set<string>(), view: new Set<string>() }
   const example = review.core.brief?.example
   if (example?.kind === "specimen") cited.specimen.add(example.specimenId)
   if (example?.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => cited.screen.add(id))
   if (example?.kind === "receipts") [example.baseReceiptId, example.headReceiptId].forEach((id) => cited.receipt.add(id))
+  const cite = (ref: Data) => {
+    if (ref?.kind === "view") cited.view.add(ref.view)
+    else if (ref?.kind in cited) cited[ref.kind as keyof typeof cited].add(ref.id)
+  }
   for (const finding of findings.values()) {
     const proof = finding.proof
     if (proof?.kind === "executed") cited.receipt.add(proof.receiptId)
     if (proof?.kind === "static-witness") for (const [id, hunk] of index.hunks) if (covers(hunk, proof.anchor)) cited.hunk.add(id)
-    for (const ref of list(finding.see)) {
-      if (ref?.kind === "view") cited.view.add(ref.view)
-      else if (ref?.kind in cited) cited[ref.kind as keyof typeof cited].add(ref.id)
-    }
+    list(finding.see).forEach(cite)
   }
+  const walkthrough = review.walkthrough
+  for (const { ref } of narrativeRefs(walkthrough?.sections, walkthrough?.conceptMap)) cite(ref)
+  const shown = new Set(narrativeVisuals(walkthrough?.sections))
   // A cited view carries what it opens: the database view its migrations' code, the system map its edges' data.
   if (cited.view.has("database")) {
     for (const item of [...list(review.databaseSchema?.tables), ...list(review.databaseSchema?.migrations)]) if (item.hunkId) cited.hunk.add(item.hunkId)
   }
   if (cited.view.has("system")) for (const edge of list(review.architecture?.edges)) if (edge.specimenId) cited.specimen.add(edge.specimenId)
 
-  const uncited = (name: string) => r.fail(`nothing cites ${name}; delete it, or cite it from a finding`)
+  const uncited = (name: string) => r.fail(`nothing cites ${name}; delete it, or cite it from the walkthrough or a finding`)
   for (const id of index.hunks.keys()) if (!cited.hunk.has(id)) uncited(`hunk "${id}"`)
   for (const id of index.specimens.keys()) if (!cited.specimen.has(id)) uncited(`specimen "${id}"`)
   for (const id of index.screens.keys()) if (!cited.screen.has(id)) uncited(`screen "${id}"`)
   for (const id of index.receipts.keys()) if (!cited.receipt.has(id)) uncited(`receipt "${id}"`)
   for (const id of index.primers.keys()) if (!cited.primer.has(id)) uncited(`primer "${id}"`)
   for (const id of review.extraRoutes) if (!cited.route.has(id)) uncited(`extra route "${id}"`)
+  for (const id of review.visuals) if (!shown.has(id)) r.fail(`nothing shows visual "${id}"; delete it, or place it in the walkthrough with a visual block`)
   for (const tab of index.views.keys()) if (!cited.view.has(tab)) uncited(TAB_SOURCE[tab]!)
-  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + index.primers.size + review.extraRoutes.length + index.views.size
+  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + index.primers.size + review.extraRoutes.length + review.visuals.length + index.views.size
 }
 
 /* Against the target repo: P3 and the stored-data gate */
