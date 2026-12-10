@@ -5,6 +5,7 @@ import type { CodeAnchor, Receipt } from "../types/review"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
+import { countsText, ProjectionEvidence } from "./ProjectionEvidence"
 import { useReview, type EvidenceTarget } from "./ReviewContext"
 import "./EvidenceDrawer.css"
 
@@ -33,6 +34,8 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>):
       return review.index.specimens.get(target.id)?.title ?? "Data example"
     case "receipt":
       return review.index.receipts.get(target.id)?.label ?? "Run log"
+    case "projection":
+      return `Projection ${review.index.projections.get(target.id)?.projectionId ?? target.id}`
   }
 }
 
@@ -165,7 +168,7 @@ function IndexGroup({ title, items, onOpen }: { title: string; items: IndexItem[
 }
 
 function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void }) {
-  const { review } = useReview()
+  const { review, index } = useReview()
   return (
     <div className="ev-index">
       <IndexGroup
@@ -179,6 +182,16 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
         onOpen={onOpen}
       />
       <IndexGroup title="Data examples" items={(review.specimens ?? []).map((specimen) => ({ key: specimen.id, title: specimen.title, target: { kind: "specimen", id: specimen.id } }))} onOpen={onOpen} />
+      <IndexGroup
+        title="Extractions"
+        items={[...index.projections.values()].map((proof) => ({
+          key: `projection:${proof.id}`,
+          title: proof.projectionId,
+          detail: `${proof.schema}${proof.counts ? `, ${countsText(proof.counts)}` : ""}`,
+          target: { kind: "projection", id: proof.id },
+        }))}
+        onOpen={onOpen}
+      />
     </div>
   )
 }
@@ -211,6 +224,11 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
       const receipt = index.receipts.get(target.id)
       if (!receipt) return <p className="ev-missing">No run "{target.id}" in this review.</p>
       return <ReceiptEvidence receipt={receipt} />
+    }
+    case "projection": {
+      const proof = index.projections.get(target.id)
+      if (!proof) return <p className="ev-missing">No projection "{target.id}" in this review.</p>
+      return <ProjectionEvidence proof={proof} />
     }
   }
 }

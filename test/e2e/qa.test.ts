@@ -156,7 +156,7 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const state of ["structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export", "brief-finding-executed", "brief-finding-static", "brief-areas-open"]) {
     assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
   }
-  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database", "walkthrough-visuals", "model-checks-revealed", "quiz-drawer"]) {
+  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-finding-projection", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database", "walkthrough-visuals", "model-checks-revealed", "quiz-drawer"]) {
     assert.ok(statesOf("acme-ledger-pr42").includes(state), `acme-ledger-pr42 lacks state ${state}`)
   }
   for (const state of ["walkthrough-visuals", "model-checks-revealed", "quiz-drawer", "rollback-kept-object"]) {
@@ -166,5 +166,9 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   assert.equal(summary.visualsChecked, 12)
   assert.equal(summary.modelCheckStates, 8)
   assert.equal(summary.quizDrawerStates, 8)
+  // The projection proof's drawer, with its extracted changes open, in all four viewports: capped at the preview's 50 rows.
+  const projection = report.interactions.filter((item: Capture & { result?: { rows?: number } }) => item.id === "brief-finding-projection")
+  assert.deepEqual(projection.map((item: Capture) => item.config).sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
+  for (const item of projection) assert.equal(item.result?.rows, 50, `${item.config} shows ${item.result?.rows} change rows`)
   console.log(`demo qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${DEMO_OUT}`)
 })

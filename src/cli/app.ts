@@ -25,10 +25,11 @@ const VIRTUAL = "virtual:lighttable/packets"
 const RESOLVED = `\0${VIRTUAL}`
 const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg)$/i
 const LOG = /\.log$/
+const PROJECTION = /\.json$/
 /** Imports a packet may make that must resolve to the copy the shell uses. */
 const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-react"]
 
-/** The virtual module's source: each packet's index.tsx, its screens/ images and its receipts/ logs, as imports. */
+/** The virtual module's source: each packet's index.tsx, its screens/ images, its receipts/ logs and its projections/ comparisons, as imports. */
 function packetsModule(dir: string, only: string | undefined): string {
   const lines: string[] = []
   const entries: string[] = []
@@ -43,7 +44,12 @@ function packetsModule(dir: string, only: string | undefined): string {
     // A log is fetched when its drawer opens, so it ships as a file, not in the bundle.
     logs.forEach((file, j) => lines.push(`import p${i}l${j} from ${JSON.stringify(`${path.join(logsDir, file)}?url`)}`))
     const logUrls = logs.map((file, j) => `${JSON.stringify(file.replace(LOG, ""))}: p${i}l${j}`).join(", ")
-    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} }, logs: { ${logUrls} } }`)
+    const projectionsDir = path.join(packet.dir, "projections")
+    const comparisons = existsSync(projectionsDir) ? readdirSync(projectionsDir).filter((file) => PROJECTION.test(file)).sort() : []
+    // A stripped comparison is fetched when its drawer opens, like a log.
+    comparisons.forEach((file, j) => lines.push(`import p${i}x${j} from ${JSON.stringify(`${path.join(projectionsDir, file)}?url`)}`))
+    const projectionUrls = comparisons.map((file, j) => `${JSON.stringify(file.replace(PROJECTION, ""))}: p${i}x${j}`).join(", ")
+    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} }, logs: { ${logUrls} }, projections: { ${projectionUrls} } }`)
   })
   return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
 }
@@ -59,7 +65,7 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
       const changed = (file: string) => {
         const parts = path.relative(dir, file).split(path.sep)
         if (parts[0] === ".." || path.isAbsolute(parts[0] ?? "")) return
-        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && (parts[1] === "screens" || parts[1] === "receipts"))
+        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && (parts[1] === "screens" || parts[1] === "receipts" || parts[1] === "projections"))
         if (!listed) return
         const module = server.moduleGraph.getModuleById(RESOLVED)
         if (module) server.moduleGraph.invalidateModule(module)

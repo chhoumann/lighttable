@@ -1,10 +1,11 @@
-import { Check, ChevronRight, ExternalLink, FileCode2, ScrollText } from "lucide-react"
+import { Check, ChevronRight, ExternalLink, FileCode2, Network, ScrollText } from "lucide-react"
 import { useEffect, useRef } from "react"
 import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { inlineCode } from "./inlineCode"
 import { RefLinks } from "./narrative/RichText"
+import { countsText } from "./ProjectionEvidence"
 import { useReview } from "./ReviewContext"
 
 /*
@@ -112,6 +113,30 @@ function ProofView({ finding }: { finding: Finding }) {
             <ExternalLink aria-hidden="true" />
             {proof.title ?? "Open the documentation"}
           </a>
+        </div>
+      )
+    case "projection":
+      return (
+        <div className="br-proof" data-projection={proof.id}>
+          <p className="br-proof-head">
+            <span>{proof.counts ? countsText(proof.counts) : proof.projectionId}</span>
+            <span className="br-proof-meta">
+              {proof.projectionId}, {proof.schema}
+              {proof.toolchain ? `, projections ${proof.toolchain}` : ""}
+            </span>
+          </p>
+          {proof.enforce && (
+            <p className="br-proof-head">
+              <span className="ev-badge" data-enforce={proof.enforce.status}>
+                {proof.enforce.status === "pass" ? "Rules pass" : "Rules fail"}
+              </span>
+              {proof.enforce.status === "fail" && proof.enforce.summary && <span className="br-proof-meta">{proof.enforce.summary}</span>}
+            </p>
+          )}
+          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "projection", id: proof.id })} data-open-projection={proof.id}>
+            <Network aria-hidden="true" />
+            Extracted changes
+          </button>
         </div>
       )
   }

@@ -139,8 +139,13 @@
   transition: transform 120ms ease;
 }
 
-.ev-setup[open] .ev-setup-chevron {
+.ev-setup[open] .ev-setup-chevron,
+.ev-disclosure[aria-expanded="true"] .ev-setup-chevron {
   transform: rotate(90deg);
+}
+
+.ev-disclosure {
+  justify-self: start;
 }
 
 .ev-anchor {
@@ -236,4 +241,104 @@
     grid-column: 2;
     justify-self: start;
   }
+}
+
+/* A projection proof: digest and rules badges, then the extracted changes. */
+
+.ev-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+}
+
+.ev-badge {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.ev-badge[data-enforce="pass"],
+.ev-badge[data-level="additive"],
+.ev-badge[data-level="compatible"] {
+  border-color: transparent;
+  background: var(--added-soft);
+  color: var(--added);
+}
+
+.ev-badge[data-enforce="fail"],
+.ev-badge[data-level="breaking"] {
+  border-color: transparent;
+  background: var(--removed-soft);
+  color: var(--removed);
+}
+
+.ev-changes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ev-change {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ev-change-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  min-width: 0;
+  margin: 0;
+}
+
+.ev-change-kind {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.ev-change-label {
+  min-width: 0;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.ev-change-text {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ev-change-field,
+.ev-change-where {
+  margin: 0;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: break-word;
+}
+
+.ev-change-field del {
+  color: var(--removed);
+}
+
+.ev-change-field ins {
+  color: var(--added);
+  text-decoration: none;
 }

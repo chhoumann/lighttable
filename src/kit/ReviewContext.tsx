@@ -7,6 +7,7 @@ import type {
   DataSpecimenItem,
   Finding,
   JourneyScreen,
+  ProjectionProof,
   Receipt,
   ReviewDefinition,
   ReviewerNote,
@@ -31,6 +32,7 @@ export type EvidenceTarget =
   | { kind: "anchors"; title: string; anchors: CodeAnchor[] }
   | { kind: "specimen"; id: string }
   | { kind: "receipt"; id: string }
+  | { kind: "projection"; id: string }
 
 export interface ReviewIndex {
   findings: Map<string, Finding>
@@ -40,6 +42,8 @@ export interface ReviewIndex {
   hunks: Map<string, CodeHunk>
   specimens: Map<string, DataSpecimenItem>
   screens: Map<string, JourneyScreen>
+  /** Projection proofs by their stored comparison's id; findings citing one comparison share it. */
+  projections: Map<string, ProjectionProof>
 }
 
 interface ReviewContextValue {
@@ -78,6 +82,7 @@ export function buildIndex(review: ReviewDefinition): ReviewIndex {
     hunks: byId(review.hunks),
     specimens: byId(review.specimens),
     screens: byId(review.journeys?.screens),
+    projections: new Map(review.findings.flatMap((finding) => (finding.proof.kind === "projection" ? [[finding.proof.id, finding.proof] as const] : []))),
   }
 }
 

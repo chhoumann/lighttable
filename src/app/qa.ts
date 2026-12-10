@@ -18,7 +18,7 @@ function databaseTargets(review: ReviewDefinition) {
 /** The first finding proven each way, to open its proof; an open finding shows the brief with it unfolded. */
 function findingTargets(review: ReviewDefinition) {
   const first = (kind: string) => review.findings.find((finding) => finding.proof.kind === kind)?.id ?? null
-  return { executed: first("executed"), staticWitness: first("static-witness") }
+  return { executed: first("executed"), staticWitness: first("static-witness"), projection: first("projection") }
 }
 
 /**

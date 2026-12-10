@@ -453,7 +453,7 @@ interface ManifestReview {
   hasEvidence: boolean
   annotatedHunk: string | null
   searchText: string
-  findings: { executed: string | null; staticWitness: string | null }
+  findings: { executed: string | null; staticWitness: string | null; projection: string | null }
   hasAreas: boolean
   hasConfirmed: boolean
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
@@ -523,7 +523,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   const add = (id: string, route: string, run: Interaction["run"], options: { fullPage?: boolean } = {}) => states.push({ id, route, run, ...options })
   const tabs = review.architectureTabs
 
-  const { executed, staticWitness } = review.findings
+  const { executed, staticWitness, projection } = review.findings
   if (executed) {
     add("brief-finding-executed", `finding/${executed}`, async (tab) => {
       const receipt = await tab.evaluate((id: string) => Boolean(document.querySelector(`[data-finding="${id}"] [data-receipt]`)), executed)
@@ -538,6 +538,29 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.click(`[data-finding="${staticWitness}"] [data-open-witness]`)
       await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))), { what: "the quoted code in the evidence drawer" })
       return { drawerOpen: true }
+    })
+  }
+  if (projection) {
+    // The extracted changes open too, so their rows are captured and contrast-checked.
+    add("brief-finding-projection", `finding/${projection}`, async (tab) => {
+      await tab.click(`[data-finding="${projection}"] [data-open-projection]`)
+      // On a phone the sheet is still sliding up when the comparison loads, so the toggle is clicked once it stops moving.
+      let top: number | null = null
+      await waitFor(
+        async () => {
+          const now = await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-projection-toggle]")?.getBoundingClientRect().top ?? null)
+          const still = now !== null && now === top
+          top = now
+          return still
+        },
+        { what: "the extracted changes toggle at rest in the evidence drawer" },
+      )
+      await tab.click("[data-evidence-drawer] [data-projection-toggle]")
+      await waitFor(() => tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length > 0), { what: "the extracted change rows" })
+      const rows = await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length)
+      // Clicking inside the docked drawer can scroll the page, so the finding and its proof come back into view.
+      await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"]`)?.scrollIntoView({ block: "start" }), projection)
+      return { drawerOpen: true, rows, pass: rows > 0 }
     })
   }
   if (review.hasAreas) {
