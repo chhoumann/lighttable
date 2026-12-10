@@ -13,7 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/42",
     "verdict": {
       "status": "HOLD",
-      "title": "Keep the old column one more release, require a signing key, and stop stray or lost webhook resends. Then ship."
+      "title": "Keep the old status column one more release, require a signing key, and fix both stray resends and lost notices."
     }
   },
   "ownerContext": {
@@ -25,9 +25,9 @@
     ]
   },
   "brief": {
-    "context": "The ledger is Acme's internal bookkeeping service. Treasury systems post journal entries to it, each a balanced set of debits and credits.",
-    "problem": "A clerk who posted an entry by mistake had no way to undo it. Someone typed the opposite entry by hand, and nothing linked the two.",
-    "change": "Now a clerk asks the ledger to reverse the entry. It posts the mirror image, marks the original reversed and notifies the client by webhook.",
+    "context": "Acme's ledger is the internal bookkeeping service where treasury systems post balanced debit and credit entries.",
+    "problem": "Clerks had no way to undo a mistaken entry. They had to type the opposite lines by hand, leaving the two entries unlinked.",
+    "change": "Clerks can now reverse an entry directly. The ledger posts the mirror entry, marks the original reversed, and sends a webhook notice.",
     "example": {
       "kind": "specimen",
       "specimenId": "ledger-lines"
@@ -37,18 +37,18 @@
     {
       "id": "status-column-dropped",
       "severity": "blocker",
-      "title": "The database change deletes the old status column in the same release",
-      "claim": "Migration 006 drops `journal_entries.status` in the release that adds its replacement, `lifecycle_state`.",
+      "title": "Migration drops the old status column in the same release",
+      "claim": "Migration 006 drops `journal_entries.status` in the same release that adds `lifecycle_state`.",
       "impact": {
         "whoIsHurt": "Treasury clients calling during a deploy.",
-        "how": "Requests on servers still on the old build fail once the column is gone.",
+        "how": "Servers still on the old build fail once the column disappears.",
         "likelihood": "Every deploy runs old and new servers together."
       },
       "productionEngineerCheck": "Yes: it breaks the team's two-release rule.",
       "ask": "Move the column drop to the next release.",
       "recommendation": "fix-now",
       "reason": "Cheap to move now, hard to undo later.",
-      "disproveNote": "The old build uses the column: migration 006 first drops its check constraint.",
+      "disproveNote": "The old build still reads this column; migration 006 drops its check constraint right above.",
       "proof": {
         "kind": "static-witness",
         "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:17-18",
@@ -65,14 +65,14 @@
     {
       "id": "signing-key-default",
       "severity": "blocker",
-      "title": "Webhooks fall back to a signing key that is written in the source code",
-      "claim": "With no key configured, `createApp()` signs every webhook with the fixed string `acme-ledger-webhook-demo-hmac-v1`.",
+      "title": "Webhooks fall back to a hardcoded signing key in source",
+      "claim": "Without a configured key, `createApp()` signs webhooks with the literal string `acme-ledger-webhook-demo-hmac-v1`.",
       "impact": {
-        "whoIsHurt": "Every treasury client that acts on reversal webhooks.",
-        "how": "Anyone who can read the repository can sign a fake reversal notice.",
-        "likelihood": "Any deploy that misses the setting; nothing refuses to start without it."
+        "whoIsHurt": "Every treasury client acting on reversal webhooks.",
+        "how": "Anyone with read access to the repo can forge a valid reversal notice.",
+        "likelihood": "Any deploy that omits the key; startup succeeds without warning."
       },
-      "productionEngineerCheck": "Yes. A forgeable money notice is a security defect for any audience.",
+      "productionEngineerCheck": "Yes: forgeable financial webhooks are a security bug regardless of audience.",
       "ask": "Refuse to start without a configured key, except in tests.",
       "recommendation": "fix-now",
       "reason": "A forged notice moves money in a client's books.",
@@ -91,11 +91,11 @@
     {
       "id": "resend-any-client",
       "severity": "concern",
-      "title": "Any client that can write can resend another client's delivered notice",
-      "claim": "`retryWebhook()` checks only that the caller can write. The admin client resent `rev_1012`, owned by `cli_treasury_01` and already delivered, so the owner got a second notice.",
-      "ask": "Allow a resend only for the owning client, and only while the notice is undelivered.",
+      "title": "Any write client can resend another client's delivered notice",
+      "claim": "`retryWebhook()` checks only write permission. The admin client resent `rev_1012` (owned by `cli_treasury_01` and already delivered), sending the owner a duplicate notice.",
+      "ask": "Restrict resends to the owning client and only while the notice is undelivered.",
       "recommendation": "fix-now",
-      "reason": "A second notice can make a client book the reversal twice.",
+      "reason": "A duplicate notice causes a client to book the reversal twice.",
       "proof": {
         "kind": "executed",
         "receiptId": "retry-other-client-head"
@@ -111,12 +111,12 @@
     {
       "id": "pending-stranded",
       "severity": "concern",
-      "title": "A reversal whose notice was cut off mid-send is never sent again",
-      "claim": "When the send never returns after the commit, the reversal stays pending, and `listDeferredReversals()` selects only deferred rows, so the sweep finds nothing.",
-      "ask": "Send notices from the outbox the reversal already writes, or let the sweep take old pending rows.",
+      "title": "Reversals cut off mid-send are never retried",
+      "claim": "If the process stops before the webhook finishes, the row stays `pending`. `listDeferredReversals()` queries only `deferred` rows, so the retry sweep skips it.",
+      "ask": "Dispatch webhooks from the outbox table, or include stale pending rows in the retry sweep.",
       "recommendation": "fix-now",
-      "reason": "The client never hears about a reversal that did happen.",
-      "disproveNote": "A send that fails is marked deferred and retried. Only a send that never returns, as in a crash, strands the row.",
+      "reason": "The reversal committed, but the client is never notified.",
+      "disproveNote": "Failed HTTP calls get marked deferred and retried; only a crash mid-send strands a row in pending.",
       "proof": {
         "kind": "executed",
         "receiptId": "stranded-pending-head"
@@ -145,11 +145,11 @@
     {
       "id": "conflict-not-audited",
       "severity": "concern",
-      "title": "A rejected repeat with changed details leaves no audit record",
+      "title": "Rejected key reuse with changed details writes no audit log",
       "claim": "Reusing a key with a different reason fails with `IDEMPOTENCY_CONFLICT` and adds no audit row. Only already-reversed conflicts are logged.",
-      "ask": "Record the rejected attempt in the audit log.",
+      "ask": "Log rejected key conflicts in the audit table.",
       "recommendation": "known-limit",
-      "reason": "Nothing moves, so only the audit trail misses the attempt.",
+      "reason": "No money moves; only the audit trail misses the rejected call.",
       "proof": {
         "kind": "executed",
         "receiptId": "conflict-audit-head"
@@ -169,8 +169,8 @@
     {
       "id": "mirror-entry",
       "severity": "confirmed",
-      "title": "Reversing an entry posts its mirror image and leaves the original lines alone",
-      "claim": "Reversing `je_1004` posts `je_1011` with each debit and credit swapped and marks `je_1004` reversed. The lines of `je_1004` do not change.",
+      "title": "Reversals post mirror lines and leave the original entry intact",
+      "claim": "Reversing `je_1004` posts `je_1011` with debits and credits swapped and marks `je_1004` reversed without altering its original lines.",
       "proof": {
         "kind": "executed",
         "receiptId": "reverse-head"
@@ -179,8 +179,8 @@
     {
       "id": "replay-once",
       "severity": "confirmed",
-      "title": "Sending the same request twice returns the first reversal and one notice",
-      "claim": "A second call with the same key and details returns `rev_1012` marked as a replay, posts no second entry and sends no second webhook.",
+      "title": "Retrying the same request returns the first reversal without a second notice",
+      "claim": "Repeating the call with the same key and parameters returns `rev_1012` marked as a replay, with no duplicate entry or webhook.",
       "proof": {
         "kind": "executed",
         "receiptId": "replay-head"
@@ -199,7 +199,7 @@
     {
       "id": "closed-account",
       "severity": "confirmed",
-      "title": "Reversals that touch a closed account are refused",
+      "title": "Reversals touching a closed account are rejected",
       "claim": "With account 1020 closed, reversing `je_1004` fails with `ACCOUNT_CLOSED` and the entry stays posted.",
       "proof": {
         "kind": "executed",
@@ -209,9 +209,9 @@
     {
       "id": "console-outcomes",
       "severity": "confirmed",
-      "title": "The console shows a screen for every reversal outcome",
-      "claim": "The reversal panel has seven states, and a submitted request lands on its own screen when it is committed, deferred, in conflict or refused.",
-      "disproveNote": "The panel shows sample results instead of calling the ledger. The base console was already an offline demo with sample data, so this follows its design.",
+      "title": "The console covers all seven reversal states",
+      "claim": "The reversal panel implements all seven states, with dedicated screens for committed, deferred, conflict, and refused outcomes.",
+      "disproveNote": "The panel uses sample data instead of live API calls, matching the base console's offline demo design.",
       "proof": {
         "kind": "executed",
         "receiptId": "console-states-head"
@@ -234,8 +234,8 @@
     {
       "id": "tests-pass",
       "severity": "confirmed",
-      "title": "The project's own tests pass at the pinned head",
-      "claim": "The full suite passes at the head, including the new reversal, migration and storage tests.",
+      "title": "Existing and new tests pass at head",
+      "claim": "The full test suite passes at head, covering reversals, migrations, and storage.",
       "proof": {
         "kind": "executed",
         "receiptId": "tests-head"
@@ -243,16 +243,16 @@
     }
   ],
   "unchecked": [
-    "The migrations were not run against a real PostgreSQL database.",
-    "Webhooks were not sent to a real client endpoint.",
+    "Migrations were not run against a live PostgreSQL instance.",
+    "Webhooks were not delivered to a live client endpoint.",
     "Memory and latency under load were not measured."
   ],
-  "history": "An earlier round also asked for an index on the resend sweep. The table is new and small, so that ask was dropped until the sweep runs at real volume.",
+  "history": "An earlier round asked for an index on the resend sweep. The table is new and small, so we dropped that until sweep volume grows.",
   "subsystems": [
     {
       "id": "schema-migrations",
       "label": "Database schema & migrations",
-      "summary": "Three migrations add the reversals table, backfill each entry's lifecycle, and drop the old status column.",
+      "summary": "Adds the reversals table, backfills entry lifecycle state, and drops the old status column.",
       "fileCount": 4,
       "additions": 124,
       "deletions": 0
@@ -260,7 +260,7 @@
     {
       "id": "reversals-core",
       "label": "Reversal rules, service & store",
-      "summary": "The reversal rules, the service that posts the mirror entry in one transaction, and the store and outbox writes.",
+      "summary": "Reversal validation, single-transaction mirror posting, and store and outbox writes.",
       "fileCount": 7,
       "additions": 405,
       "deletions": 17
@@ -268,7 +268,7 @@
     {
       "id": "http-webhooks",
       "label": "HTTP API & signed webhooks",
-      "summary": "Four reversal endpoints, signed webhooks sent after the commit, and a manual resend.",
+      "summary": "Four reversal endpoints, post-commit signed webhooks, and manual resend.",
       "fileCount": 8,
       "additions": 305,
       "deletions": 6
@@ -276,7 +276,7 @@
     {
       "id": "treasury-console",
       "label": "Treasury console UI",
-      "summary": "A reversal panel in the offline console, with a screen for each outcome.",
+      "summary": "Offline console reversal panel with a view for each outcome.",
       "fileCount": 8,
       "additions": 353,
       "deletions": 33
@@ -346,7 +346,7 @@
         {
           "line": 17,
           "kind": "risk",
-          "text": "Contradicts PR #42 description: drops legacy status immediately, breaking rolling deploys and fast rollback."
+          "text": "Drops legacy status in the same release despite the PR description, breaking rolling deploys and rollback."
         },
         {
           "line": 20,
@@ -395,7 +395,7 @@
         {
           "line": 127,
           "kind": "risk",
-          "text": "Only ALREADY_REVERSED writes an audit record; IDEMPOTENCY_CONFLICT is rethrown with zero audit trail."
+          "text": "Only ALREADY_REVERSED writes an audit row; IDEMPOTENCY_CONFLICT rethrows without logging."
         }
       ]
     },
@@ -409,7 +409,7 @@
         {
           "line": 140,
           "kind": "note",
-          "text": "Replay response omits outboxEvent, causing the HTTP handler to return outboxEventId: null."
+          "text": "Replay omits outboxEvent, so the HTTP handler returns outboxEventId: null."
         },
         {
           "line": 151,
@@ -429,7 +429,7 @@
         {
           "line": 200,
           "kind": "risk",
-          "text": "No guard against webhookStatus === 'delivered'; calling retry again fires duplicate webhooks."
+          "text": "No guard on webhookStatus === 'delivered'; retrying again fires duplicate webhooks."
         }
       ]
     },
@@ -486,19 +486,19 @@
     {
       "id": "idempotency-keys",
       "title": "Why asking twice does not reverse twice",
-      "intro": "A network can lose the answer to a request that did succeed, so the caller sends it again. An idempotency key lets the ledger spot the repeat.",
+      "intro": "Networks drop responses even when a write succeeds, so callers retry. An idempotency key lets the ledger recognize a repeat.",
       "scenario": {
         "actors": [
           "Dana, a treasury clerk",
-          "Treasury, the system that calls the ledger for Dana",
+          "Treasury, the system calling the ledger for Dana",
           "The ledger"
         ],
         "steps": [
-          "Dana asks to reverse entry je_1004. Treasury sends the request with key idem-rev-je1004-01.",
-          "The ledger posts reversal rev_1012, but the answer is lost on the way back.",
-          "Treasury sends the same request again, with the same key.",
-          "The ledger finds the key, sees the same details, and returns rev_1012 again without posting anything.",
-          "Had the second request carried a different reason under the same key, the ledger would refuse it as a conflict."
+          "Dana reverses entry je_1004. Treasury sends the request with key idem-rev-je1004-01.",
+          "The ledger commits reversal rev_1012, but the response drops on the way back.",
+          "Treasury retries the exact same request with the same key.",
+          "The ledger matches the key and details, then returns rev_1012 without posting a second entry.",
+          "If the retry carried a different reason under that same key, the ledger would reject it as a conflict."
         ]
       },
       "example": {
@@ -520,7 +520,7 @@
           "webhooksSent": 1
         }
       },
-      "analogy": "Like a cloakroom ticket: showing the same ticket twice gets you the same coat, not a second one."
+      "analogy": "Like a coat check ticket: showing the same ticket twice gets you the same coat, not a second one."
     }
   ]
 }

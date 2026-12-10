@@ -9,35 +9,38 @@ Short, proven reviews for pull requests.
   <img alt="The brief of a demo review: what the ledger is, before and after, a real journal entry before and after reversal, the verdict Fix 4 items first, and the findings with how each was proven" src="docs/media/brief-light.png">
 </picture>
 
-A diff shows which lines changed. It does not show what a user sees now, or whether anyone ran the code. lighttable turns a pull request into a one-page brief that a reader with no context can decide on in five minutes or less. Every finding rests on a command that ran at the pinned commit, a line of code checked against git, a CI check or a quoted doc.
+A diff shows which lines changed, not what a user sees or whether anyone ran the code.
+lighttable turns a pull request into a one-page brief a reader with no context can decide on in under five minutes.
+Every finding backs its claim with a command run at the pinned commit, a quoted line verified in git, a CI check, or a cited doc.
 
-A review is a folder of TSX and JSON pinned to one `base..head` range. One CLI records the runs, checks the review against the repository under review without changing it, and serves, builds and screenshot-checks it in Google Chrome.
+Each review is a folder of TSX and JSON pinned to one `base..head` range.
+The CLI records runs, verifies the packet against the repository without modifying it, and builds, serves, and screenshot-checks the result in Chrome.
 
 ## Three rules
 
-1. **Assume the reader has no context.** The brief says what the system is, what a user saw before and what they see after, then shows one real example. `verify` rejects code symbols in the brief, the verdict and the finding titles.
-2. **Keep it short.** `verify` holds the brief to 115 words, about 30 seconds of reading, and everything a reviewer reads to decide to 1,150 words, about five minutes. A map, code hunk, data sample, screenshot, primer or lab that no finding cites fails `verify`.
-3. **Prove every finding.** `lighttable prove` runs a command in a `git archive` export of the pinned base or head, so your checkout is never touched, and stores the exit code and the full log with its SHA-256 digest. `verify` fails a finding with no proof, a log that no longer matches its digest, and a quote that is not at its line in git.
+1. **Assume no context.** The brief explains what the system does, what a user saw before, what they see after, and one real example. `verify` rejects code symbols in the brief, verdict, and finding titles.
+2. **Keep it short.** `verify` caps the brief at 115 words (about 30 seconds) and the full reading path at 1,150 words (five minutes). Any map, code hunk, data sample, screenshot, primer, or lab that no finding cites fails `verify`.
+3. **Prove every finding.** `lighttable prove` runs a command in a temporary `git archive` export of the pinned base or head, keeping your checkout untouched, and records the exit code, full log, and SHA-256 digest. `verify` fails unproven findings, modified logs, and quotes that do not match git.
 
 ## What a review looks like
 
-These are pages from the bundled demo, which reviews two pull requests in `acme/ledger`, a generated, fictional repository.
+These pages come from the bundled demo reviewing two pull requests in `acme/ledger`, a generated sample repository.
 
-**A finding and its run.** A finding opens to who it hurts, how, the change it asks for and the run that proves it. **Full log** opens the run beside the page: exit code, commit, duration, command and output, with the quoted line marked.
+**A finding and its run.** Opening a finding shows who it hurts, how, the requested change, and the proving run. **Full log** opens that run beside the page with its exit code, commit, duration, command, and highlighted output.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/evidence-dark.png">
   <img alt="An opened blocker about a signing key written in the source code, with its run's log open in the evidence drawer" src="docs/media/evidence-light.png">
 </picture>
 
-**Schema and migrations.** When a diff touches migrations, `verify` requires this view and a finding that cites it. It draws the tables before and after the change, and lists the migrations in order with their risk and whether each can be undone.
+**Schema and migrations.** When a diff touches migrations, `verify` requires this view and a finding that cites it. It diagrams the tables before and after, then lists each migration in order with its lock risk and rollback path.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/database-dark.png">
   <img alt="The schema before and after the change, with added, modified and removed columns marked, above three migrations with their risk" src="docs/media/database-light.png">
 </picture>
 
-**System map and structural diff.** A refactor gets a map of the system before and after, with each part marked added, modified or unchanged and its file and line counts. `lighttable classify` runs `@plannotator/sem-jiff` over the diff and tags lines as moved, renamed, extracted, inlined, reformatted or edited, so a reviewer can skim the 41 mechanical lines and read the 820 that change behavior.
+**System map and structural diff.** Refactors get a before-and-after map of the system, marking each area added, modified, or unchanged with file and line counts. `lighttable classify` runs `@plannotator/sem-jiff` over the diff to tag lines as moved, renamed, extracted, inlined, reformatted, or edited, separating the 41 mechanical lines from the 820 that change behavior.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/system-map-dark.png">
@@ -51,16 +54,16 @@ These are pages from the bundled demo, which reviews two pull requests in `acme/
 
 ## Quick start
 
-You need Node.js 22 or newer, and Google Chrome for `lighttable qa` (`CHROME_PATH` points at another Chrome).
+Requires Node.js 22 or newer, plus Google Chrome for `lighttable qa` (set `CHROME_PATH` to use a different binary).
 
-Install the package and the agent skill in the repository you review. The skill teaches a coding agent the steps below.
+Install the package and agent skill in the repository you want to review:
 
 ```sh
 npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
-Then, inside that repository:
+Then run from that repository:
 
 ```sh
 # Pin the range
@@ -80,30 +83,32 @@ npx lighttable build --review pr-42 --out ./pr-42-dist
 npx lighttable preview --out ./pr-42-dist
 ```
 
-Add `.lighttable/` to the reviewed repository's `.gitignore`. While you write, `npx lighttable dev --review pr-42` serves the review with hot reload.
+Add `.lighttable/` to the repo's `.gitignore`. Run `npx lighttable dev --review pr-42` while writing for hot reload.
 
 ## What `verify` and `qa` check
 
-Each command exits 1 when a gate fails. The rows marked with `--target-repo` read the repository under review, and `verify` fails if that repository's HEAD or `git status` changes during the check.
+Both commands exit 1 when any gate fails. Rows marked `--target-repo` read the reviewed repository read-only, and `verify` fails if `HEAD` or `git status` changes during the run.
 
 | Gate | Fails when |
 | --- | --- |
-| Brief | the context, before, after, example or verdict is empty |
-| Proof | a finding has no proof, a run's log does not match its SHA-256 digest, or a run is at neither pinned commit |
-| Quotes (`--target-repo`) | a quoted line of code is not at its anchor in git |
-| Diff (`--target-repo`) | the file and line counts differ from the pinned diff |
-| Verdict | `APPROVE` with a blocker or a fix-now item, `HOLD` with nothing to fix, or `BLOCK` with no blocker |
-| Plain words | a path, `name()`, `snake_case`, `a.b` or a camelCase word from the code appears in the brief, the verdict or a finding title |
-| No guessing | "could", "might", "probably" and their kin on the reading path, or "crash", "race" or "slow" on a finding that nothing ran |
-| Budgets | the brief is over 115 words, a finding over 76, a title over 90 characters, or the reading path over 1,150 words |
-| Cited | a view, hunk, data sample, screenshot, run, primer or lab is cited by nothing |
+| Brief | context, before, after, example, or verdict is empty |
+| Proof | a finding lacks proof, a log misses its SHA-256 digest, or a run did not happen at base or head |
+| Quotes (`--target-repo`) | a quoted line is not at its anchor in git |
+| Diff (`--target-repo`) | file and line counts disagree with the pinned diff |
+| Verdict | `APPROVE` has a blocker or fix-now item, `HOLD` has nothing to fix, or `BLOCK` has no blocker |
+| Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or a camelCase code word appears in the brief, verdict, or finding titles |
+| No guessing | hedge words ("could", "might", "probably") on the reading path, or runtime claims ("crash", "race", "slow") on a static-only finding |
+| Budgets | brief over 115 words, finding over 76 words, title over 90 characters, or reading path over 1,150 words |
+| Cited | any view, hunk, data sample, screenshot, run, primer, or lab is cited by nothing |
 | Stored data (`--target-repo`) | the diff touches migrations and no finding cites the database view |
-| `qa` pages | a page has a console error, failed request, broken image, horizontal overflow, text below WCAG AA contrast, or an overlapping or clipped diagram, in light and dark at 1440x900 and 390x844 |
+| `qa` pages | console errors, failed requests, broken images, horizontal overflow, contrast below WCAG AA, or overlapping or clipped diagrams in light and dark at 1440x900 and 390x844 |
 | `qa` brief | the verdict ends below the first desktop screen or the first two phone screens |
 
 ## Write a review in TypeScript
 
-A review is a folder: `index.tsx`, `data/*.json` and `receipts/`. It has no Vite config, `index.html` or CSS. The brief, the maps, the schema view and the evidence drawer come from the JSON you pass to `fromDataPack`. A lab is a React component that reaches the review through `useReview()`:
+A review folder holds `index.tsx`, `data/*.json`, and `receipts/`, with no Vite config, `index.html`, or CSS needed.
+`fromDataPack` builds the brief, maps, schema view, and evidence drawer from JSON.
+Interactive labs are plain React components that connect to the review through `useReview()`:
 
 ```tsx
 import { defineReview, fromDataPack, Section, useReview } from "@chhoumann/lighttable"
@@ -126,29 +131,31 @@ export const review = defineReview({
 })
 ```
 
-`verify` rejects this lab until a finding cites it. The kit also exports each view on its own, such as `ArchitectureMap`, `ErdDiagram`, `MigrationTimeline`, `DataSpecimen` and `CodeViewer`, with types in `dist/types/index.d.ts`. [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) is the full reference and [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) the procedure.
+`verify` rejects this lab until a finding cites it.
+The kit also exports standalone views (`ArchitectureMap`, `ErdDiagram`, `MigrationTimeline`, `DataSpecimen`, `CodeViewer`) with types in `dist/types/index.d.ts`.
+See [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for the full reference and [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) for the step-by-step guide.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `init <slug>` | Scaffold a packet whose empty brief `verify` rejects until it is written. |
-| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of the pinned base or head and record its exit code, log and digest as a receipt. |
-| `verify` | Check the brief, every proof, the verdict, plain wording, reading budgets and citations, and with `--target-repo` the diff counts, anchors, hunks and quotes against git, read-only. |
-| `classify` | Tag moved, renamed, extracted, inlined, reformatted and edited lines with `@plannotator/sem-jiff`. |
-| `dev`, `build`, `preview` | Serve with hot reload, build a static site (one review with `--review`, otherwise a hub), serve a build. |
-| `qa` | Capture every page and state in Chrome at desktop and phone size, light and dark, and run the checks above. |
+| `init <slug>` | Scaffold a packet with an empty brief that `verify` rejects until filled in. |
+| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of base or head and record its exit code, log, and digest. |
+| `verify` | Run all content, proof, budget, and citation gates, plus read-only git checks with `--target-repo`. |
+| `classify` | Tag moved, renamed, extracted, inlined, reformatted, and edited lines with `@plannotator/sem-jiff`. |
+| `dev`, `build`, `preview` | Serve with hot reload, build a static site (`--review` for one packet, otherwise a hub), or preview a build. |
+| `qa` | Capture every page and state in Chrome across desktop and phone, light and dark, and run all visual gates. |
 | `skill` | Print the bundled agent skill, or copy it with `--copy <dir>`. |
 
 Run `lighttable <command> --help` for flags.
 
 ## Run the demo
 
-`examples/demo/` reviews two pull requests in `acme/ledger`, which `examples/fixture/build.mjs` generates. Every run in it was recorded with `lighttable prove` against that repository.
+`examples/demo/` reviews two pull requests in `acme/ledger`, generated by `examples/fixture/build.mjs`. Every receipt was recorded against it with `lighttable prove`.
 
 | | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
 | --- | --- | --- |
-| Reading path | 697 words, 3.0 min | 263 words, 1.1 min |
+| Reading path | 619 words, 2.7 min | 224 words, 1.0 min |
 | Findings resting on a run | 9 of 10 | 3 of 4 |
 
 ```sh

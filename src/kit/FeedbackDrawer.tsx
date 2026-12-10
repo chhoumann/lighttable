@@ -251,8 +251,8 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
             <div className="fbd-empty" data-feedback-empty="">
               <p className="fbd-empty-title">No notes pinned yet</p>
               <p className="fbd-empty-copy">
-                Click any line number in a code block, or add a note to a finding, data example, architecture node or schema table. Notes stay saved in this browser for commit{" "}
-                <code className="lt-mono">{headShort}</code> and export as structured Markdown ready to paste into your coding agent or PR review.
+                Click a line number in code, or pin a note to a finding, data example, map node, or schema table. Notes stay in this browser for commit{" "}
+                <code className="lt-mono">{headShort}</code> and export as Markdown for your coding agent or PR.
               </p>
             </div>
           ) : (

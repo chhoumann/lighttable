@@ -13,7 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57",
     "verdict": {
       "status": "APPROVE",
-      "title": "Every request gets the same answer as before, and nothing needs fixing first."
+      "title": "Every request returns the same response as before, with nothing to fix first."
     },
     "structuralSummary": {
       "mechanicalLines": 41,
@@ -29,15 +29,15 @@
   },
   "ownerContext": {
     "deploy": "Rolling deploys on weekday mornings",
-    "audience": "Three internal treasury clients; no outside callers",
+    "audience": "Three internal treasury clients",
     "rules": [
       "Refactors ship alone, with no behavior change"
     ]
   },
   "brief": {
-    "context": "The ledger is Acme's internal bookkeeping service. All of its storage code lived in one large module that every other part reached into.",
-    "problem": "Changing how entries or accounts are stored meant editing that one module, and the web layer and background worker sat in folders that no longer matched their jobs.",
-    "change": "Storage splits into one small store per kind of record behind the same entry point, and the web layer and worker move to folders named for their jobs.",
+    "context": "Acme's ledger is the internal bookkeeping service. All storage logic lived in one large module that every other layer depended on.",
+    "problem": "Changing how entries or accounts were stored meant editing that single module, while the web layer and background worker sat in mismatched folders.",
+    "change": "Storage now splits into one small store per record type behind the same entry point, and the web layer and worker move into matching folders.",
     "example": {
       "kind": "receipts",
       "baseReceiptId": "surface-base",
@@ -48,8 +48,8 @@
     {
       "id": "same-answers",
       "severity": "confirmed",
-      "title": "The same requests get byte-identical answers before and after the split",
-      "claim": "The probe lists the store's methods and sends a good read, an unbalanced entry and a missing entry. Its output at the base and at the head is the same file, digest for digest.",
+      "title": "Requests return byte-identical responses before and after the split",
+      "claim": "The probe lists every store method and sends a valid read, an unbalanced entry, and a missing entry. Base and head produce the exact same bytes.",
       "proof": {
         "kind": "executed",
         "receiptId": "surface-head"
@@ -68,8 +68,8 @@
     {
       "id": "rollback-holds",
       "severity": "confirmed",
-      "title": "A failed write inside a transaction still leaves nothing behind",
-      "claim": "An entry posted inside `store.transaction()` is visible there, and after the transaction throws the ledger holds no new entry, because `journalRepo` re-reads the live state inside each transaction.",
+      "title": "Failed writes inside a transaction still roll back cleanly",
+      "claim": "An entry posted inside `store.transaction()` disappears once the transaction throws, because `journalRepo` reads live state on each call.",
       "proof": {
         "kind": "executed",
         "receiptId": "rollback-head"
@@ -94,8 +94,8 @@
     {
       "id": "tests-pass",
       "severity": "confirmed",
-      "title": "The same tests pass at the base and at the head",
-      "claim": "`node --test` passes at both commits. The moved test files keep their assertions.",
+      "title": "All tests pass at both base and head",
+      "claim": "`node --test` passes at both commits, with the moved test suites keeping their original assertions.",
       "proof": {
         "kind": "executed",
         "receiptId": "tests-head"
@@ -111,9 +111,9 @@
       "id": "status-codes-in-core",
       "severity": "concern",
       "title": "Web status codes now live in the core error file",
-      "claim": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, so the core folder knows about the web layer.",
+      "claim": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, coupling the core folder to HTTP.",
       "recommendation": "drop",
-      "reason": "A layering nit. Moving it buys nothing until a second transport exists.",
+      "reason": "Minor layering nit; moving it buys nothing until a second transport exists.",
       "proof": {
         "kind": "static-witness",
         "anchor": "53270279f:src/core/errors.js:10-10",
@@ -122,13 +122,13 @@
     }
   ],
   "unchecked": [
-    "The open branch for reversals was not rebased onto this split."
+    "The open reversals branch was not rebased onto this split."
   ],
   "subsystems": [
     {
       "id": "core-errors",
       "label": "Core bookkeeping & errors",
-      "summary": "The bookkeeping rules move to a core folder, and the shared error type gets a file of its own.",
+      "summary": "Moves bookkeeping rules to core/ and extracts the shared error type into its own file.",
       "fileCount": 3,
       "additions": 43,
       "deletions": 12,
@@ -145,7 +145,7 @@
     {
       "id": "storage-repos",
       "label": "Storage unit-of-work & repositories",
-      "summary": "The single storage module splits into a unit of work and one store per kind of record.",
+      "summary": "Splits the single storage module into a unit of work and one repository per record type.",
       "fileCount": 6,
       "additions": 335,
       "deletions": 299,
@@ -161,7 +161,7 @@
     {
       "id": "transport-events",
       "label": "Transport, events & app wiring",
-      "summary": "The web layer and the outbox worker move to folders named for their jobs, with app wiring updated.",
+      "summary": "Moves the web layer and outbox worker into matching folders and updates app wiring.",
       "fileCount": 10,
       "additions": 46,
       "deletions": 85,
@@ -187,7 +187,7 @@
         {
           "line": 22,
           "kind": "invariant",
-          "text": "Dynamic getState() ensures repositories read restored Maps after transaction rollback."
+          "text": "Dynamic getState() keeps repositories reading restored Maps after rollback."
         },
         {
           "line": 27,
@@ -250,7 +250,7 @@
         {
           "line": 10,
           "kind": "note",
-          "text": "All 23 status codes match deleted src/http/responseHelpers.js; note HTTP coupling inside src/core/."
+          "text": "All 23 status codes match deleted src/http/responseHelpers.js, coupling src/core/ to HTTP."
         },
         {
           "line": 36,

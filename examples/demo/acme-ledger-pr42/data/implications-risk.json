@@ -46,7 +46,7 @@
           "id": "ui-state-deferred",
           "kind": "component",
           "symbol": "state: deferred",
-          "summary": "Shows durable commit amber banner for HTTP 504 with Retry Webhook Delivery button (do not re-submit reversal).",
+          "summary": "Shows amber durable-commit banner for HTTP 504 with Retry Webhook Delivery (do not resubmit).",
           "anchors": [
             "5ead60774:web/components/reversalPanel.js:75-82",
             "5ead60774:web/app.js:106-109"
@@ -129,7 +129,7 @@
           "id": "ug-failed",
           "kind": "component",
           "symbol": "state: failed",
-          "summary": "Displays 422 ACCOUNT_FROZEN for je_1005 (frozen account 1050) confirming zero writes, with Back to Form action.",
+          "summary": "Shows 422 ACCOUNT_FROZEN for je_1005 (frozen account 1050) with zero writes and a Back to Form button.",
           "anchors": [
             "5ead60774:web/components/reversalPanel.js:96-103",
             "5ead60774:web/app.js:114-117"
@@ -311,7 +311,7 @@
           "id": "fx-idem-conflict",
           "afterStepId": "rs-3",
           "condition": "(clientId, idempotencyKey) exists with a different requestFingerprint",
-          "outcome": "409 IDEMPOTENCY_CONFLICT returning existingReversalId/existingEntryId; transaction rolls back; NO audit log recorded (blind spot).",
+          "outcome": "409 IDEMPOTENCY_CONFLICT with existingReversalId/existingEntryId; transaction rolls back; no audit row written.",
           "anchors": [
             "5ead60774:src/services/reversalService.js:52-56",
             "5ead60774:src/services/reversalService.js:126-137"
@@ -377,7 +377,7 @@
           "id": "rw-1",
           "sequence": 1,
           "kind": "auth",
-          "summary": "Authenticate active non-readonly X-Client-Id (does NOT check whether actor owns the reversal).",
+          "summary": "Authenticate active non-readonly X-Client-Id (does not check reversal ownership).",
           "anchors": [
             "5ead60774:src/services/reversalService.js:191-192"
           ]
@@ -386,7 +386,7 @@
           "id": "rw-2",
           "sequence": 2,
           "kind": "db-read",
-          "summary": "Load reversal by id and owner api_client; does NOT refuse reversals whose webhookStatus is already 'delivered'.",
+          "summary": "Load reversal by id and owner api_client; does not reject reversals already marked 'delivered'.",
           "anchors": [
             "5ead60774:src/services/reversalService.js:193-199"
           ]
@@ -424,7 +424,7 @@
           "id": "rwx-duplicate-delivery",
           "afterStepId": "rw-2",
           "condition": "Reversal is already webhookStatus === 'delivered' or caller differs from requestedByClientId",
-          "outcome": "No guard blocks this: fires a duplicate webhook delivery to owner.webhookUrl and returns 200 OK.",
+          "outcome": "Unblocked: sends a duplicate webhook to owner.webhookUrl and returns 200 OK.",
           "anchors": [
             "5ead60774:src/services/reversalService.js:191-213"
           ]

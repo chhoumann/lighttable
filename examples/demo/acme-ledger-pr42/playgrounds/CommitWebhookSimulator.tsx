@@ -92,7 +92,7 @@ const FRAMES: Record<FaultMode, SimFrame[]> = {
       outbox: { tone: "neutral", row: "evt_1017", status: "pending", note: "Unchanged." },
       audit: { tone: "good", rows: "+ webhook.retried", note: "Manual retry recorded." },
       receiver: { tone: "good", deliveries: "1", lastHttp: "200 OK", note: "Retry succeeded cleanly." },
-      narration: "POST /v1/reversals/rev_1016/retry-webhook delivers the payload and transitions webhook_status to 'delivered'. Note: migration 006 omitted a SQL index on webhook_status.",
+      narration: "POST /v1/reversals/rev_1016/retry-webhook delivers the payload and sets webhook_status to 'delivered'. Migration 006 omitted a SQL index on webhook_status.",
       cite: { hunk: "mig-006", line: 23, label: "006_enforce_lifecycle_and_webhook_index.sql:23" },
     },
   ],
@@ -104,7 +104,7 @@ const FRAMES: Record<FaultMode, SimFrame[]> = {
       outbox: { tone: "good", row: "evt_1013", status: "pending", note: "journal.entry.reversed committed." },
       audit: { tone: "neutral", rows: "0 new", note: "Crash happens before line 148 audit & line 165 webhook." },
       receiver: { tone: "neutral", deliveries: "0", lastHttp: "none", note: "Not yet contacted." },
-      narration: "store.transaction() commits durably. Right at line 125, the Node process dies (OOM kill or pod eviction) before lines 148-170 execute.",
+      narration: "store.transaction() commits durably. At line 125, the Node process dies (OOM kill or pod eviction) before lines 148-170 run.",
       cite: { hunk: "reversal-tx", line: 101, label: "reversalService.js:101-125" },
     },
     {
@@ -136,7 +136,7 @@ const FRAMES: Record<FaultMode, SimFrame[]> = {
       outbox: { tone: "neutral", row: "evt_1013", status: "pending", note: "Unchanged." },
       audit: { tone: "warn", rows: "+ webhook.retried (cli_admin_01)", note: "Accepted and logged as normal retry." },
       receiver: { tone: "bad", deliveries: "2 (DUPLICATE)", lastHttp: "200 OK", note: "Second signed POST fired to cli_treasury_01's endpoint." },
-      narration: "Confirmed by execution at 5ead60774: retryWebhook() only checks requireWriteClient() and owner.webhookUrl, firing a duplicate webhook delivery on an already-delivered reversal.",
+      narration: "Confirmed at 5ead60774: retryWebhook() checks only requireWriteClient() and owner.webhookUrl, firing a duplicate delivery on an already-delivered reversal.",
       cite: { hunk: "reversal-post-commit", line: 191, label: "reversalService.js:191-214" },
     },
   ],
@@ -166,9 +166,9 @@ export function CommitWebhookSimulator() {
     <div className="pr42-lab" data-pr42-sim-mode={mode}>
       <div className="pr42-lab-head">
         <div>
-          <h3>Interactive simulator: commit-to-webhook fault boundaries</h3>
+          <h3>Commit-to-webhook fault simulator</h3>
           <p className="pr42-lab-sub">
-            Pick a failure mode and step through PR #42&apos;s post-commit boundary to compare what stays consistent in the ledger against what gets deferred, stranded in <code>pending</code>, or duplicated on retry.
+            Pick a failure mode and step through the post-commit boundary to see what stays durable in the ledger versus what gets deferred, stranded in <code>pending</code>, or duplicated on retry.
           </p>
         </div>
       </div>

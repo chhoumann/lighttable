@@ -397,9 +397,9 @@ export function IdempotencyLab() {
     <section className="pr42-lab" aria-label="Idempotency and double-entry reversal lab" data-pr42-idem-lab="">
       <div className="pr42-lab-head">
         <div>
-          <h3>Interactive lab: scoped idempotency, account gates &amp; trial balance</h3>
+          <h3>Idempotency, account gates &amp; trial balance lab</h3>
           <p className="pr42-lab-sub">
-            Send sequences of <code>POST /v1/entries/:id/reverse</code> requests against PR #42&apos;s exact{" "}
+            Send <code>POST /v1/entries/:id/reverse</code> requests against the{" "}
             <Cite hunk="reversal-tx" line={42}>
               reversalService
             </Cite>{" "}
@@ -407,7 +407,7 @@ export function IdempotencyLab() {
             <Cite hunk="reversal-rules" line={50}>
               reversalRules
             </Cite>{" "}
-            rules. Watch trial balance stay $0.00 while testing replays, 409 fingerprint conflicts, frozen/closed accounts, and audit log coverage.
+            rules. Test replays, 409 conflicts, frozen or closed accounts, and audit coverage while the trial balance stays $0.00.
           </p>
         </div>
         <button type="button" className="lt-button" onClick={resetAll} data-pr42-lab-reset="">
@@ -664,7 +664,7 @@ export function IdempotencyLab() {
             journal_reversals ({reversals.length}) &amp; audit_logs ({audits.length})
           </div>
           {reversals.length === 0 && audits.length === 0 ? (
-            <p className="pr42-sim-note">No reversals or audit events yet. Click scenario 1 above to reverse je_1004, then run 2 (replay) and 3 (conflict).</p>
+            <p className="pr42-sim-note">No reversals or audit events yet. Click scenario 1 to reverse je_1004, then try 2 (replay) and 3 (conflict).</p>
           ) : (
             <table className="pr42-table">
               <thead>

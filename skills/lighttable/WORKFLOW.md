@@ -1,86 +1,95 @@
 # Writing a lighttable review
 
-A review answers one reader's questions in this order: what changed for a user, why, what could go wrong, was it proven, what to decide, and what you recommend. The reader has no context and five minutes. Everything below serves that.
+A review answers a reader's questions in order: what changed for a user, why, what breaks, how you proved it, what to decide, and what you recommend.
+Assume the reader has zero context and five minutes.
 
-## 1. Pin the range and keep the repo untouched
+## 1. Pin the range and leave the repo untouched
 
 ```sh
-git -C <repo> rev-parse HEAD; git -C <repo> status --short        # note both; they must not change
+git -C <repo> rev-parse HEAD; git -C <repo> status --short        # record both; neither may change
 BASE=$(git -C <repo> rev-parse <base-ref>); HEAD=$(git -C <repo> rev-parse <head-ref>)
 npx lighttable init <slug> --repo <owner/repo> --pr <n> --title "<PR title>" --base "$BASE" --head "$HEAD"
 git -C <repo> diff --numstat --find-renames=50% --diff-algorithm=myers "$BASE" "$HEAD"
 ```
 
-The numstat rows are `meta.fileCount`; the summed columns (a `-` counts 0) are `meta.additions` and `meta.deletions`. Read code with `git show` and `git diff` only. Never check out, build or run anything in the repo itself: `lighttable prove` runs commands in an export.
+The numstat row count is `meta.fileCount`; the column sums (treating `-` as 0) are `meta.additions` and `meta.deletions`.
+Inspect code through `git show` and `git diff` only. Never check out, build, or execute anything inside the repo itself: `lighttable prove` runs commands in a clean export.
 
-## 2. Write down how the owner ships
+## 2. Record how the owner ships
 
-Fill `ownerContext` before looking for problems: how and when it deploys (rolling? night window? migrations first?), who can reach the change (a flag, internal users, everyone), and the team's standing rules ("no limits without a measured reason", "do not fix rare edge cases"). Take it from the owner, the repo's docs or the PR. Every finding is weighed against it: a harm the deploy or audience model rules out is not a finding, and a fix that breaks a stated rule is not a fix.
+Fill `ownerContext` before hunting for bugs: how and when deploys happen (rolling, maintenance window, migrations first), who can hit the change (feature flag, internal users, public), and the team's standing rules ("no limits without a measured reason", "do not fix rare edge cases").
+Pull this from the author, repo docs, or PR description.
+Weigh every finding against it: a harm ruled out by the deploy or audience model is not a finding, and a fix violating a team rule is not a fix.
 
-If the PR removed something on purpose (a limit, a cache, a check), do not call the removal a regression. Raise a concrete harm and say why it outweighs the owner's reason, or say nothing.
+If the PR removed a limit, cache, or check intentionally, do not label it a regression. Either prove a concrete harm that outweighs the author's reason, or drop it.
 
 ## 3. Write the brief for a reader with no context
 
-- `context`: what the product or area does, in one or two sentences.
-- `problem`: what a user or operator saw before.
+- `context`: what the product or subsystem does, in one or two sentences.
+- `problem`: what users or operators saw before.
 - `change`: what they see now.
-- `example`: one real case, before and after. Prefer real data (a `specimen` table or compare view taken from a run), a pair of screenshots, or for a refactor the same probe run at base and head (`receipts`), which shows identical output.
-- `meta.verdict.title`: the smallest action, in one or two sentences. The brief already prints "Ship", "Fix N items first" or "Do not ship" above it, so do not start with "Ship." or "Hold:".
+- `example`: one concrete before-and-after case. Prefer real output (a `specimen` table or compare view from a run), paired screenshots, or for refactors the same probe run at base and head (`receipts`) printing identical bytes.
+- `meta.verdict.title`: the smallest required action in one or two sentences. The brief already renders "Ship", "Fix N items first", or "Do not ship" above it, so omit leading labels like "Ship." or "Hold:".
 
-Write as you would to a smart colleague from another team. Name what a person sees, not the function that does it. No file names, `function()` calls, `snake_case`, dotted names or backticks in the brief, the verdict or a finding title: `verify` fails them. Symbols are fine inside a finding's claim, which the reader opens on purpose.
+Write as you would to a smart colleague on another team. Describe what a person sees, not which function runs.
+Keep file names, `function()` calls, `snake_case`, dotted names, and backticks out of the brief, verdict, and finding titles (`verify` rejects them). Code symbols belong inside a finding's `claim`.
 
-## 4. List candidates, then prove each one
+## 4. List candidates and prove each one
 
-For each thing you think is true, pick the strongest proof you can get:
+Pick the strongest proof available for every claim:
 
 | Proof | Use it for | How |
 | --- | --- | --- |
-| `executed` | behavior: what happens when the code runs, including every bug you report | `npx lighttable prove <slug> --target-repo <repo> --id <id> --sha head --excerpt "<line it prints>" -- <command>` |
-| `static-witness` | what the code says, quoted: a dropped column, a hardcoded value, a missing check | `{ kind: "static-witness", anchor: "<sha>:<path>:<start>-<end>", quote: "<exact text on those lines>" }` |
+| `executed` | runtime behavior, including every bug you report | `npx lighttable prove <slug> --target-repo <repo> --id <id> --sha head --excerpt "<line it prints>" -- <command>` |
+| `static-witness` | exact code text: a dropped column, hardcoded secret, missing check | `{ kind: "static-witness", anchor: "<sha>:<path>:<start>-<end>", quote: "<exact text on those lines>" }` |
 | `ci-check` | a CI job at the pinned head | `{ kind: "ci-check", name, url, conclusion, headSha }` |
-| `doc-citation` | how a platform or library behaves | `{ kind: "doc-citation", url, quote, title? }` |
+| `doc-citation` | documented platform or library behavior | `{ kind: "doc-citation", url, quote, title? }` |
 
-A probe is usually a short script that prints the fact the finding claims, or the repo's own test command. Keep the script in a scratch folder and pass it with `--with ./probe.mjs:probes/probe.mjs`: `prove` copies it into the export and snapshots it into the packet, so the command reads `node probes/probe.mjs`, not a path on your machine. When the repo needs dependencies, pass the install as `--setup "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts"`; it runs first and stays out of the command and the log. Add `--label` with the run's plain meaning, and `--excerpt` with the lines that prove the claim (several lines are fine). Run the same probe at `--sha base` when the before matters. Remove an exploratory run with `--rm <id>`. Never type a receipt by hand.
+A probe is usually a small script that prints the claimed behavior, or the repo's own test command.
+Keep probes in a scratch directory and pass them with `--with ./probe.mjs:probes/probe.mjs`: `prove` copies them into the export and snapshots them into the packet so the recorded command reads `node probes/probe.mjs` rather than a local path.
+When dependencies are required, pass the install via `--setup "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts"` so it stays out of the command and log.
+Add `--label` for plain-language display and `--excerpt` for the proving lines (multi-line excerpts work). Run the same probe at `--sha base` when before-and-after matters, and delete exploratory runs with `--rm <id>`. Never author a receipt by hand.
 
-A static witness may only say what the code says. "The sweep selects only deferred rows" is a witness; "a crash strands the row" is a run. `verify` fails a static-witness finding that says crash, race, leak, slow, timeout or under load. A `confirmed` finding (a check that holds) needs a run, CI or a doc.
+A static witness states only what the code says. "The sweep queries only deferred rows" is a static witness; "a crash strands the row" needs an executed run. `verify` rejects static-witness findings that mention crash, race, leak, slow, timeout, or under load.
+A `confirmed` finding requires an executed run, CI check, or doc citation.
 
-What you cannot prove goes in `unchecked` as a fact about the review, never as a risk: "Migrations were not run on a real database."
+Anything left untested goes in `unchecked` as a plain fact, never as a risk guess: "Migrations were not run on a live database."
 
 ## 5. Try to disprove every finding
 
-Before keeping a finding, argue against it as hard as you can:
+Before keeping a finding, argue against it:
 
-- Does the owner context rule it out? A flag-gated change with three internal users does not have a public abuse path.
-- Would a careful engineer shipping to production change the code for this? If not, drop it or mark it `known-limit`.
-- Is it a deliberate decision you are reversing? Then state the owner's reason and the harm that outweighs it.
-- Does the proof show the claim, or only something next to it?
+- Does `ownerContext` rule it out? A flag-gated change with three internal users has no public abuse path.
+- Would a careful production engineer actually change the code for this? If not, drop it or mark it `known-limit`.
+- Are you reversing an intentional choice? State the author's reason and the concrete harm that outweighs it.
+- Does your proof demonstrate the claim itself, or only something adjacent?
 
-Record the strongest counter-argument that failed in `disproveNote` ("A failed send is retried; only a send that never returns strands the row."). Delete findings that lose.
+Record the strongest failed counter-argument in `disproveNote` ("A failed send is retried; only a send that never returns strands the row."). Drop any finding that loses.
 
-**Cluster by cause.** When two findings share one mechanism (the same function, the same design choice), merge them: lead with the cause, list the symptoms in the claim, and ask once whether the design itself is the problem.
+**Cluster by cause.** When two findings share one root cause (the same function or design decision), merge them: lead with the cause, list the symptoms in `claim`, and ask once whether the design needs to change.
 
 ## 6. Decide
 
-- `blocker`: proven, real harm to users, data or security, and a realistic path under the owner's deploy and audience. It must state `impact.whoIsHurt`, `impact.how`, `impact.likelihood` (one sentence each), `productionEngineerCheck` and `recommendation: "fix-now"`.
-- `concern`: real, but not that. Every concern ends in one word: `fix-now`, `known-limit` or `drop`, with a one-line `reason`.
-- `confirmed`: a check that holds and a reader would want to know held.
-- Verdict: `APPROVE` (ship; known limits allowed), `HOLD` (fix the fix-now items first), `BLOCK` (do not ship; needs a blocker).
+- `blocker`: proven harm to users, data, or security with a realistic path under the owner's deploy and audience. Requires one-sentence `impact.whoIsHurt`, `impact.how`, `impact.likelihood`, plus `productionEngineerCheck` and `recommendation: "fix-now"`.
+- `concern`: valid issue below the blocker bar. Ends in one recommendation (`fix-now`, `known-limit`, or `drop`) and a one-line `reason`.
+- `confirmed`: a check that holds and that a reader would otherwise worry about.
+- Verdict: `APPROVE` (ship; known limits allowed), `HOLD` (fix `fix-now` items first), or `BLOCK` (do not ship; requires a blocker).
 
-On a re-review, compare with the last round. New items found only at the freshly fixed edge are known limits unless they meet the blocker bar. Put the earlier round in `history`, one note, folded.
+On a re-review, compare against the previous round. New edge issues introduced by a fix default to `known-limit` unless they meet the blocker bar. Summarize the earlier round in `history` (folded at the bottom).
 
-## 7. Add a view only when a finding needs it
+## 7. Add views only when a finding needs them
 
-A map, a schema, screenshots, a data specimen, a primer or a lab exists only if a finding's `see` (or the brief's example) cites it; `verify` fails anything else. Add:
+Maps, schemas, screenshots, specimens, primers, and labs must be cited by a finding's `see` array or the brief's `example`; `verify` fails uncited views.
 
-- `database-schema.json` whenever the diff touches migrations or a schema file, cited from a finding with `{ kind: "view", view: "database" }`. `verify --target-repo` requires it.
-- `journey-graph.json` with `screens/` when a finding is about what a user sees. Capture screens from an export of the pinned commit.
-- A **primer** only when a finding depends on a concept most readers lack (idempotency keys, row locks, expand-and-contract migrations). Tell it through named people and real data: `{ id, title, intro, scenario: { actors: ["Dana, a treasury clerk", ...], steps: [...] }, example: <compare | table | json | http view>, analogy? }`.
-- A **lab** (`playgrounds/*.tsx` as an `extraRoutes` entry) only for the one behavior a reader cannot get from prose and a run, such as a retry schedule or a race. Register its key states in `qaStates`.
-- Code hunks: a static witness cites the hunk that covers its anchor; cite others with `{ kind: "hunk", id, line }`. Copy hunks with `git show <sha>:<path>` so they match byte for byte. Notes must add what the line does not say.
+- `database-schema.json`: required by `verify --target-repo` whenever the diff touches migrations or schema files. Cite with `{ kind: "view", view: "database" }`.
+- `journey-graph.json` + `screens/`: add when a finding concerns UI behavior. Capture screens from an export of the pinned commit.
+- **Primers**: add only when a finding relies on a concept most readers do not know (idempotency keys, row locks, expand-and-contract migrations). Use named people and concrete data: `{ id, title, intro, scenario: { actors: ["Dana, a treasury clerk", ...], steps: [...] }, example: <compare | table | json | http view>, analogy? }`.
+- **Labs** (`playgrounds/*.tsx` via `extraRoutes`): build only for behavior a reader cannot grasp from prose and a log, such as a retry schedule or race. Register key states in `qaStates`.
+- **Code hunks**: static witnesses automatically cite the hunk covering their anchor; cite others with `{ kind: "hunk", id, line }`. Copy hunks via `git show <sha>:<path>` so bytes match. Notes must explain what the code alone does not say.
 
-`subsystems[]` is the file accounting table ("Where the N files went"): every changed file in exactly one area, one-sentence summary, `skim: true` for mechanical areas. Run `lighttable classify --write` on refactors for moved-versus-edited chips.
+`subsystems[]` powers the file accounting table ("Where the N files went"): assign every changed file to one area with a one-sentence summary, and set `skim: true` on mechanical areas. Run `lighttable classify --write` on refactors for moved-versus-edited chips.
 
-## 8. Check, look, build
+## 8. Verify, inspect, build
 
 ```sh
 npx lighttable verify --review <slug> --target-repo <repo>
@@ -88,20 +97,21 @@ npx lighttable qa --review <slug> --out /tmp/<slug>-qa
 npx lighttable build --review <slug> --out ./<slug>-dist && npx lighttable preview --out ./<slug>-dist
 ```
 
-`verify` prints the reading budget it spent; stay well inside it. After `qa` passes, open the brief screenshots at both sizes and read the brief as the reader would. Fix what reads badly even when every gate passes.
+Stay comfortably inside the reading budget `verify` reports.
+Once `qa` passes, open the desktop and phone brief screenshots and read them as a cold reviewer. Fix clunky phrasing or crowding even when all gates are green.
 
 ## What to leave out
 
-- Anything not proven. Move it to `unchecked` as a fact, or drop it.
-- Findings that report nothing: "error handling looks good", "no issues in the UI". Checks that hold go in as `confirmed` only when a reader would otherwise worry.
-- Restating the diff. The reader can open the code; the review says what it means.
-- Hypothetical and future problems ("if a second client is added later..."), cosmetic issues as blockers, and edge cases the owner's rules say not to fix.
-- Process numbers in prose: test counts, capture counts, "checked 40 files". The receipt shows them.
-- Internal codes (T01, C2) and ids in prose. Say what the thing is.
-- History in the story. The brief describes the code as it is now.
-- A view per area. Most PRs need one or two views; many need none.
+- Unproven claims. Move them to `unchecked` as facts, or cut them.
+- Empty praise ("error handling looks good", "no UI issues"). Include `confirmed` checks only when a reader would otherwise worry.
+- Diff narration. The reader can open the code; explain what it means.
+- Hypothetical future issues ("if a second client is added later..."), cosmetic blockers, and edge cases excluded by `ownerContext.rules`.
+- Process numbers in prose: test totals, capture counts, "checked 40 files". Put those in receipts.
+- Internal codes (`T01`, `C2`) and raw ids in prose. Name the thing in plain words.
+- Prior-round history in the main brief. Describe the code as it stands now.
+- Mandatory views for every area. Most PRs need one or two views; many need none.
 
-## A whole minimal `review-core.json`
+## Minimal `review-core.json`
 
 ```json
 {
@@ -114,37 +124,37 @@ npx lighttable build --review <slug> --out ./<slug>-dist && npx lighttable previ
     "fileCount": 3,
     "additions": 93,
     "deletions": 7,
-    "verdict": { "status": "APPROVE", "title": "A failing send retries and is set aside when every try fails." }
+    "verdict": { "status": "APPROVE", "title": "Failed sends retry with backoff and move to dead-letter after five tries." }
   },
   "ownerContext": { "deploy": "Weekday deploys, one worker", "audience": "Every customer with an invoice", "rules": ["Do not fix rare edge cases"] },
   "brief": {
     "context": "The billing service emails each customer their invoice.",
-    "problem": "When the email provider failed, the invoice email was lost and nobody knew.",
-    "change": "A failed send now tries again with growing waits and is set aside for a person if every try fails.",
+    "problem": "When the email provider failed, the invoice email was dropped silently.",
+    "change": "Failed sends now retry with growing delays and move to a dead-letter queue if all five tries fail.",
     "example": { "kind": "receipts", "baseReceiptId": "send-fails-base", "headReceiptId": "send-fails-head" }
   },
   "findings": [
     {
       "id": "retries-then-sets-aside",
       "severity": "confirmed",
-      "title": "A send that keeps failing stops after five tries and is set aside",
-      "claim": "With the provider failing every call, sendWithRetry() makes five attempts and inserts one dead-letter row.",
+      "title": "A failing send stops after five tries and moves to dead-letter",
+      "claim": "With the provider failing every call, `sendWithRetry()` makes five attempts and inserts one dead-letter row.",
       "proof": { "kind": "executed", "receiptId": "send-fails-head" }
     },
     {
       "id": "total-wait",
       "severity": "concern",
-      "title": "A send that keeps failing waits fifteen minutes before it is set aside",
-      "claim": "The wait doubles from one minute after each failed try: 1, 2, 4 and 8 minutes.",
+      "title": "A failing send waits fifteen minutes before moving to dead-letter",
+      "claim": "Wait time doubles after each failed try: 1, 2, 4, and 8 minutes.",
       "recommendation": "known-limit",
       "reason": "Fifteen minutes is fine for an invoice email.",
       "proof": { "kind": "static-witness", "anchor": "5e4d3c2b1:services/billing/src/retry.ts:17-17", "quote": "await wait(BASE_DELAY_MS * 2 ** (attempt - 1))" }
     }
   ],
   "unchecked": ["The provider's own retry behavior was not tested."],
-  "subsystems": [{ "id": "mailer", "label": "Invoice mailer", "summary": "Sends an invoice email, retrying a failed send.", "fileCount": 3, "additions": 93, "deletions": 7 }],
+  "subsystems": [{ "id": "mailer", "label": "Invoice mailer", "summary": "Sends invoice emails and retries failed attempts.", "fileCount": 3, "additions": 93, "deletions": 7 }],
   "hunks": []
 }
 ```
 
-The two receipts come from `lighttable prove` running the same probe at `--sha base` and `--sha head`. The static witness needs no hunk; add one only to show the code around it.
+Both receipts come from running the same probe with `lighttable prove` at `--sha base` and `--sha head`. Static witnesses need no hunk unless surrounding context helps.

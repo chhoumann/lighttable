@@ -9,7 +9,7 @@
       "actors": [
         "Treasury operator"
       ],
-      "summary": "Follows an operator reversing duplicate settlement je_1004 ($14,250.00), comparing the read-only base console to PR #42's Reversal Workflow and tracing both HTTP 200 delivery and HTTP 504 deferred recovery.",
+      "summary": "Follows an operator reversing duplicate settlement je_1004 ($14,250.00), comparing the read-only base console to the new Reversal Workflow across HTTP 200 delivery and HTTP 504 deferred recovery.",
       "screenIds": [
         "s-base",
         "s-succeeded",
@@ -22,7 +22,7 @@
       "actors": [
         "Treasury operator"
       ],
-      "summary": "Verifies every rejection boundary in the console: client-side key/note checks, 409 IDEMPOTENCY_CONFLICT key reuse, and 422 ACCOUNT_FROZEN refusal tied to the updated Chart of Accounts.",
+      "summary": "Covers every rejection boundary in the console: key and note validation, 409 IDEMPOTENCY_CONFLICT reuse, and 422 ACCOUNT_FROZEN refusal tied to the Chart of Accounts.",
       "screenIds": [
         "s-conflict"
       ]
@@ -36,7 +36,7 @@
       "actor": "Treasury operator",
       "route": "web/index.html?state=overview",
       "scenario": "base 921bd6616",
-      "caption": "Before PR #42, the entry inspector displays a static Append-only record notice with no way to reverse a posted entry.",
+      "caption": "Before PR #42, the entry inspector shows a static append-only notice with no way to reverse a posted entry.",
       "assetFile": "base-overview.png",
       "assetSha256": "bc8a89ed79108146b4bb57daf1af64690c80a98b65450ee6f7346903bbe43d97",
       "asset2xFile": "base-overview@2x.png",
@@ -163,7 +163,7 @@
       "actor": "Treasury operator",
       "route": "web/index.html?state=deferred",
       "scenario": "head 5ead60774",
-      "caption": "When the webhook returns HTTP 504, the ledger entry and outbox stay committed and the UI surfaces Retry Webhook Delivery instead of asking the operator to repost.",
+      "caption": "When the webhook returns HTTP 504, the ledger entry and outbox stay committed and the UI offers Retry Webhook Delivery instead of reposting.",
       "assetFile": "rev-deferred.png",
       "assetSha256": "14be1e7595953c5de0b6796550cf4653bc2123957f9f49cb98ebb0b5ec727406",
       "asset2xFile": "rev-deferred@2x.png",
@@ -196,7 +196,7 @@
           "x": 88.8,
           "y": 75.5,
           "label": "Retry Webhook Delivery",
-          "explanation": "Maps to POST /v1/reversals/:id/retry-webhook. Note that the backend does not prevent calling retry again once delivered.",
+          "explanation": "Maps to POST /v1/reversals/:id/retry-webhook. The backend does not block calling retry again after delivery.",
           "region": {
             "x": 82.3,
             "y": 69.3,
@@ -217,7 +217,7 @@
       "actor": "Treasury operator",
       "route": "web/index.html?state=conflict",
       "scenario": "head 5ead60774",
-      "caption": "Reusing idem-rev-je1004-01 with wrong_account instead of duplicate_posting surfaces the conflicting stored vs submitted reasons and offers Generate Fresh Key.",
+      "caption": "Reusing idem-rev-je1004-01 with wrong_account instead of duplicate_posting shows the stored vs submitted reasons and offers Generate Fresh Key.",
       "assetFile": "rev-conflict.png",
       "assetSha256": "55c96d465e3b83829d580478b87328b955640a3af50cdebb9f6a06deff528e7c",
       "asset2xFile": "rev-conflict@2x.png",

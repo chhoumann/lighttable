@@ -60,7 +60,7 @@ const COMMANDS: Command[] = [
     name: "build",
     summary: "Build a static site.",
     details:
-      "Without --review it is the hub of every packet; with it, that one review alone, holding no other packet's code, data or images. The site works under any URL path, served over HTTP by lighttable preview or any static host; a browser will not run its modules from file://. --out is emptied first.",
+      "Without --review, builds a hub of every packet; with --review, builds that packet alone with no other packet's code, data, or assets. Serve over HTTP via lighttable preview or any static host (browsers block ES modules over file://). Empties --out first.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, OUT_FLAG],
     async run(args) {
@@ -101,7 +101,7 @@ const COMMANDS: Command[] = [
     name: "verify",
     summary: "Check packets against their rules and, with --target-repo, against git.",
     details:
-      "Checks the review: a plain-words brief with a real example, findings that each rest on a proof (a receipt, a quoted line of code, a CI check or a doc), receipts that match their logs, a verdict the findings support, no hedges, symbols, filler or internal codes on the reading path, reading-time budgets, and no view that nothing cites. Also checks schema, ids, cross references, counts, sparse code notes, and no em dash, credential or real email. With --target-repo it also recounts the pinned diff, matches every anchor, hunk and quoted witness against git, and requires the database view when the diff changes migrations, read-only. With --sem-jiff it summarizes structural vs behavioral changes. Without --review it checks every packet. Exits 1 on any failure.",
+      "Checks the brief, findings, proofs, receipts, verdict consistency, plain wording, reading budgets, and view citations, plus schema validity, ids, counts, sparse code notes, and privacy rules (no em dashes, credentials, or personal emails). With --target-repo, runs read-only git checks for diff counts, anchors, hunks, witness quotes, and migration schemas. With --sem-jiff, reports structural vs behavioral changes. Checks every packet when --review is omitted; exits 1 on failure.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -115,7 +115,7 @@ const COMMANDS: Command[] = [
     name: "prove",
     summary: "Run a command at the pinned base or head and record it as a receipt.",
     details:
-      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there, and writes its whole output to <slug>/receipts/<id>.log and the receipt (command, exit code, SHA, excerpt, log digest, duration) to data/receipts.json. A failing command still makes a receipt; rerunning an id replaces it. The target repo is never touched. Cite the receipt from a finding with proof { kind: \"executed\", receiptId }. --rm <id> deletes a receipt instead.",
+      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. Cite it with proof { kind: \"executed\", receiptId }, or pass --rm <id> to delete it.",
     positionals: [{ name: "slug", help: "The packet the receipt belongs to." }],
     flags: [
       DIR_FLAG,
@@ -135,7 +135,7 @@ const COMMANDS: Command[] = [
     name: "classify",
     summary: "Classify structural vs behavioral diff changes with @plannotator/sem-jiff.",
     details:
-      "Runs @plannotator/sem-jiff read-only against --target-repo over each selected packet's base..head range, reporting moved, renamed, extracted, inlined, reformatted and edited changes plus mechanical-motion ratio. Files in unsupported languages fall back to plain diffs cleanly. Pass --write to store optional structural metadata in packet JSON.",
+      "Runs @plannotator/sem-jiff read-only against --target-repo over each packet's base..head range, reporting moved, renamed, extracted, inlined, reformatted, and edited changes plus mechanical ratio. Unsupported languages fall back to plain diffs. Pass --write to save structural metadata into packet JSON.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -150,7 +150,7 @@ const COMMANDS: Command[] = [
     name: "qa",
     summary: "Screenshot and check every page and state in Google Chrome.",
     details:
-      "Builds, serves and captures every page and state in light and dark at desktop and mobile size, and fails on console errors, failed requests, broken images, overflow, low contrast, code-row shift or canvas overlaps. --review checks that review's standalone build; the default, --all, checks the hub. Set CHROME_PATH to use another Chrome.",
+      "Builds, serves, and captures every page and state in light and dark at desktop and mobile sizes, failing on console errors, failed requests, broken images, overflow, low contrast, code-row shift, or canvas overlaps. --review checks one standalone build; --all (default) checks the hub. Set CHROME_PATH to use another Chrome binary.",
     positionals: [],
     flags: [
       DIR_FLAG,

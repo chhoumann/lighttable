@@ -1,13 +1,13 @@
 {
   "engine": "PostgreSQL / standard ANSI SQL (migrations 001-006; runtime store is in-memory)",
-  "summary": "PR #42 adds journal_reversals with client-scoped idempotency, links journal_entries to its compensating entry and lifecycle_state, tightens entry_lines from ON DELETE CASCADE to RESTRICT, backfills lifecycle_state, and immediately drops journal_entries.status in migration 006 despite the PR description claiming status stays for rolling deploys.",
+  "summary": "Adds journal_reversals with client-scoped idempotency, links journal_entries to its compensating entry and lifecycle_state, tightens entry_lines from ON DELETE CASCADE to RESTRICT, backfills lifecycle_state, and drops journal_entries.status in migration 006 despite the PR claiming it stays for rolling deploys.",
   "tables": [
     {
       "id": "api_clients",
       "name": "api_clients",
       "group": "identity",
       "status": "unchanged",
-      "summary": "Service callers authenticated via X-Client-Id. Roles (admin, operator, readonly) gate writes and reversals; webhook_url determines whether post-commit reversal webhooks run or are skipped.",
+      "summary": "Service callers authenticated via X-Client-Id. Roles (admin, operator, readonly) gate writes; webhook_url determines whether reversal webhooks run or are skipped.",
       "columns": [
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
         { "name": "name", "type": "TEXT", "nullable": false, "status": "unchanged" },
@@ -24,7 +24,7 @@
       "name": "accounts",
       "group": "core",
       "status": "unchanged",
-      "summary": "Chart of accounts with normal balance types and active/frozen/closed status. Schema is untouched by PR #42; reversalService blocks reversals when any touched account is frozen or closed.",
+      "summary": "Chart of accounts with normal balance types and active/frozen/closed status. Schema is unchanged; reversalService blocks reversals when any touched account is frozen or closed.",
       "columns": [
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
         { "name": "code", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "UNIQUE 4-digit account code" },
@@ -45,9 +45,9 @@
       "name": "journal_entries",
       "group": "core",
       "status": "modified",
-      "summary": "Append-only journal entry headers. Adds reversed_by_entry_id and lifecycle_state ('posted', 'reversed', 'reversal'), backfills existing rows, and drops the legacy status column in migration 006.",
-      "beforeSummary": "Carried status TEXT NOT NULL DEFAULT 'posted' with CHECK (status IN ('posted')) and no pointer to compensating entries.",
-      "afterSummary": "Carries lifecycle_state TEXT NOT NULL DEFAULT 'posted' and nullable self-FK reversed_by_entry_id; legacy status column and chk_journal_entries_status are dropped.",
+      "summary": "Append-only journal entry headers. Adds reversed_by_entry_id and lifecycle_state, backfills existing rows, and drops status in migration 006.",
+      "beforeSummary": "Had status TEXT NOT NULL DEFAULT 'posted' with CHECK (status IN ('posted')) and no link to compensating entries.",
+      "afterSummary": "Uses lifecycle_state TEXT NOT NULL DEFAULT 'posted' and nullable self-FK reversed_by_entry_id; drops status and chk_journal_entries_status.",
       "columns": [
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
         { "name": "reference", "type": "TEXT", "nullable": false, "status": "unchanged", "note": "UNIQUE; reversals synthesize REV-<original.reference>" },
@@ -76,9 +76,9 @@
       "name": "entry_lines",
       "group": "core",
       "status": "modified",
-      "summary": "Balanced debit and credit lines belonging to each journal entry. Columns are unchanged, but fk_entry_lines_entry tightens from ON DELETE CASCADE to ON DELETE RESTRICT in migration 004.",
-      "beforeSummary": "Deleting a journal_entries row cascaded deletes to its entry_lines rows.",
-      "afterSummary": "fk_entry_lines_entry enforces ON DELETE RESTRICT to protect append-only audit integrity at the schema layer.",
+      "summary": "Balanced debit and credit lines for each journal entry. Columns are unchanged; migration 004 tightens fk_entry_lines_entry from CASCADE to RESTRICT.",
+      "beforeSummary": "Deleting a journal_entries row cascaded to its entry_lines rows.",
+      "afterSummary": "fk_entry_lines_entry enforces ON DELETE RESTRICT to protect append-only history at the schema layer.",
       "columns": [
         { "name": "entry_id", "type": "TEXT", "isPrimaryKey": true, "isForeignKey": true, "references": "journal_entries.id", "status": "unchanged" },
         { "name": "line_no", "type": "INTEGER", "isPrimaryKey": true, "status": "unchanged" },
@@ -134,7 +134,7 @@
       "name": "outbox_events",
       "group": "events",
       "status": "unchanged",
-      "summary": "Transactional outbox written inside the ledger transaction. Schema is untouched; PR #42 writes event_type = 'journal.entry.reversed' with aggregate_type = 'journal_reversal'.",
+      "summary": "Transactional outbox written inside the ledger transaction. Schema is unchanged; reversals enqueue event_type = 'journal.entry.reversed' with aggregate_type = 'journal_reversal'.",
       "columns": [
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
         { "name": "event_type", "type": "TEXT", "nullable": false, "status": "unchanged" },
@@ -156,7 +156,7 @@
       "name": "audit_logs",
       "group": "events",
       "status": "unchanged",
-      "summary": "Compliance audit log. Schema is untouched; PR #42 adds five action strings in auditLog.js, though IDEMPOTENCY_CONFLICT writes no row.",
+      "summary": "Compliance audit log. Schema is unchanged; adds five action strings in auditLog.js, though IDEMPOTENCY_CONFLICT writes no row.",
       "columns": [
         { "name": "id", "type": "TEXT", "isPrimaryKey": true, "status": "unchanged" },
         { "name": "actor_client_id", "type": "TEXT", "nullable": true, "isForeignKey": true, "references": "api_clients.id", "status": "unchanged" },
@@ -282,7 +282,7 @@
       "order": 1,
       "title": "Create journal_reversals & RESTRICT FK",
       "path": "db/migrations/004_create_journal_reversals.sql",
-      "summary": "Creates journal_reversals with unique original/reversal/client-key constraints, adds nullable reversed_by_entry_id and lifecycle_state to journal_entries, and replaces fk_entry_lines_entry from CASCADE to RESTRICT without NOT VALID.",
+      "summary": "Creates journal_reversals with unique constraints, adds nullable reversed_by_entry_id and lifecycle_state to journal_entries, and swaps fk_entry_lines_entry from CASCADE to RESTRICT without NOT VALID.",
       "touchedTables": ["journal_reversals", "journal_entries", "entry_lines"],
       "touchedRelations": [
         "rel-reversals-original",
@@ -311,7 +311,7 @@
       "order": 2,
       "title": "Backfill lifecycle_state",
       "path": "db/migrations/005_backfill_entry_lifecycle_state.sql",
-      "summary": "Populates lifecycle_state across every journal_entries row where lifecycle_state IS NULL in a single unbatched UPDATE statement.",
+      "summary": "Backfills lifecycle_state on every journal_entries row where it is NULL in one unbatched UPDATE.",
       "touchedTables": ["journal_entries"],
       "touchedRelations": [],
       "operations": [
@@ -336,7 +336,7 @@
       "order": 3,
       "title": "Enforce lifecycle & drop status",
       "path": "db/migrations/006_enforce_lifecycle_and_webhook_index.sql",
-      "summary": "Sets lifecycle_state NOT NULL DEFAULT 'posted' with CHECK, immediately drops chk_journal_entries_status and journal_entries.status (contradicting the PR description), and adds two non-concurrent indexes while omitting any webhook_status index.",
+      "summary": "Sets lifecycle_state NOT NULL DEFAULT 'posted' with CHECK, drops chk_journal_entries_status and status immediately (contradicting the PR description), and adds two non-concurrent indexes without indexing webhook_status.",
       "touchedTables": ["journal_entries", "journal_reversals"],
       "touchedRelations": [],
       "operations": [
@@ -349,7 +349,7 @@
       "lockRisk": "high",
       "rollback": {
         "door": "one-way",
-        "note": "Dropping journal_entries.status breaks any pre-PR binary during rolling deploy or rollback. Recovery requires re-adding status, backfilling 'posted', re-adding chk_journal_entries_status, and deciding how to treat lifecycle_state = 'reversal' rows."
+        "note": "Dropping journal_entries.status breaks pre-PR servers during rolling deploy or rollback. Recovery requires re-adding status, backfilling 'posted', restoring chk_journal_entries_status, and handling lifecycle_state = 'reversal' rows."
       },
       "hunkId": "mig-006",
       "anchors": ["5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:1-24"]

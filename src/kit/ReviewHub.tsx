@@ -72,7 +72,7 @@ export function ReviewHub({ reviews, missing }: { reviews: ReviewDefinition[]; m
         </h1>
         {missing && (
           <p className="hub-notice" role="status">
-            No review named “{missing}”.
+            No review named "{missing}".
           </p>
         )}
         {reviews.length === 0 ? (

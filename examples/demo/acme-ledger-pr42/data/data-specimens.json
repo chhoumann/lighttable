@@ -2,8 +2,8 @@
   "specimens": [
     {
       "id": "ledger-lines",
-      "title": "Entry je_1004 before and after it is reversed",
-      "provenance": "From the reversal probe run at the pinned head, receipts/reverse-head.log.",
+      "title": "Entry je_1004 before and after reversal",
+      "provenance": "Recorded by the reversal probe at head (receipts/reverse-head.log).",
       "scenarios": [
         {
           "id": "lines",
