@@ -53,14 +53,23 @@ function Stage({ index, reader }: { index: number; reader: Reader }) {
 
 const STEPS: StepperStep[] = [
   { id: "snapshot", label: "Copy the state", phase: "Begin", content: <p>The transaction deep-copies state object A into copy B before running any work.</p> },
-  { id: "write", label: "Write inside the transaction", phase: "Work", content: <p>The repository posts entry ROLLBACK-1. It lands in A, the object ctx points at.</p> },
+  {
+    id: "write",
+    label: "Write inside the transaction",
+    phase: "Work",
+    content: (
+      <p>
+        The repository posts <code>ROLLBACK-1</code> into A, the object <code>ctx</code> points at.
+      </p>
+    ),
+  },
   {
     id: "restore",
     label: "Throw, then point ctx at the copy",
     phase: "Rollback",
     content: (
       <p>
-        The work throws. Rollback does not undo the write in A; it makes ctx hand out copy B from now on.{" "}
+        The callback throws. Rollback does not undo the write in A; it points <code>ctx</code> at copy B from now on.{" "}
         <Cite hunk="h57-uow" line={33}>
           unitOfWork.js:33
         </Cite>

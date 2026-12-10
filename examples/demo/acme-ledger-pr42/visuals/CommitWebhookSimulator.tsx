@@ -26,9 +26,9 @@ interface SimFrame {
 
 const MODES: { id: FaultMode; label: string }[] = [
   { id: "delivered", label: "HTTP 200 happy path" },
-  { id: "deferred", label: "HTTP 504 → manual retry" },
+  { id: "deferred", label: "HTTP 504, then manual retry" },
   { id: "crash", label: "Process crash after commit" },
-  { id: "dup-retry", label: "Duplicate cross-client retry" },
+  { id: "dup-retry", label: "Cross-client duplicate retry" },
 ]
 
 const FRAMES: Record<FaultMode, SimFrame[]> = {
@@ -164,15 +164,6 @@ export function CommitWebhookSimulator() {
 
   return (
     <div className="pr42-lab" data-pr42-sim-mode={mode}>
-      <div className="pr42-lab-head">
-        <div>
-          <h3>Commit-to-webhook fault simulator</h3>
-          <p className="pr42-lab-sub">
-            Pick a failure mode and step through the post-commit boundary to see what stays durable in the ledger versus what gets deferred, stranded in <code>pending</code>, or duplicated on retry.
-          </p>
-        </div>
-      </div>
-
       <div className="pr42-sim-modes" role="group" aria-label="Webhook fault scenario">
         {MODES.map((item) => (
           <button
@@ -191,15 +182,15 @@ export function CommitWebhookSimulator() {
 
       <InteractiveStepper
         key={mode}
-        title={`Trace: ${MODES.find((m) => m.id === mode)?.label ?? mode}`}
+        title={MODES.find((m) => m.id === mode)?.label ?? mode}
         steps={steps}
         intro={
           <p>
-            Step through how <code>reversalService</code> coordinates <code>store.transaction()</code>, <code>outbox_events</code>, <code>audit_logs</code>, and{" "}
+            Before the call: <code>je_1004</code> is posted and{" "}
             <Cite hunk="webhook-dispatcher" line={20}>
               deliverReversalWebhook
             </Cite>{" "}
-            under this scenario.
+            has not run. Click Start to trace all four stores.
           </p>
         }
         stage={(index) => {

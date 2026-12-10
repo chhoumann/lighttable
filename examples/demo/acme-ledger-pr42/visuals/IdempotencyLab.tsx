@@ -248,7 +248,7 @@ export function IdempotencyLab() {
           code: "REPLAY",
           tone: "info",
           replayed: true,
-          message: `Exact match for (${reqClient}, ${reqKey}). Returns stored ${existing.id} with X-Idempotent-Replay: true and outboxEventId: null.`,
+          message: `Matched (${reqClient}, ${reqKey}). Returned stored ${existing.id} with X-Idempotent-Replay: true and outboxEventId: null.`,
           ledgerWrite: "Skipped (replayed)",
           outboxWrite: "Skipped (response returns null)",
           auditWrite: "None",
@@ -261,12 +261,12 @@ export function IdempotencyLab() {
         code: "IDEMPOTENCY_CONFLICT",
         tone: "bad",
         replayed: false,
-        message: `Key ${reqKey} is bound to ${existing.id} (${existing.originalEntryId}, ${existing.reasonCode}), not (${reqEntry}, ${reqReason}).`,
+        message: `Key ${reqKey} is already bound to ${existing.id} (${existing.originalEntryId}, ${existing.reasonCode}), not (${reqEntry}, ${reqReason}).`,
         ledgerWrite: "Rolled back",
         outboxWrite: "None",
-        auditWrite: "NONE (audit blind spot)",
+        auditWrite: "None (audit blind spot)",
         webhookAction: "None",
-        blindSpot: "reversalService.js:126-137 only audits ALREADY_REVERSED and skips IDEMPOTENCY_CONFLICT.",
+        blindSpot: "The catch block in reversalService.js:126-137 audits ALREADY_REVERSED but skips IDEMPOTENCY_CONFLICT.",
       })
       return
     }
@@ -311,7 +311,7 @@ export function IdempotencyLab() {
         code: "CANNOT_REVERSE_REVERSAL",
         tone: "bad",
         replayed: false,
-        message: `Entry ${target.id} is itself a compensating reversal and cannot be reversed.`,
+        message: `Entry ${target.id} is already a mirror entry and cannot be reversed.`,
         ledgerWrite: "Rolled back",
         outboxWrite: "None",
         auditWrite: "None",
@@ -370,7 +370,7 @@ export function IdempotencyLab() {
       code: "CREATED",
       tone: "good",
       replayed: false,
-      message: `Committed ${revId} and compensating ${revEntryId} (${compEntry.reference}) for ${usd(entryAmount(target))}. Original ${target.id} moved to reversed.`,
+      message: `Committed ${revId} and mirror entry ${revEntryId} (${compEntry.reference}) for ${usd(entryAmount(target))}. Marked ${target.id} reversed.`,
       ledgerWrite: `${revEntryId} + ${target.id} -> reversed`,
       outboxWrite: `${evtId} (journal.entry.reversed)`,
       auditWrite: `entry.reversed (on ${revId}, not ${target.id})`,
@@ -396,20 +396,12 @@ export function IdempotencyLab() {
   return (
     <section className="pr42-lab" aria-label="Idempotency and double-entry reversal lab" data-pr42-idem-lab="">
       <div className="pr42-lab-head">
-        <div>
-          <h3>Idempotency, account gates &amp; trial balance lab</h3>
-          <p className="pr42-lab-sub">
-            Send <code>POST /v1/entries/:id/reverse</code> requests against the{" "}
-            <Cite hunk="reversal-tx" line={42}>
-              reversalService
-            </Cite>{" "}
-            and{" "}
-            <Cite hunk="reversal-rules" line={50}>
-              reversalRules
-            </Cite>{" "}
-            rules. Test replays, 409 conflicts, frozen or closed accounts, and audit coverage while the trial balance stays $0.00.
-          </p>
-        </div>
+        <h3>
+          Reversal endpoint simulator{" "}
+          <Cite hunk="reversal-tx" line={42}>
+            reversalService.js
+          </Cite>
+        </h3>
         <button type="button" className="lt-button" onClick={resetAll} data-pr42-lab-reset="">
           Reset ledger
         </button>
@@ -471,7 +463,7 @@ export function IdempotencyLab() {
             })
           }
         >
-          3. Same key, altered reason (409)
+          3. Same key, new reason (409)
         </button>
         <button
           type="button"
@@ -490,7 +482,7 @@ export function IdempotencyLab() {
             })
           }
         >
-          4. Frozen acct je_1005 (422)
+          4. Frozen account je_1005 (422)
         </button>
         <button
           type="button"
@@ -509,7 +501,7 @@ export function IdempotencyLab() {
             })
           }
         >
-          5. Readonly caller (403)
+          5. Readonly client (403)
         </button>
       </div>
 
@@ -664,7 +656,7 @@ export function IdempotencyLab() {
             journal_reversals ({reversals.length}) &amp; audit_logs ({audits.length})
           </div>
           {reversals.length === 0 && audits.length === 0 ? (
-            <p className="pr42-sim-note">No reversals or audit events yet. Click scenario 1 to reverse je_1004, then try 2 (replay) and 3 (conflict).</p>
+            <p className="pr42-sim-note">No reversals or audit rows yet. Run scenario 1 to reverse je_1004, then try 2 (replay) and 3 (conflict).</p>
           ) : (
             <table className="pr42-table">
               <thead>

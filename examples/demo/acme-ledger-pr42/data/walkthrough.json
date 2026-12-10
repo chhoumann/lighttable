@@ -4,24 +4,24 @@
       "id": "undo-safely",
       "kind": "first-principles",
       "title": "Undoing an entry without rewriting history",
-      "lead": "A ledger never edits or deletes a posted entry. To cancel one, it posts the mirror image, and it has to do that exactly once, even when the network repeats the request.",
+      "lead": "A ledger never edits or deletes a posted entry. To cancel one, it posts the mirror image, and it must do that once even when the network retries the request.",
       "blocks": [
         {
           "kind": "prose",
-          "text": "Every journal entry is balanced: its debits equal its credits. Entry `je_1004` recorded a customer payment of $14,250.00 as a debit to Operating Cash and a credit to Customer Receivables. Reversing it posts `je_1011` with the same two lines, sides swapped. Together the two entries cancel out, and both stay in the books, so anyone can later see what happened and when. [The reversal run](receipt:reverse-head) prints both entries."
+          "text": "Every journal entry balances: its debits equal its credits. Entry `je_1004` recorded a $14,250.00 customer payment as a debit to Operating Cash and a credit to Customer Receivables. Reversing it posts `je_1011` with those same two lines swapped. Both entries stay in the books and sum to zero, keeping a full record of what happened and when. [The reversal run](receipt:reverse-head) prints both."
         },
         {
           "kind": "prose",
-          "text": "The hard part is the network. Treasury, the system that calls the ledger on a clerk's behalf, sends the reversal. The ledger commits it, and the response gets lost on the way back. Treasury cannot tell a lost response from a failed request, so it sends the same request again. If the ledger treated that as new, it would post a second mirror entry and the books would be off by $14,250.00 the other way."
+          "text": "The hard part is the network. Treasury sends the reversal, the ledger commits it, and the response drops on the way back. Treasury cannot tell a lost response from a failed request, so it retries. If the ledger treated that retry as new, it would post a second mirror entry and leave the books off by $14,250.00 in the wrong direction."
         },
         {
           "kind": "callout",
           "title": "How the ledger recognizes a repeat",
-          "text": "Each request carries an `Idempotency-Key` header the client picks, and the ledger computes [a fingerprint](hunk:reversal-tx#33) of the client, the entry, the reason code and the note. The first request stores both with the reversal. A later request with the same key and the same fingerprint gets the stored reversal back. The same key with a different fingerprint is refused with `IDEMPOTENCY_CONFLICT`: it is a different request under an old name."
+          "text": "Every request carries a client-chosen `Idempotency-Key` header. The ledger hashes the client, entry, reason code, and note into [a request fingerprint](hunk:reversal-tx#33) and stores both with the reversal. A retry with the same key and fingerprint returns the stored reversal. The same key with a different fingerprint fails with `IDEMPOTENCY_CONFLICT`, because it is a different request reusing an old name."
         },
         {
           "kind": "analogy",
-          "text": "A coat check ticket. Hand over the same ticket twice and you get the same coat back, not a second coat. Hand it over while describing a different coat, and the attendant stops you instead of guessing."
+          "text": "A coat-check ticket. Hand over the same ticket twice and you get the same coat back, not a second one. Hand it over while describing a different coat, and the attendant stops you instead of guessing."
         },
         {
           "kind": "table",
@@ -33,25 +33,38 @@
             ["New outbox event", "`evt_1013`", "none"],
             ["Reversal entries in the books", "1", "still 1"]
           ],
-          "caption": "Both requests went over real HTTP to the app at the head: [the two-request run](receipt:wire-replay-head)."
+          "caption": "Both requests ran over real HTTP against the head commit: [the two-request run](receipt:wire-replay-head)."
         },
         {
           "kind": "visual",
           "slot": "idempotency-lab",
-          "caption": "Try a replay and a conflict yourself. The real endpoint's answers are in [the replay run](receipt:replay-head) and [the conflict run](receipt:conflict-audit-head)."
+          "caption": "Trigger a commit, a replay, and a key conflict above. The real endpoint responses are in [the replay run](receipt:replay-head) and [the conflict run](receipt:conflict-audit-head)."
         }
       ],
       "checks": [
         {
           "id": "changed-reason",
           "kind": "predict",
-          "prompt": "Treasury retries with the same key, `idem-rev-je1004-01`, but in between the clerk changed the reason from `duplicate_posting` to `wrong_account`. What does the ledger answer?",
+          "prompt": "Treasury reverses `je_1004` with key `idem-rev-je1004-01` and reason `duplicate_posting`. Seconds later, the clerk changes the reason to `wrong_account` and retries with the same key. What happens to the ledger and the audit log?",
           "choices": [
-            { "id": "replay", "label": "200, with the stored reversal `rev_1012`", "feedback": "The key matches, but the fingerprint does not, and a replay needs both." },
-            { "id": "conflict", "label": "409 `IDEMPOTENCY_CONFLICT`, and nothing is posted", "correct": true, "feedback": "The fingerprint covers the reason code, so this is a different request under an old key." },
-            { "id": "second", "label": "201, and a second reversal", "feedback": "This client already used the key, and the ledger never posts twice under one key." }
+            {
+              "id": "replay",
+              "label": "HTTP 200 with stored `rev_1012`, no new entry, and no audit row",
+              "feedback": "The key matches, but the fingerprint hashes the reason code too. A replay requires both to match."
+            },
+            {
+              "id": "conflict",
+              "label": "HTTP 409 `IDEMPOTENCY_CONFLICT`, no new entry, and no audit row",
+              "correct": true,
+              "feedback": "The changed reason breaks the fingerprint match, so the ledger refuses the call, and its catch block skips logging this error."
+            },
+            {
+              "id": "conflict-audited",
+              "label": "HTTP 409 `IDEMPOTENCY_CONFLICT`, no new entry, and an audit row for the refusal",
+              "feedback": "The 409 refusal happens, but the catch block only writes an audit row for `ALREADY_REVERSED`."
+            }
           ],
-          "reveal": "The ledger refuses it with `IDEMPOTENCY_CONFLICT` before posting anything, as [the conflict run](receipt:conflict-audit-head) shows. It also writes no audit row for the refusal, which is one of the concerns in the findings.",
+          "reveal": "The ledger rejects the retry with 409 `IDEMPOTENCY_CONFLICT` before writing any entry, as [the conflict run](receipt:conflict-audit-head) proves. Because the catch block only logs `ALREADY_REVERSED`, the refusal adds zero audit rows (tracked as a known-limit concern in the findings).",
           "evidence": [
             { "kind": "receipt", "id": "conflict-audit-head" },
             { "kind": "hunk", "id": "reversal-tx", "line": 52 }
@@ -63,41 +76,41 @@
       "id": "one-reversal",
       "kind": "what-changed",
       "title": "What one reversal writes, and in what order",
-      "lead": "Everything that has to stay true together commits in one transaction. The notice to the client goes out only after that commit.",
+      "lead": "Everything that must stay consistent commits in one transaction. The audit row and client webhook run only after that commit.",
       "blocks": [
         {
           "kind": "table",
           "columns": ["Write", "When", "What it records"],
           "rows": [
-            ["Mirror entry `je_1011`", "In the transaction", "The swapped lines, marked as a reversal"],
+            ["Mirror entry `je_1011`", "In the transaction", "The swapped debit and credit lines, marked as a reversal"],
             ["Original entry `je_1004`", "In the transaction", "Marked reversed and linked to `je_1011`"],
-            ["Reversal row `rev_1012`", "In the transaction", "The key, the fingerprint, and a notice status of `pending`"],
-            ["Outbox event `evt_1013`", "In the transaction", "`journal.entry.reversed`, for anything that reads the outbox"],
-            ["Audit row", "After the commit", "`entry.reversed`, with the key and the reason"],
-            ["Webhook", "After the commit", "A signed notice to the client; the notice status becomes `delivered` or `deferred`"]
+            ["Reversal row `rev_1012`", "In the transaction", "The key, fingerprint, and a notice status of `pending`"],
+            ["Outbox event `evt_1013`", "In the transaction", "`journal.entry.reversed`, for downstream outbox consumers"],
+            ["Audit row", "After the commit", "`entry.reversed`, recording the key and reason"],
+            ["Webhook", "After the commit", "A signed POST to the client; status moves to `delivered` or `deferred`"]
           ],
-          "caption": "From [the transaction](hunk:reversal-tx#92) and [what follows it](hunk:reversal-post-commit#165)."
+          "caption": "From [the transaction](hunk:reversal-tx#92) and [the post-commit block](hunk:reversal-post-commit#165)."
         },
         {
           "kind": "prose",
-          "text": "Checks run before anything is written. An entry that is already reversed, or is itself a reversal, cannot be reversed. Neither can one that touches a closed or frozen account: [the closed-account run](receipt:closed-account-head) gets `ACCOUNT_CLOSED` and leaves `je_1004` posted."
+          "text": "Validation runs before any write. An entry that is already reversed, or is itself a reversal, is rejected. So is any entry touching a closed or frozen account: [the closed-account run](receipt:closed-account-head) returns `ACCOUNT_CLOSED` and leaves `je_1004` posted."
         },
         {
           "kind": "callout",
           "title": "Why the notice waits for the commit",
-          "text": "A notice saying an entry was reversed, for a reversal that then rolled back, would have the client book money that never moved. Sending after the commit means the client only hears about reversals that exist. The price is that a notice can arrive late, or, as the next section shows, never."
+          "text": "Sending a webhook before the commit risks telling a client an entry was reversed when the transaction later rolls back, causing them to book money that never moved. Waiting until after the commit guarantees clients only hear about durable reversals. The price is that a notice can arrive late or, as the next section shows, never arrive."
         },
         {
           "kind": "prose",
-          "text": "In the database, migration 004 adds the `journal_reversals` table, with a unique constraint on the client and the key, so the database itself refuses a second reversal under one key. Migrations 005 and 006 fill in and then enforce the new `lifecycle_state` column on entries. The [database view](view:database) shows each table before and after."
+          "text": "In SQL, migration 004 adds `journal_reversals` with a unique constraint on `(requested_by_client_id, idempotency_key)`, so the database blocks duplicate reversals per client. Migrations 005 and 006 backfill and enforce `lifecycle_state` on `journal_entries`. The [database view](view:database) shows every table before and after."
         }
       ],
       "checks": [
         {
           "id": "key-scope",
           "kind": "spot-flaw",
-          "prompt": "A teammate reads migration 004 and says: \"Idempotency keys are unique across the whole ledger, so two clients can never use the same key string.\" What is wrong with that?",
-          "reveal": "The unique constraint covers the pair of client and key, not the key alone. Two clients may pick the same string, and each gets its own reversal. Only a client reusing its own key gets a replay or a conflict.",
+          "prompt": "A teammate reads migration 004 and says: \"Idempotency keys are unique across the whole ledger, so if Treasury uses `retry-001`, Admin cannot reuse `retry-001` later.\" What is wrong with that claim?",
+          "reveal": "The unique constraint covers `(requested_by_client_id, idempotency_key)`, not the key alone. Two clients can pick the same key string and each gets its own reversal; only the same client reusing its own key triggers a replay or a conflict.",
           "evidence": [
             { "kind": "hunk", "id": "mig-004", "line": 18 },
             { "kind": "view", "view": "database", "id": "mig-004" }
@@ -109,37 +122,36 @@
       "id": "notices",
       "kind": "first-principles",
       "title": "When the notice does not arrive",
-      "lead": "A database commit and an HTTP call cannot happen as one step. Whichever comes second can be lost.",
+      "lead": "A database commit and an outbound HTTP call cannot be atomic. Whichever happens second can fail without undoing the first.",
       "blocks": [
         {
           "kind": "prose",
-          "text": "The ledger commits first, then calls the client's webhook, and one of three things happens. The client answers, and the notice is `delivered`. The client errors or times out, and the ledger marks the notice `deferred`; a resend sweep picks deferred notices up later. Or the ledger process stops in the middle of the call, in a deploy or a crash, and the notice stays `pending`."
+          "text": "After the transaction commits, the ledger sends the client's webhook, and one of three things happens. If the client returns 2xx, `webhook_status` becomes `delivered`. If the client errors or times out, the ledger marks it `deferred` so a retry sweep picks it up later. If the ledger process stops mid-call during a deploy or crash, the row stays `pending`."
         },
         {
           "kind": "prose",
-          "text": "Nothing looks at `pending` again. The sweep asks only for deferred notices, so [a notice cut off mid-send](receipt:stranded-pending-head) is never retried. The reversal itself is safe in the books; the client just never hears about it."
+          "text": "Nothing sweeps `pending` rows. `listDeferredReversals()` queries only `deferred` notices, so [a notice cut off mid-send](receipt:stranded-pending-head) is never retried. The reversal stays safe in the books, and the client never hears about it."
         },
         {
           "kind": "visual",
           "slot": "webhook-simulator",
-          "caption": "Step through a clean send, a failed one, one cut off by a crash, and another client's resend, and watch which notice status each leaves behind.",
-          "heightHint": 640
+          "caption": "Switch between a clean send, a 504 deferral, a post-commit crash, and a cross-client resend to watch what each store records."
         },
         {
           "kind": "prose",
-          "text": "The PR does write an outbox event inside the transaction, and an outbox is the standard place to keep a message that must survive a crash. But nothing sends webhooks from it: [flushing the outbox](receipt:outbox-row-head) marks the event published while the notice stays `pending`."
+          "text": "The transaction does write an event to `outbox_events`, which is where crash-safe notices normally live. Nothing sends webhooks from it: [flushing the outbox](receipt:outbox-row-head) marks the event published while `rev_1012` stays `pending`."
         },
         {
           "kind": "analogy",
-          "text": "Writing \"letter to Treasury\" in the post log, then walking it to the mailbox yourself. Trip on the way, and the log still shows the letter as written, with nobody assigned to check that it was ever posted."
+          "text": "Logging \"letter to Treasury\" in the mailroom ledger, then walking the envelope to the postbox yourself. Trip on the way and the log still says the letter was written, with nobody assigned to check that it was mailed."
         }
       ],
       "checks": [
         {
           "id": "inline-send",
           "kind": "devils-advocate",
-          "prompt": "Argue for keeping the inline send instead of delivering webhooks from the outbox. What does it buy, and when does it fail?",
-          "reveal": "It buys a short path: in the usual case the client has its notice before the reversal request even returns, with no relay process to run. It fails only when the process stops mid-send, and then silently, as [the stranded run](receipt:stranded-pending-head) shows. Sweeping stale `pending` notices too would keep the inline path and close that gap; a relay that reads the outbox closes it by design.",
+          "prompt": "Make the strongest case for keeping inline webhook delivery instead of building an outbox relay. What does it buy, and what single change closes its crash gap?",
+          "reveal": "Inline delivery keeps the happy path fast and simple: the client gets its notice before `POST /reverse` returns, and operations has no relay worker to run. Its blind spot is a process crash mid-send, shown in [the stranded run](receipt:stranded-pending-head). Sweeping stale `pending` rows alongside `deferred` rows closes that gap on the inline path; moving delivery to an outbox worker removes it by design.",
           "evidence": [
             { "kind": "receipt", "id": "stranded-pending-head" },
             { "kind": "hunk", "id": "store-tx-reversals", "line": 291 }
@@ -150,16 +162,16 @@
     {
       "id": "tradeoffs",
       "kind": "tradeoffs",
-      "title": "Shortcuts, deliberate choices and open questions",
-      "lead": "What this PR gives up, what it chooses on purpose, and what nobody has measured.",
+      "title": "Shortcuts, deliberate choices, and open questions",
+      "lead": "What this PR gives up, where it breaks convention on purpose, and what still needs a measurement.",
       "tradeoffs": [
         {
           "id": "inline-webhook",
           "kind": "shortcut",
           "title": "Webhooks go out inline, not from the outbox",
-          "whatWeDid": "Sends the notice inside the reversal request, right after the commit, and writes an outbox event that nothing uses for webhooks.",
-          "standardOrWhy": "A transactional outbox writes the notice into the outbox in the same transaction, and a separate relay delivers it, retrying until it succeeds.",
-          "impact": "A process that stops mid-send leaves the notice `pending` for good, and the client is never told.",
+          "whatWeDid": "Sends the webhook inside the reversal request right after commit, while writing an outbox event that nothing uses for webhooks.",
+          "standardOrWhy": "A transactional outbox stores the notice in the same transaction and relies on a separate relay worker to deliver and retry it until accepted.",
+          "impact": "A process killed mid-send leaves the notice `pending` permanently, and the client is never notified.",
           "evidence": [
             { "kind": "receipt", "id": "stranded-pending-head" },
             { "kind": "receipt", "id": "outbox-row-head" }
@@ -169,19 +181,19 @@
           "id": "replay-200",
           "kind": "nonstandard-better",
           "title": "A retry answers 200, not the original 201",
-          "whatWeDid": "A repeated request returns HTTP 200 with `x-idempotent-replay: true` and no new outbox event, where the first one returned 201.",
-          "standardOrWhy": "The common pattern replays the first response unchanged, status included. Answering 200 tells the client nothing new was created, so a client that books one reversal per 201 cannot book this one twice.",
-          "impact": "Clients must accept 200 as success here. One that treats only 201 as success would report a retried reversal as failed.",
+          "whatWeDid": "A repeated request returns HTTP 200 with `x-idempotent-replay: true` and no new outbox event, while the initial call returned 201.",
+          "standardOrWhy": "The common pattern replays the original response verbatim, status code included. Returning 200 signals that nothing new was created, preventing a client that books once per 201 from booking twice.",
+          "impact": "Clients must accept both 201 and 200 as success. One that checks strictly for 201 will report a retried reversal as failed.",
           "evidence": [{ "kind": "receipt", "id": "wire-replay-head" }]
         },
         {
           "id": "backfill-locks",
           "kind": "unverified",
           "title": "The lifecycle backfill runs as one statement",
-          "whatWeDid": "Migration 005 sets `lifecycle_state` on every existing entry in a single `UPDATE`.",
-          "standardOrWhy": "How long that holds row locks on a production-sized `journal_entries` table is unknown. None of the migrations ran against a live database.",
-          "impact": "Until it commits, any write to an existing entry waits, including marking one reversed.",
-          "howToVerify": "Restore a production-sized copy of `journal_entries` into PostgreSQL, run migration 005 with timing on, and measure how long a concurrent reversal waits.",
+          "whatWeDid": "Migration 005 populates `lifecycle_state` on every existing entry in a single `UPDATE`.",
+          "standardOrWhy": "Row lock duration on a production-sized `journal_entries` table is unknown. None of the migrations ran against a live database.",
+          "impact": "Until that `UPDATE` commits, any write to an existing entry blocks, including marking an entry reversed.",
+          "howToVerify": "Restore a production-sized copy of `journal_entries` into PostgreSQL, run migration 005 with timing enabled, and measure how long a concurrent reversal waits.",
           "evidence": [
             { "kind": "hunk", "id": "mig-005" },
             { "kind": "view", "view": "database", "id": "mig-005" }
@@ -193,11 +205,11 @@
       "id": "rollout",
       "kind": "rollout",
       "title": "Shipping it while old servers still run",
-      "lead": "Deploys roll across servers, so for a few minutes old and new code serve requests side by side, against the same database.",
+      "lead": "Deploys roll across servers over several minutes, so old and new builds query the same database at the same time.",
       "blocks": [
         {
           "kind": "prose",
-          "text": "Old servers read the `status` column on journal entries; new servers read `lifecycle_state`. Migration 006 drops `status` in this same release, so from that moment until the last old server stops, old servers fail on any query that names the column. That is the first blocker in the findings, and it breaks the team's rule that database changes ship in two releases: [migration 006](view:database/mig-006)."
+          "text": "Old servers read `journal_entries.status`; new servers read `lifecycle_state`. Because [migration 006](view:database/mig-006) drops `status` in this same release, every remaining old server fails on queries that select `status` until the rollout completes. That is the first blocker in the findings, and it breaks the team's two-release rule for schema removals."
         },
         {
           "kind": "table",
@@ -210,7 +222,7 @@
         },
         {
           "kind": "analogy",
-          "text": "Moving house: carry everything into the new place and live there for a while, and only then hand back the keys to the old one. Expand first, contract a release later."
+          "text": "Moving house: carry everything into the new place and live there first, then hand back the keys to the old one. Expand in one release, contract in the next."
         }
       ]
     }
@@ -219,31 +231,31 @@
     {
       "id": "mirror-entry",
       "name": "Reversal by mirror entry",
-      "summary": "A posted entry is never edited; a reversal posts the same lines with debit and credit swapped, and links the two.",
+      "summary": "A posted entry is never edited; a reversal posts the same lines with debit and credit swapped and links the pair.",
       "sectionId": "undo-safely"
     },
     {
       "id": "key-and-fingerprint",
       "name": "Idempotency key and fingerprint",
-      "summary": "The same key with the same details replays the stored reversal; the same key with different details is refused.",
+      "summary": "The same key and fingerprint replay the stored reversal; the same key with changed details returns 409 conflict.",
       "sectionId": "undo-safely"
     },
     {
       "id": "commit-then-notify",
       "name": "One transaction, then the notice",
-      "summary": "The mirror entry, the reversed mark, the reversal row and the outbox event commit together; the webhook goes out after.",
+      "summary": "The mirror entry, reversed mark, reversal row, and outbox event commit together; the audit row and webhook run after.",
       "sectionId": "one-reversal"
     },
     {
       "id": "notice-states",
       "name": "Delivered, deferred, stranded",
-      "summary": "A failed send is marked deferred and swept again; a send cut off mid-call stays pending, and nothing retries it.",
+      "summary": "A failed webhook becomes `deferred` and is retried; a call cut off mid-flight stays `pending`, and nothing sweeps it.",
       "sectionId": "notices"
     },
     {
       "id": "expand-contract",
       "name": "Expand, then contract",
-      "summary": "A column that old servers still read can only be dropped a release after the code that stops reading it.",
+      "summary": "A column that old servers still read can only be dropped in the release after old code stops running.",
       "sectionId": "rollout"
     }
   ]
