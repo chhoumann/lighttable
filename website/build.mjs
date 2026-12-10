@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url"
 /*
   Builds the public website into website/dist/:
     1. Ensures the package dist/ (cli.js + bundled woff2 fonts) exists.
-    2. Copies the landing page HTML, CSS, JS, 404 page, and demo screenshots.
+    2. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
     3. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
        and their licenses into website/dist/fonts/.
     4. Builds the bundled examples/demo/ hub into website/dist/demo/ via

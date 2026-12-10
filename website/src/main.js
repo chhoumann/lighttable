@@ -1,127 +1,117 @@
-const THEME_KEY = "lighttable:theme"
-
-const INSTALL_COMMANDS = {
-  npm: "npm i @chhoumann/lighttable",
-  skill: "npx skills add chhoumann/lighttable --skill lighttable",
-}
+const root = document.documentElement
+const darkQuery = window.matchMedia("(prefers-color-scheme: dark)")
 
 function currentTheme() {
-  const explicit = document.documentElement.dataset.theme
+  const explicit = root.dataset.theme
   if (explicit === "light" || explicit === "dark") return explicit
-  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"
-}
-
-function applyTheme(theme) {
-  document.documentElement.dataset.theme = theme
-  try {
-    localStorage.setItem(THEME_KEY, theme)
-  } catch {}
-  const btn = document.querySelector("[data-theme-toggle]")
-  if (btn) {
-    btn.setAttribute("aria-pressed", String(theme === "dark"))
-    btn.setAttribute("aria-label", theme === "dark" ? "Switch to light theme" : "Switch to dark theme")
-  }
+  return darkQuery.matches ? "dark" : "light"
 }
 
 function setupThemeToggle() {
-  const btn = document.querySelector("[data-theme-toggle]")
-  if (!btn) return
-  const initial = currentTheme()
-  btn.setAttribute("aria-pressed", String(initial === "dark"))
-  btn.setAttribute("aria-label", initial === "dark" ? "Switch to light theme" : "Switch to dark theme")
-  btn.addEventListener("click", () => {
-    applyTheme(currentTheme() === "dark" ? "light" : "dark")
-  })
-}
-
-function setupInstallBar() {
-  const tabs = [...document.querySelectorAll("[data-install-tab]")]
-  const cmdEl = document.querySelector("[data-install-command]")
-  const copyBtn = document.querySelector("[data-copy-install]")
-  const copyLabel = copyBtn?.querySelector("[data-copy-label]")
-  if (!tabs.length || !cmdEl || !copyBtn) return
-
-  let active = "npm"
-  let timer = 0
-
-  const select = (key) => {
-    active = key
-    for (const tab of tabs) {
-      const selected = tab.dataset.installTab === key
-      tab.setAttribute("aria-selected", String(selected))
-      tab.tabIndex = selected ? 0 : -1
-    }
-    cmdEl.textContent = INSTALL_COMMANDS[key] || INSTALL_COMMANDS.npm
+  const button = document.querySelector("[data-theme-toggle]")
+  const label = () => {
+    button.setAttribute("aria-label", currentTheme() === "dark" ? "Switch to light theme" : "Switch to dark theme")
   }
-
-  for (const tab of tabs) {
-    tab.addEventListener("click", () => select(tab.dataset.installTab || "npm"))
-  }
-
-  copyBtn.addEventListener("click", async () => {
-    const text = INSTALL_COMMANDS[active] || INSTALL_COMMANDS.npm
+  label()
+  darkQuery.addEventListener("change", label)
+  button.addEventListener("click", () => {
+    const next = currentTheme() === "dark" ? "light" : "dark"
+    root.dataset.theme = next
     try {
-      await navigator.clipboard.writeText(text)
-    } catch {
-      const input = document.createElement("textarea")
-      input.value = text
-      input.setAttribute("readonly", "")
-      input.style.position = "fixed"
-      input.style.opacity = "0"
-      document.body.appendChild(input)
-      input.select()
-      document.execCommand("copy")
-      input.remove()
-    }
-    copyBtn.dataset.copied = "true"
-    if (copyLabel) copyLabel.textContent = "Copied"
-    window.clearTimeout(timer)
-    timer = window.setTimeout(() => {
-      delete copyBtn.dataset.copied
-      if (copyLabel) copyLabel.textContent = "Copy"
-    }, 1800)
+      localStorage.setItem("lighttable:theme", next)
+    } catch {}
+    label()
   })
 }
 
-function setupShowcase() {
-  const tablist = document.querySelector("[data-showcase-tabs]")
-  if (!tablist) return
-  const tabs = [...tablist.querySelectorAll('[role="tab"]')]
-  const panels = [...document.querySelectorAll("[data-showcase-panel]")]
-  const openLink = document.querySelector("[data-showcase-open]")
-
-  const activate = (id, moveFocus = false) => {
-    for (const tab of tabs) {
-      const selected = tab.dataset.showcaseTab === id
-      tab.setAttribute("aria-selected", String(selected))
-      tab.tabIndex = selected ? 0 : -1
-      if (selected && moveFocus) tab.focus()
-      if (selected && openLink && tab.dataset.demoHref) {
-        openLink.setAttribute("href", tab.dataset.demoHref)
+function setupCopyButtons() {
+  const status = document.querySelector("[data-status]")
+  for (const button of document.querySelectorAll("[data-copy]")) {
+    let timer = 0
+    button.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(button.dataset.copy)
+      } catch {
+        status.textContent = "Copy failed"
+        return
       }
-    }
-    for (const panel of panels) {
-      panel.hidden = panel.dataset.showcasePanel !== id
-    }
-  }
-
-  for (const tab of tabs) {
-    tab.addEventListener("click", () => activate(tab.dataset.showcaseTab || "brief"))
-    tab.addEventListener("keydown", (event) => {
-      const index = tabs.indexOf(tab)
-      if (index === -1) return
-      let next = -1
-      if (event.key === "ArrowRight") next = (index + 1) % tabs.length
-      else if (event.key === "ArrowLeft") next = (index - 1 + tabs.length) % tabs.length
-      else if (event.key === "Home") next = 0
-      else if (event.key === "End") next = tabs.length - 1
-      if (next === -1) return
-      event.preventDefault()
-      activate(tabs[next].dataset.showcaseTab || "brief", true)
+      button.dataset.copied = ""
+      status.textContent = "Copied to clipboard"
+      clearTimeout(timer)
+      timer = setTimeout(() => {
+        delete button.dataset.copied
+        status.textContent = ""
+      }, 1600)
     })
   }
 }
 
+function setupSheet() {
+  const tablist = document.querySelector("[data-tabs]")
+  const tabs = [...tablist.querySelectorAll('[role="tab"]')]
+  const indicator = tablist.querySelector(".tab-indicator")
+  const link = document.querySelector("[data-tab-link]")
+  const panels = [...document.querySelectorAll("[data-panel]")]
+  const captions = [...document.querySelectorAll("[data-caption]")]
+  let selected = tabs[0]
+
+  const place = () => {
+    const pad = parseFloat(getComputedStyle(selected).paddingLeft)
+    indicator.style.setProperty("--x", `${selected.offsetLeft + pad}px`)
+    indicator.style.setProperty("--w", String(selected.offsetWidth - 2 * pad))
+  }
+
+  // Pages stack in one grid cell. The other pages stay hidden, so their lazy images load only once a
+  // reader shows interest in the sheet; a switch then waits for its image, so the frame never goes blank.
+  const revealPanels = () => {
+    for (const panel of panels) panel.hidden = false
+  }
+
+  const select = async (tab, focus) => {
+    selected = tab
+    const id = tab.dataset.tab
+    for (const other of tabs) {
+      other.setAttribute("aria-selected", String(other === tab))
+      other.tabIndex = other === tab ? 0 : -1
+    }
+    link.href = tab.dataset.href
+    if (focus) tab.focus()
+    place()
+    revealPanels()
+    const panel = panels.find((candidate) => candidate.dataset.panel === id)
+    const shot = [...panel.querySelectorAll("img")].find((img) => getComputedStyle(img).display !== "none")
+    await shot.decode().catch(() => {})
+    if (selected !== tab) return
+    for (const other of panels) other.toggleAttribute("data-active", other === panel)
+    for (const caption of captions) caption.toggleAttribute("data-active", caption.dataset.caption === id)
+  }
+
+  tablist.addEventListener("click", (event) => {
+    const tab = event.target.closest('[role="tab"]')
+    if (tab) select(tab, false)
+  })
+
+  tablist.addEventListener("keydown", (event) => {
+    const index = tabs.indexOf(document.activeElement)
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key]
+    if (index === -1 || next === undefined) return
+    event.preventDefault()
+    select(tabs[(next + tabs.length) % tabs.length], true)
+  })
+
+  place()
+  indicator.getBoundingClientRect()
+  tablist.dataset.ready = ""
+
+  const observer = new ResizeObserver(place)
+  observer.observe(tablist)
+  for (const tab of tabs) observer.observe(tab)
+
+  const sheet = tablist.closest(".sheet")
+  sheet.addEventListener("pointerenter", revealPanels, { once: true })
+  sheet.addEventListener("focusin", revealPanels, { once: true })
+}
+
 setupThemeToggle()
-setupInstallBar()
-setupShowcase()
+setupCopyButtons()
+setupSheet()

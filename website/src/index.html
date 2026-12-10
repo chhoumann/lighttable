@@ -4,25 +4,28 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
-    <title>lighttable · Proof-backed pull request reviews</title>
+    <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)" />
+    <title>lighttable - Short, proven reviews for pull requests</title>
     <meta
       name="description"
-      content="Turn a pull request into a 3-minute zero-context brief backed by real command runs, git-verified code quotes, and on-demand schema and architecture maps."
+      content="lighttable turns a pull request into a one-page brief that a reader with no context can decide on in five minutes. Every finding rests on a command that ran at the pinned commit or code checked against git."
     />
     <link rel="canonical" href="https://lighttable.bagerbach.com/" />
     <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="lighttable" />
     <meta property="og:url" content="https://lighttable.bagerbach.com/" />
-    <meta property="og:title" content="lighttable · Proof-backed pull request reviews" />
+    <meta property="og:title" content="lighttable - Short, proven reviews for pull requests" />
     <meta
       property="og:description"
-      content="One npm package and bundled Agent Skill that turns a pull request into a 3-minute brief backed by real command runs and git-verified witnesses."
+      content="A one-page brief for any pull request. Every finding rests on a command that ran at the pinned commit or code checked against git."
     />
-    <meta property="og:image" content="https://lighttable.bagerbach.com/shots/brief-light.webp" />
+    <meta property="og:image" content="https://lighttable.bagerbach.com/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="The lighttable brief of a demo pull request: what the system is, before and after, and one real example" />
     <meta name="twitter:card" content="summary_large_image" />
-    <link
-      rel="icon"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='1.5' y='1.5' width='13' height='13' rx='3.5' fill='none' stroke='%2316171d' stroke-width='1.5'/%3E%3Cpath d='M14.5 1.5v13h-13z' fill='%2316171d'/%3E%3C/svg%3E"
-    />
+    <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="./fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="preload" href="./fonts/jetbrains-mono-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="./styles.css" />
@@ -34,766 +37,332 @@
     </script>
   </head>
   <body>
-    <header class="nav-wrap">
-      <div class="container nav">
-        <a class="brand" href="./">
-          <span class="brand-mark" aria-hidden="true"></span>
-          <span class="brand-name">lighttable</span>
-        </a>
+    <svg width="0" height="0" class="sprite" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 16 16">
+        <clipPath id="mark-clip"><rect x="1.5" y="1.5" width="13" height="13" rx="3.25" /></clipPath>
+        <rect x="1.5" y="1.5" width="13" height="13" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M15 1v14H1z" fill="currentColor" clip-path="url(#mark-clip)" />
+      </symbol>
+      <symbol id="arrow-right" viewBox="0 0 16 16">
+        <path d="M3 8h9.5M8.5 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="arrow-out" viewBox="0 0 16 16">
+        <path d="M5 11 11 5M6 5h5v5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+      <symbol id="copy" viewBox="0 0 16 16">
+        <rect x="5.25" y="5.25" width="8" height="8" rx="1.75" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M10.75 3.25v-.5c0-.83-.67-1.5-1.5-1.5h-5c-.83 0-1.5.67-1.5 1.5v6.5c0 .83.67 1.5 1.5 1.5h.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+      </symbol>
+      <symbol id="check" viewBox="0 0 16 16">
+        <path d="m3.25 8.5 3 3 6.5-7" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
+      </symbol>
+    </svg>
 
-        <nav class="nav-links" aria-label="Primary">
-          <a class="nav-link nav-anchor" href="#how-it-works">How it works</a>
-          <a class="nav-link nav-anchor" href="#gates">Gates</a>
-          <a class="nav-link nav-link-demo" href="./demo/">Live demo</a>
-          <a class="nav-link" href="https://github.com/chhoumann/lighttable" rel="noopener noreferrer">GitHub</a>
-          <button
-            type="button"
-            class="icon-btn"
-            data-theme-toggle=""
-            aria-label="Switch to dark theme"
-            aria-pressed="false"
-          >
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="12" cy="12" r="4" />
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
-            </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" />
-            </svg>
-          </button>
-        </nav>
-      </div>
+    <header class="col nav">
+      <a class="brand" href="./" aria-label="lighttable home">
+        <svg class="brand-mark" aria-hidden="true"><use href="#mark" /></svg>
+        <span>lighttable</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a class="nav-link" href="./demo/">Demo</a>
+        <a class="nav-link" href="https://github.com/chhoumann/lighttable">GitHub</a>
+        <button type="button" class="nav-link theme-toggle" data-theme-toggle aria-label="Switch to dark theme">
+          <svg class="icon-sun" viewBox="0 0 16 16" aria-hidden="true">
+            <circle cx="8" cy="8" r="2.75" fill="none" stroke="currentColor" stroke-width="1.5" />
+            <path d="M8 1.5v1.25M8 13.25v1.25M1.5 8h1.25M13.25 8h1.25M3.4 3.4l.9.9M11.7 11.7l.9.9M3.4 12.6l.9-.9M11.7 4.3l.9-.9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 16 16" aria-hidden="true">
+            <path d="M13.5 9.6A5.75 5.75 0 0 1 6.4 2.5a5.75 5.75 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
+          </svg>
+        </button>
+      </nav>
     </header>
 
     <main>
-      <section class="hero">
-        <div class="container">
-          <div class="hero-top">
-            <div class="hero-meta">
-              <span>v__LIGHTTABLE_VERSION__</span>
-              <span class="hero-meta-dot" aria-hidden="true"></span>
-              <span>MIT License</span>
-              <span class="hero-meta-dot" aria-hidden="true"></span>
-              <span>Node 22+</span>
-            </div>
-            <h1>Review proven behavior, not walls of syntax.</h1>
-            <p class="hero-sub">
-              One npm package and bundled Agent Skill that turns a pull request into a 3-minute zero-context brief backed by real command runs, git-verified quotes, and on-demand maps.
-            </p>
-          </div>
-
-          <div class="hero-controls">
-            <div class="hero-cta">
-              <a class="btn btn-solid" href="./demo/">
-                <span>Open live demo</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M5 12h14M13 5l7 7-7 7" />
-                </svg>
-              </a>
-              <a class="btn" href="https://github.com/chhoumann/lighttable" rel="noopener noreferrer">
-                <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z" />
-                </svg>
-                <span>GitHub</span>
-              </a>
-            </div>
-
-            <div class="install-bar" role="region" aria-label="Install commands">
-              <div class="install-tabs" role="tablist" aria-label="Install method">
-                <button type="button" class="install-tab" role="tab" aria-selected="true" data-install-tab="npm">npm</button>
-                <button type="button" class="install-tab" role="tab" aria-selected="false" tabindex="-1" data-install-tab="skill">Agent Skill</button>
-              </div>
-              <code class="install-cmd"><span class="install-prompt" aria-hidden="true">$</span><span data-install-command="">npm i @chhoumann/lighttable</span></code>
-              <button type="button" class="copy-btn" data-copy-install="" aria-label="Copy install command">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                </svg>
-                <span data-copy-label="">Copy</span>
-              </button>
-            </div>
-          </div>
-
-          <div class="showcase">
-            <div class="showcase-bar">
-              <div class="showcase-tabs" role="tablist" aria-label="Review views" data-showcase-tabs="">
-                <button
-                  type="button"
-                  class="showcase-tab"
-                  role="tab"
-                  id="tab-brief"
-                  aria-controls="panel-brief"
-                  aria-selected="true"
-                  data-showcase-tab="brief"
-                  data-demo-href="./demo/#/r/acme-ledger-pr42/"
-                >
-                  <span class="showcase-tab-num">01</span>
-                  <span>3-minute brief</span>
-                </button>
-                <button
-                  type="button"
-                  class="showcase-tab"
-                  role="tab"
-                  id="tab-receipt"
-                  aria-controls="panel-receipt"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-showcase-tab="receipt"
-                  data-demo-href="./demo/#/r/acme-ledger-pr42/finding/signing-key-default"
-                >
-                  <span class="showcase-tab-num">02</span>
-                  <span>Verified receipt</span>
-                </button>
-                <button
-                  type="button"
-                  class="showcase-tab"
-                  role="tab"
-                  id="tab-database"
-                  aria-controls="panel-database"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-showcase-tab="database"
-                  data-demo-href="./demo/#/r/acme-ledger-pr42/architecture/database"
-                >
-                  <span class="showcase-tab-num">03</span>
-                  <span>Database ERD</span>
-                </button>
-                <button
-                  type="button"
-                  class="showcase-tab"
-                  role="tab"
-                  id="tab-architecture"
-                  aria-controls="panel-architecture"
-                  aria-selected="false"
-                  tabindex="-1"
-                  data-showcase-tab="architecture"
-                  data-demo-href="./demo/#/r/acme-ledger-pr57/architecture"
-                >
-                  <span class="showcase-tab-num">04</span>
-                  <span>Architecture map</span>
-                </button>
-              </div>
-
-              <a class="showcase-open" href="./demo/#/r/acme-ledger-pr42/" data-showcase-open="">
-                <span>Open live view</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M7 17 17 7M7 7h10v10" />
-                </svg>
-              </a>
-            </div>
-
-            <div class="showcase-stage">
-              <div class="showcase-panel" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief" data-showcase-panel="brief">
-                <div class="showcase-media">
-                  <img
-                    class="shot-light"
-                    src="./shots/brief-light.webp"
-                    alt="lighttable brief for acme/ledger PR 42 in light mode showing context, before and after, entry_lines example table, and the Fix 4 items first verdict"
-                    width="1360"
-                    height="900"
-                    fetchpriority="high"
-                  />
-                  <img
-                    class="shot-dark"
-                    src="./shots/brief-dark.webp"
-                    alt="lighttable brief for acme/ledger PR 42 in dark mode showing context, before and after, entry_lines example table, and the Fix 4 items first verdict"
-                    width="1360"
-                    height="900"
-                    fetchpriority="high"
-                  />
-                </div>
-                <div class="showcase-foot">
-                  <span class="showcase-caption">acme/ledger #42 (27 files, HOLD): plain-language context, one real before/after example, and the verdict on Screen 1.</span>
-                  <span class="showcase-route">/demo/#/r/acme-ledger-pr42/</span>
-                </div>
-              </div>
-
-              <div class="showcase-panel" id="panel-receipt" role="tabpanel" aria-labelledby="tab-receipt" data-showcase-panel="receipt" hidden>
-                <div class="showcase-media">
-                  <img
-                    class="shot-light"
-                    src="./shots/receipt-light.webp"
-                    alt="Opened blocker finding in light mode with its prove receipt and full output log docked in the evidence drawer"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                  <img
-                    class="shot-dark"
-                    src="./shots/receipt-dark.webp"
-                    alt="Opened blocker finding in dark mode with its prove receipt and full output log docked in the evidence drawer"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                </div>
-                <div class="showcase-foot">
-                  <span class="showcase-caption">Every finding opens in place to its impact, skeptic check, and hashed probe output in the docked evidence drawer.</span>
-                  <span class="showcase-route">/demo/#/r/acme-ledger-pr42/finding/signing-key-default</span>
-                </div>
-              </div>
-
-              <div class="showcase-panel" id="panel-database" role="tabpanel" aria-labelledby="tab-database" data-showcase-panel="database" hidden>
-                <div class="showcase-media">
-                  <img
-                    class="shot-light"
-                    src="./shots/database-light.webp"
-                    alt="Before and after database ERD in light mode showing the dropped status column on journal_entries, added journal_reversals table, and ordered migration timeline"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                  <img
-                    class="shot-dark"
-                    src="./shots/database-dark.webp"
-                    alt="Before and after database ERD in dark mode showing the dropped status column on journal_entries, added journal_reversals table, and ordered migration timeline"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                </div>
-                <div class="showcase-foot">
-                  <span class="showcase-caption">Required whenever a PR touches migrations: Before -> After ERD with dropped columns, lock risk, and rollback doors.</span>
-                  <span class="showcase-route">/demo/#/r/acme-ledger-pr42/architecture/database</span>
-                </div>
-              </div>
-
-              <div class="showcase-panel" id="panel-architecture" role="tabpanel" aria-labelledby="tab-architecture" data-showcase-panel="architecture" hidden>
-                <div class="showcase-media">
-                  <img
-                    class="shot-light"
-                    src="./shots/architecture-light.webp"
-                    alt="Before and after system architecture map for acme/ledger PR 57 in light mode showing the storage repository split"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                  <img
-                    class="shot-dark"
-                    src="./shots/architecture-dark.webp"
-                    alt="Before and after system architecture map for acme/ledger PR 57 in dark mode showing the storage repository split"
-                    width="1360"
-                    height="900"
-                    loading="lazy"
-                  />
-                </div>
-                <div class="showcase-foot">
-                  <span class="showcase-caption">acme/ledger #57 (19 files, APPROVE): interactive Before -> After module map opened on demand from the findings that cite it.</span>
-                  <span class="showcase-route">/demo/#/r/acme-ledger-pr57/architecture</span>
-                </div>
-              </div>
-            </div>
+      <section class="col hero">
+        <h1>Short, proven reviews for pull&nbsp;requests.</h1>
+        <p class="lede">
+          A diff shows which lines changed. It does not show what a user sees now, or whether anyone ran the code. lighttable turns a pull request into a one-page brief that a reader with no context can decide on in five minutes or less.
+        </p>
+        <div class="hero-actions">
+          <a class="button" href="./demo/">
+            Open the live demo
+            <svg class="arrow" aria-hidden="true"><use href="#arrow-right" /></svg>
+          </a>
+          <div class="command command-inline">
+            <code><span class="prompt" aria-hidden="true">$</span>npm i -D @chhoumann/lighttable</code>
+            <button type="button" class="copy" data-copy="npm i -D @chhoumann/lighttable" aria-label="Copy install command">
+              <svg class="copy-icon" aria-hidden="true"><use href="#copy" /></svg>
+              <svg class="check-icon" aria-hidden="true"><use href="#check" /></svg>
+            </button>
           </div>
         </div>
       </section>
 
-      <section class="section section-subtle" id="laws">
-        <div class="container">
-          <div class="section-head">
-            <p class="eyebrow">The problem and the three laws</p>
-            <h2>Compression you can verify on a 27-file pull request</h2>
-            <p>
-              Most pull request reviews either bury the reader in raw diff lines or generate sprawling multi-page summaries full of guesses. Measured on the bundled <code class="inline-code">acme/ledger #42</code> review, enforcing proof and reading budgets cuts review time by 14x while raising executed proof from 14.6% to 90%.
-            </p>
-          </div>
-
-          <div class="compression-grid">
-            <div class="compare-card">
-              <div class="compare-head">
-                <span class="compare-label">
-                  <span class="dot dot-muted" aria-hidden="true"></span>
-                  <span>Before: sprawling multi-page review</span>
-                </span>
-                <span class="compare-tag">unbudgeted</span>
-              </div>
-
-              <div class="metric-grid">
-                <div class="metric">
-                  <span class="metric-value">10,012</span>
-                  <span class="metric-key">words across pages</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value">13 screens</span>
-                  <span class="metric-key">to read before deciding</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value">43.5 min</span>
-                  <span class="metric-key">at 230 words per minute</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value">14.6% run</span>
-                  <span class="metric-key">findings backed by execution</span>
-                </div>
-              </div>
-
-              <div class="meter">
-                <div class="meter-row">
-                  <span>Reading path time</span>
-                  <code>43.5 min</code>
-                </div>
-                <div class="meter-track" aria-hidden="true">
-                  <div class="meter-fill meter-fill-before"></div>
-                </div>
-              </div>
+      <section class="wide sheet" aria-label="Pages from the demo review">
+        <div class="frame">
+          <div class="frame-stage">
+            <div class="frame-panel" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief" aria-describedby="caption-brief" data-panel="brief" data-active>
+              <img
+                class="shot-light"
+                src="./shots/brief-light.webp"
+                alt="The brief of demo pull request 42: what the ledger is, before and after, a journal entry before and after reversal, and the verdict Fix 4 items first"
+                width="2720"
+                height="1800"
+                loading="lazy"
+                fetchpriority="high"
+              />
+              <img
+                class="shot-dark"
+                src="./shots/brief-dark.webp"
+                alt="The brief of demo pull request 42: what the ledger is, before and after, a journal entry before and after reversal, and the verdict Fix 4 items first"
+                width="2720"
+                height="1800"
+                loading="lazy"
+                fetchpriority="high"
+              />
             </div>
-
-            <div class="compare-card compare-card-after">
-              <div class="compare-head">
-                <span class="compare-label">
-                  <span class="dot dot-added" aria-hidden="true"></span>
-                  <span>After: lighttable brief (acme/ledger #42)</span>
-                </span>
-                <span class="compare-tag">verified</span>
-              </div>
-
-              <div class="metric-grid">
-                <div class="metric">
-                  <span class="metric-value">697</span>
-                  <span class="metric-key">words on the reading path</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value">1 Brief page</span>
-                  <span class="metric-key">verdict ends on Screen 1</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value metric-value-accent">3.0 min</span>
-                  <span class="metric-key">at 230 words per minute</span>
-                </div>
-                <div class="metric">
-                  <span class="metric-value metric-value-accent">90% run, 100% proven</span>
-                  <span class="metric-key">9 runs, 1 git-verified quote</span>
-                </div>
-              </div>
-
-              <div class="meter">
-                <div class="meter-row">
-                  <span>Reading path time</span>
-                  <code>3.0 min (budget 5.0 min)</code>
-                </div>
-                <div class="meter-track" aria-hidden="true">
-                  <div class="meter-fill meter-fill-after"></div>
-                </div>
-              </div>
+            <div class="frame-panel" id="panel-finding" role="tabpanel" aria-labelledby="tab-finding" aria-describedby="caption-finding" data-panel="finding" hidden>
+              <img class="shot-light" src="./shots/receipt-light.webp" alt="An opened blocker finding with the log of the run that proves it open beside the page" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/receipt-dark.webp" alt="An opened blocker finding with the log of the run that proves it open beside the page" width="2720" height="1800" loading="lazy" />
+            </div>
+            <div class="frame-panel" id="panel-schema" role="tabpanel" aria-labelledby="tab-schema" aria-describedby="caption-schema" data-panel="schema" hidden>
+              <img class="shot-light" src="./shots/database-light.webp" alt="The database tables before and after the change, with a dropped column and a new table marked, above the migrations in order" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/database-dark.webp" alt="The database tables before and after the change, with a dropped column and a new table marked, above the migrations in order" width="2720" height="1800" loading="lazy" />
+            </div>
+            <div class="frame-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" aria-describedby="caption-map" data-panel="map" hidden>
+              <img class="shot-light" src="./shots/architecture-light.webp" alt="A map of the refactored ledger service before and after, with each part marked added, modified or unchanged" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/architecture-dark.webp" alt="A map of the refactored ledger service before and after, with each part marked added, modified or unchanged" width="2720" height="1800" loading="lazy" />
             </div>
           </div>
+        </div>
 
-          <div class="laws-grid">
-            <article class="law-card">
-              <span class="law-num">LAW 01</span>
-              <h3>Zero reader context</h3>
-              <p>
-                Every review opens with three plain-language fields (What this is, Before, After), one concrete example on Screen 1, and the verdict. Raw file paths, <code class="inline-code">function()</code> calls, <code class="inline-code">snake_case</code>, and backticked identifiers fail <code class="inline-code">verify</code> on the brief and in finding titles.
-              </p>
-            </article>
-
-            <article class="law-card">
-              <span class="law-num">LAW 02</span>
-              <h3>Radical signal compression</h3>
-              <p>
-                <code class="inline-code">lighttable verify</code> holds every review to a 30-second brief, 20 seconds per finding, and a 5-minute reading path. Every architecture map, code hunk, specimen, screen, primer, or lab must be cited by a finding or the brief example, or verification fails.
-              </p>
-            </article>
-
-            <article class="law-card">
-              <span class="law-num">LAW 03</span>
-              <h3>Proven claims only</h3>
-              <p>
-                <code class="inline-code">lighttable prove</code> exports the pinned base or head commit with <code class="inline-code">git archive</code>, runs your command in isolation without touching your checkout, and SHA-256 hashes the full log. Hedges like "might" or "likely" fail the check. No witness, no finding.
-              </p>
-            </article>
+        <div class="sheet-bar">
+          <div class="tabs" role="tablist" aria-label="Demo pages" data-tabs>
+            <button type="button" class="tab" role="tab" id="tab-brief" aria-controls="panel-brief" aria-selected="true" data-tab="brief" data-href="./demo/#/r/acme-ledger-pr42/">
+              <span class="tab-num">01</span>Brief
+            </button>
+            <button type="button" class="tab" role="tab" id="tab-finding" aria-controls="panel-finding" aria-selected="false" tabindex="-1" data-tab="finding" data-href="./demo/#/r/acme-ledger-pr42/finding/signing-key-default">
+              <span class="tab-num">02</span>Finding
+            </button>
+            <button type="button" class="tab" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1" data-tab="schema" data-href="./demo/#/r/acme-ledger-pr42/architecture/database">
+              <span class="tab-num">03</span>Schema
+            </button>
+            <button type="button" class="tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false" tabindex="-1" data-tab="map" data-href="./demo/#/r/acme-ledger-pr57/architecture">
+              <span class="tab-num">04</span>System map
+            </button>
+            <span class="tab-indicator" aria-hidden="true"></span>
+          </div>
+          <a class="text-link" href="./demo/#/r/acme-ledger-pr42/" data-tab-link>
+            Open in demo<svg class="arrow arrow-out" aria-hidden="true"><use href="#arrow-out" /></svg>
+          </a>
+          <div class="captions">
+            <p id="caption-brief" data-caption="brief" data-active>What the system is, what a user saw before and sees after, one real example, and the verdict.</p>
+            <p id="caption-finding" data-caption="finding">A finding opens to who it hurts, how, and the run that proves it, with the full log beside the page.</p>
+            <p id="caption-schema" data-caption="schema">When a diff touches migrations, verify requires this view: the tables before and after, and each migration with its risk.</p>
+            <p id="caption-map" data-caption="map">A refactor gets a map of the system before and after, with each part marked added, modified or unchanged.</p>
           </div>
         </div>
       </section>
 
-      <section class="section" id="how-it-works">
-        <div class="container">
-          <div class="section-head">
-            <p class="eyebrow">How the workflow runs</p>
-            <h2>Four commands from pinned range to checked static build</h2>
-            <p>
-              A review is a folder of TSX and JSON pinned to one <code class="inline-code">base..head</code> commit range. No Vite config, no <code class="inline-code">index.html</code>, and no CSS files live in the packet.
-            </p>
-          </div>
-
-          <div class="steps-list">
-            <div class="step-row">
-              <div class="step-copy">
-                <div class="step-head">
-                  <span class="step-num">01</span>
-                  <h3>lighttable init</h3>
-                </div>
-                <p>
-                  Scaffolds <code class="inline-code">.lighttable/pr-42/</code> pinned to the exact base and head SHAs. The brief and verdict start empty, which <code class="inline-code">verify</code> rejects until written.
-                </p>
-              </div>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Scaffold a pinned packet</span>
-                  <span>zero config</span>
-                </div>
-                <pre><code><span class="t-prompt">$ </span><span class="t-cmd">npx lighttable init</span> pr-42 \
-    <span class="t-flag">--repo</span> acme/ledger <span class="t-flag">--pr</span> <span class="t-num">42</span> \
-    <span class="t-flag">--base</span> <span class="t-str">"$(git rev-parse main)"</span> \
-    <span class="t-flag">--head</span> <span class="t-str">"$(git rev-parse HEAD)"</span>
-<span class="t-dim">Created .lighttable/pr-42/ (index.tsx, data/review-core.json, data/receipts.json)</span></code></pre>
-              </div>
-            </div>
-
-            <div class="step-row">
-              <div class="step-copy">
-                <div class="step-head">
-                  <span class="step-num">02</span>
-                  <h3>lighttable prove</h3>
-                </div>
-                <p>
-                  Exports <code class="inline-code">base</code> or <code class="inline-code">head</code> via <code class="inline-code">git archive</code> into a temporary directory, copies any <code class="inline-code">--with</code> probe script, runs the command, snapshots the probe, and records the exit code, timing, excerpt, and log SHA-256.
-                </p>
-              </div>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Run against a read-only git archive export</span>
-                  <span>target repo untouched</span>
-                </div>
-                <pre><code><span class="t-prompt">$ </span><span class="t-cmd">npx lighttable prove</span> pr-42 <span class="t-flag">--target-repo</span> . \
-    <span class="t-flag">--id</span> signing-key-head <span class="t-flag">--sha</span> head \
-    <span class="t-flag">--with</span> ./probes/signing-key.mjs:signing-key.mjs \
-    <span class="t-flag">--label</span> <span class="t-str">"Start the app with no signing key set"</span> \
-    -- node signing-key.mjs
-<span class="t-dim">Running node signing-key.mjs at 5ead60774 (meta.head) ...</span>
-<span class="t-pass">Receipt signing-key-head:</span> exit 0 in 32 ms at 5ead60774
-<span class="t-dim">  log: receipts/signing-key-head.log (sha256 verified)</span>
-<span class="t-dim">  webhook signing key when none is configured: acme-ledger-webhook-demo-hmac-v1</span></code></pre>
-              </div>
-            </div>
-
-            <div class="step-row">
-              <div class="step-copy">
-                <div class="step-head">
-                  <span class="step-num">03</span>
-                  <h3>lighttable verify</h3>
-                </div>
-                <p>
-                  Enforces every proof, prose, budget, citation, and privacy gate. With <code class="inline-code">--target-repo</code>, it recounts the diff, checks every anchor, hunk, and quote verbatim against git, and confirms <code class="inline-code">HEAD</code> and <code class="inline-code">git status</code> never moved.
-                </p>
-              </div>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Mechanical proof, prose, and git check</span>
-                  <span>exit 1 on any violation</span>
-                </div>
-                <pre><code><span class="t-prompt">$ </span><span class="t-cmd">npx lighttable verify</span> <span class="t-flag">--review</span> acme-ledger-pr42 <span class="t-flag">--target-repo</span> /tmp/acme-ledger
-<span class="t-pass">PASS</span> brief, verdict and 10 findings: 9 ran, 1 read in code, 9 receipts verified
-<span class="t-pass">PASS</span> plain prose: no hedge, symbol, filler, internal code or process tally
-<span class="t-pass">PASS</span> budget: brief 93/115 words, reading path 3.0/5.0 min (697/1150 words)
-<span class="t-pass">PASS</span> 67 unique anchors resolved across 15 blobs, 7 hunks verbatim
-<span class="t-pass">PASS</span> target repo HEAD and git status --short unchanged
-<span class="t-pass">verify acme-ledger-pr42: PASS</span></code></pre>
-              </div>
-            </div>
-
-            <div class="step-row">
-              <div class="step-copy">
-                <div class="step-head">
-                  <span class="step-num">04</span>
-                  <h3>lighttable qa &amp; build</h3>
-                </div>
-                <p>
-                  Drives local Google Chrome over CDP across desktop and phone in light and dark themes, checks overflow, contrast, layout, and canvas geometry, then builds a portable static site for one review or a multi-PR hub.
-                </p>
-              </div>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Chrome CDP visual QA and static output</span>
-                  <span>any static HTTP host</span>
-                </div>
-                <pre><code><span class="t-prompt">$ </span><span class="t-cmd">npx lighttable qa</span> <span class="t-flag">--review</span> acme-ledger-pr42 <span class="t-flag">--out</span> /tmp/pr42-qa
-<span class="t-pass">PASS</span> 4 viewports (1440x900, 390x844, light/dark) · 0 console or contrast errors
-<span class="t-prompt">$ </span><span class="t-cmd">npx lighttable build</span> <span class="t-flag">--review</span> acme-ledger-pr42 <span class="t-flag">--out</span> ./pr42-dist
-<span class="t-dim">Built acme-ledger-pr42 alone into ./pr42-dist. Serve with lighttable preview.</span></code></pre>
-              </div>
-            </div>
-          </div>
-
-          <div class="classify-note">
-            <span>
-              <strong>Reviewing a refactor?</strong> Run <code class="inline-code">lighttable classify --target-repo . --write</code> to tag moved, renamed, extracted, inlined, and reformatted lines via <code class="inline-code">@plannotator/sem-jiff</code>.
-            </span>
-            <a href="./demo/#/r/acme-ledger-pr57/architecture/file-tree">See structural tags in PR #57</a>
-          </div>
-        </div>
+      <section class="col section" aria-labelledby="rules">
+        <h2 id="rules">Three rules</h2>
+        <ol class="rules">
+          <li>
+            <strong>Assume the reader has no context.</strong> The brief says what the system is, what a user saw before and what they see after, then shows one real example. <code>verify</code> rejects code symbols in the brief, the verdict and the finding titles.
+          </li>
+          <li>
+            <strong>Keep it short.</strong> The brief gets 115 words, about 30 seconds of reading. Everything a reviewer reads to decide gets 1,150 words, about five minutes. A map, code hunk, data sample, screenshot or lab that no finding cites fails <code>verify</code>.
+          </li>
+          <li>
+            <strong>Prove every finding.</strong> <code>lighttable prove</code> runs a command in a <code>git&nbsp;archive</code> export of the pinned base or head, so your checkout is never touched, and stores the exit code and the full log with its <span class="nowrap">SHA-256</span> digest. A finding with no proof fails, and so does a log that no longer matches its digest.
+          </li>
+        </ol>
       </section>
 
-      <section class="section section-subtle" id="gates">
-        <div class="container">
-          <div class="section-head">
-            <p class="eyebrow">Mechanical enforcement</p>
-            <h2>What verify and qa reject before anyone reads the review</h2>
-            <p>
-              Style guides decay when humans or agents are in a hurry. Both the writing rules and the visual layout rules are enforced as deterministic checks with exit code 1.
-            </p>
-          </div>
-
-          <div class="gates-grid">
-            <div class="gate-panel">
-              <div class="gate-panel-head">
-                <h3>lighttable verify</h3>
-                <span>15+ proof, budget &amp; prose gates</span>
-              </div>
-              <ul class="gate-list">
-                <li class="gate-item">
-                  <span class="gate-name">Brief &amp; verdict</span>
-                  <span class="gate-desc">Requires context, before, after, a valid example, and verdict consistency (<code class="inline-code">APPROVE</code> cannot hold a blocker or <code class="inline-code">fix-now</code>; <code class="inline-code">HOLD</code> requires <code class="inline-code">fix-now</code>; <code class="inline-code">BLOCK</code> requires a blocker).</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Receipt hashes</span>
-                  <span class="gate-desc">Every executed receipt must run at <code class="inline-code">base</code> or <code class="inline-code">head</code>, keep its full log on disk matching <code class="inline-code">logSha256</code>, hold its excerpt verbatim, and retain probe snapshots.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Git provenance</span>
-                  <span class="gate-desc">With <code class="inline-code">--target-repo</code>, recounts diff files and line totals, resolves every <code class="inline-code">sha:path:start-end</code> anchor, verifies verbatim hunks and static-witness quotes, and leaves the repo untouched.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Earned severity</span>
-                  <span class="gate-desc">A <code class="inline-code">confirmed</code> check cannot rest on a static witness alone. Every blocker must name who is hurt, how, likelihood, a production-engineer check, and <code class="inline-code">fix-now</code>.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">No guessing</span>
-                  <span class="gate-desc">Blocks hedges (could, might, may, likely, seems to), runtime claims (crash, race, leak, slow) on static witnesses, empty filler ("looks good"), internal codes (<code class="inline-code">T01</code>), and process tallies.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Plain wording</span>
-                  <span class="gate-desc">Rejects backticks, file paths, <code class="inline-code">fn()</code>, <code class="inline-code">snake_case</code>, dotted identifiers, and camelCase code words from the brief, verdict title, and finding titles.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Time budgets</span>
-                  <span class="gate-desc">Enforces 115 words (30 s) for the brief, 76 words (20 s) per finding body, 90 chars per title, and 1,150 words (5 min) for the full reading path at 230 wpm.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Citations &amp; schema</span>
-                  <span class="gate-desc">Fails on any uncited hunk, map, specimen, screen, receipt, primer, or lab. Requires <code class="inline-code">database-schema.json</code> and a citation whenever the diff edits migrations or schema files.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Privacy &amp; hygiene</span>
-                  <span class="gate-desc">Checks closed vocabularies, screenshot SHA-256 digests, sparse code notes, and scans every packet text file for credentials, real emails, and em dashes.</span>
-                </li>
-              </ul>
-            </div>
-
-            <div class="gate-panel">
-              <div class="gate-panel-head">
-                <h3>lighttable qa</h3>
-                <span>4-viewport Chrome CDP checks</span>
-              </div>
-              <ul class="gate-list">
-                <li class="gate-item">
-                  <span class="gate-name">Four viewports</span>
-                  <span class="gate-desc">Captures every route and interactive state at <code class="inline-code">1440x900</code> desktop and <code class="inline-code">390x844</code> phone in both light and dark color schemes at 2x scale.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Verdict fold</span>
-                  <span class="gate-desc">Asserts the brief verdict ends inside the first desktop screen and within the first two phone screens so the reader meets the decision immediately.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">WCAG AA contrast</span>
-                  <span class="gate-desc">Samples computed foreground over composited background across every visible text node, SVG text element, input value, placeholder, and code-note marker (4.5:1 body, 3:1 large).</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Runtime health</span>
-                  <span class="gate-desc">Fails on any console error, uncaught exception, HTTP 4xx/5xx response, failed asset request, broken image, or horizontal viewport overflow.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Zero row shift</span>
-                  <span class="gate-desc">Hovers and opens inline notes in <code class="inline-code">CodeViewer</code> and verifies every code row keeps uniform height and shifts by at most 0.5 px.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Canvas geometry</span>
-                  <span class="gate-desc">Checks every ERD, architecture map, state flow, and journey canvas for overlapping nodes, overlapping edge labels, labels on nodes, and edges crossing unrelated nodes.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Framing &amp; focus</span>
-                  <span class="gate-desc">Verifies every canvas opens unclipped and well filled, and that selecting a node never hides it behind the inspector or pushes visible siblings out of frame.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Mobile touch</span>
-                  <span class="gate-desc">Dispatches real CDP touch gestures on phone captures to prove a single finger scrolls past a canvas while a two-finger pinch zooms the drawing.</span>
-                </li>
-                <li class="gate-item">
-                  <span class="gate-name">Controls &amp; copy</span>
-                  <span class="gate-desc">Catches clipped tab or segmented-control strips and singular-plural mismatches like "1 files" anywhere outside verbatim code blocks.</span>
-                </li>
-              </ul>
-            </div>
-          </div>
-        </div>
+      <section class="col section" aria-labelledby="demo">
+        <h2 id="demo">The demo in numbers</h2>
+        <p>
+          The demo reviews two pull requests in <code>acme/ledger</code>, a generated, fictional repository. Every run in it was recorded with <code>lighttable prove</code>.
+        </p>
+        <table class="numbers">
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col"><a href="./demo/#/r/acme-ledger-pr42/">PR #42</a><span class="th-note">feature</span></th>
+              <th scope="col"><a href="./demo/#/r/acme-ledger-pr57/">PR #57</a><span class="th-note">refactor</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Verdict</th>
+              <td><span class="verdict verdict-hold">Hold</span></td>
+              <td><span class="verdict verdict-approve">Approve</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Files changed</th>
+              <td>27</td>
+              <td>19</td>
+            </tr>
+            <tr>
+              <th scope="row">Lines</th>
+              <td><span class="added">+1,187</span> <span class="removed">&minus;56</span></td>
+              <td><span class="added">+424</span> <span class="removed">&minus;396</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Words to read</th>
+              <td>697</td>
+              <td>263</td>
+            </tr>
+            <tr>
+              <th scope="row">Reading time</th>
+              <td>3.0 min</td>
+              <td>1.1 min</td>
+            </tr>
+            <tr>
+              <th scope="row">Findings with a run</th>
+              <td>9 of 10</td>
+              <td>3 of 4</td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
-      <section class="section" id="agents">
-        <div class="container">
-          <div class="section-head">
-            <p class="eyebrow">Humans and coding agents</p>
-            <h2>A 10-line packet API and a bundled Agent Skill</h2>
-            <p>
-              Coding agents can produce complete, proof-backed reviews out of the box using the bundled skill, and engineers can add custom interactive labs using the same React primitives and theme tokens.
-            </p>
-          </div>
+      <section class="col section" aria-labelledby="how">
+        <h2 id="how">How it works</h2>
+        <p>A review is a folder of TSX and JSON pinned to one <code>base..head</code> range. One CLI takes it from an empty brief to a static site.</p>
+        <ol class="steps">
+          <li><code>init</code> pins the range and scaffolds a brief that <code>verify</code> rejects until you write it.</li>
+          <li><code>prove</code> records a run at the base or head: the command, its exit code, and the full log with its digest.</li>
+          <li><code>verify</code> checks every proof, the wording and the reading budgets. With <code>--target-repo</code> it also checks each quote and the diff counts against git, without changing the repository.</li>
+          <li><code>qa</code> screenshots every page in Chrome, light and dark, at desktop and phone size. <code>build</code> writes a static site.</li>
+        </ol>
+      </section>
 
-          <div class="split-grid">
-            <div class="agent-card">
-              <div>
-                <p class="eyebrow">Bundled Agent Skill</p>
-                <h3>SKILL.md + WORKFLOW.md</h3>
-              </div>
-              <p>
-                Install the skill directly from GitHub or copy it out of the installed npm package. It instructs the agent to gather deploy context first, write a plain-language brief, prove every claim with <code class="inline-code">lighttable prove</code>, try to disprove each finding in a skeptic pass, cluster by cause, and pass <code class="inline-code">verify</code> and <code class="inline-code">qa</code> before handing you the link.
-              </p>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Packet layout</span>
-                  <span>.lighttable/pr-42/</span>
-                </div>
-                <pre><code><span class="t-cmd">.lighttable/pr-42/</span>
-├── <span class="t-title">index.tsx</span>                 <span class="t-dim">defineReview + optional labs</span>
-├── <span class="t-title">data/review-core.json</span>     <span class="t-dim">brief, verdict, findings, hunks</span>
-├── <span class="t-title">data/receipts.json</span>        <span class="t-dim">written by lighttable prove</span>
-├── <span class="t-title">receipts/*.log</span>            <span class="t-dim">full hashed command logs</span>
-├── <span class="t-title">data/database-schema.json</span> <span class="t-dim">optional, cited views only</span>
-└── <span class="t-title">playgrounds/*.tsx</span>         <span class="t-dim">optional interactive labs</span></code></pre>
-              </div>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>Install the skill</span>
-                  <span>Claude Code, Codex, Antigravity</span>
-                </div>
-                <pre><code><span class="t-prompt">$ </span><span class="t-cmd">npx skills add</span> chhoumann/lighttable <span class="t-flag">--skill</span> lighttable
-<span class="t-dim"># or copy from an installed package</span>
-<span class="t-prompt">$ </span><span class="t-cmd">npx lighttable skill</span> <span class="t-flag">--copy</span> .agents/skills</code></pre>
-              </div>
-            </div>
+      <figure class="wide transcript">
+        <pre class="code" tabindex="0"><code><span class="prompt">$ </span>npx lighttable prove pr-42 --target-repo . --id signing-key-head --sha head \
+    --with ./signing-key.mjs -- node signing-key.mjs
+<span class="dim">Running node signing-key.mjs at 5ead60774 (meta.head) ...</span>
+webhook signing key when none is configured: acme-ledger-webhook-demo-hmac-v1
+Receipt signing-key-head: exit 0 in 29 ms at 5ead60774 (meta.head), log receipts/signing-key-head.log, 1 probe snapshot
 
-            <div class="agent-card">
-              <div>
-                <p class="eyebrow">Zero-config consumer API</p>
-                <h3>10 lines of TSX, zero Vite config</h3>
-              </div>
-              <p>
-                Every packet exports one <code class="inline-code">review</code> object built with <code class="inline-code">defineReview</code> and <code class="inline-code">fromDataPack</code>. The CLI mounts the shell, resolves shared React and styles automatically, and verifies any custom <code class="inline-code">qaStates</code> in Chrome.
-              </p>
-              <div class="terminal">
-                <div class="terminal-bar">
-                  <span>index.tsx</span>
-                  <span>TypeScript + React 19</span>
-                </div>
-                <pre><code><span class="t-kw">import</span> { defineReview, fromDataPack } <span class="t-kw">from</span> <span class="t-str">"@chhoumann/lighttable"</span>
-<span class="t-kw">import</span> schema <span class="t-kw">from</span> <span class="t-str">"./data/database-schema.json"</span>
-<span class="t-kw">import</span> receipts <span class="t-kw">from</span> <span class="t-str">"./data/receipts.json"</span>
-<span class="t-kw">import</span> core <span class="t-kw">from</span> <span class="t-str">"./data/review-core.json"</span>
-<span class="t-kw">import</span> { IdempotencyLab } <span class="t-kw">from</span> <span class="t-str">"./playgrounds/IdempotencyLab"</span>
+<span class="prompt">$ </span>npx lighttable verify --review pr-42 --target-repo .
+<span class="dim">pr-42</span>
+<span class="dim">&hellip;</span>
+<span class="pass">PASS</span> brief, verdict and 10 findings: 9 ran, 1 read in code, 0 from CI, 0 from docs, 9 receipts matching their logs
+<span class="pass">PASS</span> plain prose: no hedge, code symbol, filler, internal code or process tally on the reading path
+<span class="pass">PASS</span> budget: brief 93 of 115 words, reading path 3.0 of 5.0 min (697 of 1150 words), off-path 2,155 words
+<span class="dim">&hellip;</span>
+<span class="pass">PASS</span> 67 unique anchors resolved across 15 blobs, 7 hunks verbatim
+<span class="pass">PASS</span> 1 static-witness quote found verbatim at its anchor
+<span class="pass">PASS</span> target repo HEAD and git status --short unchanged (5ead607745f5f81875622f77ef5593122ab12bc2, 0 status rows)
+verify pr-42: <span class="pass">PASS</span></code></pre>
+        <figcaption>Output from the demo, shortened where marked.</figcaption>
+      </figure>
 
-<span class="t-kw">export const</span> review = <span class="t-title">defineReview</span>({
-  ...<span class="t-title">fromDataPack</span>({ core, receipts, databaseSchema: schema }),
-  extraRoutes: [{
-    id: <span class="t-str">"idempotency-lab"</span>,
-    label: <span class="t-str">"Idempotency lab"</span>,
-    component: <span class="t-type">IdempotencyLab</span>,
-  }],
-  qaStates: [{
-    id: <span class="t-str">"replay-200"</span>,
-    route: <span class="t-str">"idempotency-lab"</span>,
-    steps: [{ click: <span class="t-str">"[data-replay]"</span> }],
-  }],
+      <section class="col section" aria-labelledby="gates">
+        <h2 id="gates">What verify and qa reject</h2>
+        <p>
+          Each command exits 1 when a gate fails. The quote, diff and stored data gates read the repository under review through <code>--target-repo</code>, and <code>verify</code> fails if that repository changes during the check.
+        </p>
+        <table class="gates">
+          <thead>
+            <tr>
+              <th scope="col">Gate</th>
+              <th scope="col">Fails when</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row">Brief</th><td>the context, before, after, example or verdict is empty</td></tr>
+            <tr><th scope="row">Proof</th><td>a finding has no proof, a run&rsquo;s log does not match its <span class="nowrap">SHA-256</span> digest, or a run is at neither pinned commit</td></tr>
+            <tr><th scope="row">Quotes</th><td>a quoted line of code is not at its anchor in git</td></tr>
+            <tr><th scope="row">Diff</th><td>the file and line counts differ from the pinned diff</td></tr>
+            <tr><th scope="row">Verdict</th><td>approve with a blocker or a fix-now item, hold with nothing to fix, or block with no blocker</td></tr>
+            <tr><th scope="row">Plain words</th><td>a path, <code>name()</code>, <code>snake_case</code>, <code>a.b</code> or a camelCase word from the code appears in the brief, the verdict or a finding title</td></tr>
+            <tr><th scope="row">No guessing</th><td>&ldquo;could&rdquo;, &ldquo;might&rdquo;, &ldquo;probably&rdquo; and their kin on the reading path, or &ldquo;crash&rdquo;, &ldquo;race&rdquo; or &ldquo;slow&rdquo; on a finding that nothing ran</td></tr>
+            <tr><th scope="row">Budgets</th><td>the brief is over 115 words, a finding over 76, a title over 90 characters, or the reading path over 1,150 words</td></tr>
+            <tr><th scope="row">Cited</th><td>a view, hunk, data sample, screenshot, run, primer or lab is cited by nothing</td></tr>
+            <tr><th scope="row">Stored data</th><td>the diff touches migrations and no finding cites the database view</td></tr>
+            <tr><th scope="row">qa pages</th><td>a page has a console error, failed request, broken image, horizontal overflow, text below WCAG AA contrast, or an overlapping or clipped diagram, in light and dark at 1440&times;900 and 390&times;844</td></tr>
+            <tr><th scope="row">qa brief</th><td>the verdict ends below the first desktop screen or the first two phone screens</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="col section" aria-labelledby="typescript">
+        <h2 id="typescript">Write a review in TypeScript</h2>
+        <p>
+          A review has no Vite config, <code>index.html</code> or CSS. The brief, the maps, the schema view and the evidence drawer come from the JSON you pass to <code>fromDataPack</code>. A lab is a React component that reaches the review through <code>useReview()</code>.
+        </p>
+      </section>
+
+      <figure class="wide listing">
+        <figcaption class="listing-name">index.tsx</figcaption>
+        <pre class="code" tabindex="0"><code><span class="kw">import</span> { defineReview, fromDataPack, Section, useReview } <span class="kw">from</span> <span class="str">"@chhoumann/lighttable"</span>
+<span class="kw">import</span> databaseSchema <span class="kw">from</span> <span class="str">"./data/database-schema.json"</span>
+<span class="kw">import</span> receipts <span class="kw">from</span> <span class="str">"./data/receipts.json"</span>
+<span class="kw">import</span> core <span class="kw">from</span> <span class="str">"./data/review-core.json"</span>
+
+<span class="kw">function</span> <span class="fn">ReplayLab</span>() {
+  <span class="kw">const</span> { openEvidence } = <span class="fn">useReview</span>()
+  <span class="kw">return</span> (
+    &lt;<span class="tagname">Section</span> title=<span class="str">"Send the same reversal twice"</span>&gt;
+      &lt;<span class="tagname">button</span> onClick={() =&gt; <span class="fn">openEvidence</span>({ kind: <span class="str">"receipt"</span>, id: <span class="str">"replay-head"</span> })}&gt;Show the run&lt;/<span class="tagname">button</span>&gt;
+    &lt;/<span class="tagname">Section</span>&gt;
+  )
+}
+
+<span class="kw">export const</span> review = <span class="fn">defineReview</span>({
+  ...<span class="fn">fromDataPack</span>({ core, receipts, databaseSchema }),
+  extraRoutes: [{ id: <span class="str">"replay-lab"</span>, label: <span class="str">"Replay lab"</span>, component: ReplayLab }],
 })</code></pre>
-              </div>
-              <div class="kit-block">
-                <p class="eyebrow">Included UI kit exports</p>
-                <div class="kit-chips">
-                  <span class="kit-chip">ErdDiagram</span>
-                  <span class="kit-chip">MigrationTimeline</span>
-                  <span class="kit-chip">ArchitectureMap</span>
-                  <span class="kit-chip">ComponentStateFlow</span>
-                  <span class="kit-chip">RequestSideEffects</span>
-                  <span class="kit-chip">FileTreeDiff</span>
-                  <span class="kit-chip">UserJourneyCanvas</span>
-                  <span class="kit-chip">DataSpecimen</span>
-                  <span class="kit-chip">ConceptPrimer</span>
-                  <span class="kit-chip">CodeViewer</span>
-                  <span class="kit-chip">InteractiveStepper</span>
-                  <span class="kit-chip">PeleDiagram</span>
-                </div>
-              </div>
-            </div>
+      </figure>
+
+      <section class="col section-tail">
+        <p><code>verify</code> rejects this lab until a finding cites it.</p>
+      </section>
+
+      <section class="col section" aria-labelledby="start">
+        <h2 id="start">Get started</h2>
+        <p>
+          You need Node.js 22 or newer, and Google Chrome for <code>lighttable qa</code>. Install the package and the agent skill in the repository you review. The skill teaches a coding agent the steps above.
+        </p>
+        <div class="commands">
+          <div class="command">
+            <code><span class="prompt" aria-hidden="true">$</span>npm i -D @chhoumann/lighttable</code>
+            <button type="button" class="copy" data-copy="npm i -D @chhoumann/lighttable" aria-label="Copy install command">
+              <svg class="copy-icon" aria-hidden="true"><use href="#copy" /></svg>
+              <svg class="check-icon" aria-hidden="true"><use href="#check" /></svg>
+            </button>
           </div>
-
-          <div class="demo-strip">
-            <div class="demo-strip-head">
-              <h3>Inspect the bundled demo reviews live</h3>
-              <a class="showcase-open" href="./demo/">
-                <span>Open full demo hub</span>
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M5 12h14M13 5l7 7-7 7" />
-                </svg>
-              </a>
-            </div>
-
-            <div class="demo-cards">
-              <a class="demo-card" href="./demo/#/r/acme-ledger-pr42/">
-                <div class="demo-card-top">
-                  <span>acme/ledger #42 · 27 files (+1,187 -56)</span>
-                  <span class="verdict-pill verdict-hold">
-                    <span class="dot dot-modified" aria-hidden="true"></span>
-                    <span>HOLD</span>
-                  </span>
-                </div>
-                <span class="demo-card-title">Add idempotent journal entry reversals with webhook notifications</span>
-                <span class="demo-card-desc">
-                  Full-stack feature with two blockers, three concerns, five confirmed checks, Before/After database ERD, request side-effect trace, UI flow, primer, and two interactive labs.
-                </span>
-                <div class="demo-card-foot">
-                  <span>697 words · 3.0 min · 9 of 10 backed by runs</span>
-                  <span class="demo-card-cta">Open PR #42 -></span>
-                </div>
-              </a>
-
-              <a class="demo-card" href="./demo/#/r/acme-ledger-pr57/">
-                <div class="demo-card-top">
-                  <span>acme/ledger #57 · 19 files (+424 -396)</span>
-                  <span class="verdict-pill verdict-approve">
-                    <span class="dot dot-added" aria-hidden="true"></span>
-                    <span>APPROVE</span>
-                  </span>
-                </div>
-                <span class="demo-card-title">Split ledger store into repositories and relocate transport layer</span>
-                <span class="demo-card-desc">
-                  Backend refactor proved by running the same probe at base and head with byte-identical output, paired with a Before/After architecture map and sem-jiff structural file tree.
-                </span>
-                <div class="demo-card-foot">
-                  <span>263 words · 1.1 min · 3 of 4 backed by runs</span>
-                  <span class="demo-card-cta">Open PR #57 -></span>
-                </div>
-              </a>
-            </div>
+          <div class="command">
+            <code><span class="prompt" aria-hidden="true">$</span>npx skills add chhoumann/lighttable --skill lighttable</code>
+            <button type="button" class="copy" data-copy="npx skills add chhoumann/lighttable --skill lighttable" aria-label="Copy skill install command">
+              <svg class="copy-icon" aria-hidden="true"><use href="#copy" /></svg>
+              <svg class="check-icon" aria-hidden="true"><use href="#check" /></svg>
+            </button>
           </div>
         </div>
+        <p>
+          The <a href="https://github.com/chhoumann/lighttable#readme">README</a> covers every command and flag.
+        </p>
       </section>
     </main>
 
-    <footer class="footer-wrap">
-      <div class="container footer">
-        <div class="footer-left">
-          <a class="brand" href="./">
-            <span class="brand-mark" aria-hidden="true"></span>
-            <span class="brand-name">lighttable</span>
-          </a>
-          <span>MIT License</span>
-        </div>
-        <div class="footer-links">
-          <a href="./demo/">Live demo</a>
-          <a href="https://github.com/chhoumann/lighttable" rel="noopener noreferrer">GitHub</a>
-          <a href="https://www.npmjs.com/package/@chhoumann/lighttable" rel="noopener noreferrer">npm</a>
-          <span class="footer-domain">lighttable.bagerbach.com</span>
-        </div>
-      </div>
+    <footer class="col footer">
+      <a class="brand brand-small" href="./" aria-label="lighttable home">
+        <svg class="brand-mark" aria-hidden="true"><use href="#mark" /></svg>
+        <span>lighttable</span>
+      </a>
+      <span class="version">v__LIGHTTABLE_VERSION__</span>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="https://github.com/chhoumann/lighttable">GitHub</a>
+        <a href="https://www.npmjs.com/package/@chhoumann/lighttable">npm</a>
+        <a href="https://github.com/chhoumann/lighttable/blob/main/LICENSE">MIT license</a>
+      </nav>
     </footer>
 
+    <p class="sr-only" role="status" data-status></p>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

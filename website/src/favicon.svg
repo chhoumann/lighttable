@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
+  <style>
+    .mark { color: #16171d; }
+    @media (prefers-color-scheme: dark) { .mark { color: #ededf0; } }
+  </style>
+  <g class="mark">
+    <clipPath id="c"><rect x="1.5" y="1.5" width="13" height="13" rx="3.25" /></clipPath>
+    <rect x="1.5" y="1.5" width="13" height="13" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" />
+    <path d="M15 1v14H1z" fill="currentColor" clip-path="url(#c)" />
+  </g>
+</svg>
