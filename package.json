@@ -40,6 +40,7 @@
   },
   "scripts": {
     "build": "node scripts/build.ts",
+    "build:website": "node website/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "check:clean": "node scripts/check-clean.ts",
     "test": "npm run build && npm run check:clean && node --test --test-concurrency=1 test/unit/*.test.ts",
