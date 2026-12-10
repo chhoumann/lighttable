@@ -1,0 +1,18 @@
+format: projections.rules
+version: 0
+
+selectors:
+  entities:
+    foreign-keys:
+      description: Every foreign key constraint.
+      kind: constraint
+      where: item.data.type == 'foreign-key'
+
+rules:
+  - id: no-cascading-deletes
+    description: Deleting a row never deletes the journal rows that point at it.
+    enforcement: required
+    must:
+      select: foreign-keys
+      expression: item.data.onDelete != 'CASCADE'
+      message: prose.code(item.label) + ' deletes in cascade'

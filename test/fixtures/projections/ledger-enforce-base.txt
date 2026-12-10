@@ -1,0 +1,7 @@
+✗ ledger-schema (.github/projections/ledger-schema.rules.yaml): fail
+  Note: the extraction wasn't made with the definition's own inputs, so no exception is found stale or loose.
+  ✗ no-cascading-deletes [required] violation: 1 unexcepted, 0 excepted of 4 selected
+      ✗ `fk_entry_lines_entry` deletes in cascade
+        at db/migrations/002_journal_entries_and_lines.sql:29
+
+Structural verification: fail (1 projection)

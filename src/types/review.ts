@@ -5,6 +5,7 @@ import type {
   CHANGE_STATUSES,
   CI_CONCLUSIONS,
   CORE_PAGE_IDS,
+  ENFORCE_STATUSES,
   ERD_CARDINALITIES,
   FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
@@ -245,13 +246,47 @@ export interface VisualSlot {
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
 export type Recommendation = (typeof RECOMMENDATIONS)[number]
 export type CiConclusion = (typeof CI_CONCLUSIONS)[number]
+export type EnforceStatus = (typeof ENFORCE_STATUSES)[number]
 
-/** What shows a finding is true. Only `executed` ran anything; a static witness may only say what the code says. */
+/** What `projections enforce` said about the head's structural rules, as `lighttable extract --enforce` read it. */
+export interface ProjectionEnforce {
+  status: EnforceStatus
+  rulesChecked?: number
+  violations?: number
+  summary?: string
+}
+
+/**
+ * A githubnext/projections comparison of base and head, stripped by
+ * `lighttable extract` into `projections/<id>.json`. Every field is what the
+ * file says; `lighttable verify` recomputes each one from it.
+ */
+export interface ProjectionProof {
+  kind: "projection"
+  /** The stored comparison's id; its file is `projections/<id>.json`. */
+  id: string
+  /** The Projections projection it came from, e.g. "prisma-schema". */
+  projectionId: string
+  /** The extraction schema, e.g. "database/v0". */
+  schema: string
+  /** The comparator, e.g. "default". */
+  comparator: string
+  file: string
+  /** sha256 of the stored file, hex. */
+  sha256: string
+  /** The projections release that wrote it, e.g. "0.4.0". */
+  toolchain?: string
+  counts?: { added: number; removed: number; modified: number; breaking?: number }
+  enforce?: ProjectionEnforce
+}
+
+/** What shows a finding is true. Only `executed` ran anything; a static witness may only say what the code says; a projection is what Projections extracted. */
 export type Proof =
   | { kind: "executed"; receiptId: string }
   | { kind: "static-witness"; anchor: CodeAnchor; quote: string }
   | { kind: "ci-check"; name: string; url: string; conclusion: CiConclusion; headSha: string }
   | { kind: "doc-citation"; url: string; quote: string; title?: string }
+  | ProjectionProof
 
 export type ProofKind = Proof["kind"]
 
@@ -395,6 +430,8 @@ export interface ArchitectureGraph {
   layout?: { nodeWidth: number; nodeHeight: number }
   /** The PR's file and line counts as this map counts them. `lighttable verify` fails when they differ from meta. */
   totals?: { fileCount: number; additions: number; deletions: number }
+  /** The projection proof id `lighttable extract --write-map` mapped this graph from. */
+  sourceProjection?: string
 }
 
 /* User journeys */
@@ -658,6 +695,8 @@ export interface DatabaseSchemaDiff {
   tables: ErdTable[]
   relations: ErdRelation[]
   migrations: SchemaMigrationStep[]
+  /** The projection proof id `lighttable extract --write-db` mapped these tables from. */
+  sourceProjection?: string
 }
 
 export interface ErdTable {
@@ -812,6 +851,8 @@ export interface ReviewDefinition {
   receipts?: Receipt[]
   /** Log URLs keyed by receipt id. The app fills it from the packet's receipts/ folder. */
   receiptLogs?: Record<string, string>
+  /** Stripped comparison URLs keyed by projection proof id. The app fills it from the packet's projections/ folder. */
+  projectionFiles?: Record<string, string>
   primers?: ConceptPrimerData[]
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]

@@ -1,0 +1,5 @@
+✓ ledger-schema (.github/projections/ledger-schema.rules.yaml): pass
+  Note: the extraction wasn't made with the definition's own inputs, so no exception is found stale or loose.
+  ✓ no-cascading-deletes [required] pass (8 selected)
+
+Structural verification: pass (1 projection)

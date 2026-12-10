@@ -232,6 +232,39 @@
         "kind": "executed",
         "receiptId": "tests-head"
       }
+    },
+    {
+      "id": "schema-extracted",
+      "severity": "confirmed",
+      "title": "A schema extraction of base and head agrees with the three tables this review draws",
+      "claim": "Projections replayed `db/migrations` at base and head: `journal_reversals` is added, `journal_entries` drops `status` and gains `lifecycle_state` and `reversed_by_entry_id`, and the `entry_lines` foreign key moves from CASCADE to RESTRICT. No other table changes, and the no-cascading-deletes rule passes at head.",
+      "proof": {
+        "kind": "projection",
+        "id": "ledger-schema",
+        "projectionId": "ledger-schema",
+        "schema": "database/v0",
+        "comparator": "default",
+        "file": "projections/ledger-schema.json",
+        "sha256": "46ef91f223ec13e39ff81060a66247bfb42f0db831ea77db57a4897088a9fb9a",
+        "toolchain": "0.4.0",
+        "counts": {
+          "added": 72,
+          "removed": 4,
+          "modified": 1
+        },
+        "enforce": {
+          "status": "pass",
+          "rulesChecked": 1,
+          "violations": 0,
+          "summary": "1 rule passed"
+        }
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database"
+        }
+      ]
     }
   ],
   "unchecked": [

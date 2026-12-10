@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "runs": [
+    {
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "db/migrations/002_journal_entries_and_lines.sql",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 29
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`fk_entry_lines_entry` deletes in cascade"
+          },
+          "partialFingerprints": {
+            "primaryLocationLineHash": "30027fd180e783da4cfa9b76bf7e7a6e"
+          },
+          "ruleId": "ledger-schema/no-cascading-deletes",
+          "ruleIndex": 0
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://github.com/githubnext/projections",
+          "name": "Projections",
+          "rules": [
+            {
+              "defaultConfiguration": {
+                "level": "error"
+              },
+              "helpUri": "https://github.com/githubnext/projections/blob/main/docs/guides/structural-verification.md",
+              "id": "ledger-schema/no-cascading-deletes",
+              "properties": {
+                "problem.severity": "error"
+              },
+              "shortDescription": {
+                "text": "Deleting a row never deletes the journal rows that point at it."
+              }
+            }
+          ],
+          "version": "0.4.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

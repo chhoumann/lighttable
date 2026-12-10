@@ -30,6 +30,7 @@ import {
   BRIEF_EXAMPLE_KINDS,
   CHANGE_STATUSES,
   CI_CONCLUSIONS,
+  ENFORCE_STATUSES,
   ERD_CARDINALITIES,
   FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
@@ -267,6 +268,7 @@ function parseSection(section: PackWalkthrough["sections"][number], i: number): 
 function parseProof(proof: LooseAny<Proof>, where: string): Proof {
   const kind = oneOf(PROOF_KINDS, proof.kind, `${where}.kind`)
   if (kind === "ci-check") oneOf(CI_CONCLUSIONS, String(proof.conclusion), `${where}.conclusion`)
+  if (kind === "projection" && proof.enforce !== undefined) oneOf(ENFORCE_STATUSES, String((proof.enforce as { status?: unknown }).status), `${where}.enforce.status`)
   return proof as Proof
 }
 

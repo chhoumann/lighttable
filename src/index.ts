@@ -1,5 +1,6 @@
 /*
-  The public API of lighttable: what a review packet's index.tsx imports.
+  The public API of lighttable: what a review packet's index.tsx imports,
+  and the pure githubnext/projections importer the CLI runs.
   The shell, hub, router, command palette, evidence drawer and default pages
   stay internal; a packet reaches them through defineReview's options, and
   its own pages and playgrounds reach the review they render in through
@@ -26,6 +27,22 @@ export { RequestSideEffects, type RequestSideEffectsProps } from "./kit/RequestS
 export { useReview } from "./kit/ReviewContext"
 export { PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
 export { UserJourneyCanvas, type JourneyMode, type UserJourneyCanvasProps } from "./kit/UserJourneyCanvas"
+
+export {
+  changeCounts,
+  changeRows,
+  fieldDiff,
+  parseComparison,
+  ProjectionsFormatError,
+  stripComparison,
+  type ChangeCounts,
+  type ChangeRow,
+  type ComparisonDocument,
+  type EnforceResult,
+  type FieldChange,
+} from "./projections/comparison"
+export { parseEnforce } from "./projections/enforce"
+export { mapApiComparisonToTable, mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd, type ApiChangeRow, type ApiCompatibilityTable } from "./projections/mappers"
 
 export type * from "./types/review"
 /** The database-schema.json shape. The data model calls it DatabaseSchemaDiff, a name the component above takes. */

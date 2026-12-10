@@ -20,6 +20,7 @@ export const PROOF_LABEL: Record<Proof["kind"], string> = {
   "static-witness": "Read in code",
   "ci-check": "CI",
   "doc-citation": "Docs",
+  projection: "Extracted",
 }
 
 export const RECOMMENDATION_LABEL: Record<Recommendation, string> = {

@@ -1,0 +1,10 @@
+{
+  "id": "ledger-schema",
+  "title": "Ledger schema",
+  "extractor": {
+    "command": ["node", ".github/projections/extract-sql-schema.mjs"],
+    "access": "files"
+  },
+  "renderer": "database",
+  "execution": { "scope": ["db/migrations"] }
+}

@@ -4,6 +4,7 @@ import { build, createServer, preview } from "vite"
 import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
 import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
 import { classify } from "./classify"
+import { extract } from "./extract"
 import { init } from "./init"
 import { prove } from "./prove"
 import { DEFAULT_QA_OUT, qa } from "./qa"
@@ -130,6 +131,23 @@ const COMMANDS: Command[] = [
     ],
     rest: { name: "command", help: "The command to run, e.g. -- npm test." },
     run: prove,
+  },
+  {
+    name: "extract",
+    summary: "Import a githubnext/projections comparison as a projection proof.",
+    details:
+      "Reads a projections.comparison version 0 document (projections compare <base>..<head> --output <file>), strips it to the changed items and the context Projections names for them, and writes <slug>/projections/<id>.json. Prints the proof to cite. --enforce records projections enforce output (its text, --json or --sarif). --write-db maps a database/v0 comparison into data/database-schema.json; --write-map maps architecture/v0 or graph/v0 into data/architecture-diff.json. Either keeps what the file already says and updates only which items exist and their status. Projections itself is never run.",
+    positionals: [],
+    flags: [
+      DIR_FLAG,
+      { name: "review", value: "<slug>", help: "The packet to store it in." },
+      { name: "from", value: "<comparison.json>", help: "The saved projections.comparison document." },
+      { name: "id", value: "<id>", help: "The stored file's id (default the projection's id)." },
+      { name: "enforce", value: "<file>", help: "What projections enforce printed or wrote with --json or --sarif, at head." },
+      { name: "write-db", help: "Map the comparison into data/database-schema.json." },
+      { name: "write-map", help: "Map the comparison into data/architecture-diff.json." },
+    ],
+    run: extract,
   },
   {
     name: "classify",

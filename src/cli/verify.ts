@@ -34,6 +34,7 @@ import {
   staticWitnesses,
   type ReviewData,
 } from "./gates"
+import { checkProjections } from "./projectionGates"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
 import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
 
@@ -56,6 +57,8 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   match their digests, code notes stay sparse, and no text in the packet
   holds a credential, a real email address outside receipts/ (run logs
   and probe snapshots), or an em dash outside verbatim source or output.
+  A projection proof must match the stripped comparison it cites, and
+  agree with the schema or map the packet draws (src/cli/projectionGates.ts).
   A database-schema.json must name real tables, columns, relations,
   migrations and hunks wherever it points, and a
   migration's tables and each table's migrations must agree. With
@@ -443,7 +446,9 @@ function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string
     const text = readFileSync(file, "utf8")
     const lineOf = (offset: number) => text.slice(0, offset).split("\n").length
     const extension = path.extname(file)
-    const dash = authoredEmDash(text, extension === ".log" ? "log" : extension === ".json" && isJson(text) ? "json" : "text", verbatim)
+    // A run log and a stripped Projections comparison are verbatim tool output, which keeps its own em dashes.
+    const verbatimFile = extension === ".log" || name.split(path.sep)[0] === "projections"
+    const dash = authoredEmDash(text, verbatimFile ? "log" : extension === ".json" && isJson(text) ? "json" : "text", verbatim)
     if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
     const credential = CREDENTIAL.exec(text)
     if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
@@ -655,8 +660,13 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkPrimers(r, index)
   const proofs = (kind: string) => [...findings.values()].filter((finding) => finding.proof?.kind === kind).length
   r.pass(
-    `brief, verdict and ${countOf(findings.size, "finding")}: ${proofs("executed")} ran, ${proofs("static-witness")} read in code, ${proofs("ci-check")} from CI, ${proofs("doc-citation")} from docs, ${countOf(index.receipts.size, "receipt")} matching ${index.receipts.size === 1 ? "its log" : "their logs"}`,
+    `brief, verdict and ${countOf(findings.size, "finding")}: ${proofs("executed")} ran, ${proofs("static-witness")} read in code, ${proofs("ci-check")} from CI, ${proofs("doc-citation")} from docs${proofs("projection") ? `, ${proofs("projection")} extracted by Projections` : ""}, ${countOf(index.receipts.size, "receipt")} matching ${index.receipts.size === 1 ? "its log" : "their logs"}`,
   )
+  const projections = checkProjections(r, review, findings)
+  if (projections) {
+    r.pass(`${countOf(projections.proofs, "projection proof")} and ${countOf(projections.files, "stored comparison")} in projections/ match their digests, pinned revisions, counts and rules verdict`)
+    for (const line of projections.agreements) r.pass(line)
+  }
   checkProse(r, review, findings)
   r.pass("plain prose: no hedge, code symbol, filler, internal code or process tally on the reading path")
   r.pass(formatSpend(checkBudget(r, review, findings)))
