@@ -67,6 +67,27 @@ test("build makes the hub of every packet, and --review one review that holds no
   rmSync(out, { recursive: true, force: true })
 })
 
+test("a build preloads the Latin fonts its stylesheet loads, and no font swaps in after first paint", () => {
+  const out = tempDir("build-fonts")
+  const result = lighttable(["build", "--dir", FIXTURES, "--review", "acme-billing-pr7", "--out", out])
+  assert.equal(result.code, 0, result.output)
+  const html = readFileSync(path.join(out, "index.html"), "utf8")
+  const css = assets(out)
+    .filter((file) => file.endsWith(".css"))
+    .map((file) => readFileSync(path.join(out, "assets", file), "utf8"))
+    .join("\n")
+  const preloads = [...html.matchAll(/<link rel="preload" href="\.\/assets\/([^"]+\.woff2)" as="font" type="font\/woff2" crossorigin>/g)].map((match) => match[1])
+  assert.deepEqual(
+    preloads.map((file) => file?.replace(/-[\w-]{8}\.woff2$/, "")),
+    ["inter-latin-opsz-normal", "jetbrains-mono-latin-wght-normal"],
+    "index.html must preload the Latin Inter and JetBrains Mono files",
+  )
+  for (const file of preloads) assert.ok(css.includes(`url(./${file})`) || css.includes(`url("./${file}")`), `the stylesheet never loads the preloaded ${file}`)
+  const displays = [...css.matchAll(/font-display:\s*(\w+)/g)].map((match) => match[1])
+  assert.ok(displays.length > 0 && displays.every((display) => display === "optional"), `every font face must be font-display: optional, got ${displays.join(", ")}`)
+  rmSync(out, { recursive: true, force: true })
+})
+
 function freePort(): Promise<number> {
   return new Promise((resolve) => {
     const server = createServer().listen(0, "127.0.0.1", () => {

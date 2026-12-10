@@ -173,6 +173,19 @@ function MigrationLinks({
   )
 }
 
+/** A row's short facts, side by side; the parts left false or undefined do not apply. */
+function Details({ parts }: { parts: (string | false | undefined)[] }) {
+  return (
+    <span className="erd-inspector-detail lt-parts">
+      {parts
+        .filter((part): part is string => Boolean(part))
+        .map((part) => (
+          <span key={part}>{part}</span>
+        ))}
+    </span>
+  )
+}
+
 function TableInspector({ schema, table, mode, onPickMigration }: { schema: DatabaseSchemaDiff; table: ErdTable; mode: ErdMode; onPickMigration?: (id: string) => void }) {
   const review = useOptionalReview()
   const columns = table.columns.filter((column) => VISIBLE[mode].has(column.status))
@@ -181,7 +194,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
   const hunk = table.hunkId ? review?.index.hunks.get(table.hunkId) : undefined
   return (
     <div className="am-inspector-body" data-inspector-kind="table">
-      <p className="lt-eyebrow">{table.group ? `${table.group} · table` : "Table"}</p>
+      <p className="lt-eyebrow">{table.group ? `${table.group} table` : "Table"}</p>
       <h3 className="am-inspector-title erd-inspector-name">{table.name}</h3>
       <div className="lt-meta">
         <StatusMark status={table.status} />
@@ -214,18 +227,16 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
                 <span className="erd-inspector-code">{column.name}</span>
                 <span className="erd-inspector-type">{columnType(column, mode)}</span>
               </span>
-              <span className="erd-inspector-detail">
-                {[
+              <Details
+                parts={[
                   column.status !== "unchanged" && STATUS_LABEL[column.status],
                   keyTag(column) === "PK" && "Primary key",
                   column.references && `References ${column.references}`,
                   column.nullable === false && "Not null",
                   column.nullable === true && "Nullable",
                   column.defaultValue !== undefined && `Default ${column.defaultValue}`,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </span>
+                ]}
+              />
               {column.note && <span className="erd-inspector-note">{column.note}</span>}
             </li>
           ))}
@@ -243,9 +254,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
                   </span>
                   <span className="erd-inspector-code">{index.name}</span>
                 </span>
-                <span className="erd-inspector-detail">
-                  {[index.status !== "unchanged" && STATUS_LABEL[index.status], index.unique && "Unique", `(${index.columns.join(", ")})`].filter(Boolean).join(" · ")}
-                </span>
+                <Details parts={[index.status !== "unchanged" && STATUS_LABEL[index.status], index.unique && "Unique", `(${index.columns.join(", ")})`]} />
                 {index.note && <span className="erd-inspector-note">{index.note}</span>}
               </li>
             ))}
@@ -264,7 +273,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
                   </span>
                   <span className="erd-inspector-code">{trigger.name}</span>
                 </span>
-                <span className="erd-inspector-detail">{[trigger.status !== "unchanged" && STATUS_LABEL[trigger.status], trigger.timing].filter(Boolean).join(" · ")}</span>
+                <Details parts={[trigger.status !== "unchanged" && STATUS_LABEL[trigger.status], trigger.timing]} />
                 <span className="erd-inspector-note">{trigger.summary}</span>
                 {(trigger.anchors?.length ?? 0) > 0 && review && (
                   <button type="button" className="lt-link-button" onClick={() => review.openEvidence({ kind: "anchors", title: trigger.name, anchors: trigger.anchors ?? [] })}>
@@ -428,8 +437,11 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
 
       {migration && (
         <div className="erd-focus" data-erd-focus={migration.id}>
-          <span className="erd-focus-text">
-            Migration <span className="lt-mono">{migration.order}</span> · {migration.title}
+          <span className="erd-focus-text lt-parts">
+            <span>
+              Migration <span className="lt-mono">{migration.order}</span>
+            </span>
+            <span>{migration.title}</span>
           </span>
           {onActiveMigrationChange && (
             <button type="button" className="erd-chip" onClick={() => onActiveMigrationChange(undefined)} data-erd-show-all="">

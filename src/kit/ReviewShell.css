@@ -51,6 +51,7 @@
 
 .lt-rail-number {
   color: var(--ink);
+  font-variant-numeric: tabular-nums;
 }
 
 .lt-nav {

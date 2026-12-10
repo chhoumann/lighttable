@@ -19,7 +19,6 @@ body {
   line-height: 1.5;
   font-optical-sizing: auto;
   font-feature-settings: "cv11", "ss01";
-  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -194,9 +193,23 @@ p {
   font-size: var(--text-sm);
 }
 
+/* Short facts in a row, spaced by the gap instead of separator glyphs. */
+.lt-parts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+}
+
 .lt-mono {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
+}
+
+/* Tabular figures go only on numbers that line up or tick: in Inter they also widen the hyphen, so "3-minute" in prose reads as "3 - minute". */
+.lt-num-add,
+.lt-num-del {
+  font-variant-numeric: tabular-nums;
 }
 
 .lt-num-add {

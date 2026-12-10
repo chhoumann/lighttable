@@ -14,15 +14,9 @@
 .br-meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 2px 8px;
+  gap: 2px 16px;
   color: var(--ink-3);
   font-size: var(--text-sm);
-}
-
-.br-meta > span:not(:last-child)::after {
-  content: "·";
-  margin-left: 8px;
-  color: var(--ink-3);
 }
 
 .br-owner {
@@ -215,6 +209,7 @@
 .br-group-count {
   color: var(--ink-3);
   font-weight: 500;
+  font-variant-numeric: tabular-nums;
 }
 
 .br-group-toggle,
@@ -497,6 +492,7 @@
 
 .br-reviewed-count {
   color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
   font-size: var(--text-sm);
 }
 
@@ -605,6 +601,7 @@
 }
 
 .br-areas .br-num {
+  font-variant-numeric: tabular-nums;
   text-align: right;
   white-space: nowrap;
 }

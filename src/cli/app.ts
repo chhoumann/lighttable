@@ -4,7 +4,7 @@ import { existsSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import type { InlineConfig, Plugin, ViteDevServer } from "vite"
+import { normalizePath, type InlineConfig, type Plugin, type ViteDevServer } from "vite"
 import { UsageError } from "./args"
 import { selectPackets } from "./reviews"
 
@@ -70,6 +70,31 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
   }
 }
 
+/** The Latin files of the two fonts styles.css declares with font-display: optional. */
+const FONT_PRELOADS = ["inter-latin-opsz-normal.woff2", "jetbrains-mono-latin-wght-normal.woff2"]
+
+/**
+ * Preloads the fonts so they arrive within optional's short block period and the first paint
+ * already uses them. The build resolves the relative href to the same hashed asset the CSS loads;
+ * the dev server serves dist/fonts, outside its root, only through /@fs/.
+ */
+function fontPreloads(): Plugin {
+  let dev = false
+  return {
+    name: "lighttable:font-preloads",
+    configResolved: (config) => void (dev = config.command === "serve"),
+    transformIndexHtml: {
+      order: "pre",
+      handler: () =>
+        FONT_PRELOADS.map((file) => ({
+          tag: "link",
+          injectTo: "head",
+          attrs: { rel: "preload", href: dev ? `/@fs${normalizePath(path.join(PACKAGE_ROOT, "dist", "fonts", file))}` : `../fonts/${file}`, as: "font", type: "font/woff2", crossorigin: true },
+        })),
+    },
+  }
+}
+
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /** One cache per reviews dir, outside it and outside this package, so neither gains files. */
@@ -88,7 +113,7 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
     logLevel: "warn",
     clearScreen: false,
     // dist/ is prebuilt, and Fast Refresh around the shell's entry would re-run it on every packet edit instead of reloading.
-    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only)],
+    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads()],
     resolve: {
       alias: [
         { find: /^@chhoumann\/lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },

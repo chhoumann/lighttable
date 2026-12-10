@@ -208,9 +208,9 @@ function SpatialView({
             <X aria-hidden="true" />
           </button>
           <div className="jc-inspector-body">
-            <p className="lt-eyebrow">
-              Step {layout.screens.indexOf(selected) + 1}
-              {selected.actor ? ` · ${selected.actor}` : ""}
+            <p className="lt-eyebrow lt-parts">
+              <span>Step {layout.screens.indexOf(selected) + 1}</span>
+              {selected.actor && <span>{selected.actor}</span>}
             </p>
             <h3>{selected.title}</h3>
             <p className="jc-caption">{selected.caption}</p>
@@ -353,9 +353,11 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
       <div className="jc-walk-split">
         <figure className="jc-stage">
           <header className="jc-stage-head">
-            <p className="lt-eyebrow">
-              Step {index + 1} of {layout.screens.length}
-              {screen.actor ? ` · ${screen.actor}` : ""}
+            <p className="lt-eyebrow lt-parts">
+              <span>
+                Step {index + 1} of {layout.screens.length}
+              </span>
+              {screen.actor && <span>{screen.actor}</span>}
             </p>
             <h3 className="jc-stage-title">{screen.title}</h3>
             <p className="jc-caption">{screen.caption}</p>

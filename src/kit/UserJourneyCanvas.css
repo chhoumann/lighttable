@@ -525,6 +525,7 @@ button.jc-transition:hover {
   color: var(--ink);
   font-size: 10.5px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .jc-callouts li[data-active] .jc-callout-number {

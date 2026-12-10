@@ -20,7 +20,7 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
         </span>
         {stack && (
           <span className="hub-stack">
-            {stack.stackName ?? "Stack"} · {stack.position} of {stack.total}
+            {stack.stackName ?? "Stack"} {stack.position} of {stack.total}
           </span>
         )}
       </p>

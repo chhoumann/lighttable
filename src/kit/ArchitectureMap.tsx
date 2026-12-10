@@ -176,7 +176,7 @@ function Inspector({
           <StatusMark status={node.status} />
           {(node.fileCount ?? 0) > 0 && (
             <span>
-              {countOf(node.fileCount ?? 0, "file")} · <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+              {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
               <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
             </span>
           )}

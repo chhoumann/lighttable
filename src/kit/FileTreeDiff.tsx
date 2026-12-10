@@ -285,10 +285,9 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
           {breakdown && (
             <p className="ftd-structural-summary" data-structural-summary="">
               <span className="ftd-structural-ratio">{formatMechanicalPercent(breakdown)}% mechanical motion</span>
-              <span>
-                {countOf(breakdown.mechanicalLines, "skim line")} · {countOf(breakdown.behavioralLines, "behavioral line")}
-                {(breakdown.unsupportedFiles ?? 0) > 0 && ` · ${countOf(breakdown.unsupportedFiles ?? 0, "plain-diff file")}`}
-              </span>
+              <span>{countOf(breakdown.mechanicalLines, "skim line")}</span>
+              <span>{countOf(breakdown.behavioralLines, "behavioral line")}</span>
+              {(breakdown.unsupportedFiles ?? 0) > 0 && <span>{countOf(breakdown.unsupportedFiles ?? 0, "plain-diff file")}</span>}
             </p>
           )}
           <div className="ftd-struct-chips" role="group" aria-label="Filter by structural change">
@@ -330,8 +329,7 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
 
       <p className="lt-meta ftd-stats">
         <span>
-          {countOf(root.fileCount, "file")} ·{" "}
-          <span className="lt-num-add">+{formatNumber(root.additions)}</span>{" "}
+          {countOf(root.fileCount, "file")} <span className="lt-num-add">+{formatNumber(root.additions)}</span>{" "}
           <span className="lt-num-del">−{formatNumber(root.deletions)}</span>
         </span>
         <span>

@@ -264,8 +264,9 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
                 <span className="cv-note-number" aria-hidden="true">
                   {note.number}
                 </span>
-                <span className="cv-note-where">
-                  L{note.line} · {ANNOTATION_LABEL[note.kind]}
+                <span className="cv-note-where lt-parts">
+                  <span>L{note.line}</span>
+                  <span>{ANNOTATION_LABEL[note.kind]}</span>
                 </span>
                 <span className="cv-note-text">{note.text}</span>
               </button>
