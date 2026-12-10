@@ -4,8 +4,8 @@ import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { inlineCode } from "./inlineCode"
+import { RefLinks } from "./narrative/RichText"
 import { useReview } from "./ReviewContext"
-import { refTarget } from "./viewRefs"
 
 /*
   One finding as a row of the brief's decision table: its title, how it was
@@ -118,14 +118,10 @@ function ProofView({ finding }: { finding: Finding }) {
 
 /** `focused` scrolls the row into view, as when a #/finding/<id> link opens it. */
 export function FindingRow({ finding, open, focused, onToggle }: { finding: Finding; open: boolean; focused: boolean; onToggle: () => void }) {
-  const { review, index, navigate, openEvidence, isFindingReviewed, toggleFindingReviewed } = useReview()
+  const { isFindingReviewed, toggleFindingReviewed } = useReview()
   const row = useRef<HTMLLIElement>(null)
   const reviewed = isFindingReviewed(finding.id)
   const bodyId = `br-finding-${finding.id}`
-  const links = (finding.see ?? []).flatMap((ref) => {
-    const target = refTarget(ref, review, index, finding)
-    return target ? [{ ...target, key: `${ref.kind}:${ref.kind === "view" ? ref.view : ref.id}` }] : []
-  })
 
   useEffect(() => {
     if (focused) row.current?.scrollIntoView({ block: "start" })
@@ -208,17 +204,7 @@ export function FindingRow({ finding, open, focused, onToggle }: { finding: Find
           )}
           <ProofView finding={finding} />
           <div className="br-finding-foot">
-            {links.length > 0 && (
-              <ul className="br-see" aria-label="Go deeper">
-                {links.map((link) => (
-                  <li key={link.key}>
-                    <button type="button" className="lt-link-button" onClick={() => ("route" in link ? navigate(link.route) : openEvidence(link.evidence))} data-see={link.key}>
-                      {link.label}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
+            {finding.see && <RefLinks refs={finding.see} label="Go deeper" finding={finding} />}
             <FeedbackNotePin
               iconOnly
               target={{ targetKey: `finding:${finding.id}`, kind: "finding", label: `Finding: ${finding.title}`, findingId: finding.id, itemId: finding.id, routePath: `finding/${finding.id}` }}

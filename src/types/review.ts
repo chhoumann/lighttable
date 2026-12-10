@@ -8,6 +8,7 @@ import type {
   ERD_CARDINALITIES,
   FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
+  MODEL_CHECK_KINDS,
   RECOMMENDATIONS,
   REVIEWER_NOTE_KINDS,
   RISK_RATINGS,
@@ -15,17 +16,19 @@ import type {
   STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
   TONES,
+  TRADEOFF_KINDS,
   TRANSITION_KINDS,
   VERDICT_STATUSES,
+  WALKTHROUGH_KINDS,
 } from "./vocab"
 
 /*
   The review data model. Field names follow a packet's data/*.json files
   (reviews/<slug>/data/), so fromDataPack maps them with no per-review code.
-  A review is a brief and a list of proven findings. Maps, screens, data
-  examples, primers and extra pages exist only as views a finding or the
-  brief's example cites, and `lighttable verify` fails one that nothing
-  cites.
+  A review is a brief, a walkthrough that teaches the change, and a list of
+  proven findings. Maps, screens, data examples, primers, visuals and extra
+  pages exist only as views the brief's example, the walkthrough or a
+  finding cites, and `lighttable verify` fails one that nothing cites.
 */
 
 /** `"<sha>:<path>:<start>-<end>"`, e.g. `"a1b2c3d4e:src/server/routes.ts:13-54"`. */
@@ -141,6 +144,102 @@ export interface Brief {
   /** What they see now. */
   change: string
   example: BriefExample
+}
+
+/*
+  The walkthrough: the change explained from first principles, right under
+  the brief's first screen. Every string in it is rich text: `code` in
+  backticks, and `[label](<ref>)` for an inline citation, where <ref> is
+  `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`,
+  `primer:<id>`, `route:<id>` or `view:<tab>[/<id>]`.
+*/
+
+export type WalkthroughKind = (typeof WALKTHROUGH_KINDS)[number]
+
+/** One block of a walkthrough section. */
+export type WalkthroughBlock =
+  /** A paragraph. */
+  | { kind: "prose"; text: string }
+  /** An everyday comparison for a concept, given where the concept first appears. */
+  | { kind: "analogy"; title?: string; text: string }
+  /** A definition or a "how it works" aside. */
+  | { kind: "callout"; title: string; text: string }
+  /** A data example from data-specimens.json. */
+  | { kind: "specimen"; specimenId: string; scenarioId?: string; caption?: string }
+  /** A concrete wire request, stored row or before and after, written inline. */
+  | { kind: "payload"; title: string; view: SpecimenView; caption?: string }
+  /** A comparison table. Every row has one cell per column. */
+  | { kind: "table"; columns: string[]; rows: string[][]; caption?: string }
+  /** A packet's own interactive component, registered in `defineReview({ visuals })` under `slot`. */
+  | { kind: "visual"; slot: string; caption: string; /** The height in CSS pixels it settles at, reserved so the page does not jump while it mounts. */ heightHint?: number }
+
+export type TradeoffKind = (typeof TRADEOFF_KINDS)[number]
+
+/** A shortcut the PR takes, a nonstandard choice it defends, or an assumption nobody has verified. */
+export interface Tradeoff {
+  id: string
+  kind: TradeoffKind
+  title: string
+  whatWeDid: string
+  /** What standard practice does (a shortcut), why this choice is better (nonstandard-better), or what remains unknown (unverified). */
+  standardOrWhy: string
+  impact: string
+  /** The concrete next check. Required on an unverified assumption. */
+  howToVerify?: string
+  evidence?: ViewRef[]
+}
+
+export type ModelCheckKind = (typeof MODEL_CHECK_KINDS)[number]
+
+export interface ModelCheckChoice {
+  id: string
+  label: string
+  /** Exactly one choice of a check is correct. */
+  correct?: boolean
+  /** Why this answer is right or wrong, shown when it is picked. */
+  feedback?: string
+}
+
+/** A skippable "check your model" card after a walkthrough section: predict an outcome, spot a flaw, or argue the other side. */
+export interface ModelCheck {
+  id: string
+  kind: ModelCheckKind
+  title?: string
+  /** A concrete scenario and question, in two or three sentences. */
+  prompt: string
+  choices?: ModelCheckChoice[]
+  /** What actually happens, and why. */
+  reveal: string
+  evidence?: ViewRef[]
+}
+
+interface WalkthroughSectionBase {
+  id: string
+  title: string
+  /** One or two plain sentences that orient the reader. */
+  lead?: string
+  blocks?: WalkthroughBlock[]
+  /** Model checks shown after the section's blocks. */
+  checks?: ModelCheck[]
+}
+
+/** One section of the walkthrough. Only a tradeoffs section holds tradeoffs, and it must hold one. */
+export type WalkthroughSection = WalkthroughSectionBase &
+  ({ kind: Exclude<WalkthroughKind, "tradeoffs">; tradeoffs?: never } | { kind: "tradeoffs"; tradeoffs: Tradeoff[] })
+
+/** One mental-model pillar of the PR, for the "Quiz me on this PR" export. */
+export interface ConceptPillar {
+  id: string
+  name: string
+  summary: string
+  /** The walkthrough section that teaches it. */
+  sectionId?: string
+}
+
+/** A packet's interactive component that a walkthrough `visual` block renders inline. */
+export interface VisualSlot {
+  id: string
+  component: ComponentType
 }
 
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
@@ -700,6 +799,10 @@ export interface ReviewDefinition {
   meta: ReviewMeta
   ownerContext?: OwnerContext
   brief: Brief
+  /** The change explained, section by section, under the brief's first screen. */
+  walkthrough?: WalkthroughSection[]
+  /** Three to eight pillars of the PR's mental model, for "Quiz me on this PR". */
+  conceptMap?: ConceptPillar[]
   findings: Finding[]
   /** Facts about what this review did not test, e.g. "Migrations were not run on a real database." */
   unchecked?: string[]
@@ -720,6 +823,8 @@ export interface ReviewDefinition {
   specimens?: DataSpecimenItem[]
   hunks?: CodeHunk[]
   extraRoutes?: ExtraRoute[]
+  /** Interactive components the walkthrough renders inline, by slot id. */
+  visuals?: VisualSlot[]
   /** Names and colors for this PR's own `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
   /** Optional HTTP endpoint URL to POST exported reviewer feedback JSON to. */

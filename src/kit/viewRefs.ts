@@ -1,12 +1,14 @@
 import type { ArchitectureTab, Finding, ReviewDefinition, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
+import { narrativeRefs } from "./narrative/inline.ts"
 
 /*
-  Where a finding's `see` reference leads: a page (a map, a screen, a
-  primer, a lab) or the evidence drawer (code, data, a run's log). The
-  brief's "Go deeper" links and the rail list only the pages the brief or
-  a finding cites, so nothing shows that nothing points at.
+  Where a finding's `see` reference or a walkthrough citation leads: a page
+  (a map, a screen, a primer, a lab) or the evidence drawer (code, data, a
+  run's log). The brief's "Go deeper" links and the rail list only the
+  pages the brief, the walkthrough or a finding cites, so nothing shows
+  that nothing points at.
 */
 
 export const VIEW_LABEL: Record<ArchitectureTab, string> = {
@@ -74,15 +76,16 @@ export interface DeeperPage {
   kind: "architecture" | "journeys" | "primer" | "extra"
 }
 
-/** The pages the brief's example or a finding cites, once each, in the order they are first cited. */
+/** The pages the brief's example, the walkthrough or a finding cites, once each, in the order they are first cited. */
 export function citedPages(review: ReviewDefinition, index: ReviewIndex): DeeperPage[] {
   const pages = new Map<string, DeeperPage>()
   const add = (page: DeeperPage) => pages.has(page.key) || pages.set(page.key, page)
   const screens = new Set<string>()
   const example = review.brief.example
   if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => screens.add(id))
-  for (const finding of review.findings) {
-    for (const ref of finding.see ?? []) {
+  const walkthroughRefs = narrativeRefs(review.walkthrough, review.conceptMap).map((item) => item.ref as ViewRef)
+  for (const refs of [walkthroughRefs, ...review.findings.map((finding) => finding.see ?? [])]) {
+    for (const ref of refs) {
       if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })
       else if (ref.kind === "screen") screens.add(ref.id)
       else if (ref.kind === "primer" && index.primers.has(ref.id)) add({ key: `primer:${ref.id}`, label: index.primers.get(ref.id)!.title, route: { page: "primer", id: ref.id }, kind: "primer" })

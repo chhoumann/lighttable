@@ -44,6 +44,12 @@ export const REVIEWER_NOTE_KINDS = [
   "schema-migration",
 ] as const
 
+/** The walkthrough: ordered sections of narrative under the brief's first screen. */
+export const WALKTHROUGH_KINDS = ["first-principles", "what-changed", "tradeoffs", "rollout", "custom"] as const
+export const WALKTHROUGH_BLOCK_KINDS = ["prose", "analogy", "callout", "specimen", "payload", "table", "visual"] as const
+export const TRADEOFF_KINDS = ["shortcut", "nonstandard-better", "unverified"] as const
+export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as const
+
 export const CORE_PAGE_IDS = ["brief", "architecture", "journeys"] as const
 /** First segments a review's own routes use, so an extra route id may not take one. */
 export const RESERVED_ROUTE_IDS = [...CORE_PAGE_IDS, "finding", "primer"] as const

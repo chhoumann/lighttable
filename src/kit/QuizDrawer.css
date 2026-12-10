@@ -1,0 +1,63 @@
+.qz-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 20px;
+}
+
+.qz-pillars {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0 0 0 20px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.qz-pillar {
+  padding-left: 4px;
+}
+
+.qz-pillar-name {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.qz-pillar-name .lt-link-button {
+  font-size: inherit;
+  font-weight: inherit;
+  text-align: left;
+}
+
+.qz-pillar-summary {
+  margin-top: 2px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+}
+
+.qz-prompt-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
+.qz-prompt {
+  overflow: auto;
+  max-height: 320px;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--code-bg);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

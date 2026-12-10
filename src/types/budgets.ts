@@ -8,6 +8,10 @@
   verdict, every finding with its body, and the not-checked line. Deep
   views (maps, data, primers, labs) are off the path; verify prints their
   word count so bloat that moves there stays visible.
+
+  The walkthrough is the teaching path, read once to understand the change
+  rather than to decide on it. It gets room to explain, with pacing caps
+  so it stays a walkthrough and not a document.
 */
 
 /** Average silent reading speed for non-fiction in English (Brysbaert 2019 meta-analysis: 238 wpm), rounded down for technical text. */
@@ -21,6 +25,16 @@ export const BUDGET_SECONDS = {
   finding: 20,
   /** Everything a reviewer reads to decide. */
   path: 300,
+} as const
+
+/** Seconds of reading the walkthrough may take. */
+export const WALKTHROUGH_SECONDS = {
+  /** The whole walkthrough. A complex architectural PR needs up to 2,500 words to teach from first principles; 12 minutes is that with a tenth to spare. */
+  total: 720,
+  /** One section between two headings. Past three minutes without a heading, a check or a picture, a reader loses the thread. */
+  section: 180,
+  /** One paragraph. Thirty seconds is about ten lines at the page's reading width; longer reads as a wall. */
+  paragraph: 30,
 } as const
 
 /** Two lines at a phone's 390 px, one at desktop width. */

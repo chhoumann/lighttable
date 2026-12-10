@@ -3,12 +3,14 @@ import type {
   Brief,
   BriefExample,
   CodeHunk,
+  ConceptPillar,
   CodeStructuralSpan,
   DatabaseSchemaDiff,
   DataSpecimenItem,
   FileTreeNode,
   Finding,
   JourneyGraph,
+  ModelCheck,
   OwnerContext,
   Proof,
   Receipt,
@@ -18,7 +20,10 @@ import type {
   StructuralBreakdown,
   StructuralTag,
   SubsystemEntry,
+  Tradeoff,
   ViewRef,
+  WalkthroughBlock,
+  WalkthroughSection,
 } from "../types/review"
 import {
   ANNOTATION_KINDS,
@@ -28,6 +33,7 @@ import {
   ERD_CARDINALITIES,
   FINDING_SEVERITIES,
   MIGRATION_OPERATION_KINDS,
+  MODEL_CHECK_KINDS,
   PROOF_KINDS,
   RECOMMENDATIONS,
   RESERVED_ROUTE_IDS,
@@ -36,10 +42,13 @@ import {
   SPECIMEN_VIEW_KINDS,
   STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
+  TRADEOFF_KINDS,
   TRANSITION_KINDS,
   VERDICT_STATUSES,
   VIEW_REF_KINDS,
-} from "../types/vocab"
+  WALKTHROUGH_BLOCK_KINDS,
+  WALKTHROUGH_KINDS,
+} from "../types/vocab.ts"
 
 /*
   The packet boundary. A review packet is a folder <reviews dir>/<slug>/
@@ -47,6 +56,8 @@ import {
   come in through fromDataPack, which parses the closed vocabularies so a typo
   in a status fails loudly at load instead of rendering an uncolored dot.
   Whether a finding's proof holds is `lighttable verify`'s job, not the app's.
+  defineReview also fails a walkthrough visual whose slot the packet does not
+  register, since the brief could not render it.
 */
 
 /** A type as a JSON import infers it: closed vocabularies widen to string. */
@@ -60,6 +71,14 @@ export function defineReview(review: ReviewPacket): ReviewPacket {
   for (const extra of review.extraRoutes ?? []) {
     if ((RESERVED_ROUTE_IDS as readonly string[]).includes(extra.id)) {
       throw new Error(`Review ${review.meta.repository}#${review.meta.pullRequest}: extra route "${extra.id}" takes a name the core pages use.`)
+    }
+  }
+  const slots = new Set(review.visuals?.map((visual) => visual.id))
+  for (const section of review.walkthrough ?? []) {
+    for (const block of section.blocks ?? []) {
+      if (block.kind === "visual" && !slots.has(block.slot)) {
+        throw new Error(`Review ${review.meta.repository}#${review.meta.pullRequest}: walkthrough section "${section.id}" shows visual "${block.slot}", which defineReview({ visuals }) does not register.`)
+      }
     }
   }
   return review
@@ -112,6 +131,19 @@ export type LooseSpecimenItem = Omit<Loose<DataSpecimenItem>, "scenarios"> & {
   scenarios: (Omit<Loose<DataSpecimenItem["scenarios"][number]>, "view"> & { view: LooseSpecimenView })[]
 }
 
+type LooseRef = LooseAny<ViewRef>
+
+/** data/walkthrough.json as TypeScript infers it: kinds widen to string, and every block kind's fields are optional. */
+export interface PackWalkthrough {
+  sections: (Omit<WalkthroughSection, "kind" | "blocks" | "checks" | "tradeoffs"> & {
+    kind: string
+    blocks?: { kind: string; view?: LooseSpecimenView; [field: string]: unknown }[]
+    checks?: (Omit<ModelCheck, "kind" | "evidence"> & { kind: string; evidence?: LooseRef[] })[]
+    tradeoffs?: (Omit<Tradeoff, "kind" | "evidence"> & { kind: string; evidence?: LooseRef[] })[]
+  })[]
+  conceptMap?: ConceptPillar[]
+}
+
 /** A packet's data/ folder. Only review-core.json is required. */
 export interface DataPack {
   core: PackCore
@@ -125,6 +157,8 @@ export interface DataPack {
   journeys?: Loose<Omit<JourneyGraph, "assets">>
   /** database-schema.json, for a PR that changes a database. */
   databaseSchema?: Loose<DatabaseSchemaDiff>
+  /** walkthrough.json: the walkthrough sections and the concept map. */
+  walkthrough?: PackWalkthrough
 }
 
 function parseView(view: LooseSpecimenView, where: string): SpecimenView {
@@ -201,6 +235,35 @@ function parseFinding(finding: PackCore["findings"][number], i: number): Finding
   }
 }
 
+function parseRefs(refs: LooseRef[] | undefined, where: string): ViewRef[] | undefined {
+  return refs?.map((ref, i) => {
+    oneOf(VIEW_REF_KINDS, ref.kind, `${where}[${i}].kind`)
+    return ref as ViewRef
+  })
+}
+
+function parseSection(section: PackWalkthrough["sections"][number], i: number): WalkthroughSection {
+  const where = `walkthrough.sections[${i}]`
+  return {
+    ...section,
+    kind: oneOf(WALKTHROUGH_KINDS, section.kind, `${where}.kind`),
+    blocks: section.blocks?.map((block, j) => {
+      const kind = oneOf(WALKTHROUGH_BLOCK_KINDS, block.kind, `${where}.blocks[${j}].kind`)
+      return (kind === "payload" && block.view ? { ...block, kind, view: parseView(block.view, `${where}.blocks[${j}].view`) } : { ...block, kind }) as WalkthroughBlock
+    }),
+    checks: section.checks?.map((check, j) => ({
+      ...check,
+      kind: oneOf(MODEL_CHECK_KINDS, check.kind, `${where}.checks[${j}].kind`),
+      evidence: parseRefs(check.evidence, `${where}.checks[${j}].evidence`),
+    })),
+    tradeoffs: section.tradeoffs?.map((tradeoff, j) => ({
+      ...tradeoff,
+      kind: oneOf(TRADEOFF_KINDS, tradeoff.kind, `${where}.tradeoffs[${j}].kind`),
+      evidence: parseRefs(tradeoff.evidence, `${where}.tradeoffs[${j}].evidence`),
+    })),
+  } as WalkthroughSection
+}
+
 function parseProof(proof: LooseAny<Proof>, where: string): Proof {
   const kind = oneOf(PROOF_KINDS, proof.kind, `${where}.kind`)
   if (kind === "ci-check") oneOf(CI_CONCLUSIONS, String(proof.conclusion), `${where}.conclusion`)
@@ -209,7 +272,7 @@ function parseProof(proof: LooseAny<Proof>, where: string): Proof {
 
 /** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
 export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
-  const { core, architecture, implications, specimens, journeys, databaseSchema } = pack
+  const { core, architecture, implications, specimens, journeys, databaseSchema, walkthrough } = pack
   const { verdict, structuralSummary, ...meta } = core.meta
   const review: Omit<ReviewDefinition, "id"> = {
     meta: {
@@ -265,5 +328,9 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     }
   }
   if (databaseSchema) review.databaseSchema = parseDatabaseSchema(databaseSchema)
+  if (walkthrough) {
+    review.walkthrough = walkthrough.sections.map(parseSection)
+    review.conceptMap = walkthrough.conceptMap
+  }
   return review
 }

@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
-import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
+import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
@@ -9,6 +9,7 @@ import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { FeedbackDrawer } from "./FeedbackDrawer"
+import { QuizDrawer } from "./QuizDrawer"
 import { BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage, NotFound, PrimerPage } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
@@ -183,6 +184,8 @@ function TopBar({
   onEvidence,
   feedbackOpen,
   onFeedback,
+  quizOpen,
+  onQuiz,
 }: {
   narrow: boolean
   reviews: ReviewDefinition[] | null
@@ -190,6 +193,8 @@ function TopBar({
   onEvidence: () => void
   feedbackOpen: boolean
   onFeedback: () => void
+  quizOpen: boolean
+  onQuiz: () => void
 }) {
   const { review, notes } = useReview()
   // Code, runs and data examples: what the drawer's index lists. Reviewer notes have their own button.
@@ -209,6 +214,21 @@ function TopBar({
       </div>
       <div className="lt-topbar-actions">
         <CommandPalette />
+        {(review.conceptMap?.length ?? 0) > 0 && (
+          <button
+            type="button"
+            className="lt-button"
+            data-variant={quizOpen ? "solid" : "ghost"}
+            data-icon-only={narrow ? "" : undefined}
+            onClick={onQuiz}
+            aria-pressed={quizOpen}
+            data-quiz-button=""
+            aria-label="Quiz me on this PR"
+          >
+            <GraduationCap aria-hidden="true" />
+            {!narrow && <span>Quiz me</span>}
+          </button>
+        )}
         <button
           type="button"
           className="lt-button"
@@ -288,6 +308,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const narrow = useMediaQuery(NARROW)
   const [evidence, setEvidence] = useState<EvidenceTarget | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
+  const [quizOpen, setQuizOpen] = useState(false)
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
   const pageKey = route.page === "primer" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
@@ -330,6 +351,8 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
             onEvidence={() => setEvidence(evidence ? null : { kind: "index" })}
             feedbackOpen={feedbackOpen}
             onFeedback={() => setFeedbackOpen((prev) => !prev)}
+            quizOpen={quizOpen}
+            onQuiz={() => setQuizOpen((prev) => !prev)}
           />
           {narrow ? (
             <>
@@ -360,6 +383,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
             </Resizable>
           )}
           <FeedbackDrawer open={feedbackOpen} onOpenChange={setFeedbackOpen} narrow={narrow} />
+          {(review.conceptMap?.length ?? 0) > 0 && <QuizDrawer open={quizOpen} onOpenChange={setQuizOpen} narrow={narrow} />}
         </div>
       </div>
     </ReviewProvider>

@@ -5,6 +5,7 @@
     "declaration": true,
     "emitDeclarationOnly": true,
     "allowImportingTsExtensions": false,
+    "rewriteRelativeImportExtensions": true,
     "rootDir": "src",
     "outDir": "dist/types",
     "paths": {}

@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus } from "../../types/review"
+import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus, WalkthroughSection } from "../../types/review"
 import { DataSpecimen } from "../DataSpecimen"
 import { FindingRow, RunName } from "../FindingRow"
 import { inlineCode } from "../inlineCode"
@@ -8,14 +8,17 @@ import { useReview } from "../ReviewContext"
 import { countOf, formatNumber, VERDICT_TONE } from "../Typography"
 import { ScreenLightbox, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
 import { citedPages } from "../viewRefs"
+import { sectionAnchor, Walkthrough } from "../narrative/Walkthrough"
 import "./brief.css"
 
 /*
-  The landing page: what changed for a user, one real example, the verdict,
-  and the findings as a decision table, in that order, in plain words. Each
-  finding opens in place; maps, screens, primers and labs open only from
-  the finding or the "Go deeper" line that cites them. Where the files
-  went and earlier rounds stay folded at the bottom.
+  The landing page. The first screen holds the verdict, what changed for a
+  user and one real example, in plain words. Under it the walkthrough
+  explains the change section by section, then the findings follow as a
+  decision table. Each finding opens in place; maps, screens, primers and
+  labs open from the walkthrough, a finding or the "Go deeper" line that
+  cites them. Where the files went and earlier rounds stay folded at the
+  bottom.
 */
 
 const GROUPS: { severity: FindingSeverity; title: string }[] = [
@@ -152,7 +155,7 @@ function Findings({ openId }: { openId: string | undefined }) {
       return next
     })
   return (
-    <section className="br-findings" aria-label="Findings">
+    <section className="br-findings" id="br-findings" aria-label="Findings">
       {GROUPS.map(({ severity, title }) => {
         const items = review.findings.filter((finding) => finding.severity === severity)
         if (items.length === 0) return null
@@ -248,13 +251,42 @@ function Areas({ review }: { review: ReviewDefinition }) {
   )
 }
 
+/** The walkthrough's sections and the findings, so a reader can jump past what they know. */
+function Contents({ sections }: { sections: WalkthroughSection[] }) {
+  const { review } = useReview()
+  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" })
+  return (
+    <nav className="br-toc" aria-label="On this page" data-contents="">
+      <ol>
+        {sections.map((section) => (
+          <li key={section.id}>
+            <button type="button" className="br-toc-link" onClick={() => jump(sectionAnchor(section.id))} data-contents-link={section.id}>
+              {section.title}
+            </button>
+          </li>
+        ))}
+        <li>
+          <button type="button" className="br-toc-link" onClick={() => jump("br-findings")} data-contents-link="findings">
+            {countOf(review.findings.length, "finding")}
+          </button>
+        </li>
+      </ol>
+    </nav>
+  )
+}
+
 export function BriefPage() {
   const { review, index, route, href } = useReview()
   const { brief, meta } = review
+  const walkthrough = review.walkthrough ?? []
   const pages = useMemo(() => citedPages(review, index), [review, index])
   return (
     <div className="lt-page br" data-brief="">
       <MetaStrip review={review} />
+      <section className="br-verdict" data-tone={VERDICT_TONE[meta.verdict.status]} data-verdict={meta.verdict.status}>
+        <p className="br-verdict-label">{verdictLabel(meta.verdict.status, review.findings)}</p>
+        <p className="br-verdict-title">{meta.verdict.title}</p>
+      </section>
       <dl className="br-story">
         <div>
           <dt>What this is</dt>
@@ -270,10 +302,12 @@ export function BriefPage() {
         </div>
       </dl>
       <Example />
-      <section className="br-verdict" data-tone={VERDICT_TONE[meta.verdict.status]} data-verdict={meta.verdict.status}>
-        <p className="br-verdict-label">{verdictLabel(meta.verdict.status, review.findings)}</p>
-        <p className="br-verdict-title">{meta.verdict.title}</p>
-      </section>
+      {walkthrough.length > 0 && (
+        <>
+          <Contents sections={walkthrough} />
+          <Walkthrough sections={walkthrough} />
+        </>
+      )}
       <Findings openId={route.page === "brief" ? route.findingId : undefined} />
       {review.unchecked && review.unchecked.length > 0 && (
         <p className="br-unchecked" data-unchecked="">

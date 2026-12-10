@@ -184,7 +184,41 @@
   line-height: 1.6;
 }
 
+/* On this page */
+
+.br-toc ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.br-toc-link {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  cursor: pointer;
+}
+
+.br-toc-link:hover {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
 /* Findings */
+
+.br-findings {
+  scroll-margin-top: calc(var(--topbar-height) + 16px);
+}
 
 .br-findings {
   display: grid;
