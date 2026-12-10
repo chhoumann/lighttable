@@ -22,7 +22,8 @@ before(() => {
   assert.equal(pack.code, 0, pack.output)
   // npm prints prepack's build output before the JSON report.
   const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
-  assert.equal(report.filename, "chhoumann-lighttable-0.2.0.tgz")
+  const { version } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }
+  assert.equal(report.filename, `chhoumann-lighttable-${version}.tgz`)
   tarball = path.join(dest, report.filename)
   packed = report.files
   console.log(`packed ${report.filename}: ${report.size} bytes, ${report.unpackedSize} unpacked, ${report.files.length} files`)
