@@ -119,7 +119,7 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` inspect th
 | Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief, verdict, or finding titles |
 | No guessing | hedge words ("could", "might", "probably") on the reading path, or runtime claims ("crash", "race", "slow") on a static-only finding |
 | Budgets | brief over 115 words, finding over 76 words, title over 90 characters, or reading path over 1,150 words |
-| Walkthrough | a block misses required fields, a citation points at nothing, a visual slot is unregistered, an unverified tradeoff omits `howToVerify`, a model check misses prompt/reveal or marks other than one right answer, `conceptMap` is not 3 to 8 distinct pillars, prose contains boilerplate, or a paragraph runs over 30 seconds, a section over 4 minutes, or the whole over 15 minutes |
+| Walkthrough | a block misses required fields, a citation points at nothing, a visual slot is unregistered, an unverified tradeoff omits `howToVerify`, a model check misses prompt/reveal or marks other than one right answer, `conceptMap` is not 3 to 8 distinct pillars, prose contains boilerplate, or a paragraph runs over 30 seconds, a section over 4 minutes (a `tradeoffs` section over 6), or the whole over 15 minutes |
 | Cited | any view, hunk, data sample, screenshot, run, primer, lab, or visual is uncited |
 | Stored data (`--target-repo`) | the diff touches migrations or schema files and no finding cites the database view |
 | `qa` pages | console errors, failed requests, broken images, horizontal overflow, contrast below WCAG AA, or overlapping or clipped diagrams in light and dark at 1440x900 and 390x844 |

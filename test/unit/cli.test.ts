@@ -82,7 +82,12 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
     ".lighttable/acme-api-pr42/data/review-core.json",
     ".lighttable/acme-api-pr42/index.tsx",
   ])
-  assert.match(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/index.tsx"), "utf8"), /from "@chhoumann\/lighttable"/)
+  const entry = readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/index.tsx"), "utf8")
+  assert.match(entry, /from "@chhoumann\/lighttable"/)
+  // The next steps name the walkthrough flow: its file, its concept map, and the visuals and qa states it places.
+  for (const step of ["data/walkthrough.json", "conceptMap", "`walkthrough`", "visuals/", "`visuals`", "`qaStates`"]) assert.ok(entry.includes(step), `index.tsx does not mention ${step}`)
+  assert.doesNotMatch(entry, /walkthrough a finding cites goes in `extraRoutes`/)
+  assert.match(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/README.md"), "utf8"), /\| `data\/walkthrough\.json` \|/)
   const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/data/review-core.json"), "utf8"))
   assert.equal(core.meta.title, "Paginate the orders list")
 

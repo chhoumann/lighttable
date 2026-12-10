@@ -61,6 +61,8 @@ export interface NarrativeText {
   text: string
   /** The section it belongs to, for the per-section budget. Absent on the concept map. */
   sectionId?: string
+  /** Shown only after the reader answers or reveals a model check, so it is off the scrolling pace. */
+  hidden?: true
 }
 
 /** One ref the walkthrough cites, inline or in an `evidence` list, with where it sits. */
@@ -79,7 +81,7 @@ export function narrativeTexts(sections: unknown, conceptMap?: unknown): Narrati
   for (const [i, section] of items(sections).entries()) {
     const where = at(section, i)
     const sectionId = typeof section.id === "string" ? section.id : `[${i}]`
-    const add = (name: string, text: unknown) => typeof text === "string" && out.push({ where: `${where} ${name}`, text, sectionId })
+    const add = (name: string, text: unknown, hidden?: true) => typeof text === "string" && out.push({ where: `${where} ${name}`, text, sectionId, ...(hidden && { hidden }) })
     add("lead", section.lead)
     for (const [j, block] of items(section.blocks).entries()) {
       const name = `blocks[${j}]`
@@ -94,10 +96,10 @@ export function narrativeTexts(sections: unknown, conceptMap?: unknown): Narrati
     }
     for (const check of items(section.checks)) {
       add(`check ${check.id} prompt`, check.prompt)
-      add(`check ${check.id} reveal`, check.reveal)
+      add(`check ${check.id} reveal`, check.reveal, true)
       for (const choice of items(check.choices)) {
         add(`check ${check.id} choice ${choice.id} label`, choice.label)
-        add(`check ${check.id} choice ${choice.id} feedback`, choice.feedback)
+        add(`check ${check.id} choice ${choice.id} feedback`, choice.feedback, true)
       }
     }
   }

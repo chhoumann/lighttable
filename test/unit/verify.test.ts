@@ -92,6 +92,8 @@ function cleanPacket() {
   return {
     index: INDEX,
     log: TEST_LOG as string | null,
+    /** Other files under the packet folder, by path. */
+    files: {} as Record<string, string>,
     core: {
       meta: {
         repository: "acme/shop",
@@ -304,8 +306,18 @@ const finding = (p: Packet, id: string) => (p.core.findings as Record<string, an
 const section = (p: Packet, id: string) => p.walkthrough.sections.find((item) => item.id === id)!
 const check = (p: Packet) => section(p, "remainder").checks[0]
 const tradeoff = (p: Packet) => section(p, "tradeoffs").tradeoffs[0]
+/** Replaces the run log as a rerun would, so its digest still matches. */
+const setLog = (p: Packet, log: string) => {
+  p.log = log
+  p.receipts.receipts[0]!.logSha256 = createHash("sha256").update(log).digest("hex")
+}
 /** A paragraph of `n` plain words. */
 const words = (n: number) => Array(n).fill("refunds").join(" ")
+/** `n` shortcut tradeoffs of three 40-word fields each. */
+const shortcuts = (n: number) =>
+  Array(n)
+    .fill(0)
+    .map((_, i) => ({ id: `shortcut-${i}`, kind: "shortcut", title: "A shortcut", whatWeDid: words(40), standardOrWhy: words(40), impact: words(40) }))
 
 /** Writes the packet as <reviews>/acme-shop-pr9/ and returns the reviews dir. */
 function writePacket(packet: Packet): string {
@@ -322,6 +334,7 @@ function writePacket(packet: Packet): string {
   write(dir, "data/walkthrough.json", json(packet.walkthrough))
   write(dir, "screens/s1.png", SCREEN)
   if (packet.log !== null) write(dir, "receipts/tests-head.log", packet.log)
+  for (const [file, content] of Object.entries(packet.files)) write(dir, file, content)
   return reviews
 }
 
@@ -376,6 +389,13 @@ const MUTANTS: Mutant[] = [
   { defect: "bad vocabulary value", mutate: (p) => (p.architecture.nodes[0]!.status = "rewritten"), expect: /FAIL architecture\.nodes\[0\]\.status: "rewritten" is not one of unchanged, modified, added, removed/ },
   { defect: "credential", mutate: (p) => (p.core.subsystems[0]!.summary = `Orders track refunds with token ${FAKE_TOKEN}.`), expect: /FAIL data\/review-core\.json:\d+ looks like a credential/ },
   { defect: "real email", mutate: (p) => (p.core.subsystems[0]!.summary = `Asked ${REAL_LOOKING_EMAIL} first.`), expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
+  {
+    defect: "real email after a URL with userinfo",
+    mutate: (p) => (p.core.subsystems[0]!.summary = `Calls https://u:p@api.acme-mail.io for ${REAL_LOOKING_EMAIL}.`),
+    expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/,
+  },
+  { defect: "real email in index.tsx", mutate: (p) => (p.index += `// Ask ${REAL_LOOKING_EMAIL}.\n`), expect: /FAIL index\.tsx:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
+  { defect: "credential in a run log", mutate: (p) => setLog(p, `${TEST_LOG}token ${FAKE_TOKEN}\n`), expect: /FAIL receipts\/tests-head\.log:6 looks like a credential/ },
   {
     defect: "reserved route id",
     mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core, receipts }),", '...fromDataPack({ core, receipts }),\n  extraRoutes: [{ id: "architecture", label: "Architecture", component: () => null }],')),
@@ -626,6 +646,17 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL walkthrough section remainder is \d+ words, budget 920 \(4 min\); split it into two sections/,
   },
   {
+    defect: "tradeoffs section over its 6 minutes",
+    mutate: (p) => (section(p, "tradeoffs").tradeoffs = shortcuts(12)),
+    expect: /FAIL walkthrough section tradeoffs is 14\d\d words, budget 1380 \(6 min\); cut the tradeoffs a reviewer would not challenge/,
+  },
+  { defect: "model check reveal over its 30 seconds", mutate: (p) => (check(p).reveal = words(120)), expect: /FAIL walkthrough section remainder check second-refund reveal is 120 words, budget 115 \(30 s\); split it/ },
+  {
+    defect: "em dash in model check feedback",
+    mutate: (p) => (check(p).choices[1].feedback = `It subtracts ${EM_DASH} what was refunded.`),
+    expect: /FAIL data\/walkthrough\.json:\d+ holds an em dash; use a plain dash/,
+  },
+  {
     defect: "walkthrough over its 15 minutes",
     mutate: (p) =>
       p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, kind: "custom", title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
@@ -686,7 +717,37 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 89)
+  assert.equal(ran, 95)
+})
+
+test("a section's pace counts what the reader sees: folded model check answers stay out, and one tradeoffs section holds ten cards", () => {
+  const packet = cleanPacket()
+  const remainder = section(packet, "remainder")
+  remainder.checks = [0, 1, 2].map((i) => ({
+    id: `check-${i}`,
+    kind: "predict",
+    prompt: "What does a second refund see?",
+    choices: [
+      { id: "all", label: "The total", feedback: words(110) },
+      { id: "rest", label: "The remainder", correct: true, feedback: words(110) },
+    ],
+    reveal: words(110),
+  }))
+  section(packet, "tradeoffs").tradeoffs = shortcuts(10)
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(1\d\d\d of 3450 words\), 1 inline visual, 10 tradeoffs, 3 model checks$/m)
+})
+
+test("a URL's userinfo is no email, and run logs and probe snapshots keep the addresses their fixtures use", () => {
+  const packet = cleanPacket()
+  packet.core.subsystems[0]!.summary = "Orders post to https://u:p@api.example.com and https://svc:hunter2@api.acme-mail.io in tests."
+  setLog(packet, `${TEST_LOG}sent receipt to ${REAL_LOOKING_EMAIL}\n`)
+  packet.receipts.receipts[0]!.probeFiles = ["receipts/probes/tests-head-check.mjs"]
+  packet.files["receipts/probes/tests-head-check.mjs"] = `const customer = "${REAL_LOOKING_EMAIL}"\n`
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^PASS privacy scan of \d+ text files: no em dash, credential or real email$/m)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {

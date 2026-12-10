@@ -62,6 +62,10 @@ Pick the strongest proof available for every claim:
 A probe is usually a small script that exercises the claimed behavior, or the repo's own test command.
 Keep probes in a scratch directory and pass them with `--with ./probe.mjs:probes/probe.mjs`: `prove` copies them into the export and snapshots them into `receipts/probes/` so the recorded command reads `node probes/probe.mjs` instead of a local path.
 Install dependencies via `--setup "pnpm install --frozen-lockfile --prefer-offline --ignore-scripts"` so setup noise stays out of the command and log.
+In a large monorepo where a fresh install is too slow, never symlink the clone's whole `node_modules` into the export: its workspace links point back at the clone's checkout, so a `--sha base` run can import head code.
+Instead, write a `link-deps.mjs` that links only third-party packages from the clone and lets workspace packages resolve inside the export, and pass `--with ./link-deps.mjs:probes/link-deps.mjs --setup "node probes/link-deps.mjs"`.
+Run one probe at both SHAs and check that the outputs differ where the diff says they should before you trust the setup.
+If a script regenerates `data/review-core.json`, rerun `lighttable classify --write` afterwards: the structural tags it wrote are gone.
 Set `--label` for a plain-English run name and `--excerpt` for the proving lines (multi-line excerpts work). Run the same probe at `--sha base` when before-and-after comparison matters, and delete exploratory runs with `--rm <id>`. Never author a receipt by hand.
 
 A static witness states only what the code says. "The sweep queries only deferred rows" is a static witness; "a crash strands the row" requires an executed run. `verify` fails static-witness findings that mention crash, race, leak, slow, timeout, or under load.
@@ -103,7 +107,7 @@ On a re-review, compare against the previous round. New edge issues introduced b
 6. **Model checks,** two or three, placed after sections carrying the hardest invariants. A `predict` card tests a concrete request or failure with realistic distractors that expose real edge cases, never throwaway wrong answers. A `spot-flaw` card quotes a plausible wrong claim. A `devils-advocate` card asks the reader to argue for the competing design. Every `reveal` states what the code actually does and cites its proving run. Choice feedback stays plain ("Not quite. The fingerprint hashes the reason code too."), with zero praise or flattery.
 7. **Concept map.** Three to eight distinct pillars, each a name and one crisp sentence linked to its section. The **Quiz me** drawer turns these pillars, the tradeoffs, and the proven runs into a Socratic tutor prompt (one question at a time, 0 to 5 skill map, `just tell me`, `save state`, and `resume from:`).
 
-Keep the pace crisp: one idea per paragraph (30 seconds / 115 words max), a new heading at least every 4 minutes (920 words max), and no more than 15 minutes (3,450 words) total. `verify` enforces these caps and rejects boilerplate such as "let's dive into", "it's worth noting", or "seamless".
+Keep the pace crisp: one idea per paragraph (30 seconds / 115 words max), a new heading at least every 4 minutes (920 words max), and no more than 15 minutes (3,450 words) total. The one `tradeoffs` section gets 6 minutes (1,380 words), about ten cards. A model check's `reveal` and choice `feedback` stay folded until the reader answers, so only the paragraph cap applies to them. `verify` enforces these caps and rejects boilerplate such as "let's dive into", "it's worth noting", or "seamless".
 
 ## 8. Add views only when a finding or walkthrough needs them
 

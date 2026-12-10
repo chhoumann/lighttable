@@ -54,9 +54,10 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   reference resolves, file counts agree across review-core.json,
   architecture-diff.json and the refactor file tree, screenshots exist and
   match their digests, code notes stay sparse, and no text in the packet
-  holds a credential or a real email address, or an em dash outside
-  verbatim source or output. A database-schema.json must name real tables,
-  columns, relations, migrations and hunks wherever it points, and a
+  holds a credential, a real email address outside receipts/ (run logs
+  and probe snapshots), or an em dash outside verbatim source or output.
+  A database-schema.json must name real tables, columns, relations,
+  migrations and hunks wherever it points, and a
   migration's tables and each table's migrations must agree. With
   --target-repo it also resolves every <sha>:<path>:<start>-<end> anchor,
   compares every verbatim hunk and static-witness quote with git, recounts
@@ -67,7 +68,8 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
 
 const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json", "walkthrough.json"] as const
 const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
-const EMAIL = /[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
+/** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
+const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
 const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
 const CREDENTIAL =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z\d]{20,}|github_pat_[a-z\d_]{25,}|sk-(?:proj-|ant-)?[a-z\d_-]{24,}|xox[baprs]-[a-z\d-]{20,}|AKIA[A-Z\d]{16}|AIza[\w-]{35})\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/i
@@ -445,6 +447,8 @@ function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string
     if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
     const credential = CREDENTIAL.exec(text)
     if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
+    // receipts/ holds only what commands printed and the probes they ran, which keep the addresses their fixtures use.
+    if (name.split(path.sep)[0] === "receipts") continue
     for (const match of text.matchAll(EMAIL)) {
       if (!FICTIONAL_EMAIL.test(match[0])) r.fail(`${name}:${lineOf(match.index)} holds a real-looking email address (...${match[0].slice(match[0].indexOf("@"))})`)
     }

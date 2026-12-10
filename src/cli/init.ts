@@ -7,9 +7,10 @@ import { reviewsDir } from "./reviews"
 
 /*
   Scaffolds <dir>/<slug>/ with index.tsx, README.md, data/review-core.json
-  and data/receipts.json. The brief and verdict start empty, which verify
-  rejects until they are written, and without --base and --head the SHAs
-  are zeros, which verify rejects until the real pinned range is filled in.
+  and data/receipts.json; index.tsx lists the next steps. The brief and
+  verdict start empty, which verify rejects until they are written, and
+  without --base and --head the SHAs are zeros, which verify rejects until
+  the real pinned range is filled in.
 */
 
 const ZERO_SHA = "0".repeat(40)
@@ -32,19 +33,23 @@ import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
 
 /*
-  Every fact lives in data/*.json; README.md says what goes where. Add a
-  view only when a finding cites it, by importing its file here and passing
-  it to fromDataPack:
+  Every fact lives in data/*.json; README.md says what goes where.
 
-  - data/data-specimens.json as \`specimens\`: real before and after data.
-  - data/journey-graph.json as \`journeys\`, with images in screens/.
-  - data/architecture-diff.json as \`architecture\`.
-  - data/implications-risk.json as \`implications\`: UI state flows,
-    backend side effects or a refactor file tree.
-  - data/database-schema.json as \`databaseSchema\`: required when the diff
-    changes migrations or a schema file.
+  1. Write the verdict, the brief and the findings in review-core.json.
+  2. Teach the change in data/walkthrough.json: sections, one tradeoffs
+     section, two or three model checks, and a conceptMap of 3 to 8
+     pillars. Import it here and pass it to fromDataPack as \`walkthrough\`.
+  3. Build an interactive diagram under visuals/ only where a mechanism
+     moves. Register it in defineReview's \`visuals\` under the slot a
+     walkthrough visual block names, and add \`qaStates\` for the states
+     lighttable qa must reach.
 
-  A lab or walkthrough a finding cites goes in \`extraRoutes\`.
+  Pass a view to fromDataPack only when the brief, the walkthrough or a
+  finding cites it: \`specimens\` (data-specimens.json), \`journeys\`
+  (journey-graph.json, images in screens/), \`architecture\`,
+  \`implications\`, or \`databaseSchema\`, which verify requires when the
+  diff changes a migration or schema file. A full-page lab a finding
+  cites goes in \`extraRoutes\`.
 */
 export const review = defineReview({
   ...fromDataPack({ core, receipts }),
@@ -61,9 +66,11 @@ A lighttable review packet.
 | --- | --- |
 | \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\` and \`primers\`. |
 | \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
+| \`data/walkthrough.json\` | The walkthrough: \`sections\` (with \`tradeoffs\` and model \`checks\`) and the \`conceptMap\`. |
+| \`visuals/*.tsx\` | Interactive diagrams a walkthrough \`visual\` block places, registered in \`index.tsx\`. |
 | \`receipts/<id>.log\` | Each receipt's whole output. |
 
-Every view (maps, data examples, screens, primers, extra routes) must be cited by the brief's example or a finding.
+Every view (maps, data examples, screens, primers, visuals, extra routes) must be cited by the brief, the walkthrough or a finding.
 
 \`\`\`sh
 npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test

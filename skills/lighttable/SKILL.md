@@ -126,11 +126,11 @@ Register every visual in `index.tsx` with `visuals: [{ id: "<slot>", component: 
 | No internal codes | codes like `T01` or `C2`, or tallies like "22/22 tests", anywhere on the reading path |
 | Budgets | brief (`context` + `problem` + `change` + `verdict.title`) over 30 s (115 words), a finding body (`claim`, `ask`, `reason`, `impact`, `productionEngineerCheck`, `disproveNote`) over 20 s (76 words), a title over 90 characters, or the reading path over 5 min (1,150 words), all at 230 wpm |
 | Walkthrough | a section, block, tradeoff, check, or pillar breaks the rules above; a citation points at nothing or is not a valid ref; boilerplate ("let's dive into", "it's worth noting", "seamless"), internal codes, or process tallies appear in its prose |
-| Pacing | a walkthrough paragraph over 30 s (115 words), a section over 4 min (920 words), or the walkthrough over 15 min (3,450 words) |
+| Pacing | a walkthrough paragraph over 30 s (115 words), a section over 4 min (920 words; a `tradeoffs` section 6 min, 1,380 words), or the walkthrough over 15 min (3,450 words). A model check's folded `reveal` and `feedback` count against the paragraph cap only. |
 | Cited | any hunk, specimen, screen, receipt, primer, extra route, visual, or map view cited by nothing; walkthrough citations count |
 | Stored data | with `--target-repo`, the diff changes migrations or a schema file and no finding cites the database view |
 
-`verify` also checks ids, closed vocabularies, cross-references, diff counts, screenshot digests, sparse code notes, and absence of em dashes, credentials, or personal emails outside verbatim code and logs.
+`verify` also checks ids, closed vocabularies, cross-references, diff counts, screenshot digests, sparse code notes, and absence of credentials anywhere, em dashes outside verbatim code and logs, and personal emails outside `receipts/` (run logs and probe snapshots). A URL's userinfo (`https://user:pass@host`) is not an email.
 Each run prints the reading budget spent, the off-path word count, and the walkthrough's length, visuals, tradeoffs, and model checks.
 
 ## `index.tsx`

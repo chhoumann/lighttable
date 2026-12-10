@@ -31,8 +31,10 @@ export const BUDGET_SECONDS = {
 export const WALKTHROUGH_SECONDS = {
   /** The whole walkthrough. A complex architectural PR can take 1,200 to 2,400 words of prose plus tables, tradeoffs, and model checks; 15 minutes (3,450 words) lets it breathe while still catching filler walls. */
   total: 900,
-  /** One section between two headings. Four minutes (920 words) leaves room for prose, a table or analogy, and a multi-choice model check without forcing artificial splits. */
+  /** One section between two headings. Four minutes (920 words) leaves room for prose, a table or analogy, and a multi-choice model check without forcing artificial splits. A model check's reveal and choice feedback stay folded until the reader answers, so they count against the paragraph cap only. */
   section: 240,
+  /** The one tradeoffs section: standalone cards a reader scans by kind and title, each with up to five short fields. Six minutes (1,380 words) holds ten cards of about 130 words, so every design choice fits in one section. */
+  tradeoffs: 360,
   /** One paragraph. Thirty seconds (115 words) is about ten lines at reading width; longer reads as a wall. */
   paragraph: 30,
 } as const

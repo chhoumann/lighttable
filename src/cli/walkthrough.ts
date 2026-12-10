@@ -173,17 +173,17 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
   // Pacing: a paragraph, a section, the whole.
   const paragraph = wordBudget(WALKTHROUGH_SECONDS.paragraph)
   const perSection = new Map<string, number>()
-  for (const { where, text, sectionId } of texts) {
+  for (const { where, text, sectionId, hidden } of texts) {
     const words = countWords(plainText(text))
     r.require(words <= paragraph, `${where} is ${words} words, budget ${paragraph} (${WALKTHROUGH_SECONDS.paragraph} s); split it`)
-    if (sectionId !== undefined) perSection.set(sectionId, (perSection.get(sectionId) ?? 0) + words)
+    if (sectionId !== undefined && !hidden) perSection.set(sectionId, (perSection.get(sectionId) ?? 0) + words)
   }
-  const sectionBudget = wordBudget(WALKTHROUGH_SECONDS.section)
   for (const [i, section] of sectionsList.entries()) {
     const id = typeof section?.id === "string" ? section.id : `[${i}]`
     const words = (perSection.get(id) ?? 0) + countWords(String(section?.title ?? ""))
     perSection.set(id, words)
-    r.require(words <= sectionBudget, `walkthrough section ${id} is ${words} words, budget ${sectionBudget} (${WALKTHROUGH_SECONDS.section / 60} min); split it into two sections`)
+    const [seconds, advice] = section?.kind === "tradeoffs" ? [WALKTHROUGH_SECONDS.tradeoffs, "cut the tradeoffs a reviewer would not challenge"] : [WALKTHROUGH_SECONDS.section, "split it into two sections"]
+    r.require(words <= wordBudget(seconds), `walkthrough section ${id} is ${words} words, budget ${wordBudget(seconds)} (${seconds / 60} min); ${advice}`)
   }
   const total = [...perSection.values()].reduce((sum, words) => sum + words, 0)
   const totalBudget = wordBudget(WALKTHROUGH_SECONDS.total)
