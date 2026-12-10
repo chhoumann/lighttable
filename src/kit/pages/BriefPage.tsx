@@ -229,7 +229,7 @@ function Areas({ review }: { review: ReviewDefinition }) {
                     <span className="br-area-tags">
                       {area.skim && <span className="br-tag">Skim</span>}
                       {moved !== null && (
-                        <span className="br-tag" data-structural="" title="Changed lines that only move, rename or reformat code, from sem-jiff">
+                        <span className="br-tag" data-structural="" title="Changed lines that only move, rename, or reformat code, from sem-jiff">
                           {moved}% moved
                         </span>
                       )}

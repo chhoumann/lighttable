@@ -156,7 +156,7 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
       />
       <IndexGroup
         title="Runs"
-        items={(review.receipts ?? []).map((receipt) => ({ key: receipt.id, title: receipt.excerpt.split("\n")[0]!, detail: `exit ${receipt.exitCode}`, target: { kind: "receipt", id: receipt.id } }))}
+        items={(review.receipts ?? []).map((receipt) => ({ key: receipt.id, title: receipt.label ?? receipt.excerpt.split("\n")[0]!, detail: `exit ${receipt.exitCode}`, target: { kind: "receipt", id: receipt.id } }))}
         onOpen={onOpen}
       />
       <IndexGroup title="Data examples" items={(review.specimens ?? []).map((specimen) => ({ key: specimen.id, title: specimen.title, target: { kind: "specimen", id: specimen.id } }))} onOpen={onOpen} />

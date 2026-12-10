@@ -29,11 +29,11 @@ export const BUDGET_SECONDS = {
 
 /** Seconds of reading the walkthrough may take. */
 export const WALKTHROUGH_SECONDS = {
-  /** The whole walkthrough. A complex architectural PR needs up to 2,500 words to teach from first principles; 12 minutes is that with a tenth to spare. */
-  total: 720,
-  /** One section between two headings. Past three minutes without a heading, a check or a picture, a reader loses the thread. */
-  section: 180,
-  /** One paragraph. Thirty seconds is about ten lines at the page's reading width; longer reads as a wall. */
+  /** The whole walkthrough. A complex architectural PR can take 1,200 to 2,400 words of prose plus tables, tradeoffs, and model checks; 15 minutes (3,450 words) lets it breathe while still catching filler walls. */
+  total: 900,
+  /** One section between two headings. Four minutes (920 words) leaves room for prose, a table or analogy, and a multi-choice model check without forcing artificial splits. */
+  section: 240,
+  /** One paragraph. Thirty seconds (115 words) is about ten lines at reading width; longer reads as a wall. */
   paragraph: 30,
 } as const
 

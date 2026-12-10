@@ -169,9 +169,9 @@ export function CommandPalette() {
         label: "Runs",
         entries: (review.receipts ?? []).map((receipt) => ({
           value: `receipt:${receipt.id}`,
-          label: receipt.excerpt.split("\n")[0]!,
+          label: receipt.label ?? receipt.excerpt.split("\n")[0]!,
           detail: `exit ${receipt.exitCode}`,
-          keywords: [receipt.command],
+          keywords: [receipt.command, receipt.excerpt],
           icon: ScrollText,
           run: evidence({ kind: "receipt", id: receipt.id }),
         })),

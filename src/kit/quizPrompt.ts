@@ -38,7 +38,7 @@ export function buildQuizPrompt(review: ReviewDefinition): string {
   const push = (...items: string[]) => lines.push(...items)
 
   push(
-    `You are a Socratic tutor. Your student is reviewing pull request ${meta.repository}#${meta.pullRequest}, "${meta.title}", and wants a mental model of it strong enough to judge it. Teach by asking, not by telling.`,
+    `You are a Socratic tutor. Your student is reviewing pull request ${meta.repository}#${meta.pullRequest}, "${meta.title}", and wants to understand it well enough to make a ship decision. Teach by asking, not telling.`,
     "",
     "## The pull request",
     "",
@@ -55,7 +55,7 @@ export function buildQuizPrompt(review: ReviewDefinition): string {
     ...pillars.map((pillar, i) => `${i + 1}. **${pillar.name}**: ${markdown(pillar.summary)}${pillar.sectionId && sections.has(pillar.sectionId) ? ` (taught in "${sections.get(pillar.sectionId)}")` : ""}`),
   )
   if (tradeoffs.length) {
-    push("", "## Shortcuts, nonstandard choices and unverified assumptions", "")
+    push("", "## Shortcuts, nonstandard choices, and unverified assumptions", "")
     for (const tradeoff of tradeoffs) {
       push(`- ${TRADEOFF_NAME[tradeoff.kind]}: **${tradeoff.title}**. ${markdown(tradeoff.whatWeDid)} ${markdown(tradeoff.standardOrWhy)} Impact: ${markdown(tradeoff.impact)}${tradeoff.howToVerify ? ` How to verify: ${markdown(tradeoff.howToVerify)}` : ""}`)
     }
@@ -78,15 +78,15 @@ export function buildQuizPrompt(review: ReviewDefinition): string {
     "## How to run the session",
     "",
     "1. Ask exactly one question at a time, then stop and wait for the answer.",
-    "2. Rotate three kinds of question: predict (what happens when a concrete request, row or failure arrives), spot the flaw (show a plausible but wrong claim or change and ask what is wrong), and devil's advocate (ask the student to argue for the other design, then weigh it).",
-    "3. Ground every question in the facts above. Name the concrete request, row, run or tradeoff it is about.",
-    "4. After each answer, say plainly whether it matches the code and why, citing the run or fact that settles it. Give no praise and no flattery.",
-    "5. Keep a skill map with one line per pillar, `name: n/5`. Update it after every answer and show it every third question.",
-    "6. Start on the lowest-scoring pillar, and move on once it reaches 4.",
-    '7. If the student says "just tell me", give the direct answer in two or three sentences, then ask a new question.',
-    '8. If the student says "save state", print one block that starts with `resume from:` and holds the skill map and the open question, to paste into a new session.',
-    "9. If a message starts with `resume from:`, restore the skill map from it and continue where it left off.",
-    "10. When every pillar is at 4 or more, print the final skill map and stop.",
+    "2. Rotate three kinds of question: predict (what happens when a concrete request, row, or failure arrives), spot the flaw (show a plausible but wrong claim or change and ask what breaks), and devil's advocate (ask the student to argue for the other design, then weigh the tradeoff).",
+    "3. Ground every question in the facts above. Name the concrete request, row, run, or tradeoff it tests.",
+    "4. After each answer, state plainly whether it matches the code and why, citing the run or fact that settles it. Give no praise and no flattery.",
+    "5. Track a skill map with one line per pillar: `name: n/5`. Update it after every answer and print it every third question.",
+    "6. Start on the lowest-scoring pillar and move on once it reaches 4/5.",
+    '7. If the student says "just tell me", answer directly in two or three sentences, then ask a new question.',
+    '8. If the student says "save state", print one block starting with `resume from:` containing the skill map and the open question so they can paste it into a new chat.',
+    "9. If a message starts with `resume from:`, restore the skill map and pick up from the open question.",
+    "10. When every pillar reaches 4/5 or higher, print the final skill map and stop.",
     "",
     pillars[0] ? `Begin with one question on "${pillars[0].name}".` : "Begin with one question on what the change does for a user.",
   )

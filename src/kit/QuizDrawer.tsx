@@ -56,6 +56,7 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
         <header className="fbd-head">
           <div className="fbd-head-main">
             <DrawerTitle className="fbd-title">Quiz me on this PR</DrawerTitle>
+            <p className="fbd-subtitle">Paste into any chat model to be quizzed one question at a time.</p>
           </div>
           <DrawerClose className="lt-button" data-variant="ghost" data-icon-only="" aria-label="Close quiz">
             <X aria-hidden="true" />
@@ -72,24 +73,27 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
           </button>
         </div>
         <div className="fbd-body qz-body">
-          <ol className="qz-pillars" aria-label="Concepts">
-            {pillars.map((pillar) => (
-              <li key={pillar.id} className="qz-pillar" data-quiz-pillar={pillar.id}>
-                <p className="qz-pillar-name">
-                  {pillar.sectionId && sections.has(pillar.sectionId) ? (
-                    <button type="button" className="lt-link-button" onClick={() => toSection(pillar.sectionId!)} data-quiz-section={pillar.sectionId}>
-                      {pillar.name}
-                    </button>
-                  ) : (
-                    pillar.name
-                  )}
-                </p>
-                <p className="qz-pillar-summary">
-                  <RichText text={pillar.summary} />
-                </p>
-              </li>
-            ))}
-          </ol>
+          <section className="qz-pillars-wrap" aria-label="Concept map">
+            <h3 className="fbd-group-heading">Concept map</h3>
+            <ol className="qz-pillars">
+              {pillars.map((pillar) => (
+                <li key={pillar.id} className="qz-pillar" data-quiz-pillar={pillar.id}>
+                  <p className="qz-pillar-name">
+                    {pillar.sectionId && sections.has(pillar.sectionId) ? (
+                      <button type="button" className="lt-link-button" onClick={() => toSection(pillar.sectionId!)} data-quiz-section={pillar.sectionId}>
+                        {pillar.name}
+                      </button>
+                    ) : (
+                      pillar.name
+                    )}
+                  </p>
+                  <p className="qz-pillar-summary">
+                    <RichText text={pillar.summary} />
+                  </p>
+                </li>
+              ))}
+            </ol>
+          </section>
           <section className="qz-prompt-wrap" aria-label="Tutor prompt">
             <h3 className="fbd-group-heading">Tutor prompt</h3>
             <pre className="qz-prompt" data-quiz-prompt="" tabIndex={0}>

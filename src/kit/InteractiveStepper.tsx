@@ -58,7 +58,7 @@ export function InteractiveStepper({ title, steps, intro, stage }: InteractiveSt
             <div className="st-step-body">{step.content}</div>
           </>
         ) : (
-          <div className="st-step-body">{intro ?? <p>Press Next or the → key to step through.</p>}</div>
+          <div className="st-step-body">{intro ?? <p>Click Start or press the right arrow key to step through.</p>}</div>
         )}
       </div>
 

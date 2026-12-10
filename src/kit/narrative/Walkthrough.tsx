@@ -18,7 +18,7 @@ export const sectionAnchor = (id: string) => `wt-${id}`
 
 const TRADEOFF_LABEL: Record<TradeoffKind, { badge: string; second: string }> = {
   shortcut: { badge: "Shortcut", second: "Standard practice" },
-  "nonstandard-better": { badge: "Deliberate choice", second: "Why it is better" },
+  "nonstandard-better": { badge: "Deliberate choice", second: "Why this instead" },
   unverified: { badge: "Unverified", second: "What is unknown" },
 }
 

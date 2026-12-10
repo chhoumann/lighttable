@@ -5,6 +5,13 @@
   gap: 20px;
 }
 
+.qz-pillars-wrap {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+}
+
 .qz-pillars {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

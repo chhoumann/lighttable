@@ -621,15 +621,15 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 120 words, budget 115 \(30 s\); split it/,
   },
   {
-    defect: "section over its 3 minutes",
-    mutate: (p) => section(p, "remainder").blocks.push(...Array(7).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
-    expect: /FAIL walkthrough section remainder is \d+ words, budget 690 \(3 min\); split it into two sections/,
+    defect: "section over its 4 minutes",
+    mutate: (p) => section(p, "remainder").blocks.push(...Array(9).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
+    expect: /FAIL walkthrough section remainder is \d+ words, budget 920 \(4 min\); split it into two sections/,
   },
   {
-    defect: "walkthrough over its 12 minutes",
+    defect: "walkthrough over its 15 minutes",
     mutate: (p) =>
-      p.walkthrough.sections.push(...Array(5).fill(0).map((_, i) => ({ id: `more-${i}`, kind: "custom", title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
-    expect: /FAIL walkthrough is \d+ words, budget 2760 \(12 min\); cut what the reader does not need to judge this PR/,
+      p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, kind: "custom", title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
+    expect: /FAIL walkthrough is \d+ words, budget 3450 \(15 min\); cut what the reader does not need to judge this PR/,
   },
 
   /* Against git: P3 and stored data */
@@ -655,7 +655,7 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.doesNotMatch(result.stdout, /^FAIL/m)
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
-  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 12\.0 min \(\d+ of 2760 words\), 1 inline visual, 1 tradeoff, 1 model check$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 tradeoff, 1 model check$/m)
   assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts, primers, extra routes and visuals cited by the brief, the walkthrough or a finding$/m)
 })
 
