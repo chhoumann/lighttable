@@ -1,15 +1,17 @@
 ---
 name: lighttable
-description: Write a short, proof-backed pull request review with @chhoumann/lighttable. A review pairs a plain-language brief, one real before-and-after example, and a verdict with findings backed by command runs, quoted git lines, CI checks, or docs. One CLI records runs, verifies the packet read-only against git, and builds, serves, and screenshot-checks it. Use when asked to review, audit, or sign off on a pull request with lighttable; skip for typo fixes or one-line diffs.
+description: Write a proof-backed, explainer-first pull request review with @chhoumann/lighttable. A review opens on a verdict and one real before-and-after example, then teaches the change in a walkthrough with inline citations, interactive visuals, tradeoffs, and "check your model" cards, then lists findings backed by command runs, quoted git lines, CI checks, or docs. One CLI records runs, verifies the packet read-only against git, and builds, serves, and screenshot-checks it. Use when asked to review, audit, explain, or sign off on a pull request with lighttable; skip for typo fixes or one-line diffs.
 ---
 
 # lighttable
 
 A review packet lives in one folder under `<reviewsDir>` (default `.lighttable/`).
-Readers land on the **brief**: what changed, before, after, one real example, the verdict, and a decision table of findings.
-Maps, screens, data samples, primers, and labs appear only when a finding cites them; `lighttable verify` rejects anything uncited.
+Readers land on the **brief**. Its first screen holds the verdict, what this is, before, after, and one real example.
+Under it, the **walkthrough** explains the change section by section, with inline citations, analogies, data, tables, and the packet's own interactive visuals, a tradeoffs section, and skippable model checks.
+Then come the findings as a decision table, and a "Quiz me on this PR" drawer exports a Socratic tutor prompt.
+Maps, screens, data samples, primers, labs, and visuals appear only when the walkthrough or a finding cites them; `lighttable verify` rejects anything uncited.
 
-Follow [WORKFLOW.md](WORKFLOW.md) step by step for the writing rules, skeptic pass, minimal `review-core.json`, and what to cut.
+Follow [WORKFLOW.md](WORKFLOW.md) step by step for the agent roles, writing rules, skeptic pass, walkthrough, minimal `review-core.json`, and what to cut.
 Read `node_modules/@chhoumann/lighttable/dist/types/types/review.d.ts` for the full schema.
 
 ## The loop
@@ -19,9 +21,10 @@ Read `node_modules/@chhoumann/lighttable/dist/types/types/review.d.ts` for the f
 3. List candidate findings and prove each: `npx lighttable prove <slug> --target-repo <clone> --id <id> --sha head -- <command>`.
 4. Try to disprove every finding. Drop weak ones and cluster shared causes.
 5. Set severity, recommendation, and verdict.
-6. Run `npx lighttable verify --target-repo <clone>` until it passes.
-7. Run `npx lighttable qa --review <slug>`, then inspect the screenshots yourself.
-8. Build with `npx lighttable build --review <slug> --out <dir>` and preview with `lighttable preview --out <dir>`.
+6. Write `data/walkthrough.json` from what you proved, and build any inline visual it needs. On a non-trivial PR, give the audit, the walkthrough, and the visuals to separate agents (WORKFLOW.md, "Split the work").
+7. Run `npx lighttable verify --target-repo <clone>` until it passes.
+8. Run `npx lighttable qa --review <slug>`, then inspect the screenshots yourself.
+9. Build with `npx lighttable build --review <slug> --out <dir>` and preview with `lighttable preview --out <dir>`.
 
 ## CLI
 
@@ -63,6 +66,7 @@ npx lighttable prove <slug> --target-repo <clone> --id dedupe-head --sha head \
   data/review-core.json     meta + verdict, ownerContext, brief, findings, unchecked, history,
                             subsystems (file accounting), cited hunks, primers
   data/receipts.json        written by lighttable prove
+  data/walkthrough.json     optional: walkthrough sections and the concept map
   receipts/<id>.log         full output per run
   receipts/probes/          snapshots of files passed via --with
   data/*.json               optional views, included only when cited:
@@ -70,7 +74,8 @@ npx lighttable prove <slug> --target-repo <clone> --id dedupe-head --sha head \
                             architecture-diff.json, implications-risk.json
                             (uiComponentFlow, backendSideEffectPaths, refactorFileTree),
                             database-schema.json
-  playgrounds/*.tsx         optional labs registered in extraRoutes and cited by a finding
+  visuals/*.tsx             optional inline visuals, registered in visuals and placed by a walkthrough block
+  playgrounds/*.tsx         optional full-page labs registered in extraRoutes and cited by a finding
 ```
 
 Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
@@ -90,6 +95,20 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 | `subsystems[]` | `{ id, label, summary, fileCount, additions, deletions, skim?, structuralBreakdown? }`. Counts must sum to the full diff. |
 | `primers[]` | `{ id, title, intro, scenario: { actors, steps }, example, analogy? }`. Named people and concrete data. |
 
+## `walkthrough.json`
+
+`{ sections: WalkthroughSection[], conceptMap?: ConceptPillar[] }`. Every string except titles, names, and labels is rich text: backticks for code, and `[label](<ref>)` for an inline citation, where `<ref>` is `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `primer:<id>`, `route:<id>`, or `view:<tab>[/<id>]`.
+
+| Field | Rule |
+| --- | --- |
+| `sections[]` | `{ id, kind: "first-principles" \| "what-changed" \| "tradeoffs" \| "rollout" \| "custom", title, lead?, blocks?, checks? }`, in reading order. Only a `tradeoffs` section holds `tradeoffs`, and it must hold one. |
+| `blocks[]` | `{ kind: "prose", text }`, `{ kind: "analogy", title?, text }`, `{ kind: "callout", title, text }`, `{ kind: "specimen", specimenId, scenarioId?, caption? }`, `{ kind: "payload", title, view, caption? }` (an inline compare, http, table, or json view), `{ kind: "table", columns, rows, caption? }` (one string cell per column; the first column may go unnamed), or `{ kind: "visual", slot, caption, heightHint? }`. |
+| `tradeoffs[]` | `{ id, kind: "shortcut" \| "nonstandard-better" \| "unverified", title, whatWeDid, standardOrWhy, impact, howToVerify?, evidence? }`. `standardOrWhy` is the standard practice (shortcut), why this is better (nonstandard-better), or what is unknown (unverified). An unverified entry needs `howToVerify`: the concrete next check. |
+| `checks[]` | `{ id, kind: "predict" \| "spot-flaw" \| "devils-advocate", title?, prompt, choices?, reveal, evidence? }`. `choices` is two or more `{ id, label, correct?, feedback? }` with exactly one `correct`; leave it out for an open question. |
+| `conceptMap[]` | Three to eight distinct `{ id, name, summary, sectionId? }` pillars: the mental model a reviewer needs. It powers "Quiz me on this PR". |
+
+Register each visual in `index.tsx` with `visuals: [{ id: "<slot>", component: <Component> }]` and import the file with `fromDataPack({ ..., walkthrough })`. `defineReview` throws on a slot it does not register.
+
 ## What `verify` enforces
 
 | Gate | Fails when |
@@ -106,11 +125,13 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 | No filler | a finding that reports nothing ("looks good", "no issues") |
 | No internal codes | codes like `T01` or `C2`, or tallies like "22/22 tests", anywhere on the reading path |
 | Budgets | brief (`context` + `problem` + `change` + `verdict.title`) over 30 s (115 words), a finding body (`claim`, `ask`, `reason`, `impact`, `productionEngineerCheck`, `disproveNote`) over 20 s (76 words), a title over 90 characters, or the reading path over 5 min (1,150 words), all at 230 wpm |
-| Cited | any hunk, specimen, screen, receipt, primer, extra route, or map view cited by nothing |
+| Walkthrough | a section, block, tradeoff, check, or pillar breaks the rules above; a citation points at nothing or is not a ref; boilerplate ("let's dive into", "it's worth noting", "seamless"), internal codes, or process tallies in its prose |
+| Pacing | a walkthrough paragraph over 30 s (115 words), a section over 3 min (690 words), or the walkthrough over 12 min (2,760 words) |
+| Cited | any hunk, specimen, screen, receipt, primer, extra route, visual, or map view cited by nothing; the walkthrough's citations count |
 | Stored data | with `--target-repo`, the diff changes migrations or a schema file and no finding cites the database view |
 
 `verify` also checks ids, closed vocabularies, cross-references, diff counts, screenshot digests, sparse code notes, and absence of em dashes, credentials, or personal emails outside verbatim code and logs.
-Each run prints both the reading budget spent and off-path word count.
+Each run prints the reading budget spent, the off-path word count, and the walkthrough's length, visuals, tradeoffs, and model checks.
 
 ## `index.tsx`
 
@@ -118,22 +139,24 @@ Each run prints both the reading budget spent and off-path word count.
 import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
-import { RetryLab } from "./playgrounds/RetryLab"
+import walkthrough from "./data/walkthrough.json"
+import { RetryLab } from "./visuals/RetryLab"
 
 export const review = defineReview({
-  ...fromDataPack({ core, receipts }),
-  extraRoutes: [{ id: "retry-lab", label: "Retry lab", component: RetryLab }],
-  qaStates: [{ id: "retry-exhausted", route: "retry-lab", steps: [{ click: "[data-exhaust]" }], expect: '[data-result="dead-letter"]' }],
+  ...fromDataPack({ core, receipts, walkthrough }),
+  visuals: [{ id: "retry-lab", component: RetryLab }],
+  qaStates: [{ id: "retry-exhausted", route: "", steps: [{ scrollTo: '[data-visual="retry-lab"]' }, { click: "[data-exhaust]" }], expect: '[data-result="dead-letter"]' }],
 })
 ```
 
 `fromDataPack` also accepts `specimens`, `journeys`, `architecture`, `implications`, and `databaseSchema`.
-Other `defineReview` options: `kinds` (labels and tones for map `kind` strings) and `feedbackEndpoint` (POST target for exported notes; also settable via `?feedbackEndpoint=<url>`).
+Other `defineReview` options: `extraRoutes` (full-page labs at `#/<id>`, shown once a finding cites them), `kinds` (labels and tones for map `kind` strings), and `feedbackEndpoint` (POST target for exported notes; also settable via `?feedbackEndpoint=<url>`).
+Prefer an inline visual over an extra route: it renders at the moment of confusion instead of behind a link.
 Extra route ids cannot collide with `brief`, `architecture`, `journeys`, `finding`, or `primer`.
 
 Routes: `#/` (brief), `#/finding/<id>` (brief with finding expanded), `#/architecture[/<tab>][/<node>]`, `#/journeys[/<journey>/<screen>]`, `#/primer/<id>`, and `#/<extra route>`.
 Hub builds prefix routes with `#/r/<slug>`.
-Inside a lab, `useReview()` provides `review`, `href(route)`, `navigate(route)`, `openEvidence(target)`, reviewed state (`isFindingReviewed`, `toggleFindingReviewed`), and notes.
+Inside a visual or lab, `useReview()` provides `review`, `href(route)`, `navigate(route)`, `openEvidence(target)`, reviewed state (`isFindingReviewed`, `toggleFindingReviewed`), and notes.
 
 ## Kit exports
 
@@ -144,5 +167,6 @@ Style labs with the kit's CSS variables (`--ink`, `--surface`, `--line`, `--acce
 ## What `qa` checks
 
 Every capture checks for console errors, failed requests, broken images, horizontal overflow, WCAG AA contrast, clipped tab strips, broken singulars ("1 files"), code-row shift when opening notes, canvas overlaps, clipped or empty canvases, selections pushed out of view, and phone touch scrolling.
-On the brief, the verdict must finish within the first 1440x900 desktop screen and the first two 390x844 phone screens.
+On the brief, the verdict must end within the first screen, and the example must begin within the first 1440x900 desktop screen and the first two 390x844 phone screens.
+On a brief with a walkthrough, it scrolls to every inline visual and fails one with no size or with content past its frame, answers or reveals every model check, and opens the "Quiz me" drawer, in all four viewports.
 Read `report.json`, then inspect the PNGs yourself: automated gates cannot catch awkward wording, visual crowding, or a weak example.

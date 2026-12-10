@@ -1,6 +1,6 @@
 # lighttable
 
-Short, proven reviews for pull requests.
+Proven pull request reviews that explain the change before they judge it.
 
 [Website](https://lighttable.bagerbach.com) · [Live demo](https://lighttable.bagerbach.com/demo/) · [MIT license](LICENSE)
 
@@ -9,18 +9,28 @@ Short, proven reviews for pull requests.
   <img alt="The brief of a demo review: what the ledger is, before and after, a real journal entry before and after reversal, the verdict Fix 4 items first, and the findings with how each was proven" src="docs/media/brief-light.png">
 </picture>
 
-A diff shows which lines changed, not what a user sees or whether anyone ran the code.
-lighttable turns a pull request into a one-page brief a reader with no context can decide on in under five minutes.
-Every finding backs its claim with a command run at the pinned commit, a quoted line verified in git, a CI check, or a cited doc.
+A diff shows which lines changed, not what a user sees, why the design looks the way it does, or whether anyone ran the code.
+lighttable turns a pull request into one page: a first screen with the verdict and one real before-and-after example, then a walkthrough that teaches the change from first principles, then the findings.
+Every finding backs its claim with a command run at the pinned commit, a quoted line verified in git, a CI check, or a cited doc, and the walkthrough cites the same runs and code inline.
 
 Each review is a folder of TSX and JSON pinned to one `base..head` range.
 The CLI records runs, verifies the packet against the repository without modifying it, and builds, serves, and screenshot-checks the result in Chrome.
 
 ## Three rules
 
-1. **Assume no context.** The brief explains what the system does, what a user saw before, what they see after, and one real example. `verify` rejects code symbols in the brief, verdict, and finding titles.
-2. **Keep it short.** `verify` caps the brief at 115 words (about 30 seconds) and the full reading path at 1,150 words (five minutes). Any map, code hunk, data sample, screenshot, primer, or lab that no finding cites fails `verify`.
+1. **Assume no context.** The first screen says what the system does, what a user saw before, what they see after, and shows one real example under the verdict. `verify` rejects code symbols there and in finding titles, and `qa` fails a brief whose verdict or example starts below the fold.
+2. **Teach, then decide.** The walkthrough has room to explain (up to 12 minutes of reading) but keeps a pace: 30 seconds per paragraph, 3 minutes per section. The decision path stays short: the brief caps at 115 words and the findings path at 1,150 words. Any map, code hunk, data sample, screenshot, primer, lab, or visual that nothing cites fails `verify`.
 3. **Prove every finding.** `lighttable prove` runs a command in a temporary `git archive` export of the pinned base or head, keeping your checkout untouched, and records the exit code, full log, and SHA-256 digest. `verify` fails unproven findings, modified logs, and quotes that do not match git.
+
+## The walkthrough
+
+Under the first screen, the brief reads as one patient walkthrough, in sections the reviewer writes in `data/walkthrough.json`:
+
+- **Sections** of kind `first-principles`, `what-changed`, `tradeoffs`, `rollout`, or `custom`, each with a title, a one-line lead, and blocks: prose, an everyday analogy or "how it works" callout, a data specimen or inline wire payload, a comparison table, or an **inline visual**, a packet's own React component rendered right where the reader needs it.
+- **Inline citations.** Any walkthrough text may cite a run, hunk, data sample, screen, or view as `[the replay run](receipt:replay-head)` or `[the fingerprint](hunk:reversal-tx#33)`. They render as quiet links that open the evidence drawer, and `verify` fails one that points at nothing.
+- **Tradeoffs.** A `tradeoffs` section lists what the PR does as a `shortcut`, a deliberate `nonstandard-better` choice, or an `unverified` assumption, each with what it does, the standard practice or reason, its impact, and for an unverified one the concrete check that would settle it.
+- **Check your model.** Skippable cards after a section ask the reader to predict an outcome, spot a flaw, or argue the other side. Picking an answer says plainly whether it matches the code, then shows what happens and the run that proves it.
+- **Quiz me on this PR.** A `conceptMap` of three to eight pillars powers a top-bar drawer that copies a ready-to-paste Socratic tutor prompt: the PR, its pillars, tradeoffs and proven runs, and the rules (one question at a time, a 0 to 5 skill map, no flattery, `just tell me`, `save state` and `resume from:`).
 
 ## What a review looks like
 
@@ -99,41 +109,50 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` read the r
 | Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or a camelCase code word appears in the brief, verdict, or finding titles |
 | No guessing | hedge words ("could", "might", "probably") on the reading path, or runtime claims ("crash", "race", "slow") on a static-only finding |
 | Budgets | brief over 115 words, finding over 76 words, title over 90 characters, or reading path over 1,150 words |
-| Cited | any view, hunk, data sample, screenshot, run, primer, or lab is cited by nothing |
+| Walkthrough | a block lacks what its kind needs, a citation points at nothing, a visual slot is not registered, an unverified tradeoff has no way to verify it, a model check lacks a prompt or reveal or marks other than one right answer, the concept map is not 3 to 8 distinct pillars, the prose is boilerplate, or a paragraph runs over 30 seconds, a section over 3 minutes, or the whole over 12 minutes |
+| Cited | any view, hunk, data sample, screenshot, run, primer, lab, or visual is cited by nothing |
 | Stored data (`--target-repo`) | the diff touches migrations and no finding cites the database view |
 | `qa` pages | console errors, failed requests, broken images, horizontal overflow, contrast below WCAG AA, or overlapping or clipped diagrams in light and dark at 1440x900 and 390x844 |
-| `qa` brief | the verdict ends below the first desktop screen or the first two phone screens |
+| `qa` brief | the verdict ends below the first screen, or the example starts below the first desktop screen or the first two phone screens |
+| `qa` walkthrough | an inline visual renders with no size or runs past its frame, a model check does not reveal, or the "Quiz me" drawer does not open, in all four viewports |
 
 ## Write a review in TypeScript
 
 A review folder holds `index.tsx`, `data/*.json`, and `receipts/`, with no Vite config, `index.html`, or CSS needed.
-`fromDataPack` builds the brief, maps, schema view, and evidence drawer from JSON.
-Interactive labs are plain React components that connect to the review through `useReview()`:
+`fromDataPack` builds the brief, walkthrough, maps, schema view, and evidence drawer from JSON.
+Inline visuals are plain React components that connect to the review through `useReview()`:
 
 ```tsx
-import { defineReview, fromDataPack, Section, useReview } from "@chhoumann/lighttable"
+import { defineReview, fromDataPack, useReview } from "@chhoumann/lighttable"
 import databaseSchema from "./data/database-schema.json"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
+import walkthrough from "./data/walkthrough.json"
 
 function ReplayLab() {
   const { openEvidence } = useReview()
-  return (
-    <Section title="Send the same reversal twice">
-      <button onClick={() => openEvidence({ kind: "receipt", id: "replay-head" })}>Show the run</button>
-    </Section>
-  )
+  return <button onClick={() => openEvidence({ kind: "receipt", id: "replay-head" })}>Send it again</button>
 }
 
 export const review = defineReview({
-  ...fromDataPack({ core, receipts, databaseSchema }),
-  extraRoutes: [{ id: "replay-lab", label: "Replay lab", component: ReplayLab }],
+  ...fromDataPack({ core, receipts, databaseSchema, walkthrough }),
+  visuals: [{ id: "replay-lab", component: ReplayLab }],
 })
 ```
 
-`verify` rejects this lab until a finding cites it.
+A walkthrough block `{ "kind": "visual", "slot": "replay-lab", "caption": "..." }` places it; `verify` fails a slot nothing registers and a visual nothing places.
 The kit also exports standalone views (`ArchitectureMap`, `ErdDiagram`, `MigrationTimeline`, `DataSpecimen`, `CodeViewer`) with types in `dist/types/index.d.ts`.
 See [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for the full reference and [skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md) for the step-by-step guide.
+
+## Writing reviews with agents
+
+lighttable is built for coding agents to write and humans to read. For a non-trivial PR, split the work across specialized agents so each carries one kind of load:
+
+1. An **auditor** pins the range, records runs with `lighttable prove`, and writes `review-core.json`: the brief, findings, and receipts, with a skeptic pass on each finding.
+2. An **editorial writer** reads the receipts and code and writes `walkthrough.json`: first principles, what changed, tradeoffs, rollout, model checks, and the concept map, citing only what the auditor proved.
+3. A **visual engineer** builds the one or two inline visuals the walkthrough needs, registers them in `index.tsx`, and adds `qaStates` for their key states.
+
+Each agent owns its own files, so they work in parallel without overwriting each other, and `verify` plus `qa` check the combined packet. The bundled skill ([skills/lighttable/WORKFLOW.md](skills/lighttable/WORKFLOW.md)) spells out each role.
 
 ## Commands
 
@@ -156,6 +175,8 @@ Run `lighttable <command> --help` for flags.
 | | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
 | --- | --- | --- |
 | Reading path | 619 words, 2.7 min | 224 words, 1.0 min |
+| Walkthrough | 1,508 words, 5 sections, 2 inline visuals | 880 words, 4 sections, 1 inline visual |
+| Tradeoffs and model checks | 3 and 3 | 3 and 2 |
 | Findings resting on a run | 9 of 10 | 3 of 4 |
 
 ```sh

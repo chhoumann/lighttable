@@ -1,7 +1,20 @@
 # Writing a lighttable review
 
-A review answers a reader's questions in order: what changed for a user, why, what breaks, how you proved it, what to decide, and what you recommend.
-Assume the reader has zero context and five minutes.
+A review answers a reader's questions in order: what to decide, what changed for a user, how it works and why it was built this way, what breaks, how you proved it, and what you recommend.
+Assume the reader has zero context. The first screen gives them the decision in seconds; the walkthrough gives them the understanding to trust it.
+
+## Split the work
+
+A typo fix needs one agent and no walkthrough. For anything a reviewer would need explained, give the review to specialized agents, so agents carry the heavy lifting and the human gets the understanding:
+
+| Agent | Owns | Delivers |
+| --- | --- | --- |
+| Auditor and prover | `data/review-core.json`, `data/receipts.json`, `receipts/`, optional views | Steps 1 to 6: the pinned range, every probe run through `lighttable prove`, findings that survived the skeptic pass, the verdict |
+| Editorial writer | `data/walkthrough.json` | Step 7: the walkthrough, tradeoffs, model checks, and concept map, citing only receipts and hunks the auditor recorded |
+| Visual engineer | `visuals/*.tsx`, `visuals` and `qaStates` in `index.tsx` | Step 7's one or two inline visuals, each showing a mechanism prose cannot, with real values from the receipts |
+
+Run the auditor first: the writer and the engineer build on its receipts. Then run those two in parallel; each owns its own files, so neither overwrites the other. Whoever coordinates runs steps 8 and 9 on the combined packet and sends each failure back to the agent that owns the file.
+If the writer needs a fact nobody proved, it asks the auditor for a run instead of asserting it.
 
 ## 1. Pin the range and leave the repo untouched
 
@@ -77,19 +90,33 @@ Record the strongest failed counter-argument in `disproveNote` ("A failed send i
 
 On a re-review, compare against the previous round. New edge issues introduced by a fix default to `known-limit` unless they meet the blocker bar. Summarize the earlier round in `history` (folded at the bottom).
 
-## 7. Add views only when a finding needs them
+## 7. Write the walkthrough
 
-Maps, schemas, screenshots, specimens, primers, and labs must be cited by a finding's `see` array or the brief's `example`; `verify` fails uncited views.
+`data/walkthrough.json` teaches the change to a smart engineer from another team. It sits under the first screen, so it can take its time: a complex PR may need 800 to 2,500 words. Write it after the findings are settled, from what was proven.
+
+1. **First principles.** Start from the problem in the world, not the code: what has to stay true, and what makes that hard. Define each concept where it first appears, with an `analogy` block in everyday terms and a `callout` for "how it works".
+2. **What changed.** Walk the new behavior in the order it happens. Show it with real data: a `specimen` from `data-specimens.json`, a `payload` with the actual request or row, or a `table` comparing before and after. Every number and response must come from a receipt or a hunk; cite it inline, `[the replay run](receipt:replay-head)`.
+3. **One or two inline visuals,** only where a mechanism moves: a retry ladder, a rollback, a race. A visual is a React component under `visuals/`, registered in `index.tsx`, and placed with a `visual` block right at the moment of confusion. Use real values from the receipts, and add `qaStates` for its key states.
+4. **Tradeoffs.** One `tradeoffs` section lists what a reviewer should challenge or test: `shortcut` (what standard practice would do, and the cost), `nonstandard-better` (why the unusual choice is better here), and `unverified` (what nobody checked, with `howToVerify` naming the exact next check). Do not restate findings here; name the design choices around them.
+5. **Rollout,** when deploying it takes care: migrations, flags, mixed versions.
+6. **Model checks,** two or three, after the sections that carry the hardest ideas. A `predict` card asks what a concrete request or failure does; `spot-flaw` quotes a plausible wrong claim; `devils-advocate` asks the reader to argue for the other design. The `reveal` says what actually happens and cites the run that proves it. Feedback is plain ("Not quite. The fingerprint covers the reason code."), never praise.
+7. **Concept map.** Three to eight pillars, each a name and one sentence, pointing at the section that teaches it. "Quiz me on this PR" turns them, the tradeoffs, and the receipts into a Socratic tutor prompt.
+
+Keep the pace: one idea per paragraph (at most 30 seconds), a heading, picture, or check at least every 3 minutes, and nothing a reader does not need to judge this PR. `verify` enforces those caps and rejects boilerplate such as "let's dive into" or "it's worth noting".
+
+## 8. Add views only when a finding needs them
+
+Maps, schemas, screenshots, specimens, primers, labs, and visuals must be cited by the walkthrough, a finding's `see` array, or the brief's `example`; `verify` fails uncited views.
 
 - `database-schema.json`: required by `verify --target-repo` whenever the diff touches migrations or schema files. Cite with `{ kind: "view", view: "database" }`.
 - `journey-graph.json` + `screens/`: add when a finding concerns UI behavior. Capture screens from an export of the pinned commit.
-- **Primers**: add only when a finding relies on a concept most readers do not know (idempotency keys, row locks, expand-and-contract migrations). Use named people and concrete data: `{ id, title, intro, scenario: { actors: ["Dana, a treasury clerk", ...], steps: [...] }, example: <compare | table | json | http view>, analogy? }`.
-- **Labs** (`playgrounds/*.tsx` via `extraRoutes`): build only for behavior a reader cannot grasp from prose and a log, such as a retry schedule or race. Register key states in `qaStates`.
+- **Primers** (a separate page): teach a concept in the walkthrough instead, with an analogy and real data where it first appears. Keep a primer only for a packet with no walkthrough.
+- **Labs** (`playgrounds/*.tsx` via `extraRoutes`): a full-page lab behind a link. Prefer an inline visual in the walkthrough.
 - **Code hunks**: static witnesses automatically cite the hunk covering their anchor; cite others with `{ kind: "hunk", id, line }`. Copy hunks via `git show <sha>:<path>` so bytes match. Notes must explain what the code alone does not say.
 
 `subsystems[]` powers the file accounting table ("Where the N files went"): assign every changed file to one area with a one-sentence summary, and set `skim: true` on mechanical areas. Run `lighttable classify --write` on refactors for moved-versus-edited chips.
 
-## 8. Verify, inspect, build
+## 9. Verify, inspect, build
 
 ```sh
 npx lighttable verify --review <slug> --target-repo <repo>
@@ -97,8 +124,8 @@ npx lighttable qa --review <slug> --out /tmp/<slug>-qa
 npx lighttable build --review <slug> --out ./<slug>-dist && npx lighttable preview --out ./<slug>-dist
 ```
 
-Stay comfortably inside the reading budget `verify` reports.
-Once `qa` passes, open the desktop and phone brief screenshots and read them as a cold reviewer. Fix clunky phrasing or crowding even when all gates are green.
+Stay comfortably inside the reading budget and walkthrough pacing `verify` reports.
+Once `qa` passes, open the desktop and phone brief screenshots and read them as a cold reviewer: the first screen, then the walkthrough top to bottom, each visual, a revealed model check, and the quiz drawer. Fix clunky phrasing or crowding even when all gates are green.
 
 ## What to leave out
 
@@ -110,6 +137,8 @@ Once `qa` passes, open the desktop and phone brief screenshots and read them as 
 - Internal codes (`T01`, `C2`) and raw ids in prose. Name the thing in plain words.
 - Prior-round history in the main brief. Describe the code as it stands now.
 - Mandatory views for every area. Most PRs need one or two views; many need none.
+- A walkthrough that narrates the diff file by file, restates the findings, or explains what the reader already knows. Teach the ideas the decision rests on.
+- Visuals for decoration. Build one only for a mechanism that moves.
 
 ## Minimal `review-core.json`
 
