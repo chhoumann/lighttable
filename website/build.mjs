@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url"
 
 /*
   Builds the public website into website/dist/:
-    1. Ensures the package dist/ (cli.js + bundled woff2 fonts) exists.
+    1. Builds the package dist/ (cli.js + bundled woff2 fonts) from the current
+       source, so the demo never runs on a stale cli.js.
     2. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
     3. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
        and their licenses into website/dist/fonts/.
@@ -36,9 +37,7 @@ function runNode(script, args = []) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
-if (!existsSync(CLI) || !existsSync(FONTS_SRC)) {
-  runNode(path.join(ROOT, "scripts", "build.ts"))
-}
+runNode(path.join(ROOT, "scripts", "build.ts"))
 
 const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"))
 
