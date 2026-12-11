@@ -1,0 +1,177 @@
+name: release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Bootstrap v0.4.0 or retry an existing release at main HEAD
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: npm-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Release Please and bootstrap
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # Release Please creates commits, tags and GitHub releases.
+      issues: write # Manage Release Please labels.
+      pull-requests: write # Open and update the release PR.
+    outputs:
+      tag: ${{ steps.target.outputs.tag }}
+    steps:
+      - name: Hold Release Please until the baseline is live
+        if: github.event_name == 'push'
+        id: baseline
+        run: |
+          curl -fsS https://registry.npmjs.org/@chhoumann/lighttable -o registry.json
+          if jq -e '.versions["0.4.0"]' registry.json >/dev/null; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Waiting for the v0.4.0 bootstrap dispatch on main." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        if: steps.baseline.outputs.ready == 'true'
+        id: release
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - name: Verify the requested release against this commit
+        if: github.event_name == 'workflow_dispatch' || steps.release.outputs.release_created == 'true'
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || steps.release.outputs.tag_name }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq .content | base64 -d | jq -er .version)
+          [[ "$TAG" == "v$version" ]]
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+  verify:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    permissions:
+      contents: read
+    # actionlint 1.7.12 only accepts ./ for same-commit reusable workflows.
+    uses: ./.github/workflows/ci.yml # zizmor: ignore[self-repository]
+    with:
+      release: true
+
+  publish:
+    name: Publish verified archive
+    needs: [plan, verify]
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: write # Create the initial GitHub release at the verified SHA.
+      id-token: write # Request OIDC credentials for npm and Sigstore.
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      - name: Bind the audited package and GitHub release to this SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tar xOf lighttable.tgz package/package.json | jq -e --arg tag "$TAG" '
+            .name == "@chhoumann/lighttable" and ("v" + .version) == $tag and
+            .repository.url == "git+https://github.com/chhoumann/lighttable.git"'
+          if [[ "$TAG" == v0.4.0 && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG")
+            if [[ "$refs" == '[]' ]]; then
+              gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
+            fi
+          fi
+          gh release view "$TAG" -R "$GITHUB_REPOSITORY"
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
+          [[ "$sha" == "$GITHUB_SHA" ]]
+      - name: Publish once via npm trusted publishing
+        run: |
+          version=${TAG#v}
+          published=$(curl -fsS https://registry.npmjs.org/@chhoumann/lighttable |
+            jq -er --arg version "$version" '.versions | has($version) | tostring')
+          if [[ "$published" == true ]]; then
+            echo "$TAG is already on npm. Proceeding to live verification." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if ! printf '%s\n' 11.5.1 "$(npm --version)" | sort -VC; then
+            curl -fsS https://registry.npmjs.org/npm/-/npm-11.21.3.tgz -o npm.tgz
+            echo 'ee5fc68e724c4bdba38db9d96d9c661d4e736e4be7001ae44d2fbbaa52159514  npm.tgz' | sha256sum -c
+            tar xzf npm.tgz
+            ln -s "$PWD/package/bin/npm-cli.js" "$PWD/npm"
+            export PATH="$PWD:$PATH"
+          fi
+          printf '%s\n' 11.5.1 "$(npm --version)" | sort -VC
+          npm publish ./lighttable.tgz --provenance --access public --ignore-scripts
+
+  live:
+    name: Verify live package
+    needs: [plan, publish]
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify registry provenance and run the installed CLI
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          cd "$(mktemp -d /tmp/lighttable.XXXXXXXX)"
+          version=${TAG#v}
+          # Allow one full registry cache lifetime (max-age=300), with exponential backoff.
+          delay=1
+          until curl -fsS https://registry.npmjs.org/@chhoumann/lighttable |
+            jq -e --arg version "$version" '.versions[$version].dist.attestations.provenance.predicateType' >/dev/null; do
+            if (( SECONDS >= 300 )); then echo "Missing version or provenance for $TAG"; exit 1; fi
+            sleep "$delay"
+            delay=$((delay * 2))
+          done
+          jq -n --arg version "$version" '{private:true,dependencies:{"@chhoumann/lighttable":$version}}' > package.json
+          npm install --ignore-scripts --no-fund
+          npm audit signatures --json --include-attestations > signatures.json
+          # Dependencies can have signed provenance even when the package itself has none.
+          jq -e --arg version "$version" --arg sha "$GITHUB_SHA" '
+            .verified[] | select(.name == "@chhoumann/lighttable" and .version == $version)
+            | .attestationBundles[] | select(.predicateType == "https://slsa.dev/provenance/v1")
+            | .bundle.dsseEnvelope.payload | @base64d | fromjson | .predicate.buildDefinition
+            | .externalParameters.workflow.repository == "https://github.com/chhoumann/lighttable" and
+              .externalParameters.workflow.path == ".github/workflows/release.yml" and
+              .externalParameters.workflow.ref == "refs/heads/main" and
+              any(.resolvedDependencies[]; .digest.gitCommit == $sha)' signatures.json
+          actual=$(npx --no-install lighttable --version)
+          [[ "$actual" == "$version" ]]
+          npx --no-install lighttable skill
+          echo "$TAG passed npm signature, provenance and CLI checks." >> "$GITHUB_STEP_SUMMARY"
+
+  website:
+    name: Request production deployment
+    needs: live
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write # Dispatch website.yml on main.
+    steps:
+      # GITHUB_TOKEN release events do not trigger workflows. Deploy current main even on a retry.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run website.yml --ref main -R "$GITHUB_REPOSITORY"
