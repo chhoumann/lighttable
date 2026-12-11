@@ -5,8 +5,6 @@
     "title": "Hold queue for books on loan",
     "base": "3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f",
     "head": "8e9fa0b1c2d3e4f5061728394a5b6c7d8e9fa0b1",
-    "baseShort": "3c4d5e6f7",
-    "headShort": "8e9fa0b1c",
     "fileCount": 4,
     "additions": 64,
     "deletions": 6,

@@ -1,7 +1,7 @@
 import { Check, ChevronRight, ExternalLink, FileCode2, Network, ScrollText } from "lucide-react"
 import { useEffect, useRef } from "react"
 import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
-import { anchorLabel, parseAnchor } from "./code/anchors"
+import { anchorLabel, parseAnchor, shortSha } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { inlineCode } from "./inlineCode"
 import { RefLinks } from "./narrative/RichText"
@@ -66,7 +66,7 @@ function ProofView({ finding }: { finding: Finding }) {
           <p className="br-proof-head">
             <RunName receipt={receipt} />
             <span className="br-proof-meta">
-              exit {receipt.exitCode} at {sideOf(receipt, review.meta.base)} {receipt.sha.slice(0, 9)}
+              exit {receipt.exitCode} at {sideOf(receipt, review.meta.base)} {shortSha(receipt.sha)}
             </span>
           </p>
           <pre className="br-excerpt">{receipt.excerpt}</pre>
@@ -97,7 +97,7 @@ function ProofView({ finding }: { finding: Finding }) {
             <span>
               {proof.name}: {proof.conclusion === "success" ? "passed" : "failed"}
             </span>
-            <span className="br-proof-meta">at head {proof.headSha.slice(0, 9)}</span>
+            <span className="br-proof-meta">at head {shortSha(proof.headSha)}</span>
           </p>
           <a className="lt-link-button" href={proof.url} target="_blank" rel="noreferrer">
             <ExternalLink aria-hidden="true" />

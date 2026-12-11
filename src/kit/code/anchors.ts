@@ -9,6 +9,9 @@ export interface ParsedAnchor {
 
 const ANCHOR = /^([0-9a-f]{6,40}):(.+):(\d+)(?:-(\d+))?$/
 
+/** A commit SHA as the kit and the CLI print it: its first nine characters. */
+export const shortSha = (sha: string) => sha.slice(0, 9)
+
 export function parseAnchor(anchor: CodeAnchor): ParsedAnchor {
   const match = ANCHOR.exec(anchor)
   if (!match) throw new Error(`Malformed code anchor "${anchor}". Expected "<sha>:<path>:<start>-<end>".`)

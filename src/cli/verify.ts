@@ -14,11 +14,11 @@ import {
   STRUCTURAL_TAGS,
   TRANSITION_KINDS,
 } from "../types/vocab"
-import { excerptLines } from "../kit/code/anchors"
+import { excerptLines, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { UsageError, type ParsedArgs } from "./args"
 import { ANCHOR, filled, isCount, list, Report, strings, type Data } from "./check"
-import { classifyGitRange } from "./classify"
+import { classifyGitRange } from "./semJiff"
 import {
   buildIndex,
   type Index,
@@ -526,7 +526,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     }
     for (const key of COUNT_KEYS) r.require(counted[key] === meta[key], `pinned diff ${key} is ${counted[key]}, but review-core.json says ${meta[key]}`)
   }
-  r.pass(`pinned diff ${String(meta.base).slice(0, 9)}..${String(meta.head).slice(0, 9)} recounted in ${repo}`)
+  r.pass(`pinned diff ${shortSha(String(meta.base))}..${shortSha(String(meta.head))} recounted in ${repo}`)
 
   const changed = git(repo, ["diff", "--name-only", "--no-renames", meta.base, meta.head])
   if (changed !== null) {

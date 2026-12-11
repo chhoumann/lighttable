@@ -18,6 +18,7 @@ import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./r
 import { citedPages, evidenceCount, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
+import { shortSha } from "./code/anchors"
 
 const NARROW = "(max-width: 900px)"
 const DEFAULT_EVIDENCE_WIDTH = 46
@@ -296,7 +297,7 @@ function TopBar({
   // Code, runs and data examples: what the drawer's index lists. Reviewer notes have their own button.
   const evidence = evidenceCount(review)
   const noteCount = notes.length
-  const head = review.meta.headShort ?? review.meta.head.slice(0, 9)
+  const head = shortSha(review.meta.head)
   return (
     <header className="lt-topbar">
       {narrow && <MobileNav reviews={reviews} onJump={onJump} />}

@@ -5,8 +5,6 @@
     "title": "Retry failed invoice emails with backoff",
     "base": "0c1d2e3f405162738495a6b7c8d9e0f1a2b3c4d5",
     "head": "5e4d3c2b1a09f8e7d6c5b4a39281706f5e4d3c2b",
-    "baseShort": "0c1d2e3f4",
-    "headShort": "5e4d3c2b1",
     "fileCount": 3,
     "additions": 93,
     "deletions": 7,

@@ -5,8 +5,7 @@ import { STRUCTURAL_TAGS } from "../types/vocab"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
 import { applyClassificationToPacketData, classifyGitRange, type RangeClassification } from "./semJiff"
-
-export { applyClassificationToPacketData, classifyFileDiff, classifyGitRange, mapSemJiffOperationType, summarizeClassifiedFiles } from "./semJiff"
+import { shortSha } from "../kit/code/anchors"
 
 export function formatClassificationSummary(slug: string, result: RangeClassification): string {
   const { summary, files } = result
@@ -15,7 +14,7 @@ export function formatClassificationSummary(slug: string, result: RangeClassific
     (tag) => `${tag}: ${summary.tagCounts?.[tag]}`,
   )
   const lines = [
-    `${slug} (${result.base.slice(0, 9)}..${result.head.slice(0, 9)})`,
+    `${slug} (${shortSha(result.base)}..${shortSha(result.head)})`,
     `  Mechanical motion: ${pct}% (${countOf(summary.mechanicalLines, "skim line")} vs ${countOf(summary.behavioralLines, "behavioral line")})`,
     `  Files: ${countOf(files.length, "file")} (${countOf(summary.supportedFiles ?? 0, "grammar-parsed file")}, ${countOf(summary.unsupportedFiles ?? 0, "plain-diff fallback")})`,
     ...(tagParts.length > 0 ? [`  Tags: ${tagParts.join(", ")}`] : []),

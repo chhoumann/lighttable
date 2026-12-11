@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger, createPopoverCon
 import { Check, Copy, ExternalLink, FileCode2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
 import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } from "../types/review"
-import { githubBlobUrl, parseAnchor } from "./code/anchors"
+import { githubBlobUrl, parseAnchor, shortSha } from "./code/anchors"
 import { buildRows, rowIndexForLine } from "./code/rows"
 import { NoteComposerBody, type NoteTargetSpec } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
@@ -113,7 +113,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
             L{firstLine}–{lastLine}
           </span>
           <span className="cv-sha" title={anchor.sha}>
-            {anchor.sha.slice(0, 9)}
+            {shortSha(anchor.sha)}
           </span>
           <span className="cv-actions">
             <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copy} aria-label={copied ? "Copied" : "Copy code"}>

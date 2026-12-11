@@ -2,7 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from 
 import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { CodeAnchor, Receipt } from "../types/review"
-import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor } from "./code/anchors"
+import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, shortSha } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
 import { countsText, ProjectionEvidence } from "./ProjectionEvidence"
@@ -112,7 +112,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
         <div>
           <dt>Ran at</dt>
           <dd className="lt-mono">
-            {side} {receipt.sha.slice(0, 9)}
+            {side} {shortSha(receipt.sha)}
           </dd>
         </div>
         <div>
@@ -159,7 +159,7 @@ function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
       <FileCode2 aria-hidden="true" />
       <div>
         <p className="ev-anchor-path">{anchorLabel(parsed)}</p>
-        <p className="ev-anchor-note">This review does not carry the excerpt. Commit {parsed.sha.slice(0, 9)}.</p>
+        <p className="ev-anchor-note">This review does not carry the excerpt. Commit {shortSha(parsed.sha)}.</p>
       </div>
       <a className="lt-button" href={githubBlobUrl(review.meta.repository, parsed)} target="_blank" rel="noreferrer">
         <ExternalLink aria-hidden="true" />

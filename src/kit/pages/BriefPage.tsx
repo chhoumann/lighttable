@@ -10,6 +10,7 @@ import { ScreenLightbox, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
 import { citedPages } from "../viewRefs"
 import { Walkthrough } from "../narrative/Walkthrough"
 import "./brief.css"
+import { shortSha } from "../code/anchors"
 
 /*
   The landing page. The first screen holds the verdict, what changed for a
@@ -47,7 +48,7 @@ function MetaStrip({ review }: { review: ReviewDefinition }) {
           {countOf(meta.fileCount, "file")} <span className="lt-num-add">+{formatNumber(meta.additions)}</span> <span className="lt-num-del">−{formatNumber(meta.deletions)}</span>
         </span>
         <span className="lt-mono">
-          {meta.baseShort ?? meta.base.slice(0, 9)}..{meta.headShort ?? meta.head.slice(0, 9)}
+          {shortSha(meta.base)}..{shortSha(meta.head)}
         </span>
         {stack && (
           <span>
@@ -112,7 +113,7 @@ function Example() {
                   <figcaption>
                     <span className="br-side">{i === 0 ? "Before" : "After"}</span>
                     <span className="lt-mono">
-                      {i === 0 ? "base" : "head"} {receipt.sha.slice(0, 9)}, exit {receipt.exitCode}
+                      {i === 0 ? "base" : "head"} {shortSha(receipt.sha)}, exit {receipt.exitCode}
                     </span>
                   </figcaption>
                   <RunName receipt={receipt} />

@@ -1,4 +1,5 @@
 import type { ReviewDefinition, ReviewerNote } from "../types/review"
+import { shortSha } from "./code/anchors.ts"
 
 export interface StorageLike {
   getItem(key: string): string | null
@@ -188,14 +189,12 @@ export function groupNotes(findings: ReviewDefinition["findings"], notes: readon
 /** Formats reviewer notes into clean, agent-ready Markdown with zero em dashes. */
 export function formatFeedbackMarkdown(review: Pick<ReviewDefinition, "id" | "meta" | "findings">, notes: readonly ReviewerNote[]): string {
   const { meta } = review
-  const baseShort = meta.baseShort ?? meta.base.slice(0, 9)
-  const headShort = meta.headShort ?? meta.head.slice(0, 9)
   const header = [
     `# Review Feedback: ${meta.repository} #${meta.pullRequest} - ${meta.title}`,
     "",
     `- Repository: \`${meta.repository}\` (PR #${meta.pullRequest})`,
     `- Review packet: \`${review.id}\``,
-    `- Range: \`${baseShort}..${headShort}\` (\`head\`: \`${meta.head}\`)`,
+    `- Range: \`${shortSha(meta.base)}..${shortSha(meta.head)}\` (\`head\`: \`${meta.head}\`)`,
     `- Notes: ${notes.length}`,
   ]
   if (notes.length === 0) return [...header, "", "No reviewer notes recorded."].join("\n")

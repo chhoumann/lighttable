@@ -1,5 +1,6 @@
 import type { ReviewDefinition, TradeoffKind } from "../types/review"
 import { tokenize } from "./narrative/inline.ts"
+import { shortSha } from "./code/anchors.ts"
 
 /*
   "Quiz me on this PR": a prompt a reviewer pastes into any chat model to
@@ -30,7 +31,6 @@ const fence = (text: string) => {
 
 export function buildQuizPrompt(review: ReviewDefinition): string {
   const { meta, brief } = review
-  const short = (sha: string) => sha.slice(0, 9)
   const pillars = review.conceptMap ?? []
   const sections = new Map((review.walkthrough ?? []).map((section) => [section.id, section.title]))
   const tradeoffs = (review.walkthrough ?? []).flatMap((section) => (section.kind === "tradeoffs" ? section.tradeoffs : []))
@@ -42,7 +42,7 @@ export function buildQuizPrompt(review: ReviewDefinition): string {
     "",
     "## The pull request",
     "",
-    `- Commits: base ${short(meta.base)}, head ${short(meta.head)}; ${meta.fileCount} files, +${meta.additions} / -${meta.deletions}`,
+    `- Commits: base ${shortSha(meta.base)}, head ${shortSha(meta.head)}; ${meta.fileCount} files, +${meta.additions} / -${meta.deletions}`,
     `- What it is: ${brief.context}`,
     `- Before: ${brief.problem}`,
     `- After: ${brief.change}`,
@@ -68,7 +68,7 @@ export function buildQuizPrompt(review: ReviewDefinition): string {
     push("", "## Proven runs", "", "Each command ran against a clean export of the pinned commit. Treat these as ground truth and never invent behavior beyond them.", "")
     for (const receipt of review.receipts) {
       const side = receipt.sha.startsWith(meta.base) ? "base" : "head"
-      push(`- ${receipt.label ?? receipt.command} (exit ${receipt.exitCode} at ${side} ${short(receipt.sha)})`, "", fence(receipt.excerpt), "")
+      push(`- ${receipt.label ?? receipt.command} (exit ${receipt.exitCode} at ${side} ${shortSha(receipt.sha)})`, "", fence(receipt.excerpt), "")
     }
     if (lines[lines.length - 1] === "") lines.pop()
   }

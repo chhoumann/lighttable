@@ -4,7 +4,6 @@ import type {
   ARCHITECTURE_TABS,
   CHANGE_STATUSES,
   CI_CONCLUSIONS,
-  CORE_PAGE_IDS,
   ENFORCE_STATUSES,
   ERD_CARDINALITIES,
   FINDING_SEVERITIES,
@@ -100,8 +99,6 @@ export interface ReviewMeta {
   title: string
   base: string
   head: string
-  baseShort?: string
-  headShort?: string
   fileCount: number
   additions: number
   deletions: number
@@ -287,8 +284,6 @@ export type Proof =
   | { kind: "ci-check"; name: string; url: string; conclusion: CiConclusion; headSha: string }
   | { kind: "doc-citation"; url: string; quote: string; title?: string }
   | ProjectionProof
-
-export type ProofKind = Proof["kind"]
 
 /** A deeper view a finding points at. Every view a packet holds needs at least one of these, or the brief's example. */
 export type ViewRef = (
@@ -802,8 +797,6 @@ export interface SchemaMigrationStep {
 }
 
 /* The review */
-
-export type CorePageId = (typeof CORE_PAGE_IDS)[number]
 
 export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number]
 

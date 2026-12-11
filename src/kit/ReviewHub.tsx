@@ -5,6 +5,7 @@ import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
 import { countOf, formatNumber, VerdictMark } from "./Typography"
 import "./ReviewHub.css"
+import { shortSha } from "./code/anchors"
 
 function ReviewCard({ review }: { review: ReviewDefinition }) {
   const { meta } = review
@@ -16,7 +17,7 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
           {meta.repository} #{meta.pullRequest}
         </span>
         <span className="hub-card-range">
-          {meta.baseShort ?? meta.base.slice(0, 9)}..{meta.headShort ?? meta.head.slice(0, 9)}
+          {shortSha(meta.base)}..{shortSha(meta.head)}
         </span>
         {stack && (
           <span className="hub-stack">

@@ -7,6 +7,7 @@ import { buildQuizPrompt } from "./quizPrompt"
 import { useReview } from "./ReviewContext"
 import "./FeedbackDrawer.css"
 import "./QuizDrawer.css"
+import { shortSha } from "./code/anchors"
 
 /*
   "Quiz me on this PR": the PR's concept pillars, and a ready-to-paste
@@ -19,7 +20,7 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
   const prompt = useMemo(() => buildQuizPrompt(review), [review])
   const pillars = review.conceptMap ?? []
   const sections = new Set(review.walkthrough?.map((section) => section.id))
-  const headShort = review.meta.headShort ?? review.meta.head.slice(0, 9)
+  const headShort = shortSha(review.meta.head)
 
   useEffect(() => {
     if (!copied) return

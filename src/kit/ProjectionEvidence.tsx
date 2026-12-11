@@ -6,6 +6,7 @@ import type { ProjectionProof } from "../types/review"
 import { inlineCode } from "./inlineCode"
 import { useOptionalReview, useReview } from "./ReviewContext"
 import { StatusMark } from "./Typography"
+import { shortSha } from "./code/anchors"
 
 /*
   A stored comparison in the evidence drawer: what Projections extracted,
@@ -181,7 +182,7 @@ export function ProjectionEvidence({ id, proof }: { id: string; proof?: Projecti
       {facts?.enforce?.status === "fail" && facts.enforce.summary && <p className="ev-anchor-note">{facts.enforce.summary}</p>}
       {commits?.[0] && commits[1] && (
         <p className="ev-anchor-note">
-          Extracted at base <span className="lt-mono">{commits[0].slice(0, 9)}</span> and head <span className="lt-mono">{commits[1].slice(0, 9)}</span>.
+          Extracted at base <span className="lt-mono">{shortSha(commits[0])}</span> and head <span className="lt-mono">{shortSha(commits[1])}</span>.
         </p>
       )}
       {doc ? <ChangeList id={id} file={file} doc={doc} /> : <p className="ev-missing">{failed || !url ? "The comparison could not be loaded." : "Loading the comparison..."}</p>}

@@ -43,6 +43,7 @@
     "build:website": "node website/build.mjs",
     "typecheck": "tsc -p tsconfig.json",
     "check:clean": "node scripts/check-clean.ts",
+    "check:dead": "knip --no-progress",
     "test": "npm run build && npm run check:clean && node --test --test-concurrency=1 test/unit/*.test.ts",
     "test:e2e": "npm run build && node --test --test-concurrency=1 test/e2e/*.test.ts",
     "prepack": "npm run build"
@@ -67,6 +68,8 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
+    "knip": "6.48.0",
     "typescript": "7.0.2"
-  }
+  },
+  "packageManager": "pnpm@12.24.0"
 }

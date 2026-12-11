@@ -5,8 +5,6 @@
     "title": "Add idempotent journal entry reversals with webhook notifications",
     "base": "921bd6616305c7dd315a339c96a2728ab68d6158",
     "head": "5ead607745f5f81875622f77ef5593122ab12bc2",
-    "baseShort": "921bd6616",
-    "headShort": "5ead60774",
     "fileCount": 27,
     "additions": 1187,
     "deletions": 56,

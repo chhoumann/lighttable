@@ -7,6 +7,7 @@ import { useReview } from "./ReviewContext"
 import { buildFeedbackPayload, formatFeedbackMarkdown, groupNotes } from "./reviewState"
 import { parseRoute } from "./router"
 import "./FeedbackDrawer.css"
+import { shortSha } from "./code/anchors"
 
 export interface FeedbackDrawerProps {
   open: boolean
@@ -128,7 +129,7 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
   const [postStatus, setPostStatus] = useState<"idle" | "sending" | "sent" | "error">("idle")
   const endpoint = useMemo(() => resolveFeedbackEndpoint(review.feedbackEndpoint), [review.feedbackEndpoint, open])
   const markdown = useMemo(() => formatFeedbackMarkdown(review, notes), [review, notes])
-  const headShort = review.meta.headShort ?? review.meta.head.slice(0, 9)
+  const headShort = shortSha(review.meta.head)
 
   useEffect(() => {
     if (!copied) return

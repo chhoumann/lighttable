@@ -6,6 +6,7 @@ import path from "node:path"
 import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
+import { shortSha } from "../kit/code/anchors"
 
 /*
   Runs one command against an export of a packet's pinned base or head and
@@ -191,7 +192,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
       }
     }
 
-    console.log(`Running ${shellJoin(args.rest)} at ${sha.slice(0, 9)} (meta.${side}) ...`)
+    console.log(`Running ${shellJoin(args.rest)} at ${shortSha(sha)} (meta.${side}) ...`)
     const run = await runLogged(args.rest, tree, env)
     const text = run.log.toString("utf8")
     const wanted = args.get("excerpt")
@@ -211,7 +212,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
     const at = receipts.findIndex((item) => item.id === id)
     const previous = at === -1 ? undefined : receipts[at]
     if (previous) {
-      console.log(`Replacing receipt ${id}, which ran at ${previous.sha.slice(0, 9)} with exit ${previous.exitCode}.`)
+      console.log(`Replacing receipt ${id}, which ran at ${shortSha(previous.sha)} with exit ${previous.exitCode}.`)
       removeFiles(packet!, previous, new Set([log, ...snapshots]))
     }
     const receipt: Receipt = {
@@ -236,7 +237,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
       return 1
     }
     const lines = excerpt.split("\n")
-    console.log(`Receipt ${id}: exit ${run.exitCode} in ${run.durationMs} ms at ${sha.slice(0, 9)} (meta.${side}), log ${log}${snapshots.length ? `, ${countFiles(snapshots.length)}` : ""}`)
+    console.log(`Receipt ${id}: exit ${run.exitCode} in ${run.durationMs} ms at ${shortSha(sha)} (meta.${side}), log ${log}${snapshots.length ? `, ${countFiles(snapshots.length)}` : ""}`)
     console.log(`Excerpt (${lines.length === 1 ? "1 line" : `${lines.length} lines`}):\n${lines.map((line) => `  ${line}`).join("\n")}`)
     return 0
   } finally {

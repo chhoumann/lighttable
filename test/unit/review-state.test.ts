@@ -132,8 +132,6 @@ test("reviewer notes support create, edit, delete and structured Markdown export
       title: "Split ledger store into repositories",
       base: "921bd6616305c7dd315a339c96a2728ab68d6158",
       head: "53270279f17bfafcb93397050b49d51dcfb61e6c",
-      baseShort: "921bd6616",
-      headShort: "53270279f",
       fileCount: 19,
       additions: 424,
       deletions: 396,

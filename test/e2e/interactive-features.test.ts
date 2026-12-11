@@ -67,7 +67,6 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
   const corePath = path.join(reviews, "acme-ledger-pr57", "data", "review-core.json")
   const coreJson = JSON.parse(readFileSync(corePath, "utf8"))
   coreJson.meta.head = "ffffffffffffffffffffffffffffffffffffffff"
-  coreJson.meta.headShort = "fffffffff"
   writeFileSync(corePath, JSON.stringify(coreJson, null, 2) + "\n")
   const b2 = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr57", "--out", dist2])
   assert.equal(b2.code, 0, b2.output)

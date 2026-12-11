@@ -1,5 +1,4 @@
 import type { FileTreeNode, StructuralBreakdown, StructuralTag, ToneName } from "../types/review"
-import { STRUCTURAL_TAGS } from "../types/vocab"
 
 export interface StructuralTagMeta {
   label: string
@@ -15,12 +14,6 @@ export const STRUCTURAL_TAG_META: Record<StructuralTag, StructuralTagMeta> = {
   inlined: { label: "Inlined", short: "INLINED", mechanical: true, tone: "info" },
   reformatted: { label: "Reformatted", short: "REFORMATTED", mechanical: true, tone: "unchanged" },
   edited: { label: "Edited", short: "EDITED", mechanical: false, tone: "warn" },
-}
-
-/** Keeps structural tags unique and in canonical vocabulary order. */
-export function normalizeStructuralTags(tags: Iterable<StructuralTag>): StructuralTag[] {
-  const present = new Set(tags)
-  return STRUCTURAL_TAGS.filter((tag) => present.has(tag))
 }
 
 /** True when a node carries structural tags and all of them are purely mechanical (no behavioral edit). */

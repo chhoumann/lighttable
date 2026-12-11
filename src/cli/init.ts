@@ -110,8 +110,6 @@ export async function init(args: ParsedArgs): Promise<number> {
         title: args.get("title") ?? `${repo} #${pr}`,
         base,
         head,
-        baseShort: base.slice(0, 9),
-        headShort: head.slice(0, 9),
         fileCount: 0,
         additions: 0,
         deletions: 0,
