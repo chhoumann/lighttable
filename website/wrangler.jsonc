@@ -1,6 +1,7 @@
 {
   "name": "lighttable-site",
   "compatibility_date": "2026-12-01",
+  "preview_urls": true,
   "assets": {
     "directory": "./dist",
     "html_handling": "auto-trailing-slash",

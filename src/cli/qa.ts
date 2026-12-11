@@ -861,7 +861,8 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     })
   }
   add("command-palette", "", async (tab) => {
-    await tab.key("k", "KeyK", 75, 4)
+    // CDP modifier bits for the palette's mod+k shortcut are Meta on macOS and Control elsewhere.
+    await tab.key("k", "KeyK", 75, process.platform === "darwin" ? 4 : 2)
     await tab.send("Input.insertText", { text: review.searchText })
     await sleep(250)
     return { palette: await tab.evaluate(() => Boolean(document.querySelector("[data-command-palette][data-open]"))) }
