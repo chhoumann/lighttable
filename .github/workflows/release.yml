@@ -140,10 +140,25 @@ jobs:
           cd "$(mktemp -d /tmp/lighttable.XXXXXXXX)"
           version=${TAG#v}
           # Allow one full registry cache lifetime (max-age=300), with exponential backoff.
+          deadline=$((SECONDS + 300))
+          fetch() {
+            local remaining=$((deadline - SECONDS)) status
+            (( remaining > 0 )) &&
+              status=$(curl -sS --max-time "$remaining" -o "$2" -w '%{http_code}' "$1") &&
+              [[ "$status" == 200 ]]
+          }
+          # The packument can advertise provenance before the bundle is available.
+          url="https://registry.npmjs.org/-/npm/v1/attestations/@chhoumann%2flighttable@$version"
           delay=1
-          until curl -fsS https://registry.npmjs.org/@chhoumann/lighttable |
-            jq -e --arg version "$version" '.versions[$version].dist.attestations.provenance.predicateType' >/dev/null; do
-            if (( SECONDS >= 300 )); then echo "Missing version or provenance for $TAG"; exit 1; fi
+          until fetch https://registry.npmjs.org/@chhoumann/lighttable registry.json &&
+            jq -e --arg version "$version" '.versions[$version].dist.attestations.provenance.predicateType' registry.json >/dev/null &&
+            fetch "$url" attestations.json &&
+            jq -se 'length == 1 and (.[0].attestations | type == "array" and any(.[];
+              .predicateType == "https://slsa.dev/provenance/v1" and
+              (.bundle.dsseEnvelope.payload | type == "string" and length > 0)))' attestations.json >/dev/null; do
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then echo "Missing version or attestations for $TAG"; exit 1; fi
+            if (( delay > remaining )); then delay=$remaining; fi
             sleep "$delay"
             delay=$((delay * 2))
           done
