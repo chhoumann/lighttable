@@ -1,8 +1,8 @@
-import { registerCustomCSSVariableTheme } from "@pierre/diffs"
-import { File, MultiFileDiff, type FileDiffOptions, type FileOptions } from "@pierre/diffs/react"
+import { parseDiffFromFile, preloadHighlighter, registerCustomCSSVariableTheme } from "@pierre/diffs"
+import { File, FileDiff, type FileDiffOptions, type FileOptions } from "@pierre/diffs/react"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Check, Copy, FileCode2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
 import { useTheme, type Theme } from "./behaviors/useTheme"
 import { FeedbackNotePin } from "./FeedbackNotePin"
@@ -37,6 +37,18 @@ registerCustomCSSVariableTheme(THEME, {
   "token-inserted": "var(--added)",
   "token-deleted": "var(--removed)",
 })
+
+/*
+  Pierre leaves a block empty until its highlighter has loaded, then fills
+  it, which would push everything below down a few frames after the page
+  draws. Loading starts with the kit, so a specimen mounted later (the brief
+  opened from another page) draws whole at once, and every block reserves
+  the rows it will show (--ds-rows in DataSpecimen.css), so the first draw
+  does not shift either.
+*/
+void preloadHighlighter({ themes: [THEME], langs: ["json"] })
+
+const rows = (count: number) => ({ "--ds-rows": count }) as CSSProperties
 
 function childPath(path: string, key: string | number): string {
   return typeof key === "number" ? `${path}[${key}]` : path ? `${path}.${key}` : key
@@ -111,7 +123,7 @@ function JsonCode({ value, label, highlight }: { value: Json; label?: string; hi
   return (
     <div className="ds-code" data-highlight-lines={rangeAttr(range)}>
       {label && <div className="ds-code-label">{label}</div>}
-      <File file={file} options={options} selectedLines={range} className="ds-pierre" />
+      <File file={file} options={options} selectedLines={range} className="ds-pierre" style={rows(file.contents.split("\n").length)} />
     </div>
   )
 }
@@ -121,8 +133,10 @@ function JsonDiff({ before, after, beforeLabel, afterLabel, highlight }: { befor
   const [theme] = useTheme()
   const frame = useRef<HTMLDivElement>(null)
   const split = useWidth(frame) >= SPLIT_MIN_WIDTH
-  const oldFile = useMemo(() => ({ name: "before.json", contents: pretty(before), lang: "json" as const }), [before])
-  const newFile = useMemo(() => ({ name: "after.json", contents: pretty(after), lang: "json" as const }), [after])
+  const diff = useMemo(
+    () => parseDiffFromFile({ name: "before.json", contents: pretty(before), lang: "json" }, { name: "after.json", contents: pretty(after), lang: "json" }),
+    [before, after],
+  )
   const options = useMemo<FileDiffOptions<undefined, undefined>>(
     () => ({ ...baseOptions(theme), diffStyle: split ? "split" : "unified", diffIndicators: "bars", lineDiffType: "word", expandUnchanged: true }),
     [theme, split],
@@ -138,7 +152,7 @@ function JsonDiff({ before, after, beforeLabel, afterLabel, highlight }: { befor
         <span data-side="before">{beforeLabel}</span>
         <span data-side="after">{afterLabel}</span>
       </div>
-      <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} selectedLines={selected} className="ds-pierre" />
+      <FileDiff fileDiff={diff} options={options} selectedLines={selected} className="ds-pierre" style={rows(split ? diff.splitLineCount : diff.unifiedLineCount)} />
     </div>
   )
 }

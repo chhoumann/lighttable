@@ -150,6 +150,8 @@
 
 .ds-pierre {
   display: block;
+  /* The rows the block will show, reserved before its highlighter fills it (DataSpecimen.tsx): this padding, then Pierre's 8px above and below its rows. */
+  min-height: calc(var(--ds-rows, 0) * var(--diffs-line-height) + 36px);
   padding-block: 10px;
   --diffs-font-family: var(--font-mono);
   --diffs-header-font-family: var(--font-sans);
