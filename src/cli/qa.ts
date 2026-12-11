@@ -23,8 +23,8 @@ import { requirePackets, reviewsDir } from "./reviews"
   and opens the "Quiz me" drawer. Everywhere it checks console errors, failed
   requests, broken images, horizontal overflow, tabs and segments cut off
   by their strip, counts of one with a plural noun, CodeViewer row
-  stability, WCAG text contrast (form fields' values and placeholders and
-  every code note marker included), canvas label, marker and node overlap,
+  stability, WCAG text contrast (form fields' values and placeholders,
+  text inside open shadow roots and every code note marker included), canvas label, marker and node overlap,
   edges that cross a node they do not join, canvases that open clipped by
   their frame or emptier than their zoom limits require, selections that
   push the drawing out of the frame or sit under the inspector, and, on a
@@ -134,9 +134,11 @@ function checkContrast(normal: number, large: number) {
     const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x)
     return (hi + 0.05) / (lo + 0.05)
   }
+  // Code that @pierre/diffs highlights renders in an open shadow root, so the walk up from it continues at its host.
+  const parentOf = (node: Element): Element | null => node.parentElement ?? ((node.getRootNode() as ShadowRoot).host || null)
   const background = (el: Element) => {
     const layers: Rgba[] = []
-    for (let node: Element | null = el; node; node = node.parentElement) {
+    for (let node: Element | null = el; node; node = parentOf(node)) {
       const style = getComputedStyle(node)
       if (style.backgroundImage !== "none" && !node.matches("html, body")) return null
       const color = rgba(style.backgroundColor)
@@ -149,7 +151,7 @@ function checkContrast(normal: number, large: number) {
   }
   const opacity = (el: Element) => {
     let value = 1
-    for (let node: Element | null = el; node; node = node.parentElement) value *= Number(getComputedStyle(node).opacity)
+    for (let node: Element | null = el; node; node = parentOf(node)) value *= Number(getComputedStyle(node).opacity)
     return value
   }
 
@@ -162,14 +164,15 @@ function checkContrast(normal: number, large: number) {
   )
   const fieldText = (el: Element) =>
     el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.text ?? "") : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value || el.placeholder : ""
+  const within = (root: Document | ShadowRoot | Element): Element[] => [...root.querySelectorAll("*")].flatMap((el) => [el, ...(el.shadowRoot ? within(el.shadowRoot) : [])])
   const candidates = new Set([
-    ...[...document.querySelectorAll("body *")].filter(
+    ...within(document.body).filter(
       (el) => el instanceof SVGTextElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()),
     ),
     ...[...fields].filter((el) => fieldText(el).trim()),
   ])
   for (const el of candidates) {
-    if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript")) continue
+    if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
     const rect = el.getBoundingClientRect()
     if (rect.width < 2 || rect.height < 2) continue
     const style = getComputedStyle(el)

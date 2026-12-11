@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react"
+import { useSyncExternalStore } from "react"
 
 export type Theme = "light" | "dark"
 
@@ -17,26 +17,33 @@ export function useMediaQuery(query: string): boolean {
   return useSyncExternalStore(subscribeMedia(query), () => window.matchMedia(query).matches)
 }
 
-/** The page follows the system until someone picks a theme; the pick is remembered on this device. */
+/** The theme lives on <html data-theme>, set by index.html's script from storage or by the toggle; without one the system decides. */
+function subscribeTheme(onChange: () => void) {
+  const unsubscribeMedia = subscribeMedia(DARK)(onChange)
+  const observer = new MutationObserver(onChange)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] })
+  return () => {
+    unsubscribeMedia()
+    observer.disconnect()
+  }
+}
+
+function currentTheme(): Theme {
+  const chosen = document.documentElement.dataset.theme
+  if (chosen === "light" || chosen === "dark") return chosen
+  return window.matchMedia(DARK).matches ? "dark" : "light"
+}
+
+function chooseTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme
+  try {
+    localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    // Private windows can refuse storage; the choice still holds for this visit.
+  }
+}
+
+/** The page follows the system until someone picks a theme; the pick is remembered on this device. Every caller sees the same theme. */
 export function useTheme(): [Theme, (theme: Theme) => void] {
-  const systemDark = useMediaQuery(DARK)
-  const [chosen, setChosen] = useState<Theme | undefined>(() => {
-    const value = document.documentElement.dataset.theme
-    return value === "light" || value === "dark" ? value : undefined
-  })
-
-  useEffect(() => {
-    if (chosen) document.documentElement.dataset.theme = chosen
-  }, [chosen])
-
-  const choose = useCallback((theme: Theme) => {
-    setChosen(theme)
-    try {
-      localStorage.setItem(STORAGE_KEY, theme)
-    } catch {
-      // Private windows can refuse storage; the choice still holds for this visit.
-    }
-  }, [])
-
-  return [chosen ?? (systemDark ? "dark" : "light"), choose]
+  return [useSyncExternalStore(subscribeTheme, currentTheme), chooseTheme]
 }

@@ -1,15 +1,24 @@
 .ds {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
+  gap: 16px;
   min-width: 0;
   margin: 0;
   container-type: inline-size;
 }
 
 .ds-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.ds-head-text {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .ds-title {
@@ -20,7 +29,6 @@
 }
 
 .ds-summary {
-  max-width: var(--measure);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
@@ -70,7 +78,6 @@
 }
 
 .ds-note {
-  max-width: var(--measure);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
@@ -79,11 +86,12 @@
 .ds-compare {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 
-.ds-json,
+/* JSON in a kit frame: a label row, then @pierre/diffs inside its own shadow root, styled through its custom properties. */
+.ds-code,
 .ds-http {
   min-width: 0;
   border: 1px solid var(--line);
@@ -92,9 +100,9 @@
   overflow: hidden;
 }
 
-.ds-json-label,
+.ds-code-label,
 .ds-http-role {
-  padding: 8px 12px;
+  padding: 9px 14px;
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-2);
@@ -102,96 +110,69 @@
   font-weight: 600;
 }
 
-.ds-http .ds-json {
+.ds-diff-labels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ds-diff-labels span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ds-diff-labels span::before {
+  content: "";
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--removed-mark);
+}
+
+.ds-diff-labels [data-side="after"]::before {
+  background: var(--added-mark);
+}
+
+.ds-code[data-layout="stacked"] .ds-diff-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+}
+
+.ds-http .ds-code {
   border: 0;
   border-top: 1px solid var(--line);
   border-radius: 0;
 }
 
-.ds-json-scroll {
-  overflow-x: auto;
-  padding: 6px 0;
+.ds-pierre {
+  display: block;
+  padding-block: 10px;
+  --diffs-font-family: var(--font-mono);
+  --diffs-header-font-family: var(--font-sans);
+  --diffs-font-size: 12.5px;
+  --diffs-line-height: 21px;
+  --diffs-light-bg: var(--code-bg);
+  --diffs-dark-bg: var(--code-bg);
+  --diffs-gap-inline: 14px;
+  /* Changed rows take CodeViewer's added and removed tints, which the code tokens are checked against. */
+  --diffs-bg-addition-override: var(--code-add-bg);
+  --diffs-bg-deletion-override: var(--code-del-bg);
+  --diffs-bg-addition-emphasis-override: color-mix(in srgb, var(--added-mark) 16%, var(--code-add-bg));
+  --diffs-bg-deletion-emphasis-override: color-mix(in srgb, var(--removed-mark) 16%, var(--code-del-bg));
+  --diffs-bg-selection-override: var(--code-row-active);
 }
 
-.ds-json-lines {
-  min-width: 0;
-  font-family: var(--font-mono);
-  font-size: 12px;
-}
-
-/* Long strings wrap with a hanging indent, so a value is never cut off at the edge. */
-.ds-json-line {
-  position: relative;
-  min-height: 21px;
-  padding-right: 16px;
-  line-height: 21px;
-  text-indent: -16px;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.ds-json-line[data-change]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-}
-
-.ds-json-line[data-change="added"] {
-  background: var(--added-soft);
-}
-
-.ds-json-line[data-change="added"]::before {
-  background: var(--added-mark);
-}
-
-.ds-json-line[data-change="removed"] {
-  background: var(--removed-soft);
-}
-
-.ds-json-line[data-change="removed"]::before {
-  background: var(--removed-mark);
-}
-
-.ds-json-line[data-change="changed"] {
-  background: var(--modified-soft);
-}
-
-.ds-json-line[data-change="changed"]::before {
-  background: var(--modified-mark);
-}
-
-.ds-json-line[data-highlight],
 .ds-http-headers div[data-highlight] {
   background: var(--code-row-active);
-  box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.ds-key {
-  color: var(--code-attr);
-}
-
-.ds-punct {
-  color: var(--code-meta);
-}
-
-.ds-scalar[data-type="string"] {
-  color: var(--code-string);
-}
-
-.ds-scalar[data-type="number"] {
-  color: var(--code-number);
-}
-
-.ds-scalar[data-type="boolean"],
-.ds-scalar[data-type="null"] {
-  color: var(--code-keyword);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .ds-http-line {
-  padding: 10px 12px;
+  padding: 12px 14px;
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: 12.5px;
@@ -209,9 +190,9 @@
 
 .ds-http-headers {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   margin: 0;
-  padding: 0 12px 10px;
+  padding: 0 14px 12px;
   font-family: var(--font-mono);
   font-size: var(--text-xs);
 }
@@ -220,8 +201,8 @@
   display: flex;
   gap: 8px;
   min-width: 0;
-  margin: 0 -12px;
-  padding: 0 12px;
+  margin: 0 -14px;
+  padding: 0 14px;
 }
 
 .ds-http-headers dt {
@@ -250,7 +231,7 @@
 }
 
 .ds-table caption {
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   color: var(--ink-2);
   font-family: var(--font-mono);
@@ -261,7 +242,7 @@
 
 .ds-table th,
 .ds-table td {
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
@@ -348,6 +329,10 @@
 @container (max-width: 640px) {
   .ds-compare {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-head {
+    flex-wrap: wrap;
   }
 
   .ds-takeaways li {

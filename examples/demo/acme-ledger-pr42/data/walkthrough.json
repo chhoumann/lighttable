@@ -36,6 +36,24 @@
           "caption": "Both requests ran over real HTTP against the head commit: [the two-request run](receipt:wire-replay-head)."
         },
         {
+          "kind": "payload",
+          "title": "The retry on the wire",
+          "view": {
+            "kind": "http",
+            "request": {
+              "line": "POST /v1/entries/je_1004/reverse",
+              "headers": { "content-type": "application/json", "x-client-id": "cli_treasury_01", "idempotency-key": "idem-rev-je1004-01" },
+              "body": { "reasonCode": "duplicate_posting", "reasonNote": "Duplicate batch capture" }
+            },
+            "response": {
+              "line": "HTTP/1.1 200 OK",
+              "headers": { "content-type": "application/json; charset=utf-8", "x-idempotent-replay": "true" },
+              "body": { "reversal": { "id": "rev_1012" }, "reversalEntry": { "id": "je_1011" }, "outboxEventId": null, "webhookDelivery": { "status": "delivered" } }
+            }
+          },
+          "caption": "The second request of [the two-request run](receipt:wire-replay-head), cut to the fields it printed. The same key and body return the stored reversal, and `outboxEventId` comes back `null` because nothing new was queued."
+        },
+        {
           "kind": "visual",
           "slot": "idempotency-lab",
           "caption": "Trigger a commit, a replay, and a key conflict above. The real endpoint responses are in [the replay run](receipt:replay-head) and [the conflict run](receipt:conflict-audit-head)."
@@ -140,6 +158,24 @@
         {
           "kind": "prose",
           "text": "The transaction does write an event to `outbox_events`, which is where crash-safe notices normally live. Nothing sends webhooks from it: [flushing the outbox](receipt:outbox-row-head) marks the event published while `rev_1012` stays `pending`."
+        },
+        {
+          "kind": "payload",
+          "title": "One outbox flush, two rows",
+          "view": {
+            "kind": "compare",
+            "beforeLabel": "Before the flush",
+            "afterLabel": "After the flush",
+            "before": {
+              "outboxEvent": { "eventType": "journal.entry.reversed", "aggregateId": "rev_1012", "status": "pending" },
+              "reversal": { "id": "rev_1012", "webhookStatus": "pending" }
+            },
+            "after": {
+              "outboxEvent": { "eventType": "journal.entry.reversed", "aggregateId": "rev_1012", "status": "published" },
+              "reversal": { "id": "rev_1012", "webhookStatus": "pending" }
+            }
+          },
+          "caption": "The outbox event moves to `published` while the reversal's notice stays `pending`, as [the outbox run](receipt:outbox-row-head) printed."
         },
         {
           "kind": "analogy",

@@ -52,7 +52,7 @@ export const review = defineReview({
       id: "specimen-takeaway",
       route: "finding/one-refund-wins",
       steps: [{ click: '[data-see="specimen:refund-request"]' }, { click: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-takeaways li' }],
-      expect: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-http .ds-json-line[data-highlight]',
+      expect: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-http [data-highlight-lines]',
     },
     {
       id: "reviewed-toggle",

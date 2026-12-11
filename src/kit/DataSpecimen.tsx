@@ -1,12 +1,44 @@
+import { registerCustomCSSVariableTheme } from "@pierre/diffs"
+import { File, MultiFileDiff, type FileDiffOptions, type FileOptions } from "@pierre/diffs/react"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Check, Copy, FileCode2 } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
+import { useTheme, type Theme } from "./behaviors/useTheme"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalReview } from "./ReviewContext"
 import "./DataSpecimen.css"
 
-type Change = "added" | "removed" | "changed"
+/*
+  JSON renders through @pierre/diffs: Shiki highlighting, a split diff for a
+  before-and-after pair (stacked when the specimen is too narrow for two
+  columns), and long values that scroll rather than break mid-word. The
+  frame, labels and HTTP lines around it are the kit's own.
+*/
+
+/*
+  Its colors are the kit's code tokens, which hold 4.5:1 on the code
+  background in both themes and follow the theme toggle by themselves; the
+  stock Pierre themes fall under that on this background. The theme keys
+  are Shiki's CSS-variables scopes: JSON keys are token-keyword, string
+  values token-string-expression, numbers and literals token-constant.
+*/
+const THEME = "lighttable"
+registerCustomCSSVariableTheme(THEME, {
+  foreground: "var(--ink)",
+  background: "var(--code-bg)",
+  "token-keyword": "var(--code-attr)",
+  "token-string": "var(--code-string)",
+  "token-string-expression": "var(--code-string)",
+  "token-constant": "var(--code-number)",
+  "token-punctuation": "var(--code-meta)",
+  "token-comment": "var(--code-comment)",
+  "token-function": "var(--code-title)",
+  "token-parameter": "var(--code-type)",
+  "token-link": "var(--accent)",
+  "token-inserted": "var(--added)",
+  "token-deleted": "var(--removed)",
+})
 
 interface JsonLine {
   path: string
@@ -38,33 +70,6 @@ function jsonLines(value: Json, path = "", depth = 0, key?: string, comma = fals
   return [{ path, depth, key, value: { kind: "scalar", json: JSON.stringify(value), type }, comma }]
 }
 
-function leaves(value: Json, path = "", into = new Map<string, string>()): Map<string, string> {
-  if (value !== null && typeof value === "object") {
-    into.set(path, Array.isArray(value) ? "[]" : "{}")
-    if (Array.isArray(value)) value.forEach((item, index) => leaves(item, childPath(path, index), into))
-    else for (const [key, child] of Object.entries(value)) leaves(child, childPath(path, key), into)
-  } else {
-    into.set(path, JSON.stringify(value))
-  }
-  return into
-}
-
-function changesBetween(before: Json, after: Json): { before: Map<string, Change>; after: Map<string, Change> } {
-  const a = leaves(before)
-  const b = leaves(after)
-  const beforeChanges = new Map<string, Change>()
-  const afterChanges = new Map<string, Change>()
-  for (const [path, value] of a) {
-    if (!b.has(path)) beforeChanges.set(path, "removed")
-    else if (b.get(path) !== value) {
-      beforeChanges.set(path, "changed")
-      afterChanges.set(path, "changed")
-    }
-  }
-  for (const path of b.keys()) if (!a.has(path)) afterChanges.set(path, "added")
-  return { before: beforeChanges, after: afterChanges }
-}
-
 function matchesPath(linePath: string, wanted: string): boolean {
   return linePath === wanted || linePath.startsWith(`${wanted}.`) || linePath.startsWith(`${wanted}[`)
 }
@@ -86,55 +91,75 @@ function within(path: string | null, part: string, parts: readonly string[]): st
   return named === part ? path.slice(part.length + 1) : null
 }
 
-function JsonBlock({
-  value,
-  label,
-  side,
-  changes,
-  highlight,
-}: {
-  value: Json
-  label?: string
-  side?: "before" | "after"
-  changes?: Map<string, Change>
-  /** A path into `value`; the lines at and under it are highlighted. */
-  highlight?: string | null
-}) {
-  const lines = useMemo(() => jsonLines(value), [value])
+/** Lines 1-based in `JSON.stringify(value, null, 2)`, which prints one line per jsonLines entry, that sit at or under `path`. */
+function lineRange(value: Json, path: string | null): { start: number; end: number } | null {
+  if (path == null) return null
+  const lines = jsonLines(value)
+  const hits = lines.flatMap((line, index) => (matchesPath(line.path, path) ? [index + 1] : []))
+  return hits.length ? { start: hits[0]!, end: hits[hits.length - 1]! } : null
+}
+
+const pretty = (value: Json) => JSON.stringify(value, null, 2)
+
+/** Two columns need about 300px each before JSON keys and values stop fitting; below that the diff stacks. */
+const SPLIT_MIN_WIDTH = 600
+
+function useWidth(ref: RefObject<HTMLElement | null>): number {
+  const [width, setWidth] = useState(Infinity)
+  useEffect(() => {
+    const element = ref.current
+    if (!element) return
+    const observer = new ResizeObserver(([entry]) => setWidth(entry!.contentRect.width))
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [ref])
+  return width
+}
+
+/** Options every specimen shares: the kit's palette in the page's theme, no file header or line numbers, and horizontal scrolling for long values. */
+function baseOptions(theme: Theme) {
+  return { theme: THEME, themeType: theme, disableFileHeader: true, disableLineNumbers: true, overflow: "scroll" } as const
+}
+
+const rangeAttr = (range: { start: number; end: number } | null) => (range ? `${range.start}-${range.end}` : undefined)
+
+/** One JSON value, highlighted. `highlight` is a path into it; the lines at and under it are selected. */
+function JsonCode({ value, label, highlight }: { value: Json; label?: string; highlight?: string | null }) {
+  const [theme] = useTheme()
+  const range = useMemo(() => lineRange(value, highlight ?? null), [value, highlight])
+  const file = useMemo(() => ({ name: "specimen.json", contents: pretty(value), lang: "json" as const }), [value])
+  const options = useMemo<FileOptions<undefined, undefined>>(() => baseOptions(theme), [theme])
   return (
-    <div className="ds-json" data-side={side}>
-      {label && <div className="ds-json-label">{label}</div>}
-      <div className="ds-json-scroll" tabIndex={0} role="region" aria-label={label ?? "JSON"}>
-        <div className="ds-json-lines">
-          {lines.map((line, index) => {
-            const change = changes && [...changes].find(([path]) => matchesPath(line.path, path))?.[1]
-            return (
-              <div
-                key={index}
-                className="ds-json-line"
-                data-change={change}
-                data-highlight={highlight != null && matchesPath(line.path, highlight) ? "" : undefined}
-                style={{ paddingLeft: 28 + line.depth * 16 }}
-              >
-                {line.key !== undefined && (
-                  <>
-                    <span className="ds-key">"{line.key}"</span>
-                    <span className="ds-punct">: </span>
-                  </>
-                )}
-                {line.value.kind === "scalar" ? (
-                  <span className="ds-scalar" data-type={line.value.type}>
-                    {line.value.json}
-                  </span>
-                ) : (
-                  <span className="ds-punct">{line.value.bracket}</span>
-                )}
-                {line.comma && <span className="ds-punct">,</span>}
-              </div>
-            )
-          })}
-        </div>
+    <div className="ds-code" data-highlight-lines={rangeAttr(range)}>
+      {label && <div className="ds-code-label">{label}</div>}
+      <File file={file} options={options} selectedLines={range} className="ds-pierre" />
+    </div>
+  )
+}
+
+/** Before and after as one diff: side by side when there is room, stacked when not. */
+function JsonDiff({ before, after, beforeLabel, afterLabel, highlight }: { before: Json; after: Json; beforeLabel: string; afterLabel: string; highlight: string | null }) {
+  const [theme] = useTheme()
+  const frame = useRef<HTMLDivElement>(null)
+  const split = useWidth(frame) >= SPLIT_MIN_WIDTH
+  const oldFile = useMemo(() => ({ name: "before.json", contents: pretty(before), lang: "json" as const }), [before])
+  const newFile = useMemo(() => ({ name: "after.json", contents: pretty(after), lang: "json" as const }), [after])
+  const options = useMemo<FileDiffOptions<undefined, undefined>>(
+    () => ({ ...baseOptions(theme), diffStyle: split ? "split" : "unified", diffIndicators: "bars", lineDiffType: "word", expandUnchanged: true }),
+    [theme, split],
+  )
+  const beforePath = within(highlight, "before", SIDES)
+  const afterPath = within(highlight, "after", SIDES)
+  const beforeRange = useMemo(() => lineRange(before, beforePath), [before, beforePath])
+  const afterRange = useMemo(() => lineRange(after, afterPath), [after, afterPath])
+  const selected = afterRange ? { ...afterRange, side: "additions" as const } : beforeRange ? { ...beforeRange, side: "deletions" as const } : null
+  return (
+    <div className="ds-code" ref={frame} data-layout={split ? "split" : "stacked"} data-highlight-lines={rangeAttr(afterRange ?? beforeRange)}>
+      <div className="ds-code-label ds-diff-labels">
+        <span data-side="before">{beforeLabel}</span>
+        <span data-side="after">{afterLabel}</span>
       </div>
+      <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} selectedLines={selected} className="ds-pierre" />
     </div>
   )
 }
@@ -165,7 +190,7 @@ function HttpBlock({ message, role, highlight }: { message: HttpMessage; role: "
           ))}
         </dl>
       )}
-      {message.body !== undefined && <JsonBlock value={message.body} highlight={within(path, "body", MESSAGE_PARTS)} />}
+      {message.body !== undefined && <JsonCode value={message.body} highlight={within(path, "body", MESSAGE_PARTS)} />}
     </div>
   )
 }
@@ -221,15 +246,9 @@ function TableBlock({ table, columns, rows }: { table: string; columns: string[]
 }
 
 function ViewBody({ view, highlight }: { view: SpecimenView; highlight: string | null }) {
-  const changes = useMemo(() => (view.kind === "compare" ? changesBetween(view.before, view.after) : null), [view])
   switch (view.kind) {
     case "compare":
-      return (
-        <div className="ds-compare">
-          <JsonBlock value={view.before} label={view.beforeLabel ?? "Before"} side="before" changes={changes?.before} highlight={within(highlight, "before", SIDES)} />
-          <JsonBlock value={view.after} label={view.afterLabel ?? "After"} side="after" changes={changes?.after} highlight={within(highlight, "after", SIDES)} />
-        </div>
-      )
+      return <JsonDiff before={view.before} after={view.after} beforeLabel={view.beforeLabel ?? "Before"} afterLabel={view.afterLabel ?? "After"} highlight={highlight} />
     case "http":
       return (
         <div className="ds-compare">
@@ -240,7 +259,7 @@ function ViewBody({ view, highlight }: { view: SpecimenView; highlight: string |
     case "table":
       return <TableBlock table={view.table} columns={view.columns} rows={view.rows} />
     case "json":
-      return <JsonBlock value={view.value} label={view.label} highlight={highlight} />
+      return <JsonCode value={view.value} label={view.label} highlight={highlight} />
   }
 }
 
@@ -256,6 +275,8 @@ function Takeaways({ items, onHover }: { items: SpecimenTakeaway[]; onHover: (pa
     </ul>
   )
 }
+
+const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase()
 
 export interface DataSpecimenProps {
   specimen: DataSpecimenItem
@@ -311,12 +332,19 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
     </div>
   )
 
+  const single = specimen.scenarios.length === 1
+  // A payload block names its one scenario after the specimen; saying it twice says nothing.
+  const scenarioLabel = showHeader && same(scenario.label, specimen.title) ? null : scenario.label
+
   return (
     <figure className="ds" data-specimen={specimen.id}>
       {showHeader && (
         <header className="ds-head">
-          <figcaption className="ds-title">{specimen.title}</figcaption>
-          {specimen.summary && <p className="ds-summary">{specimen.summary}</p>}
+          <div className="ds-head-text">
+            <figcaption className="ds-title">{specimen.title}</figcaption>
+            {specimen.summary && !same(specimen.summary, specimen.title) && <p className="ds-summary">{specimen.summary}</p>}
+          </div>
+          {single && toolbar}
         </header>
       )}
       {specimen.scenarios.length > 1 ? (
@@ -340,10 +368,14 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
         </Tabs>
       ) : (
         <div className="ds-panel">
-          <div className="ds-bar ds-bar--single">
-            <span className="ds-scenario">{scenario.label}</span>
-            {toolbar}
-          </div>
+          {showHeader ? (
+            scenarioLabel && <p className="ds-scenario">{scenarioLabel}</p>
+          ) : (
+            <div className="ds-bar ds-bar--single">
+              <span className="ds-scenario">{scenarioLabel}</span>
+              {toolbar}
+            </div>
+          )}
           {scenario.note && <p className="ds-note">{scenario.note}</p>}
           <ViewBody view={scenario.view} highlight={highlight} />
         </div>
