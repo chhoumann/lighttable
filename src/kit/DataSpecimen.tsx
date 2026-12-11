@@ -271,6 +271,9 @@ function Takeaways({ items, onHover }: { items: SpecimenTakeaway[]; onHover: (pa
 
 const same = (a: string | undefined, b: string | undefined) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase()
 
+/** A before-and-after diff needs two readable columns, so the brief draws a specimen holding one wider than its reading column ([data-wide] in brief.css). */
+export const isWideSpecimen = (specimen: DataSpecimenItem) => specimen.scenarios.some((scenario) => scenario.view.kind === "compare")
+
 export interface DataSpecimenProps {
   specimen: DataSpecimenItem
   showHeader?: boolean

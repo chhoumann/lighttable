@@ -1,7 +1,7 @@
 import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
 import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus } from "../../types/review"
-import { DataSpecimen } from "../DataSpecimen"
+import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { FindingRow, RunName } from "../FindingRow"
 import { inlineCode } from "../inlineCode"
 import { useReview } from "../ReviewContext"
@@ -80,10 +80,15 @@ function Example() {
   const { review, index, openEvidence } = useReview()
   const example = review.brief.example
   let body: ReactNode = null
+  let wide = false
   if (example.kind === "specimen") {
     const specimen = index.specimens.get(example.specimenId)
     const scenario = specimen?.scenarios.find((item) => item.id === example.scenarioId) ?? specimen?.scenarios[0]
-    if (specimen && scenario) body = <DataSpecimen specimen={{ ...specimen, scenarios: [scenario] }} />
+    if (specimen && scenario) {
+      const shown = { ...specimen, scenarios: [scenario] }
+      wide = isWideSpecimen(shown)
+      body = <DataSpecimen specimen={shown} />
+    }
   } else if (example.kind === "screens") {
     const before = index.screens.get(example.beforeScreenId)
     const after = index.screens.get(example.afterScreenId)
@@ -125,7 +130,7 @@ function Example() {
     )
   }
   return (
-    <section className="br-example" data-brief-example={example.kind} aria-label="Example">
+    <section className="br-example" data-brief-example={example.kind} data-wide={wide ? "" : undefined} aria-label="Example">
       {body}
     </section>
   )

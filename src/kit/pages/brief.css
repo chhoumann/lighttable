@@ -1,8 +1,12 @@
 /*
   The brief: one centered reading column. Every block, from the verdict to
   the last finding, shares the column's two edges, so nothing jumps wider or
-  narrower down the page. Space, not boxes, separates the groups: tight
-  inside a group, generous between groups, widest between sections.
+  narrower down the page. The one exception is a split diff, which needs two
+  readable columns: its figure breaks out symmetrically to --column-wide,
+  never nearer the panel's edge than the page's own gutter, and narrows to
+  the column when the panel has no room. Space, not boxes, separates the
+  groups: tight inside a group, generous between groups, widest between
+  sections.
 */
 
 .lt-page.br {
@@ -10,9 +14,21 @@
   --br-break: 88px;
   gap: 0;
   width: 100%;
-  max-width: calc(var(--column) + 96px);
+  max-width: calc(var(--column) + 2 * var(--page-inline));
   margin-inline: auto;
   padding-top: 48px;
+}
+
+/* 100cqi is the content panel's width (.lt-content), so a docked evidence drawer narrows the breakout too. */
+.lt-page.br [data-wide] {
+  --wide: min(var(--column-wide), 100cqi - 2 * var(--page-inline));
+  width: var(--wide);
+  margin-inline: calc((100% - var(--wide)) / 2);
+}
+
+/* A caption under a wide figure keeps the reading measure, aligned to the figure's left edge. */
+.lt-page.br [data-wide] > .wt-caption {
+  max-width: var(--column);
 }
 
 .lt-page.br > * + * {

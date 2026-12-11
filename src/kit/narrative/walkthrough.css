@@ -1,4 +1,4 @@
-/* The walkthrough: every block at the brief's column width; figures get more air than paragraphs. */
+/* The walkthrough: every block at the brief's column width, but a split diff, which breaks out wider (brief.css); figures get more air than paragraphs. */
 
 .wt {
   display: grid;

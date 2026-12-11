@@ -1,7 +1,7 @@
 import { Info, Lightbulb } from "lucide-react"
 import { useState } from "react"
 import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
-import { DataSpecimen } from "../DataSpecimen"
+import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { useReview } from "../ReviewContext"
 import { RefLinks, RichText } from "./RichText"
 import "./walkthrough.css"
@@ -59,9 +59,10 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
           : index.specimens.get(block.specimenId)
       if (!specimen) return null
       const scenario = block.kind === "specimen" && block.scenarioId ? specimen.scenarios.find((item) => item.id === block.scenarioId) : undefined
+      const shown = scenario ? { ...specimen, scenarios: [scenario] } : specimen
       return (
-        <figure className="wt-figure" data-block={block.kind}>
-          <DataSpecimen specimen={scenario ? { ...specimen, scenarios: [scenario] } : specimen} />
+        <figure className="wt-figure" data-block={block.kind} data-wide={isWideSpecimen(shown) ? "" : undefined}>
+          <DataSpecimen specimen={shown} />
           {block.caption && (
             <figcaption className="wt-caption">
               <RichText text={block.caption} />

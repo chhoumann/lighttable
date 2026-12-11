@@ -259,8 +259,10 @@
   overflow: clip !important;
 }
 
+/* The page's width, for a figure that breaks out of the brief's column (brief.css). */
 .lt-content {
   min-width: 0;
+  container-type: inline-size;
 }
 
 .lt-evidence-handle {

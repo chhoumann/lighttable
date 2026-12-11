@@ -72,6 +72,8 @@
   --measure: 66ch;
   /* The brief's one reading column: 75ch of 16px Inter, so prose, tables, data, visuals and checks share both edges. */
   --column: 760px;
+  /* A split diff, centered over the column: 1040px gives each side about 66 characters of 12.5px mono, where the column gives 47, and still fits a 1440px screen beside the rail inside the page's 48px gutters (1096px). */
+  --column-wide: 1040px;
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 10px;
