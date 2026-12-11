@@ -46,10 +46,12 @@ const SHOTS = [
   {
     name: "walkthrough",
     route: "r/acme-ledger-pr42",
-    // A wrong answer, so the card shows both the miss and the right choice.
+    // Show the Pele flow diagram with a linked code node opened in the evidence drawer.
     prepare: async (tab) => {
-      await tab.click('[data-model-check="changed-reason"] [data-check-choice]:nth-of-type(1)')
-      await scrollTo(tab, '[data-model-check="changed-reason"]', 150)
+      await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
+      await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
+      await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
     },
   },
   {
