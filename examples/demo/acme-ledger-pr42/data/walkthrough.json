@@ -21,7 +21,7 @@
         },
         {
           "kind": "analogy",
-          "text": "A coat-check ticket. Hand over the same ticket twice and you get the same coat back, not a second one. Hand it over while describing a different coat, and the attendant stops you instead of guessing."
+          "text": "Like a coat-check ticket: hand it in twice and you get the same coat back, not a second one."
         },
         {
           "kind": "table",
@@ -176,10 +176,6 @@
             }
           },
           "caption": "The outbox event moves to `published` while the reversal's notice stays `pending`, as [the outbox run](receipt:outbox-row-head) printed."
-        },
-        {
-          "kind": "analogy",
-          "text": "Logging \"letter to Treasury\" in the mailroom ledger, then walking the envelope to the postbox yourself. Trip on the way and the log still says the letter was written, with nobody assigned to check that it was mailed."
         }
       ],
       "checks": [
@@ -257,8 +253,8 @@
           ]
         },
         {
-          "kind": "analogy",
-          "text": "Moving house: carry everything into the new place and live there first, then hand back the keys to the old one. Expand in one release, contract in the next."
+          "kind": "prose",
+          "text": "This is expand, then contract: one release adds and fills the new column, and the next drops the old one once no running server reads it."
         }
       ]
     }

@@ -7,7 +7,7 @@ description: Write a proof-backed, explainer-first pull request review with @chh
 
 A review packet lives in one folder under `<reviewsDir>` (default `.lighttable/`).
 Readers land on the **brief**. Its first screen puts the verdict, plain-language summary, and one real example above the fold.
-Under it, the **walkthrough** teaches the change section by section with inline citations, analogies, real data, tables, interactive visuals, tradeoffs, and skippable model checks.
+Under it, the **walkthrough** teaches the change section by section with inline citations, real data, tables, interactive visuals, tradeoffs, and skippable model checks.
 Findings follow as a compact decision table, and the top-bar **Quiz me** drawer exports a Socratic tutor prompt.
 Maps, screens, data samples, primers, labs, and visuals appear only when cited by the brief, walkthrough, or a finding; `lighttable verify` fails anything uncited.
 
@@ -124,6 +124,8 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 | `tradeoffs[]` | `{ id, kind: "shortcut" \| "nonstandard-better" \| "unverified", title, whatWeDid, standardOrWhy, impact, howToVerify?, evidence? }`. `standardOrWhy` states the standard practice (`shortcut`), why this choice fits better (`nonstandard-better`), or what is unknown (`unverified`). Every `unverified` entry requires `howToVerify`: the concrete next check. |
 | `checks[]` | `{ id, kind: "predict" \| "spot-flaw" \| "devils-advocate", title?, prompt, choices?, reveal, evidence? }`. `choices` is two or more `{ id, label, correct?, feedback? }` with exactly one `correct`; omit `choices` for an open question. |
 | `conceptMap[]` | Three to eight distinct `{ id, name, summary, sectionId? }` pillars representing the mental model a reviewer needs. Powers the **Quiz me** drawer. |
+
+**Analogies, sparingly.** Explain the mechanism in plain words first. Add an `analogy` block only when a concept is genuinely unfamiliar, as one short sentence, and at most one per packet. Never stretch a metaphor across paragraphs or stack several: each one makes the reader translate back to the code, and plain mechanics are almost always clearer.
 
 Register every visual in `index.tsx` with `visuals: [{ id: "<slot>", component: <Component> }]` and pass `walkthrough` to `fromDataPack({ ..., walkthrough })`. `defineReview` throws on unregistered slots.
 

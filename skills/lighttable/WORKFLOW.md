@@ -101,13 +101,15 @@ On a re-review, compare against the previous round. New edge issues introduced b
 
 `data/walkthrough.json` teaches the change from first principles to a smart engineer from another team. Because it sits below the first screen, a complex architectural PR can take 1,200 to 2,400 words of prose plus tables, tradeoffs, and model checks. Write it after findings settle, using only proven facts.
 
-1. **First principles.** Start from the problem in the world, not the diff: what invariant must hold, and what makes it hard. Introduce each concept where it first appears with an `analogy` in everyday terms and a `callout` explaining the mechanism.
+1. **First principles.** Start from the problem in the world, not the diff: what invariant must hold, and what makes it hard. Introduce each concept where it first appears and explain its mechanism in plain words, in a `callout` when it needs room.
 2. **What changed.** Walk through the new behavior in execution order using real data: a `specimen` from `data-specimens.json`, an inline `payload` with an actual request or row, or a comparison `table`. Every number and response must trace back to a receipt or hunk cited inline, such as `[the replay run](receipt:replay-head)`.
 3. **One or two inline visuals,** only where a mechanism moves: a retry ladder, a rollback, a race, a fault boundary. Build a React component under `visuals/`, register it in `index.tsx`, and mount it with a `visual` block right where the reader needs it. Use real values from receipts, add `qaStates` for key states, and keep component chrome lean so it never repeats the walkthrough prose or caption. Follow the Visual craft rules in SKILL.md: one frame, space and hairlines over boxes, rows over narrow columns.
 4. **Tradeoffs.** One `tradeoffs` section separates design decisions the reviewer should challenge or test: `shortcut` (what standard practice would do and the cost), `nonstandard-better` (why the unusual choice fits better here), and `unverified` (what nobody measured, with `howToVerify` naming the exact next check). Name the design choices around findings; do not repeat the findings list.
 5. **Rollout,** when shipping takes care: migrations, feature flags, mixed-version servers.
 6. **Model checks,** two or three, placed after sections carrying the hardest invariants. A `predict` card tests a concrete request or failure with realistic distractors that expose real edge cases, never throwaway wrong answers. A `spot-flaw` card quotes a plausible wrong claim. A `devils-advocate` card asks the reader to argue for the competing design. Every `reveal` states what the code actually does and cites its proving run. Choice feedback stays plain ("Not quite. The fingerprint hashes the reason code too."), with zero praise or flattery.
 7. **Concept map.** Three to eight distinct pillars, each a name and one crisp sentence linked to its section. The **Quiz me** drawer turns these pillars, the tradeoffs, and the proven runs into a Socratic tutor prompt (one question at a time, 0 to 5 skill map, `just tell me`, `save state`, and `resume from:`).
+
+Use analogies sparingly. Add one only when a concept is genuinely unfamiliar to a smart engineer on another team, as a single short sentence, and at most one per packet. Never stretch a metaphor across paragraphs or stack several: each one makes the reader translate back to the code, and the plain mechanics are almost always clearer.
 
 Keep the pace crisp: one idea per paragraph (30 seconds / 115 words max), a new heading at least every 4 minutes (920 words max), and no more than 15 minutes (3,450 words) total. The one `tradeoffs` section gets 6 minutes (1,380 words), about ten cards. A model check's `reveal` and choice `feedback` stay folded until the reader answers, so only the paragraph cap applies to them. `verify` enforces these caps and rejects boilerplate such as "let's dive into", "it's worth noting", or "seamless".
 
@@ -145,6 +147,7 @@ Once `qa` passes, open the desktop and phone screenshots and read them as a cold
 - Prior-round history in the main brief. Describe the code as it stands now.
 - Mandatory views for every area. Most PRs need one or two views; many need none.
 - A walkthrough that narrates the diff file by file, repeats findings, or explains basics the reader already knows. Teach the ideas the decision rests on.
+- Analogies for familiar ideas, metaphors carried across paragraphs, or more than one analogy in a packet.
 - Visuals for decoration. Build one only for a mechanism that moves.
 
 ## Minimal `review-core.json`

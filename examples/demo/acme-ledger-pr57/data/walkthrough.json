@@ -15,10 +15,6 @@
           "text": "Now [the unit of work](hunk:h57-uow) builds three repositories (accounts and clients, journal entries, outbox and audit log) and spreads their functions onto one flat `store` object. Callers still write `store.postJournalEntry(...)` without learning which repository answered."
         },
         {
-          "kind": "analogy",
-          "text": "A front desk with three filing rooms behind it. Visitors hand requests to the same counter; the clerk now walks each request to its own room instead of digging through one overflowing cabinet."
-        },
-        {
           "kind": "table",
           "columns": ["Calls", "Before", "After"],
           "rows": [
