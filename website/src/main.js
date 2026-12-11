@@ -79,7 +79,7 @@ function setupSheet() {
     place()
     revealPanels()
     const panel = panels.find((candidate) => candidate.dataset.panel === id)
-    const shot = [...panel.querySelectorAll("img")].find((img) => getComputedStyle(img).display !== "none")
+    const shot = [...panel.querySelectorAll("img")].find((img) => getComputedStyle(img.closest("picture") ?? img).display !== "none")
     await shot.decode().catch(() => {})
     if (selected !== tab) return
     for (const other of panels) other.toggleAttribute("data-active", other === panel)
