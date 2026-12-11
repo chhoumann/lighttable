@@ -25,7 +25,7 @@ const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
 /** The findings list's anchor on the brief (BriefPage). */
 const FINDINGS_ANCHOR = "br-findings"
 
-/** Scrolls the brief to a section, smoothly unless the reader asked for less motion. Each section's scroll-margin clears the top bar. */
+/** Scrolls the brief to a section, smoothly unless the reader asked for less motion. The page's scroll-padding clears the top bar. */
 function scrollToAnchor(anchor: string) {
   document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: window.matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" })
 }

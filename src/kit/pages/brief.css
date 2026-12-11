@@ -230,7 +230,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 36px;
   min-width: 0;
-  scroll-margin-top: calc(var(--topbar-height) + 24px);
+  scroll-margin-top: 12px;
 }
 
 .br-group {

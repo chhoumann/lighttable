@@ -7,6 +7,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
+  /* Every jump target lands clear of the sticky top bar; a target's own scroll-margin adds only extra air. */
   scroll-padding-top: calc(var(--topbar-height) + 16px);
 }
 
