@@ -186,7 +186,7 @@ Every inline visual renders inside the brief's one reading column, in the frame 
 - **No side bars.** Never use a thick left border or a colored stripe for status. Say it with a status pill or `StatusMark`'s dot and a plain word.
 - **Rows, not narrow columns.** Never squeeze text into three or four tall columns. List parallel things as rows (name and status on the left, details on the right) or use two zones at most; both stack on a phone.
 - **Clear controls.** Switch modes with plain `aria-pressed` buttons inside `<div className="lt-segmented">`, which draws the kit's segmented control. Keep `lt-button` for actions.
-- **Data as data.** Show JSON, requests and responses as `specimen` or `payload` blocks. They render with `@pierre/diffs` in both themes and scroll long values instead of breaking them mid-word.
+- **Data as data.** Show JSON, requests and responses as `specimen` or `payload` blocks. They render with `@pierre/diffs` in both themes and scroll long values instead of breaking them mid-word. A `compare` view draws wider than the column so both sides of its diff stay readable, and an `http` view stacks the request over the response.
 - **The kit's tokens.** Style everything under a packet-prefixed class with `--ink`, `--surface`, `--line`, `--accent`, `--added`, `--removed` and `--modified`, so light and dark both pass `qa`'s contrast gate. Use no em dashes in labels or copy.
 
 ## Kit exports

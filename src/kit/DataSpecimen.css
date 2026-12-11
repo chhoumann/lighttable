@@ -1,4 +1,6 @@
 .ds {
+  /* Where text starts inside a frame: labels, HTTP lines and headers, and Pierre's code lines (DataSpecimen.tsx) all share it. */
+  --ds-inset: 14px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -83,13 +85,6 @@
   line-height: 1.55;
 }
 
-.ds-compare {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-
 /* JSON in a kit frame: a label row, then @pierre/diffs inside its own shadow root, styled through its custom properties. */
 .ds-code,
 .ds-http {
@@ -100,9 +95,8 @@
   overflow: hidden;
 }
 
-.ds-code-label,
-.ds-http-role {
-  padding: 9px 14px;
+.ds-code-label {
+  padding: 9px var(--ds-inset);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
   color: var(--ink-2);
@@ -110,10 +104,11 @@
   font-weight: 600;
 }
 
+/* Split: each label heads its half of the diff, at the code's inset. */
 .ds-diff-labels {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  padding-inline: 0;
 }
 
 .ds-diff-labels span {
@@ -121,6 +116,7 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
+  padding-inline: var(--ds-inset);
 }
 
 .ds-diff-labels span::before {
@@ -140,6 +136,11 @@
   display: flex;
   flex-wrap: wrap;
   gap: 4px 18px;
+  padding-inline: var(--ds-inset);
+}
+
+.ds-code[data-layout="stacked"] .ds-diff-labels span {
+  padding-inline: 0;
 }
 
 .ds-http .ds-code {
@@ -168,54 +169,137 @@
   --diffs-bg-selection-override: var(--code-row-active);
 }
 
+/*
+  An HTTP exchange: the request over the response in one frame, each at the
+  frame's full width, with a hairline between them. The frame is a
+  two-column grid that every message, head and header row shares through
+  subgrid: the role and the header names in the first column, the start
+  line and the header values in the second, aligned from the request down
+  through the response.
+*/
+.ds-http {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  column-gap: 24px;
+}
+
+.ds-http-message,
+.ds-http-head,
+.ds-http-headers,
+.ds-http-headers > div {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  min-width: 0;
+}
+
+.ds-http-message > .ds-code {
+  grid-column: 1 / -1;
+}
+
+.ds-http-message + .ds-http-message {
+  border-top: 1px solid var(--line);
+}
+
+.ds-http-head {
+  align-items: center;
+  row-gap: 4px;
+  padding: 11px var(--ds-inset);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* One hairline between parts: a head with nothing under it draws none, and a body right under the head drops its own. */
+.ds-http-head:last-child {
+  border-bottom: 0;
+}
+
+.ds-http-head + .ds-code {
+  border-top: 0;
+}
+
+.ds-http-role {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ds-http-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.ds-http-badge {
+  flex: none;
+  padding: 0 8px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.ds-http-badge[data-tone="good"] {
+  background: var(--added-soft);
+  color: var(--added);
+}
+
+.ds-http-badge[data-tone="warn"] {
+  background: var(--modified-soft);
+  color: var(--modified);
+}
+
+.ds-http-badge[data-tone="bad"] {
+  background: var(--removed-soft);
+  color: var(--removed);
+}
+
+.ds-http-target {
+  min-width: 0;
+  color: var(--ink);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.ds-http-protocol {
+  color: var(--ink-3);
+}
+
+.ds-http-headers {
+  margin: 0;
+  padding: 10px 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.ds-http-headers > div {
+  padding: 1px var(--ds-inset);
+}
+
 .ds-http-headers div[data-highlight] {
   background: var(--code-row-active);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
-.ds-http-line {
-  padding: 12px 14px;
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.ds-http-line[data-tone="good"] {
-  color: var(--added);
-}
-
-.ds-http-line[data-tone="bad"] {
-  color: var(--removed);
-}
-
-.ds-http-headers {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding: 0 14px 12px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
-.ds-http-headers div {
-  display: flex;
-  gap: 8px;
-  min-width: 0;
-  margin: 0 -14px;
-  padding: 0 14px;
-}
-
 .ds-http-headers dt {
-  flex: none;
   color: var(--ink-3);
+  white-space: nowrap;
 }
 
 .ds-http-headers dd {
   min-width: 0;
   margin: 0;
-  color: var(--ink-2);
+  color: var(--ink);
   overflow-wrap: anywhere;
 }
 
@@ -329,10 +413,6 @@
 }
 
 @container (max-width: 640px) {
-  .ds-compare {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .ds-head {
     flex-wrap: wrap;
   }
@@ -340,5 +420,21 @@
   .ds-takeaways li {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
+  }
+}
+
+/* On a phone the frame is one column: the role over its start line, and each header's value under its name. */
+@container (max-width: 480px) {
+  .ds-http {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ds-http-headers {
+    row-gap: 6px;
+  }
+
+  .ds-http-headers dt {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }

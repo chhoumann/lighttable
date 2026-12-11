@@ -114,12 +114,15 @@ function baseOptions(theme: Theme) {
 
 const rangeAttr = (range: { start: number; end: number } | null) => (range ? `${range.start}-${range.end}` : undefined)
 
+/** Pierre pads a file's lines by 1ch; the kit's inset (--ds-inset in DataSpecimen.css) lines the code up with the frame's labels and HTTP headers. */
+const FILE_CSS = "[data-line] { padding-inline: var(--ds-inset); }"
+
 /** One JSON value, highlighted. `highlight` is a path into it; the lines at and under it are selected. */
 function JsonCode({ value, label, highlight }: { value: Json; label?: string; highlight?: string | null }) {
   const [theme] = useTheme()
   const range = useMemo(() => lineRange(value, highlight ?? null), [value, highlight])
   const file = useMemo(() => ({ name: "specimen.json", contents: pretty(value), lang: "json" as const }), [value])
-  const options = useMemo<FileOptions<undefined, undefined>>(() => baseOptions(theme), [theme])
+  const options = useMemo<FileOptions<undefined, undefined>>(() => ({ ...baseOptions(theme), unsafeCSS: FILE_CSS }), [theme])
   return (
     <div className="ds-code" data-highlight-lines={rangeAttr(range)}>
       {label && <div className="ds-code-label">{label}</div>}
@@ -157,10 +160,38 @@ function JsonDiff({ before, after, beforeLabel, afterLabel, highlight }: { befor
   )
 }
 
-function statusTone(line: string): "good" | "bad" | undefined {
-  const status = /\b([1-5]\d\d)\b/.exec(line)?.[1]
-  if (!status) return undefined
-  return status.startsWith("2") || status.startsWith("3") ? "good" : status.startsWith("4") || status.startsWith("5") ? "bad" : undefined
+const STATUS_TONE: Record<string, "good" | "warn" | "bad" | undefined> = { "2": "good", "4": "warn", "5": "bad" }
+
+/** A start line in its parts: a request's method and target, or a response's status code and reason. A line in neither shape shows as written. */
+function StartLine({ line, role }: { line: string; role: "Request" | "Response" }) {
+  const request = role === "Request" ? /^([A-Z]+)\s+(\S+)(?:\s+(HTTP\/\S+))?$/.exec(line) : null
+  const response = role === "Response" ? /^(?:(HTTP\/\S+)\s+)?([1-5]\d\d)(?:\s+(.+))?$/.exec(line) : null
+  if (request) {
+    const [, method, target, protocol] = request
+    return (
+      <p className="ds-http-line">
+        <span className="ds-http-badge">{method}</span>
+        <span className="ds-http-target">{target}</span>
+        {protocol && <span className="ds-http-protocol">{protocol}</span>}
+      </p>
+    )
+  }
+  if (response) {
+    const [, protocol, code, reason] = response
+    return (
+      <p className="ds-http-line">
+        {protocol && <span className="ds-http-protocol">{protocol}</span>}
+        <span className="ds-http-badge" data-tone={STATUS_TONE[code![0]!]}>
+          {reason ? `${code} ${reason}` : code}
+        </span>
+      </p>
+    )
+  }
+  return (
+    <p className="ds-http-line">
+      <span className="ds-http-target">{line}</span>
+    </p>
+  )
 }
 
 /** `highlight` is a takeaway path: an optional `request.` or `response.`, then a header by name or a path into the body, each with an optional `headers.` or `body.`. */
@@ -168,10 +199,10 @@ function HttpBlock({ message, role, highlight }: { message: HttpMessage; role: "
   const path = within(highlight, role.toLowerCase(), MESSAGES)
   const header = within(path, "headers", MESSAGE_PARTS)?.toLowerCase()
   return (
-    <div className="ds-http">
-      <div className="ds-http-role">{role}</div>
-      <div className="ds-http-line" data-tone={role === "Response" ? statusTone(message.line) : undefined}>
-        {message.line}
+    <section className="ds-http-message" aria-label={role}>
+      <div className="ds-http-head">
+        <span className="ds-http-role">{role}</span>
+        <StartLine line={message.line} role={role} />
       </div>
       {message.headers && (
         <dl className="ds-http-headers">
@@ -184,7 +215,7 @@ function HttpBlock({ message, role, highlight }: { message: HttpMessage; role: "
         </dl>
       )}
       {message.body !== undefined && <JsonCode value={message.body} highlight={within(path, "body", MESSAGE_PARTS)} />}
-    </div>
+    </section>
   )
 }
 
@@ -244,7 +275,7 @@ function ViewBody({ view, highlight }: { view: SpecimenView; highlight: string |
       return <JsonDiff before={view.before} after={view.after} beforeLabel={view.beforeLabel ?? "Before"} afterLabel={view.afterLabel ?? "After"} highlight={highlight} />
     case "http":
       return (
-        <div className="ds-compare">
+        <div className="ds-http">
           <HttpBlock message={view.request} role="Request" highlight={highlight} />
           <HttpBlock message={view.response} role="Response" highlight={highlight} />
         </div>
