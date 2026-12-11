@@ -91,6 +91,9 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
+    env:
+      CHROME_PATH: /usr/bin/google-chrome
     # The original serial QA took 16 minutes locally and up to twice that on hosted runners.
     timeout-minutes: 45
     steps:
@@ -103,24 +106,13 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
-        with:
-          path: ${{ runner.temp }}/chrome.zip
-          key: chrome-linux64-159.0.8154.59
-      - name: Verify Chrome for Testing
-        working-directory: ${{ runner.temp }}
+      - name: Verify sandboxed Chrome starts
         run: |
-          if [[ ! -f chrome.zip ]]; then
-            curl -fsSL https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip -o chrome.zip
-          fi
-          echo '90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423  chrome.zip' | sha256sum -c
-          unzip -q chrome.zip
-          echo "CHROME_PATH=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+          "$CHROME_PATH" --version
+          "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
       # test:e2e starts with npm run build:website, which also rebuilds dist.
       - name: Website, fixture, demo and installed consumers
         env:
-          # Use the runner's installed sandbox helper on Ubuntu with restricted user namespaces.
-          CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/qa/demo
         run: npm run test:e2e | tee "$RUNNER_TEMP/e2e.log"
