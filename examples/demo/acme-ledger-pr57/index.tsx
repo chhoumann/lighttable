@@ -3,6 +3,7 @@ import architecture from "./data/architecture-diff.json"
 import fileTree from "./data/file-tree.json"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
+import structural from "./data/structural.json"
 import walkthrough from "./data/walkthrough.json"
 import { RollbackLab } from "./visuals/RollbackLab"
 
@@ -14,7 +15,7 @@ import { RollbackLab } from "./visuals/RollbackLab"
   and the structural tags, reviewed marks and inline feedback carry the rest.
 */
 export const review = defineReview({
-  ...fromDataPack({ core, receipts, architecture, fileTree, walkthrough }),
+  ...fromDataPack({ core, receipts, architecture, fileTree, walkthrough, structural }),
   visuals: [{ id: "rollback-lab", component: RollbackLab }],
   qaStates: [
     {

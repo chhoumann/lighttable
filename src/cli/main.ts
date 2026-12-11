@@ -159,14 +159,14 @@ const COMMANDS: Command[] = [
     name: "classify",
     summary: "Classify structural vs behavioral diff changes with @plannotator/sem-jiff.",
     details:
-      "Runs @plannotator/sem-jiff read-only against --target-repo over each packet's base..head range, reporting moved, renamed, extracted, inlined, reformatted, and edited changes plus mechanical ratio. Unsupported languages fall back to plain diffs. Pass --write to save structural metadata into packet JSON.",
+      "Runs @plannotator/sem-jiff read-only against --target-repo over each packet's base..head range, reporting moved, renamed, extracted, inlined, reformatted, and edited changes plus mechanical ratio. Unsupported languages fall back to plain diffs. Pass --write to save it as data/structural.json, which nothing else writes and which leaves the authored files alone.",
     positionals: [],
     flags: [
       DIR_FLAG,
       REVIEW_FLAG,
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
       { name: "json", help: "Print structured JSON output." },
-      { name: "write", help: "Write structural metadata into data/review-core.json and data/file-tree.json." },
+      { name: "write", help: "Write data/structural.json. The review derives each hunk's and file tree node's structure from it at load." },
     ],
     run: classify,
   },

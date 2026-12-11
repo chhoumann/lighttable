@@ -57,6 +57,38 @@ export interface StructuralBreakdown {
   tagCounts?: Partial<Record<StructuralTag, number>>
 }
 
+/** One changed file in data/structural.json, as `lighttable classify` saw it. */
+export interface StructuralFile {
+  path: string
+  /** The path at base, when the file moved. */
+  oldPath: string | null
+  /** git's status letter, e.g. "M", "A", "D" or "R100". */
+  status: string
+  /** The sem-jiff grammar it was parsed with, or null for a plain-diff fallback. */
+  language: string | null
+  supported: boolean
+  additions: number
+  deletions: number
+  mechanicalLines: number
+  behavioralLines: number
+  tags: StructuralTag[]
+  /** Line ranges on the new side (the old side for a deleted file). A hunk's spans are clamped from these when the review loads. */
+  spans: CodeStructuralSpan[]
+}
+
+/**
+ * data/structural.json: what `lighttable classify --write` derived from the pinned range, and the only place
+ * structural tags, spans and breakdowns live. Never written by hand; rerun classify instead.
+ */
+export interface StructuralData {
+  /** The range it classified. `lighttable verify` fails when it is not meta.base..meta.head. */
+  base: string
+  head: string
+  summary: StructuralBreakdown
+  /** Sorted by path, so a rerun over the same range writes the same bytes. */
+  files: StructuralFile[]
+}
+
 export type ReviewerNoteKind = (typeof REVIEWER_NOTE_KINDS)[number]
 
 export interface ReviewerNote {
@@ -105,7 +137,7 @@ export interface ReviewMeta {
   pullRequestUrl?: string
   verdict: ReviewVerdict
   stackContext?: StackContext
-  /** Optional PR-wide mechanical vs behavioral diff breakdown from @plannotator/sem-jiff. */
+  /** The PR-wide mechanical vs behavioral breakdown, loaded from data/structural.json. */
   structuralSummary?: StructuralBreakdown
 }
 
@@ -580,9 +612,9 @@ interface CodeHunkBase {
   /** highlight.js language name. Inferred from the anchor's file extension when absent. */
   language?: string
   annotations?: CodeAnnotation[]
-  /** Optional hunk-level structural diff tags, e.g. ["moved"] or ["extracted", "edited"]. */
+  /** Structural diff tags, e.g. ["moved"] or ["extracted", "edited"], loaded from data/structural.json. */
   structuralTags?: StructuralTag[]
-  /** Optional line-range structural diff tags rendered inline without shifting row height. */
+  /** Line-range structural tags rendered inline without shifting row height, clamped from data/structural.json. */
   structuralSpans?: CodeStructuralSpan[]
 }
 
@@ -608,11 +640,11 @@ export interface FileTreeNode {
   status?: string
   oldPath?: string | null
   directCounts?: FileTreeDirectCounts
-  /** Optional structural diff classifications for this file or directory. */
+  /** Structural tags for this file or directory, loaded from data/structural.json by path. */
   structuralTags?: StructuralTag[]
-  /** Optional mechanical vs behavioral line breakdown for this subtree or file. */
+  /** Mechanical vs behavioral lines for this subtree or file, loaded from data/structural.json by path. */
   structuralBreakdown?: StructuralBreakdown
-  /** False when the file's language has no sem-jiff grammar and fell back to a plain diff. */
+  /** False when the file's language has no sem-jiff grammar and fell back to a plain diff. Loaded from data/structural.json. */
   semJiffSupported?: boolean
   children: FileTreeNode[]
 }

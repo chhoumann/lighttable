@@ -17,6 +17,7 @@ import { excerptLines, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { UsageError, type ParsedArgs } from "./args"
 import { ANCHOR, filled, isCount, list, Report, strings, type Data } from "./check"
+import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
 import {
   buildIndex,
@@ -67,7 +68,7 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   target repo's HEAD or `git status --short` moved.
 */
 
-const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "file-tree.json", "journey-graph.json", "database-schema.json", "walkthrough.json"] as const
+const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "file-tree.json", "journey-graph.json", "database-schema.json", "walkthrough.json", "structural.json"] as const
 const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 /** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
 const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
@@ -128,6 +129,33 @@ function checkStructuralBreakdown(r: Report, breakdown: Data, where: string): vo
   }
 }
 
+/** A field lighttable derives from data/structural.json, which an authored file must not hold. */
+function derived(r: Report, value: unknown, where: string, file: string): void {
+  r.require(value === undefined, `${file} ${where} is derived; delete it there, and run lighttable classify --write, which keeps it in data/structural.json`)
+}
+
+/** data/structural.json classifies the pinned range, with the closed vocabularies and line ranges the loader reads. */
+function checkStructural(r: Report, structural: Data, meta: Data): number {
+  const at = "data/structural.json"
+  if (structural.base !== meta.base || structural.head !== meta.head) {
+    r.fail(`${at} classifies ${shortSha(String(structural.base))}..${shortSha(String(structural.head))}, but meta pins ${shortSha(String(meta.base))}..${shortSha(String(meta.head))}; rerun lighttable classify --write`)
+  }
+  checkStructuralBreakdown(r, structural.summary ?? null, `${at} summary`)
+  const files = list(structural.files)
+  r.require(Array.isArray(structural.files), `${at} files must be an array; rerun lighttable classify --write`)
+  for (const [i, file] of files.entries()) {
+    const where = `${at} files[${i}]`
+    r.require(filled(file?.path), `${where} has no path`)
+    checkStructuralTags(r, file?.tags ?? null, `${where}.tags`)
+    for (const [j, span] of list(file?.spans).entries()) {
+      r.oneOf(STRUCTURAL_TAGS, span?.tag, `${where}.spans[${j}].tag`)
+      const end = span?.endLine ?? span?.startLine
+      r.require(Number.isInteger(span?.startLine) && span.startLine >= 1 && Number.isInteger(end) && end >= span.startLine, `${where}.spans[${j}] must have a valid startLine..endLine`)
+    }
+  }
+  return files.length
+}
+
 /* Structure */
 
 function checkCore(r: Report, core: Data): void {
@@ -140,7 +168,7 @@ function checkCore(r: Report, core: Data): void {
     r.require(!/^0+$/.test(meta[key] ?? ""), `meta.${key} is still the zero placeholder lighttable init wrote`)
   }
   for (const key of COUNT_KEYS) r.require(isCount(meta[key]), `meta.${key} must be a count`)
-  checkStructuralBreakdown(r, meta.structuralSummary, "meta.structuralSummary")
+  derived(r, meta.structuralSummary, "meta.structuralSummary", "review-core.json")
   if (meta.stackContext) {
     const stack = meta.stackContext
     r.require(Array.isArray(stack.items) && stack.items.length === stack.total, "meta.stackContext.items must list all `total` PRs")
@@ -158,22 +186,7 @@ function checkCore(r: Report, core: Data): void {
     r.require(Boolean(anchorMatch), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
     r.require((typeof hunk.code === "string") !== (typeof hunk.diff === "string"), `hunks[${i}] needs exactly one of code or diff`)
     for (const [j, note] of list(hunk.annotations).entries()) r.oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`)
-    checkStructuralTags(r, hunk.structuralTags, `hunks[${i}].structuralTags`)
-    if (hunk.structuralSpans !== undefined) {
-      r.require(Array.isArray(hunk.structuralSpans), `hunks[${i}].structuralSpans must be an array`)
-      const start = anchorMatch ? Number(anchorMatch[3]) : 1
-      const end = anchorMatch ? Number(anchorMatch[4] ?? anchorMatch[3]) : Infinity
-      for (const [j, span] of list(hunk.structuralSpans).entries()) {
-        const where = `hunks[${i}].structuralSpans[${j}]`
-        r.oneOf(STRUCTURAL_TAGS, span?.tag, `${where}.tag`)
-        const startLine = span?.startLine
-        const endLine = span?.endLine ?? startLine
-        r.require(Number.isInteger(startLine) && startLine >= 1 && Number.isInteger(endLine) && endLine >= startLine, `${where} must have valid startLine..endLine`)
-        if (typeof hunk.code === "string" && anchorMatch && Number.isInteger(startLine) && Number.isInteger(endLine)) {
-          r.require(startLine >= start && endLine <= end, `${where} (${startLine}-${endLine}) is outside ${start}-${end}`)
-        }
-      }
-    }
+    for (const key of ["structuralTags", "structuralSpans"]) derived(r, hunk[key], `hunks[${i}].${key}`, "review-core.json")
   }
 }
 
@@ -199,23 +212,21 @@ function checkSpecimens(r: Report, specimens: Data): void {
 }
 
 /** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
-function checkFileTree(r: Report, node: Data, at = "file-tree.json"): void {
-  for (const key of COUNT_KEYS) r.require(isCount(node[key]), `${at}.${key} must be a count`)
-  checkStructuralTags(r, node.structuralTags, `${at}.structuralTags`)
-  checkStructuralBreakdown(r, node.structuralBreakdown, `${at}.structuralBreakdown`)
-  if (node.semJiffSupported !== undefined) r.require(typeof node.semJiffSupported === "boolean", `${at}.semJiffSupported must be a boolean`)
+function checkFileTree(r: Report, node: Data, at = "root"): void {
+  for (const key of COUNT_KEYS) r.require(isCount(node[key]), `file-tree.json ${at}.${key} must be a count`)
+  for (const key of ["structuralTags", "structuralBreakdown", "semJiffSupported"]) derived(r, node[key], `${at}.${key}`, "file-tree.json")
   const children = list(node.children)
   if (children.length && node.directCounts) {
     const leafChildren = children.filter((child) => typeof child.status === "string")
     for (const key of COUNT_KEYS) {
       if (leafChildren.length > 0) {
         const directSum = leafChildren.reduce((total, child) => total + child[key], 0)
-        r.require(directSum === node.directCounts[key], `${at} (${node.path}) directCounts.${key} is ${node.directCounts[key]}, but its direct file children add up to ${directSum}`)
+        r.require(directSum === node.directCounts[key], `file-tree.json ${at} (${node.path}) directCounts.${key} is ${node.directCounts[key]}, but its direct file children add up to ${directSum}`)
         const totalSum = children.reduce((total, child) => total + child[key], 0)
-        r.require(totalSum === node[key], `${at} (${node.path}) ${key} is ${node[key]}, but its children add up to ${totalSum}`)
+        r.require(totalSum === node[key], `file-tree.json ${at} (${node.path}) ${key} is ${node[key]}, but its children add up to ${totalSum}`)
       } else {
         const sum = node.directCounts[key] + children.reduce((total, child) => total + child[key], 0)
-        r.require(sum === node[key], `${at} (${node.path}) ${key} is ${node[key]}, but its direct files and children add up to ${sum}`)
+        r.require(sum === node[key], `file-tree.json ${at} (${node.path}) ${key} is ${node[key]}, but its direct files and children add up to ${sum}`)
       }
     }
   }
@@ -574,6 +585,8 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   if (runSemJiff && typeof meta.base === "string" && typeof meta.head === "string") {
     try {
       const classified = await classifyGitRange(repo, meta.base, meta.head)
+      const stored = review.structural
+      if (stored) r.require(JSON.stringify(stored) === JSON.stringify(structuralData(classified)), "data/structural.json differs from what sem-jiff finds in the pinned range now; rerun lighttable classify --write")
       const pct = Math.round((classified.summary.mechanicalRatio ?? 0) * 100)
       r.pass(
         `structural diff (sem-jiff): ${pct}% mechanical (${countOf(classified.summary.mechanicalLines, "skim line")} vs ${countOf(classified.summary.behavioralLines, "behavioral line")}, ${countOf(classified.summary.supportedFiles ?? 0, "grammar-parsed file")}, ${countOf(classified.summary.unsupportedFiles ?? 0, "plain-diff fallback")})`,
@@ -611,7 +624,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     console.log(`FAIL ${packet.slug}/data/review-core.json is missing`)
     return 1
   }
-  const [core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough] = DATA_FILES.map((name) =>
+  const [core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural] = DATA_FILES.map((name) =>
     present.includes(name) ? readJson(r, path.join(dataDir, name), `${packet.slug}/data/${name}`) : null,
   )
   if (!core) {
@@ -619,7 +632,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     return r.failures.length
   }
 
-  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, ...checkEntry(r, packet) }
+  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural, ...checkEntry(r, packet) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -632,6 +645,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(`${countOf(present.length, "data file")} (${present.join(", ")})`)
 
   checkCore(r, core)
+  if (structural) r.pass(`structural diff: data/structural.json classifies the pinned range, ${countOf(checkStructural(r, structural, core.meta ?? {}), "file")}`)
   if (architecture) checkArchitecture(r, architecture, ids)
   if (specimens) checkSpecimens(r, specimens)
   if (fileTree) checkFileTree(r, fileTree)

@@ -279,6 +279,16 @@ function cleanPacket() {
         { id: "unverified", name: "The open question", summary: "Nothing floors the remainder at zero." },
       ] as Record<string, unknown>[],
     },
+    /** What classify --write would store for base..head. */
+    structural: {
+      base,
+      head,
+      summary: { mechanicalLines: 0, behavioralLines: 11, mechanicalRatio: 0, supportedFiles: 1, unsupportedFiles: 1, tagCounts: { edited: 2 } },
+      files: [
+        { path: "db/migrations/0001_refunds.sql", oldPath: null, status: "A", language: null, supported: false, additions: 6, deletions: 0, mechanicalLines: 0, behavioralLines: 6, tags: ["edited"], spans: [] },
+        { path: "src/orders.ts", oldPath: null, status: "M", language: "typescript", supported: true, additions: 5, deletions: 0, mechanicalLines: 0, behavioralLines: 5, tags: ["edited"], spans: [{ startLine: 7, endLine: 13, tag: "edited" }] },
+      ] as Record<string, any>[],
+    } as Record<string, any>,
     databaseSchema: {
       engine: "PostgreSQL 16",
       summary: "A refunds table and a refunded_cents column.",
@@ -338,6 +348,7 @@ function writePacket(packet: Packet): string {
   write(dir, "data/journey-graph.json", json(packet.journeys))
   write(dir, "data/database-schema.json", json(packet.databaseSchema))
   write(dir, "data/walkthrough.json", json(packet.walkthrough))
+  write(dir, "data/structural.json", json(packet.structural))
   write(dir, "screens/s1.png", SCREEN)
   if (packet.log !== null) write(dir, "receipts/tests-head.log", packet.log)
   for (const [file, content] of Object.entries(packet.files)) write(dir, file, content)
@@ -447,14 +458,24 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL database-schema\.json table orders lists migration m2, whose touchedTables leaves it out/,
   },
   {
-    defect: "bad structural tag vocabulary",
-    mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralTags = ["rewritten"]),
-    expect: /FAIL hunks\[0\]\.structuralTags\[0\]: "rewritten" is not one of moved, renamed, extracted, inlined, reformatted, edited/,
+    defect: "structural tags written by hand on a hunk",
+    mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralTags = ["moved"]),
+    expect: /FAIL review-core\.json hunks\[0\]\.structuralTags is derived; delete it there, and run lighttable classify --write, which keeps it in data\/structural\.json/,
   },
   {
-    defect: "structural span outside code hunk range",
-    mutate: (p) => ((p.core.hunks[0] as Record<string, unknown>).structuralSpans = [{ startLine: 9, endLine: 12, tag: "moved" }]),
-    expect: /FAIL hunks\[0\]\.structuralSpans\[0\] \(9-12\) is outside 11-13/,
+    defect: "a structural summary written by hand",
+    mutate: (p) => (p.core.meta.structuralSummary = { mechanicalLines: 0, behavioralLines: 11 }),
+    expect: /FAIL review-core\.json meta\.structuralSummary is derived; delete it there/,
+  },
+  {
+    defect: "structural.json of another range",
+    mutate: (p) => (p.structural.head = base),
+    expect: () => new RegExp(`FAIL data/structural\\.json classifies ${base.slice(0, 9)}\\.\\.${base.slice(0, 9)}, but meta pins ${base.slice(0, 9)}\\.\\.${head.slice(0, 9)}; rerun lighttable classify --write`),
+  },
+  {
+    defect: "bad structural tag vocabulary",
+    mutate: (p) => (p.structural.files[1]!.tags = ["rewritten"]),
+    expect: /FAIL data\/structural\.json files\[1\]\.tags\[0\]: "rewritten" is not one of moved, renamed, extracted, inlined, reformatted, edited/,
   },
 
   /* The brief: C1, C2 */
@@ -729,6 +750,7 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
   assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 1 tradeoff, 1 model check$/m)
+  assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
   assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts and visuals cited by the brief, the walkthrough or a finding$/m)
 })
 
@@ -759,7 +781,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 102)
+  assert.equal(ran, 104)
 })
 
 test("a hunk that only a diagram node links counts as cited", () => {

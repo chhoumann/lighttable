@@ -289,23 +289,6 @@
           "kind": "contract",
           "text": "The idempotency key travels as a header, which the provider honours for 24 hours."
         }
-      ],
-      "structuralTags": [
-        "moved",
-        "extracted",
-        "edited"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 20,
-          "endLine": 22,
-          "tag": "reformatted"
-        },
-        {
-          "startLine": 24,
-          "endLine": 26,
-          "tag": "edited"
-        }
       ]
     },
     {

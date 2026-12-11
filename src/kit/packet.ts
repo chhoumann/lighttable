@@ -4,7 +4,6 @@ import type {
   BriefExample,
   CodeHunk,
   ConceptPillar,
-  CodeStructuralSpan,
   DatabaseSchemaDiff,
   DataSpecimenItem,
   FileTreeNode,
@@ -18,6 +17,8 @@ import type {
   ReviewMeta,
   SpecimenView,
   StructuralBreakdown,
+  StructuralData,
+  StructuralFile,
   StructuralTag,
   SubsystemEntry,
   Tradeoff,
@@ -50,6 +51,7 @@ import {
   WALKTHROUGH_KINDS,
 } from "../types/vocab.ts"
 import { parseRef } from "./narrative/inline.ts"
+import { annotateFileTree, hunkStructure } from "./structural.ts"
 
 /*
   The packet boundary. A review packet is a folder <reviews dir>/<slug>/
@@ -148,6 +150,8 @@ export interface DataPack {
   databaseSchema?: Loose<DatabaseSchemaDiff>
   /** walkthrough.json: the walkthrough sections and the concept map. */
   walkthrough?: PackWalkthrough
+  /** structural.json: what `lighttable classify --write` derived from the pinned range. */
+  structural?: Loose<StructuralData>
 }
 
 function parseView(view: LooseSpecimenView, where: string): SpecimenView {
@@ -201,13 +205,19 @@ function parseStructuralBreakdown(breakdown: Loose<StructuralBreakdown> | undefi
   return { ...breakdown, tagCounts }
 }
 
-function parseFileTree(node: Loose<FileTreeNode>, where = "fileTree"): FileTreeNode {
-  return {
-    ...node,
-    structuralTags: parseStructuralTags(node.structuralTags, `${where}.structuralTags`),
-    structuralBreakdown: parseStructuralBreakdown(node.structuralBreakdown, `${where}.structuralBreakdown`),
-    children: node.children.map((child, i) => parseFileTree(child, `${where}.children[${i}]`)),
-  }
+/** The authored file tree. Its structure comes from structural.json, never from the tree itself. */
+function authoredTree({ structuralTags: _tags, structuralBreakdown: _breakdown, semJiffSupported: _supported, ...node }: Loose<FileTreeNode>): FileTreeNode {
+  return { ...node, children: node.children.map(authoredTree) }
+}
+
+/** structural.json's files by path, with their closed vocabularies parsed. */
+function parseStructural(structural: Loose<StructuralData>): { summary: StructuralBreakdown; files: Map<string, StructuralFile> } {
+  const files = structural.files.map((file, i): StructuralFile => ({
+    ...file,
+    tags: parseStructuralTags(file.tags, `structural.files[${i}].tags`) ?? [],
+    spans: file.spans.map((span, j) => ({ ...span, tag: oneOf(STRUCTURAL_TAGS, span.tag, `structural.files[${i}].spans[${j}].tag`) })),
+  }))
+  return { summary: parseStructuralBreakdown(structural.summary, "structural.summary")!, files: new Map(files.map((file) => [file.path, file])) }
 }
 
 function parseFinding(finding: PackCore["findings"][number], i: number): Finding {
@@ -278,11 +288,12 @@ function parseProof(proof: LooseAny<Proof>, where: string): Proof {
 /** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
 export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
   const { core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough } = pack
-  const { verdict, structuralSummary, ...meta } = core.meta
+  const structural = pack.structural && parseStructural(pack.structural)
+  const { verdict, structuralSummary: _summary, ...meta } = core.meta
   const review: Omit<ReviewDefinition, "id"> = {
     meta: {
       ...meta,
-      structuralSummary: parseStructuralBreakdown(structuralSummary, "meta.structuralSummary"),
+      structuralSummary: structural?.summary,
       verdict: { status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"), title: verdict.title },
     },
     ownerContext: core.ownerContext,
@@ -295,16 +306,10 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
       ...subsystem,
       structuralBreakdown: parseStructuralBreakdown(subsystem.structuralBreakdown, `subsystems[${i}].structuralBreakdown`),
     })),
-    hunks: core.hunks?.map((hunk, i) => ({
+    hunks: core.hunks?.map(({ structuralTags: _tags, structuralSpans: _spans, ...hunk }, i) => ({
       ...hunk,
       annotations: hunk.annotations?.map((note, j) => ({ ...note, kind: oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`) })),
-      structuralTags: parseStructuralTags(hunk.structuralTags, `hunks[${i}].structuralTags`),
-      structuralSpans: hunk.structuralSpans?.map(
-        (span, j): CodeStructuralSpan => ({
-          ...span,
-          tag: oneOf(STRUCTURAL_TAGS, span.tag, `hunks[${i}].structuralSpans[${j}].tag`),
-        }),
-      ),
+      ...(structural && hunkStructure(hunk.anchor, structural.files)),
     })) as CodeHunk[] | undefined,
   }
   if (architecture) {
@@ -314,7 +319,7 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
       edges: architecture.edges.map((edge, i) => ({ ...edge, status: oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`) })),
     }
   }
-  if (fileTree) review.fileTree = parseFileTree(fileTree)
+  if (fileTree) review.fileTree = structural ? annotateFileTree(authoredTree(fileTree), structural.files) : authoredTree(fileTree)
   if (specimens) {
     review.specimens = specimens.specimens.map((specimen, i) => ({
       ...specimen,

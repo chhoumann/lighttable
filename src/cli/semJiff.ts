@@ -1,7 +1,7 @@
 import { languageForPath, reviewSummary, semanticDiffFile, type SemanticDiffOperation } from "@plannotator/sem-jiff"
 import { spawnSync } from "node:child_process"
-import type { CodeStructuralSpan, FileTreeNode, StructuralBreakdown, StructuralTag } from "../types/review"
-import { STRUCTURAL_TAGS } from "../types/vocab.ts"
+import { normalizeTags, summarizeFiles } from "../kit/structural.ts"
+import type { CodeStructuralSpan, StructuralBreakdown, StructuralFile, StructuralTag } from "../types/review"
 
 type SemanticDiffOperationType = SemanticDiffOperation["type"]
 
@@ -15,18 +15,8 @@ export interface FileDiffInput {
   deletions: number
 }
 
-export interface ClassifiedFile {
-  path: string
-  oldPath: string | null
-  status: string
-  language: string | null
-  supported: boolean
-  additions: number
-  deletions: number
-  mechanicalLines: number
-  behavioralLines: number
-  tags: StructuralTag[]
-  spans: CodeStructuralSpan[]
+/** A file as classify sees it: what data/structural.json stores, plus how many sem-jiff operations gave each tag. */
+export interface ClassifiedFile extends StructuralFile {
   operationCounts: Partial<Record<StructuralTag, number>>
 }
 
@@ -35,11 +25,6 @@ export interface RangeClassification {
   head: string
   files: ClassifiedFile[]
   summary: StructuralBreakdown
-}
-
-function normalizeTags(tags: Iterable<StructuralTag>): StructuralTag[] {
-  const present = new Set(tags)
-  return STRUCTURAL_TAGS.filter((tag) => present.has(tag))
 }
 
 export function mapSemJiffOperationType(type: SemanticDiffOperationType): StructuralTag[] {
@@ -209,32 +194,6 @@ export async function classifyFileDiff(input: FileDiffInput): Promise<Classified
   }
 }
 
-export function summarizeClassifiedFiles(files: readonly ClassifiedFile[]): StructuralBreakdown {
-  let mechanicalLines = 0
-  let behavioralLines = 0
-  let supportedFiles = 0
-  let unsupportedFiles = 0
-  const tagCounts: Partial<Record<StructuralTag, number>> = {}
-
-  for (const file of files) {
-    mechanicalLines += file.mechanicalLines
-    behavioralLines += file.behavioralLines
-    if (file.supported) supportedFiles++
-    else unsupportedFiles++
-    for (const tag of file.tags) tagCounts[tag] = (tagCounts[tag] ?? 0) + 1
-  }
-
-  const total = mechanicalLines + behavioralLines
-  return {
-    mechanicalLines,
-    behavioralLines,
-    mechanicalRatio: total > 0 ? Math.round((mechanicalLines / total) * 1000) / 1000 : 0,
-    supportedFiles,
-    unsupportedFiles,
-    tagCounts,
-  }
-}
-
 function git(repo: string, args: string[]): string | null {
   const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
   return result.status === 0 ? result.stdout : null
@@ -309,70 +268,5 @@ export async function classifyGitRange(repo: string, base: string, head: string)
     throw new Error(`Target repository ${repo} changed during read-only classification.`)
   }
 
-  return { base, head, files, summary: summarizeClassifiedFiles(files) }
-}
-
-function parseAnchorLite(anchor: string): { path: string; start: number; end: number } | null {
-  const match = /^([0-9a-f]{6,40}):(.+):(\d+)(?:-(\d+))?$/.exec(anchor)
-  if (!match) return null
-  const [, , filePath = "", start = "0", end] = match
-  return { path: filePath, start: Number(start), end: Number(end ?? start) }
-}
-
-function annotateFileTreeNode(node: FileTreeNode, byPath: ReadonlyMap<string, ClassifiedFile>): { files: ClassifiedFile[] } {
-  if (typeof node.status === "string" && node.children.length === 0) {
-    const match = byPath.get(node.path) ?? (node.oldPath ? byPath.get(node.oldPath) : undefined)
-    if (!match) return { files: [] }
-    node.structuralTags = match.tags
-    node.structuralBreakdown = summarizeClassifiedFiles([match])
-    if (!match.supported) node.semJiffSupported = false
-    else delete node.semJiffSupported
-    return { files: [match] }
-  }
-  const childFiles = node.children.flatMap((child) => annotateFileTreeNode(child, byPath).files)
-  const scoped =
-    childFiles.length > 0
-      ? childFiles
-      : [...byPath.values()].filter((file) => node.path === "." || file.path === node.path || file.path.startsWith(`${node.path}/`))
-  if (scoped.length > 0) {
-    node.structuralTags = normalizeTags(scoped.flatMap((file) => file.tags))
-    node.structuralBreakdown = summarizeClassifiedFiles(scoped)
-  }
-  return { files: scoped }
-}
-
-/** Applies a RangeClassification onto parsed review-core.json and file-tree.json objects in memory. */
-export function applyClassificationToPacketData(core: Record<string, unknown>, fileTree: FileTreeNode | null, classification: RangeClassification): void {
-  const meta = (core.meta ?? {}) as Record<string, unknown>
-  meta.structuralSummary = classification.summary
-  const byPath = new Map(classification.files.map((file) => [file.path, file]))
-
-  if (Array.isArray(core.hunks)) {
-    for (const hunk of core.hunks as Record<string, unknown>[]) {
-      if (typeof hunk.anchor !== "string") continue
-      const parsed = parseAnchorLite(hunk.anchor)
-      if (!parsed) continue
-      const file = byPath.get(parsed.path)
-      if (!file) continue
-      const overlapping = file.spans.filter((span) => {
-        const end = span.endLine ?? span.startLine
-        return span.startLine <= parsed.end && end >= parsed.start
-      })
-      const clamped: CodeStructuralSpan[] = overlapping.map((span) => {
-        const startLine = Math.max(parsed.start, span.startLine)
-        const endLine = Math.min(parsed.end, span.endLine ?? span.startLine)
-        return {
-          startLine,
-          ...(endLine > startLine ? { endLine } : {}),
-          tag: span.tag,
-          ...(span.detail ? { detail: span.detail } : {}),
-        }
-      })
-      const hunkTags = normalizeTags(clamped.length > 0 ? clamped.map((s) => s.tag) : file.tags)
-      if (hunkTags.length > 0) hunk.structuralTags = hunkTags
-      if (clamped.length > 0) hunk.structuralSpans = clamped
-    }
-  }
-
-  if (fileTree) annotateFileTreeNode(fileTree, byPath)
+  return { base, head, files, summary: summarizeFiles(files) }
 }

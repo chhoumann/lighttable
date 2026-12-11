@@ -1,0 +1,467 @@
+{
+  "base": "921bd6616305c7dd315a339c96a2728ab68d6158",
+  "head": "53270279f17bfafcb93397050b49d51dcfb61e6c",
+  "summary": {
+    "mechanicalLines": 41,
+    "behavioralLines": 820,
+    "mechanicalRatio": 0.048,
+    "supportedFiles": 19,
+    "unsupportedFiles": 0,
+    "tagCounts": {
+      "edited": 18,
+      "moved": 10
+    }
+  },
+  "files": [
+    {
+      "path": "src/app.js",
+      "oldPath": "src/app.js",
+      "status": "M",
+      "language": "tsx",
+      "supported": true,
+      "additions": 10,
+      "deletions": 11,
+      "mechanicalLines": 0,
+      "behavioralLines": 21,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 2,
+          "endLine": 11,
+          "tag": "edited"
+        },
+        {
+          "startLine": 15,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/core/bookkeeping.js",
+      "oldPath": "src/domain/ledger.js",
+      "status": "R095",
+      "language": "tsx",
+      "supported": true,
+      "additions": 2,
+      "deletions": 9,
+      "mechanicalLines": 0,
+      "behavioralLines": 11,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 2,
+          "tag": "edited"
+        },
+        {
+          "startLine": 14,
+          "endLine": 22,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/core/errors.js",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 38,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 38,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 38,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/events/outboxWorker.js",
+      "oldPath": "src/outbox/dispatcher.js",
+      "status": "R086",
+      "language": "tsx",
+      "supported": true,
+      "additions": 3,
+      "deletions": 1,
+      "mechanicalLines": 0,
+      "behavioralLines": 4,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "tag": "edited"
+        },
+        {
+          "startLine": 26,
+          "endLine": 27,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/http/responseHelpers.js",
+      "oldPath": "src/http/responseHelpers.js",
+      "status": "D",
+      "language": "tsx",
+      "supported": true,
+      "additions": 0,
+      "deletions": 54,
+      "mechanicalLines": 0,
+      "behavioralLines": 54,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 54,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/storage/ledgerStore.js",
+      "oldPath": "src/storage/ledgerStore.js",
+      "status": "D",
+      "language": "tsx",
+      "supported": true,
+      "additions": 0,
+      "deletions": 296,
+      "mechanicalLines": 0,
+      "behavioralLines": 296,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 296,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/storage/repositories/accountRepo.js",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 74,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 74,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 74,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/storage/repositories/eventLogRepo.js",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 81,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 81,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 81,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/storage/repositories/journalRepo.js",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 125,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 125,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 125,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/storage/unitOfWork.js",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 52,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 52,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 52,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/handlers/accounts.js",
+      "oldPath": "src/http/handlers/accounts.js",
+      "status": "R089",
+      "language": "tsx",
+      "supported": true,
+      "additions": 3,
+      "deletions": 3,
+      "mechanicalLines": 0,
+      "behavioralLines": 6,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 2,
+          "endLine": 4,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/handlers/entries.js",
+      "oldPath": "src/http/handlers/entries.js",
+      "status": "R090",
+      "language": "tsx",
+      "supported": true,
+      "additions": 2,
+      "deletions": 3,
+      "mechanicalLines": 0,
+      "behavioralLines": 5,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 2,
+          "endLine": 3,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/handlers/health.js",
+      "oldPath": "src/http/handlers/health.js",
+      "status": "R082",
+      "language": "tsx",
+      "supported": true,
+      "additions": 2,
+      "deletions": 2,
+      "mechanicalLines": 0,
+      "behavioralLines": 4,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 2,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/handlers/outbox.js",
+      "oldPath": "src/http/handlers/outbox.js",
+      "status": "R093",
+      "language": "tsx",
+      "supported": true,
+      "additions": 1,
+      "deletions": 1,
+      "mechanicalLines": 0,
+      "behavioralLines": 2,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/httpJson.js",
+      "oldPath": "src/http/json.js",
+      "status": "R056",
+      "language": "tsx",
+      "supported": true,
+      "additions": 16,
+      "deletions": 1,
+      "mechanicalLines": 0,
+      "behavioralLines": 17,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "tag": "edited"
+        },
+        {
+          "startLine": 34,
+          "endLine": 48,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "src/transport/router.js",
+      "oldPath": "src/http/router.js",
+      "status": "R100",
+      "language": "tsx",
+      "supported": true,
+      "additions": 0,
+      "deletions": 0,
+      "mechanicalLines": 41,
+      "behavioralLines": 0,
+      "tags": [
+        "moved"
+      ],
+      "spans": []
+    },
+    {
+      "path": "test/core/bookkeeping.test.js",
+      "oldPath": "test/domain.test.js",
+      "status": "R095",
+      "language": "tsx",
+      "supported": true,
+      "additions": 3,
+      "deletions": 3,
+      "mechanicalLines": 0,
+      "behavioralLines": 6,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 4,
+          "tag": "edited"
+        },
+        {
+          "startLine": 8,
+          "endLine": 9,
+          "tag": "edited"
+        },
+        {
+          "startLine": 11,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "test/events/outboxWorker.test.js",
+      "oldPath": "test/outbox.test.js",
+      "status": "R075",
+      "language": "tsx",
+      "supported": true,
+      "additions": 9,
+      "deletions": 9,
+      "mechanicalLines": 0,
+      "behavioralLines": 18,
+      "tags": [
+        "moved",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 3,
+          "endLine": 6,
+          "tag": "edited"
+        },
+        {
+          "startLine": 8,
+          "tag": "edited"
+        },
+        {
+          "startLine": 14,
+          "tag": "edited"
+        },
+        {
+          "startLine": 21,
+          "tag": "edited"
+        },
+        {
+          "startLine": 33,
+          "tag": "edited"
+        },
+        {
+          "startLine": 41,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "test/storage.test.js",
+      "oldPath": "test/storage.test.js",
+      "status": "M",
+      "language": "tsx",
+      "supported": true,
+      "additions": 3,
+      "deletions": 3,
+      "mechanicalLines": 0,
+      "behavioralLines": 6,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 5,
+          "endLine": 7,
+          "tag": "edited"
+        },
+        {
+          "startLine": 11,
+          "tag": "edited"
+        }
+      ]
+    }
+  ]
+}

@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { classifyFileDiff, classifyGitRange } from "../../src/cli/semJiff.ts"
+import { fromDataPack, type DataPack } from "../../src/kit/packet.ts"
 import type { CodeHunk, FileTreeNode } from "../../src/types/review.ts"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
@@ -138,7 +139,7 @@ test("classifyFileDiff falls back cleanly when a language is unsupported by sem-
   assert.equal(pureMoveDoc.behavioralLines, 0)
 })
 
-test("lighttable classify and verify --sem-jiff analyze a git repo read-only and write valid packet data", async () => {
+test("classify --write writes data/structural.json alone, the review loads its structure, and verify holds it to the pinned range", async () => {
   const repo = tempDir("sem-jiff-git")
   const env = {
     ...process.env,
@@ -264,23 +265,55 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   assert.equal(parsedReport.summary.supportedFiles, 1)
   assert.equal(parsedReport.summary.unsupportedFiles, 1)
 
+  // --write adds data/structural.json and changes no byte of what the author wrote.
+  const dataDir = path.join(reviews, "acme-users-pr1", "data")
+  const authored = () => Object.fromEntries(["review-core.json", "file-tree.json", "data-specimens.json", "receipts.json"].map((name) => [name, readFileSync(path.join(dataDir, name), "utf8")]))
+  const before = authored()
   const writeRun = lighttable(["classify", "--dir", reviews, "--target-repo", repo, "--write"])
   assert.equal(writeRun.code, 0, writeRun.output)
   assert.match(writeRun.stdout, /Mechanical motion:/)
-  assert.match(writeRun.stdout, /Wrote meta\.structuralSummary, tags on 1 hunk of 1 and on the file tree into acme-users-pr1\/data\//)
+  assert.match(writeRun.stdout, /Wrote acme-users-pr1\/data\/structural\.json \(2 files\)/)
+  assert.deepEqual(authored(), before)
+  const structuralPath = path.join(dataDir, "structural.json")
+  const structural = readFileSync(structuralPath, "utf8")
+  const stored = JSON.parse(structural)
+  assert.equal(stored.base, base)
+  assert.equal(stored.head, head)
+  assert.deepEqual(stored.files.map((file: { path: string }) => file.path), ["docs/notes.txt", "src/users.ts"])
+  assert.ok(!("operationCounts" in stored.files[0]))
+  // A rerun over the same range writes the same bytes.
+  assert.equal(lighttable(["classify", "--dir", reviews, "--target-repo", repo, "--write"]).code, 0)
+  assert.equal(readFileSync(structuralPath, "utf8"), structural)
 
-  // A packet with no hunk and no file tree gets the summary alone, and classify says so.
-  const bare = tempDir("sem-jiff-bare")
-  const bareInit = lighttable(["init", "acme-users-pr2", "--dir", bare, "--repo", "acme/users", "--pr", "2", "--base", base, "--head", head])
-  assert.equal(bareInit.code, 0, bareInit.output)
-  const bareRun = lighttable(["classify", "--dir", bare, "--target-repo", repo, "--write"])
-  assert.equal(bareRun.code, 0, bareRun.output)
-  assert.match(bareRun.stdout, /Wrote meta\.structuralSummary only into acme-users-pr2\/data\/review-core\.json: the packet has no hunk on a changed file and no file tree to tag\./)
-  assert.ok(JSON.parse(readFileSync(path.join(bare, "acme-users-pr2", "data", "review-core.json"), "utf8")).meta.structuralSummary)
+  // The loader derives each hunk's and tree node's structure from it, clamped to the hunk's current lines.
+  const pack = (): DataPack => ({ core: JSON.parse(readFileSync(corePath, "utf8")), fileTree: JSON.parse(readFileSync(treePath, "utf8")), structural: stored })
+  const loaded = fromDataPack(pack())
+  assert.deepEqual(loaded.hunks![0]!.structuralTags, ["moved"])
+  assert.deepEqual(loaded.hunks![0]!.structuralSpans, [{ startLine: 1, endLine: 3, tag: "moved" }])
+  assert.deepEqual(loaded.fileTree!.children.map((node) => node.structuralTags), [["moved"], ["edited"]])
+  assert.equal(loaded.fileTree!.children[1]!.semJiffSupported, false)
+  assert.equal(loaded.meta.structuralSummary?.supportedFiles, 1)
+  const narrowed = pack()
+  narrowed.core.hunks![0]!.anchor = `${head}:src/users.ts:2-7`
+  assert.deepEqual(fromDataPack(narrowed).hunks![0]!.structuralSpans, [{ startLine: 2, endLine: 3, tag: "moved" }], "a narrowed anchor clamps its spans, with nothing stale left over")
 
+  // A generator that rewrites review-core.json whole leaves structural.json, and verify, where they were.
+  writeFileSync(corePath, JSON.stringify({ ...JSON.parse(readFileSync(corePath, "utf8")), unchecked: ["The helpers were not run in a browser."] }))
+  assert.equal(readFileSync(structuralPath, "utf8"), structural)
   const verifyRun = lighttable(["verify", "--dir", reviews, "--target-repo", repo, "--sem-jiff"])
   assert.equal(verifyRun.code, 0, verifyRun.output)
+  assert.match(verifyRun.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
   assert.match(verifyRun.stdout, /PASS structural diff \(sem-jiff\): .*1 grammar-parsed file, 1 plain-diff fallback/)
+
+  // A structural.json edited by hand is stale against the range, and one for another range fails without git.
+  writeFileSync(structuralPath, structural.replace('"moved"', '"inlined"'))
+  const stale = lighttable(["verify", "--dir", reviews, "--target-repo", repo, "--sem-jiff"])
+  assert.equal(stale.code, 1, stale.output)
+  assert.match(stale.stdout, /^FAIL data\/structural\.json differs from what sem-jiff finds in the pinned range now; rerun lighttable classify --write$/m)
+  writeFileSync(structuralPath, JSON.stringify({ ...stored, base: head }))
+  const moved = lighttable(["verify", "--dir", reviews])
+  assert.equal(moved.code, 1, moved.output)
+  assert.match(moved.stdout, new RegExp(`^FAIL data/structural\\.json classifies ${head.slice(0, 9)}\\.\\.${head.slice(0, 9)}, but meta pins ${base.slice(0, 9)}\\.\\.${head.slice(0, 9)}; rerun lighttable classify --write$`, "m"))
   assert.equal(git(["rev-parse", "HEAD"]), head)
   assert.equal(git(["status", "--short"]), "")
 })

@@ -118,10 +118,6 @@
                   "additions": 12,
                   "deletions": 9,
                   "status": "R092",
-                  "structuralTags": [
-                    "moved",
-                    "edited"
-                  ],
                   "children": [],
                   "oldPath": "packages/payments/src/gateway.ts"
                 },
@@ -133,10 +129,6 @@
                   "additions": 2,
                   "deletions": 2,
                   "status": "M",
-                  "structuralTags": [
-                    "moved",
-                    "renamed"
-                  ],
                   "children": []
                 }
               ]

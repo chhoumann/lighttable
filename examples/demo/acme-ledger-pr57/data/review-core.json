@@ -12,17 +12,6 @@
     "verdict": {
       "status": "APPROVE",
       "title": "Three sampled requests return the same bytes as before, and all 15 tests pass at both commits. The open reversals branch is not checked against this split."
-    },
-    "structuralSummary": {
-      "mechanicalLines": 41,
-      "behavioralLines": 820,
-      "mechanicalRatio": 0.048,
-      "supportedFiles": 19,
-      "unsupportedFiles": 0,
-      "tagCounts": {
-        "edited": 18,
-        "moved": 10
-      }
     }
   },
   "ownerContext": {
@@ -197,16 +186,6 @@
           "kind": "contract",
           "text": "Composes the exact 16-method createLedgerStore() surface expected by app.js and seed.js."
         }
-      ],
-      "structuralTags": [
-        "edited"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 1,
-          "endLine": 52,
-          "tag": "edited"
-        }
       ]
     },
     {
@@ -226,16 +205,6 @@
           "kind": "contract",
           "text": "Delegates outbox enqueue to eventLogRepo within the same atomic snapshot."
         }
-      ],
-      "structuralTags": [
-        "edited"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 42,
-          "endLine": 87,
-          "tag": "edited"
-        }
       ]
     },
     {
@@ -254,21 +223,6 @@
           "line": 36,
           "kind": "contract",
           "text": "Unknown error codes default to HTTP 400, preserving prior sendDomainError behavior."
-        }
-      ],
-      "structuralTags": [
-        "extracted"
-      ],
-      "structuralSpans": [
-        {
-          "startLine": 1,
-          "endLine": 9,
-          "tag": "moved"
-        },
-        {
-          "startLine": 10,
-          "endLine": 38,
-          "tag": "extracted"
         }
       ]
     },

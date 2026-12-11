@@ -34,6 +34,8 @@ export interface ReviewData {
   journeys: Data | null
   databaseSchema: Data | null
   walkthrough: Data | null
+  /** data/structural.json, which only lighttable classify --write writes. */
+  structural: Data | null
   /** Visual slot ids, read from index.tsx. */
   visuals: string[]
 }

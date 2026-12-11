@@ -5,6 +5,7 @@ import specimens from "./data/data-specimens.json"
 import fileTree from "./data/file-tree.json"
 import journeys from "./data/journey-graph.json"
 import core from "./data/review-core.json"
+import structural from "./data/structural.json"
 import walkthrough from "./data/walkthrough.json"
 import { RefundRace } from "./visuals/RefundRace"
 import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
@@ -15,7 +16,7 @@ import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
   by test/fixtures/make-screens.ts, walkthrough diagrams, two inline visuals
   and the QA states that capture them.
 */
-const data = fromDataPack({ core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough })
+const data = fromDataPack({ core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough, structural })
 const schema = data.databaseSchema!
 const serviceHunk = data.hunks!.find((hunk) => hunk.id === "refund-service")!
 

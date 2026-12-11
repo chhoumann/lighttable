@@ -1,11 +1,11 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { countOf } from "../kit/count"
-import type { FileTreeNode } from "../types/review"
+import type { StructuralData } from "../types/review"
 import { STRUCTURAL_TAGS } from "../types/vocab"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
-import { applyClassificationToPacketData, classifyGitRange, type RangeClassification } from "./semJiff"
+import { classifyGitRange, type RangeClassification } from "./semJiff"
 import { shortSha } from "../kit/code/anchors"
 
 export function formatClassificationSummary(slug: string, result: RangeClassification): string {
@@ -29,20 +29,17 @@ export function formatClassificationSummary(slug: string, result: RangeClassific
   return lines.join("\n")
 }
 
-/** Writes the classification into the packet and says what it changed: the summary always, tags only where a hunk or file tree takes them. */
-function writePacketClassification(packet: Packet, classification: RangeClassification): string {
-  const corePath = path.join(packet.dir, "data", "review-core.json")
-  const treePath = path.join(packet.dir, "data", "file-tree.json")
-  const core = JSON.parse(readFileSync(corePath, "utf8")) as Record<string, unknown>
-  const fileTree = existsSync(treePath) ? (JSON.parse(readFileSync(treePath, "utf8")) as FileTreeNode) : null
-  applyClassificationToPacketData(core, fileTree, classification)
-  writeFileSync(corePath, JSON.stringify(core, null, 2) + "\n")
-  if (fileTree) writeFileSync(treePath, JSON.stringify(fileTree, null, 2) + "\n")
-  const hunks = Array.isArray(core.hunks) ? (core.hunks as { structuralTags?: unknown }[]) : []
-  const tagged = hunks.filter((hunk) => hunk.structuralTags !== undefined).length
-  const tree = Boolean(fileTree)
-  if (tagged === 0 && !tree) return `Wrote meta.structuralSummary only into ${packet.slug}/data/review-core.json: the packet has no hunk on a changed file and no file tree to tag.`
-  return `Wrote meta.structuralSummary, tags on ${countOf(tagged, "hunk")} of ${hunks.length}${tree ? " and on the file tree" : ""} into ${packet.slug}/data/.`
+/** What data/structural.json stores: the range, its summary and each file sorted by path, so a rerun over one range writes the same bytes. */
+export function structuralData(result: RangeClassification): StructuralData {
+  const files = result.files.map(({ operationCounts: _counts, ...file }) => file).sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
+  return { base: result.base, head: result.head, summary: result.summary, files }
+}
+
+/** Writes data/structural.json, and only that file: the loader derives each hunk's and file tree node's structure from it. */
+function writeStructural(packet: Packet, result: RangeClassification): string {
+  const file = path.join(packet.dir, "data", "structural.json")
+  writeFileSync(file, JSON.stringify(structuralData(result), null, 2) + "\n")
+  return `Wrote ${packet.slug}/data/structural.json (${countOf(result.files.length, "file")}); the review loads each hunk's and file tree node's structure from it.`
 }
 
 export async function classify(args: ParsedArgs): Promise<number> {
@@ -72,7 +69,7 @@ export async function classify(args: ParsedArgs): Promise<number> {
     } catch (error) {
       throw new UsageError((error as Error).message)
     }
-    const written = write ? writePacketClassification(packet, result) : null
+    const written = write ? writeStructural(packet, result) : null
     reports[packet.slug] = result
     if (!asJson) {
       console.log(formatClassificationSummary(packet.slug, result))

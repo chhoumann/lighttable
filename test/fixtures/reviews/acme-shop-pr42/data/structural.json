@@ -1,0 +1,255 @@
+{
+  "base": "3f1c9e2a7b6d4c8e0f1a2b3c4d5e6f7081920a1b",
+  "head": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e",
+  "summary": {
+    "mechanicalLines": 7,
+    "behavioralLines": 604,
+    "mechanicalRatio": 0.011,
+    "supportedFiles": 9,
+    "unsupportedFiles": 3,
+    "tagCounts": {
+      "moved": 2,
+      "renamed": 1,
+      "reformatted": 1,
+      "edited": 11
+    }
+  },
+  "files": [
+    {
+      "path": "db/migrations/0042_create_refunds.sql",
+      "oldPath": null,
+      "status": "A",
+      "language": null,
+      "supported": false,
+      "additions": 28,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 28,
+      "tags": [
+        "edited"
+      ],
+      "spans": []
+    },
+    {
+      "path": "db/migrations/0043_payments_refunded_cents.sql",
+      "oldPath": null,
+      "status": "A",
+      "language": null,
+      "supported": false,
+      "additions": 14,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 14,
+      "tags": [
+        "edited"
+      ],
+      "spans": []
+    },
+    {
+      "path": "db/migrations/0044_refunds_order_index.sql",
+      "oldPath": null,
+      "status": "A",
+      "language": null,
+      "supported": false,
+      "additions": 6,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 6,
+      "tags": [
+        "edited"
+      ],
+      "spans": []
+    },
+    {
+      "path": "packages/payments/src/client.ts",
+      "oldPath": "packages/payments/src/gateway.ts",
+      "status": "R092",
+      "language": "typescript",
+      "supported": true,
+      "additions": 12,
+      "deletions": 9,
+      "mechanicalLines": 3,
+      "behavioralLines": 18,
+      "tags": [
+        "moved",
+        "reformatted",
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 20,
+          "endLine": 22,
+          "tag": "reformatted"
+        },
+        {
+          "startLine": 24,
+          "endLine": 26,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "packages/payments/src/index.ts",
+      "oldPath": null,
+      "status": "M",
+      "language": "typescript",
+      "supported": true,
+      "additions": 2,
+      "deletions": 2,
+      "mechanicalLines": 4,
+      "behavioralLines": 0,
+      "tags": [
+        "moved",
+        "renamed"
+      ],
+      "spans": []
+    },
+    {
+      "path": "services/api/src/orders/order-repository.ts",
+      "oldPath": null,
+      "status": "M",
+      "language": "typescript",
+      "supported": true,
+      "additions": 24,
+      "deletions": 6,
+      "mechanicalLines": 0,
+      "behavioralLines": 30,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 24,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "services/api/src/refunds/refund-service.ts",
+      "oldPath": null,
+      "status": "A",
+      "language": "typescript",
+      "supported": true,
+      "additions": 142,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 142,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 142,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "services/api/src/refunds/routes.ts",
+      "oldPath": null,
+      "status": "A",
+      "language": "typescript",
+      "supported": true,
+      "additions": 88,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 88,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 88,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "services/api/test/refunds.test.ts",
+      "oldPath": null,
+      "status": "A",
+      "language": "typescript",
+      "supported": true,
+      "additions": 96,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 96,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 96,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "web/src/orders/OrderPage.tsx",
+      "oldPath": null,
+      "status": "M",
+      "language": "tsx",
+      "supported": true,
+      "additions": 19,
+      "deletions": 4,
+      "mechanicalLines": 0,
+      "behavioralLines": 23,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 19,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "web/src/orders/RefundDialog.tsx",
+      "oldPath": null,
+      "status": "A",
+      "language": "tsx",
+      "supported": true,
+      "additions": 118,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 118,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 118,
+          "tag": "edited"
+        }
+      ]
+    },
+    {
+      "path": "web/src/orders/useRefund.ts",
+      "oldPath": null,
+      "status": "A",
+      "language": "typescript",
+      "supported": true,
+      "additions": 41,
+      "deletions": 0,
+      "mechanicalLines": 0,
+      "behavioralLines": 41,
+      "tags": [
+        "edited"
+      ],
+      "spans": [
+        {
+          "startLine": 1,
+          "endLine": 41,
+          "tag": "edited"
+        }
+      ]
+    }
+  ]
+}

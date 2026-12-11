@@ -32,20 +32,7 @@
           "fileCount": 1,
           "additions": 10,
           "deletions": 11,
-          "children": [],
-          "structuralTags": [
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 21,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "edited": 1
-            }
-          }
+          "children": []
         },
         {
           "path": "src/core",
@@ -69,22 +56,7 @@
               "fileCount": 1,
               "additions": 2,
               "deletions": 9,
-              "children": [],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 11,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1,
-                  "edited": 1
-                }
-              }
+              "children": []
             },
             {
               "path": "src/core/errors.js",
@@ -94,37 +66,9 @@
               "fileCount": 1,
               "additions": 38,
               "deletions": 0,
-              "children": [],
-              "structuralTags": [
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 38,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "edited": 1
-                }
-              }
+              "children": []
             }
-          ],
-          "structuralTags": [
-            "moved",
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 49,
-            "mechanicalRatio": 0,
-            "supportedFiles": 2,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "moved": 1,
-              "edited": 2
-            }
-          }
+          ]
         },
         {
           "path": "src/events",
@@ -148,39 +92,9 @@
               "fileCount": 1,
               "additions": 3,
               "deletions": 1,
-              "children": [],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 4,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1,
-                  "edited": 1
-                }
-              }
+              "children": []
             }
-          ],
-          "structuralTags": [
-            "moved",
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 4,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "moved": 1,
-              "edited": 1
-            }
-          }
+          ]
         },
         {
           "path": "src/http",
@@ -203,35 +117,9 @@
               "fileCount": 1,
               "additions": 0,
               "deletions": 54,
-              "children": [],
-              "structuralTags": [
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 54,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "edited": 1
-                }
-              }
+              "children": []
             }
-          ],
-          "structuralTags": [
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 54,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "edited": 1
-            }
-          }
+          ]
         },
         {
           "path": "src/storage",
@@ -254,20 +142,7 @@
               "fileCount": 1,
               "additions": 0,
               "deletions": 296,
-              "children": [],
-              "structuralTags": [
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 296,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "edited": 1
-                }
-              }
+              "children": []
             },
             {
               "path": "src/storage/unitOfWork.js",
@@ -277,20 +152,7 @@
               "fileCount": 1,
               "additions": 52,
               "deletions": 0,
-              "children": [],
-              "structuralTags": [
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 52,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "edited": 1
-                }
-              }
+              "children": []
             },
             {
               "path": "src/storage/repositories",
@@ -313,20 +175,7 @@
                   "fileCount": 1,
                   "additions": 74,
                   "deletions": 0,
-                  "children": [],
-                  "structuralTags": [
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 74,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 },
                 {
                   "path": "src/storage/repositories/eventLogRepo.js",
@@ -336,20 +185,7 @@
                   "fileCount": 1,
                   "additions": 81,
                   "deletions": 0,
-                  "children": [],
-                  "structuralTags": [
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 81,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 },
                 {
                   "path": "src/storage/repositories/journalRepo.js",
@@ -359,50 +195,11 @@
                   "fileCount": 1,
                   "additions": 125,
                   "deletions": 0,
-                  "children": [],
-                  "structuralTags": [
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 125,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 }
-              ],
-              "structuralTags": [
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 280,
-                "mechanicalRatio": 0,
-                "supportedFiles": 3,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "edited": 3
-                }
-              }
+              ]
             }
-          ],
-          "structuralTags": [
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 628,
-            "mechanicalRatio": 0,
-            "supportedFiles": 5,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "edited": 5
-            }
-          }
+          ]
         },
         {
           "path": "src/transport",
@@ -426,22 +223,7 @@
               "fileCount": 1,
               "additions": 16,
               "deletions": 1,
-              "children": [],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 17,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1,
-                  "edited": 1
-                }
-              }
+              "children": []
             },
             {
               "path": "src/transport/router.js",
@@ -452,20 +234,7 @@
               "fileCount": 1,
               "additions": 0,
               "deletions": 0,
-              "children": [],
-              "structuralTags": [
-                "moved"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 41,
-                "behavioralLines": 0,
-                "mechanicalRatio": 1,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1
-                }
-              }
+              "children": []
             },
             {
               "path": "src/transport/handlers",
@@ -489,22 +258,7 @@
                   "fileCount": 1,
                   "additions": 3,
                   "deletions": 3,
-                  "children": [],
-                  "structuralTags": [
-                    "moved",
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 6,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "moved": 1,
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 },
                 {
                   "path": "src/transport/handlers/entries.js",
@@ -515,22 +269,7 @@
                   "fileCount": 1,
                   "additions": 2,
                   "deletions": 3,
-                  "children": [],
-                  "structuralTags": [
-                    "moved",
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 5,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "moved": 1,
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 },
                 {
                   "path": "src/transport/handlers/health.js",
@@ -541,22 +280,7 @@
                   "fileCount": 1,
                   "additions": 2,
                   "deletions": 2,
-                  "children": [],
-                  "structuralTags": [
-                    "moved",
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 4,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "moved": 1,
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 },
                 {
                   "path": "src/transport/handlers/outbox.js",
@@ -567,73 +291,13 @@
                   "fileCount": 1,
                   "additions": 1,
                   "deletions": 1,
-                  "children": [],
-                  "structuralTags": [
-                    "moved",
-                    "edited"
-                  ],
-                  "structuralBreakdown": {
-                    "mechanicalLines": 0,
-                    "behavioralLines": 2,
-                    "mechanicalRatio": 0,
-                    "supportedFiles": 1,
-                    "unsupportedFiles": 0,
-                    "tagCounts": {
-                      "moved": 1,
-                      "edited": 1
-                    }
-                  }
+                  "children": []
                 }
-              ],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 17,
-                "mechanicalRatio": 0,
-                "supportedFiles": 4,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 4,
-                  "edited": 4
-                }
-              }
+              ]
             }
-          ],
-          "structuralTags": [
-            "moved",
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 41,
-            "behavioralLines": 34,
-            "mechanicalRatio": 0.547,
-            "supportedFiles": 6,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "moved": 6,
-              "edited": 5
-            }
-          }
+          ]
         }
-      ],
-      "structuralTags": [
-        "moved",
-        "edited"
-      ],
-      "structuralBreakdown": {
-        "mechanicalLines": 41,
-        "behavioralLines": 790,
-        "mechanicalRatio": 0.049,
-        "supportedFiles": 16,
-        "unsupportedFiles": 0,
-        "tagCounts": {
-          "edited": 15,
-          "moved": 8
-        }
-      }
+      ]
     },
     {
       "path": "test",
@@ -656,20 +320,7 @@
           "fileCount": 1,
           "additions": 3,
           "deletions": 3,
-          "children": [],
-          "structuralTags": [
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 6,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "edited": 1
-            }
-          }
+          "children": []
         },
         {
           "path": "test/core",
@@ -693,39 +344,9 @@
               "fileCount": 1,
               "additions": 3,
               "deletions": 3,
-              "children": [],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 6,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1,
-                  "edited": 1
-                }
-              }
+              "children": []
             }
-          ],
-          "structuralTags": [
-            "moved",
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 6,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "moved": 1,
-              "edited": 1
-            }
-          }
+          ]
         },
         {
           "path": "test/events",
@@ -749,71 +370,11 @@
               "fileCount": 1,
               "additions": 9,
               "deletions": 9,
-              "children": [],
-              "structuralTags": [
-                "moved",
-                "edited"
-              ],
-              "structuralBreakdown": {
-                "mechanicalLines": 0,
-                "behavioralLines": 18,
-                "mechanicalRatio": 0,
-                "supportedFiles": 1,
-                "unsupportedFiles": 0,
-                "tagCounts": {
-                  "moved": 1,
-                  "edited": 1
-                }
-              }
+              "children": []
             }
-          ],
-          "structuralTags": [
-            "moved",
-            "edited"
-          ],
-          "structuralBreakdown": {
-            "mechanicalLines": 0,
-            "behavioralLines": 18,
-            "mechanicalRatio": 0,
-            "supportedFiles": 1,
-            "unsupportedFiles": 0,
-            "tagCounts": {
-              "moved": 1,
-              "edited": 1
-            }
-          }
+          ]
         }
-      ],
-      "structuralTags": [
-        "moved",
-        "edited"
-      ],
-      "structuralBreakdown": {
-        "mechanicalLines": 0,
-        "behavioralLines": 30,
-        "mechanicalRatio": 0,
-        "supportedFiles": 3,
-        "unsupportedFiles": 0,
-        "tagCounts": {
-          "edited": 3,
-          "moved": 2
-        }
-      }
+      ]
     }
-  ],
-  "structuralTags": [
-    "moved",
-    "edited"
-  ],
-  "structuralBreakdown": {
-    "mechanicalLines": 41,
-    "behavioralLines": 820,
-    "mechanicalRatio": 0.048,
-    "supportedFiles": 19,
-    "unsupportedFiles": 0,
-    "tagCounts": {
-      "edited": 18,
-      "moved": 10
-    }
-  }
+  ]
 }
