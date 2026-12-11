@@ -732,9 +732,14 @@ thead th {
 }
 
 .numbers tbody th {
-  width: 44%;
+  width: 38%;
   color: var(--ink-2);
   font-weight: 400;
+}
+
+.numbers thead th,
+.numbers tbody td {
+  width: 31%;
 }
 
 .numbers tbody td {
@@ -1094,6 +1099,25 @@ figcaption {
   .code {
     padding: 16px;
     font-size: 12.5px;
+  }
+
+  .numbers th,
+  .numbers td {
+    padding-right: 12px;
+  }
+
+  .numbers th:last-child,
+  .numbers td:last-child {
+    padding-right: 0;
+  }
+
+  .numbers tbody th {
+    width: 36%;
+  }
+
+  .numbers thead th,
+  .numbers tbody td {
+    width: 32%;
   }
 
   .gates tbody th {
