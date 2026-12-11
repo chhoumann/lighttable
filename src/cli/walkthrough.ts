@@ -1,14 +1,16 @@
 import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
 import { MODEL_CHECK_KINDS, SPECIMEN_VIEW_KINDS, TRADEOFF_KINDS, WALKTHROUGH_BLOCK_KINDS, WALKTHROUGH_KINDS } from "../types/vocab"
 import { countOf } from "../kit/count"
-import { narrativeRefs, narrativeTexts, plainText, tokenize } from "../kit/narrative/inline"
+import { narrativeRefs, narrativeTexts, parseRef, plainText, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Data, type Report } from "./check"
+import { diagramNodeIds } from "./diagram"
 import { checkViewRef, CODE, TALLY, type Index, type ReviewData } from "./gates"
 
 /*
   The walkthrough gates (data/walkthrough.json). Its sections are well
-  formed and every block holds what its kind needs; every citation, inline
-  or in an evidence list, resolves; every visual slot is one the packet
+  formed and every block holds what its kind needs; pele can draw every
+  diagram, and each node a diagram links is one it draws; every citation,
+  inline, in an evidence list or on a diagram node, resolves; every visual slot is one the packet
   registers; each tradeoff states what it did, the standard or the reason,
   and its impact, and an unverified one says how to verify it; each model
   check has a prompt, a reveal and at most one right answer; the concept map
@@ -26,9 +28,12 @@ export interface WalkthroughSpend {
   words: number
   sections: number
   visuals: number
+  diagrams: number
   checks: number
   tradeoffs: number
 }
+
+const REF_GRAMMAR = "hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id> or view:<tab>[/<id>]"
 
 /** The words of rich text a reader reads as prose: labels count, code spans do not. */
 const prose = (text: string) =>
@@ -70,6 +75,24 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
       for (const [i, row] of rows.entries()) r.require(Array.isArray(row) && row.length === columns.length && row.every((cell) => typeof cell === "string"), `${where}.rows[${i}] needs one text cell per column (${columns.length})`)
       break
     }
+    case "diagram": {
+      if (!filled(block.source)) {
+        r.fail(`${where} has no source; write Mermaid, e.g. "flowchart LR\\n  A[Client] --> B[API]"`)
+        break
+      }
+      const drawn = diagramNodeIds(block.source)
+      if (!(drawn instanceof Set)) r.fail(`${where}.source: pele cannot draw it (${drawn.code}): ${drawn.message}`)
+      if (block.nodeLinks === undefined) break
+      if (!block.nodeLinks || typeof block.nodeLinks !== "object" || Array.isArray(block.nodeLinks)) {
+        r.fail(`${where}.nodeLinks must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }`)
+        break
+      }
+      for (const [id, raw] of Object.entries(block.nodeLinks)) {
+        if (drawn instanceof Set) r.require(drawn.has(id), `${where}.nodeLinks names node "${id}", which the diagram does not draw; it draws ${[...drawn].join(", ")}`)
+        r.require(typeof raw === "string" && parseRef(raw) !== null, `${where}.nodeLinks.${id} is ${JSON.stringify(raw)}, which is not a ref; write ${REF_GRAMMAR}`)
+      }
+      break
+    }
     case "visual":
       r.require(visuals.has(block.slot), `${where} shows visual "${block.slot}", which index.tsx does not register in defineReview({ visuals })`)
       r.require(filled(block.caption), `${where} needs a caption`)
@@ -108,6 +131,7 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
   const checkIds = new Map<string, string>()
   const tradeoffIds = new Set<string>()
   let visualCount = 0
+  let diagramCount = 0
   let checkCount = 0
   let tradeoffCount = 0
 
@@ -124,6 +148,7 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
     for (const [j, block] of blocks.entries()) {
       checkBlock(r, block, `${at} blocks[${j}]`, index, visuals)
       if (block?.kind === "visual") visualCount++
+      if (block?.kind === "diagram") diagramCount++
     }
     for (const [j, tradeoff] of tradeoffs.entries()) {
       const where = `${at} tradeoff ${tradeoff?.id ?? `[${j}]`}`
@@ -160,7 +185,7 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
   for (const { where, ref } of narrativeRefs(doc.sections, doc.conceptMap)) checkViewRef(r, ref, index, where)
   const texts = narrativeTexts(doc.sections, doc.conceptMap)
   for (const { where, text } of texts) {
-    for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id> or view:<tab>[/<id>]`)
+    for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write ${REF_GRAMMAR}`)
     const words = prose(text)
     const boilerplate = BOILERPLATE.exec(words)
     if (boilerplate) r.fail(`${where} is boilerplate ("${boilerplate[0]}"); say the specific thing`)
@@ -188,10 +213,10 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
   const total = [...perSection.values()].reduce((sum, words) => sum + words, 0)
   const totalBudget = wordBudget(WALKTHROUGH_SECONDS.total)
   r.require(total <= totalBudget, `walkthrough is ${total} words, budget ${totalBudget} (${WALKTHROUGH_SECONDS.total / 60} min); cut what the reader does not need to judge this PR`)
-  return { words: total, sections: sectionsList.length, visuals: visualCount, checks: checkCount, tradeoffs: tradeoffCount }
+  return { words: total, sections: sectionsList.length, visuals: visualCount, diagrams: diagramCount, checks: checkCount, tradeoffs: tradeoffCount }
 }
 
 export function formatWalkthroughSpend(spend: WalkthroughSpend): string {
   const minutes = (readingSeconds(spend.words) / 60).toFixed(1)
-  return `walkthrough: ${countOf(spend.sections, "section")}, ${minutes} of ${(WALKTHROUGH_SECONDS.total / 60).toFixed(1)} min (${spend.words} of ${wordBudget(WALKTHROUGH_SECONDS.total)} words), ${countOf(spend.visuals, "inline visual")}, ${countOf(spend.tradeoffs, "tradeoff")}, ${countOf(spend.checks, "model check")}`
+  return `walkthrough: ${countOf(spend.sections, "section")}, ${minutes} of ${(WALKTHROUGH_SECONDS.total / 60).toFixed(1)} min (${spend.words} of ${wordBudget(WALKTHROUGH_SECONDS.total)} words), ${countOf(spend.visuals, "inline visual")}, ${countOf(spend.diagrams, "diagram")}, ${countOf(spend.tradeoffs, "tradeoff")}, ${countOf(spend.checks, "model check")}`
 }

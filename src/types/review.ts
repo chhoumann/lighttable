@@ -154,6 +154,9 @@ export interface Brief {
 
 export type WalkthroughKind = (typeof WALKTHROUGH_KINDS)[number]
 
+/** A Mermaid node id as the diagram's source writes it, e.g. "A" in `A[Client] --> B[API]`. */
+export type DiagramNodeId = string
+
 /** One block of a walkthrough section. */
 export type WalkthroughBlock =
   /** A paragraph. */
@@ -170,6 +173,11 @@ export type WalkthroughBlock =
   | { kind: "table"; columns: string[]; rows: string[][]; caption?: string }
   /** A packet's own interactive component, registered in `defineReview({ visuals })` under `slot`. */
   | { kind: "visual"; slot: string; caption: string; /** The height in CSS pixels it settles at, reserved so the page does not jump while it mounts. */ heightHint?: number }
+  /**
+   * A Mermaid diagram (flowchart, sequence, state, class or ER) that pele draws inline. Each node `nodeLinks` names
+   * opens what its ref cites, as an inline citation does; in walkthrough.json a ref is a string like "hunk:api#12".
+   */
+  | { kind: "diagram"; source: string; title?: string; caption?: string; nodeLinks?: Record<DiagramNodeId, ViewRef> }
 
 export type TradeoffKind = (typeof TRADEOFF_KINDS)[number]
 

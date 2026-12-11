@@ -47,6 +47,6 @@ export const REVIEWER_NOTE_KINDS = [
 
 /** The walkthrough: ordered sections of narrative under the brief's first screen. */
 export const WALKTHROUGH_KINDS = ["first-principles", "what-changed", "tradeoffs", "rollout", "custom"] as const
-export const WALKTHROUGH_BLOCK_KINDS = ["prose", "analogy", "callout", "specimen", "payload", "table", "visual"] as const
+export const WALKTHROUGH_BLOCK_KINDS = ["prose", "analogy", "callout", "specimen", "payload", "table", "visual", "diagram"] as const
 export const TRADEOFF_KINDS = ["shortcut", "nonstandard-better", "unverified"] as const
 export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as const

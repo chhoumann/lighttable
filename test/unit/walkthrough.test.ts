@@ -41,21 +41,41 @@ test("rich text splits into code spans, citations and plain text, and keeps a ta
   ])
 })
 
-test("the walkthrough's citations include inline refs, evidence lists and the specimens its blocks show", () => {
+test("the walkthrough's citations include inline refs, evidence lists, the specimens its blocks show and its diagrams' linked nodes", () => {
   const sections = [
     {
       id: "s",
       kind: "custom",
       title: "S",
       lead: "See [the run](receipt:r1).",
-      blocks: [{ kind: "specimen", specimenId: "rows" }],
+      blocks: [
+        { kind: "specimen", specimenId: "rows" },
+        { kind: "diagram", source: "flowchart LR\n  A --> B", nodeLinks: { A: "hunk:h2#4", B: "not a ref" } },
+      ],
       checks: [{ id: "c", kind: "predict", prompt: "P", reveal: "R", evidence: [{ kind: "hunk", id: "h" }] }],
     },
   ]
-  assert.deepEqual(
-    narrativeRefs(sections).map((item) => item.ref),
-    [{ kind: "receipt", id: "r1" }, { kind: "specimen", id: "rows" }, { kind: "hunk", id: "h" }],
-  )
+  assert.deepEqual(narrativeRefs(sections), [
+    { where: "walkthrough section s lead", ref: { kind: "receipt", id: "r1" } },
+    { where: "walkthrough section s blocks[0]", ref: { kind: "specimen", id: "rows" } },
+    { where: "walkthrough section s blocks[1].nodeLinks.A", ref: { kind: "hunk", id: "h2", line: 4 } },
+    { where: "walkthrough section s check c evidence[0]", ref: { kind: "hunk", id: "h" } },
+  ])
+  // Once loaded, a node link is already a ref, and it counts the same.
+  const loaded = [{ ...sections[0]!, blocks: [{ kind: "diagram", source: "flowchart LR\n  A --> B", nodeLinks: { A: { kind: "receipt", id: "r2" } } }] }]
+  assert.deepEqual(narrativeRefs(loaded).map((item) => item.ref)[1], { kind: "receipt", id: "r2" })
+})
+
+test("fromDataPack parses a diagram's node links into refs, and fails one that is not a ref", () => {
+  const diagram = (nodeLinks: unknown) => {
+    const data = pack()
+    data.walkthrough!.sections[0]!.blocks!.push({ kind: "diagram", source: "flowchart LR\n  A --> B", nodeLinks })
+    return data
+  }
+  const block = fromDataPack(diagram({ B: "receipt:replay-head", A: "view:database/mig-006" })).walkthrough![0]!.blocks!.at(-1)
+  assert.deepEqual(block, { kind: "diagram", source: "flowchart LR\n  A --> B", nodeLinks: { B: { kind: "receipt", id: "replay-head" }, A: { kind: "view", view: "database", id: "mig-006" } } })
+  assert.throws(() => fromDataPack(diagram({ B: "receipts/replay-head.log" })), /walkthrough\.sections\[0\]\.blocks\[\d+\]\.nodeLinks\.B: "receipts\/replay-head\.log" is not a ref\./)
+  assert.throws(() => fromDataPack(diagram(["hunk:a"])), /walkthrough\.sections\[0\]\.blocks\[\d+\]\.nodeLinks must map a node id to a ref/)
 })
 
 test("fromDataPack parses the walkthrough's vocabularies, and fails a kind outside them", () => {

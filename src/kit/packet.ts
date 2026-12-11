@@ -49,6 +49,7 @@ import {
   WALKTHROUGH_BLOCK_KINDS,
   WALKTHROUGH_KINDS,
 } from "../types/vocab.ts"
+import { parseRef } from "./narrative/inline.ts"
 
 /*
   The packet boundary. A review packet is a folder <reviews dir>/<slug>/
@@ -236,14 +237,29 @@ function parseRefs(refs: LooseRef[] | undefined, where: string): ViewRef[] | und
   })
 }
 
+/** A diagram's `nodeLinks`, each value a ref string as inline citations write it. */
+function parseNodeLinks(links: unknown, where: string): Record<string, ViewRef> {
+  if (!links || typeof links !== "object" || Array.isArray(links)) throw new Error(`${where} must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }.`)
+  return Object.fromEntries(
+    Object.entries(links).map(([id, raw]) => {
+      const ref = typeof raw === "string" ? parseRef(raw) : null
+      if (!ref) throw new Error(`${where}.${id}: ${JSON.stringify(raw)} is not a ref.`)
+      return [id, ref]
+    }),
+  )
+}
+
 function parseSection(section: PackWalkthrough["sections"][number], i: number): WalkthroughSection {
   const where = `walkthrough.sections[${i}]`
   return {
     ...section,
     kind: oneOf(WALKTHROUGH_KINDS, section.kind, `${where}.kind`),
     blocks: section.blocks?.map((block, j) => {
-      const kind = oneOf(WALKTHROUGH_BLOCK_KINDS, block.kind, `${where}.blocks[${j}].kind`)
-      return (kind === "payload" && block.view ? { ...block, kind, view: parseView(block.view, `${where}.blocks[${j}].view`) } : { ...block, kind }) as WalkthroughBlock
+      const at = `${where}.blocks[${j}]`
+      const kind = oneOf(WALKTHROUGH_BLOCK_KINDS, block.kind, `${at}.kind`)
+      if (kind === "payload" && block.view) return { ...block, kind, view: parseView(block.view, `${at}.view`) } as WalkthroughBlock
+      if (kind === "diagram" && block.nodeLinks !== undefined) return { ...block, kind, nodeLinks: parseNodeLinks(block.nodeLinks, `${at}.nodeLinks`) } as WalkthroughBlock
+      return { ...block, kind } as WalkthroughBlock
     }),
     checks: section.checks?.map((check, j) => ({
       ...check,

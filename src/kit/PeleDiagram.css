@@ -41,7 +41,17 @@
   line-height: 1.55;
 }
 
+/* pele draws its own error box in its own colors; the kit says it once, in .pd-error. */
+.pd-host .pele-error {
+  display: none;
+}
+
 .pd-error {
   color: var(--removed);
   font-size: var(--text-sm);
+}
+
+.pd-host .pele-node[role="link"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }

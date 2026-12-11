@@ -19,7 +19,9 @@ import { requirePackets, reviewsDir } from "./reviews"
   real example begins within the first desktop screen and the first two
   phone screens, so a reader meets the decision and concrete data before
   the walkthrough. It opens every inline visual and checks it renders with
-  a size and nothing past its frame, answers or reveals every model check,
+  a size and nothing past its frame, checks pele drew every walkthrough
+  diagram with no error and nothing past its frame and that a linked node
+  opens what it cites, answers or reveals every model check,
   and opens the "Quiz me" drawer. Everywhere it checks console errors, failed
   requests, broken images, horizontal overflow, tabs and segments cut off
   by their strip, counts of one with a plural noun, CodeViewer row
@@ -439,6 +441,24 @@ function visualFrames(slots: string[]) {
   })
 }
 
+/** Each walkthrough diagram: whether pele drew its SVG, how many nodes, whether it shows an error, and how far it runs past its frame. */
+function diagramFrames(ids: string[]) {
+  return ids.map((id) => {
+    const figure = document.querySelector(`[data-diagram="${CSS.escape(id)}"]`)
+    const host = figure?.querySelector(".pd-host")
+    const svg = host?.querySelector("svg")
+    const error = Boolean(figure?.querySelector(".pd-error"))
+    if (!host || !svg) return { id, svg: false, nodes: 0, error, width: 0, height: 0, overflowPx: 0, pass: false }
+    const frame = host.getBoundingClientRect()
+    const drawn = svg.getBoundingClientRect()
+    const overflowPx = Math.max(0, host.scrollWidth - host.clientWidth, drawn.right - frame.right, frame.left - drawn.left, frame.right - document.documentElement.clientWidth)
+    const nodes = svg.querySelectorAll(".pele-node").length
+    const width = Math.round(drawn.width)
+    const height = Math.round(drawn.height)
+    return { id, svg: true, nodes, error, width, height, overflowPx: Math.round(overflowPx), pass: nodes > 0 && !error && width > 0 && height > 0 && overflowPx <= 0.5 }
+  })
+}
+
 function brokenImages() {
   return [...document.images].filter((image) => image.complete && image.naturalWidth === 0).map((image) => image.currentSrc || image.src)
 }
@@ -461,6 +481,8 @@ interface ManifestReview {
   hasConfirmed: boolean
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
   visuals: string[]
+  /** Each walkthrough diagram's data-diagram key, and the first node it links. */
+  diagrams: { id: string; linked: string | null }[]
   /** The first stored comparison the walkthrough cites inline. */
   projectionCite: string | null
   /** The stored comparison each drawn structure was mapped from. */
@@ -486,6 +508,9 @@ interface StateResult {
   /** Contrast checked inside the state, on top of the check after it. */
   contrast?: ContrastResult
   visuals?: ReturnType<typeof visualFrames>
+  diagrams?: ReturnType<typeof diagramFrames>
+  /** The linked diagram node qa clicked, and whether it opened the evidence drawer or another page. */
+  nodeLink?: { diagram: string; node: string; opened: boolean }
   selection?: SelectionResult
   [flag: string]: unknown
 }
@@ -634,6 +659,31 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.evaluate((s: string) => document.querySelector(`[data-visual="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "start" }), review.visuals[0]!)
       await tab.settle()
       return { visuals, pass: visuals.every((visual) => visual.pass) }
+    })
+  }
+  if (review.diagrams.length) {
+    add("walkthrough-diagrams", "", async (tab) => {
+      const diagrams = []
+      for (const { id } of review.diagrams) {
+        const scope = `[data-diagram="${id}"]`
+        await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scope)
+        await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(`${sel} .pd-host svg, ${sel} .pd-error`)), scope), { what: `diagram ${id} drawn or its error shown` })
+        await tab.settle()
+        diagrams.push(...(await tab.evaluate(diagramFrames, [id])))
+      }
+      // The first linked node, clicked: it opens the evidence drawer or moves to the page its ref names.
+      const first = review.diagrams.find((diagram) => diagram.linked !== null)
+      let nodeLink: StateResult["nodeLink"]
+      if (first) {
+        const hash = await tab.evaluate(() => location.hash)
+        await tab.click(`[data-diagram="${first.id}"] .pele-node[data-id="${first.linked}"]`)
+        const opened = await tab.evaluate((before: string) => Boolean(document.querySelector("[data-evidence-drawer]")) || location.hash !== before, hash)
+        nodeLink = { diagram: first.id, node: first.linked!, opened }
+      } else {
+        await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-diagram="${review.diagrams[0]!.id}"]`)
+        await tab.settle()
+      }
+      return { diagrams, nodeLink, pass: diagrams.every((diagram) => diagram.pass) && (nodeLink?.opened ?? true) }
     })
   }
   if (review.modelChecks.length) {
@@ -1109,6 +1159,13 @@ function reasons(capture: Capture): string[] {
   for (const visual of result?.visuals ?? []) {
     if (!visual.pass) out.push(`visual: ${visual.slot} renders ${visual.width}x${visual.height}px${visual.overflowPx > 0 ? ` and runs ${visual.overflowPx}px past its frame` : ""}`)
   }
+  for (const diagram of result?.diagrams ?? []) {
+    if (diagram.error) out.push(`diagram ${diagram.id} shows a render error`)
+    else if (!diagram.svg) out.push(`diagram ${diagram.id} draws no SVG`)
+    if (diagram.svg && diagram.nodes === 0) out.push(`diagram ${diagram.id} draws no node`)
+    if (diagram.overflowPx > 0.5) out.push(`diagram ${diagram.id} runs ${diagram.overflowPx}px past its frame`)
+  }
+  if (result?.nodeLink && !result.nodeLink.opened) out.push(`diagram ${result.nodeLink.diagram} node "${result.nodeLink.node}" opens nothing`)
   out.push(...capture.stripsCut.map((label) => `strip: "${label}" is cut off by its strip`))
   out.push(...capture.pluralCounts.map((text) => `count: "${text}"`))
   const touch = capture.touch
@@ -1233,7 +1290,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
               ? `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
               : result?.visuals
                 ? result.visuals.map((visual) => `${visual.slot} ${visual.width}x${visual.height}px`).join(", ")
-                : ""
+                : result?.diagrams
+                  ? result.diagrams.map((diagram) => `${diagram.id} ${diagram.nodes} nodes ${diagram.width}x${diagram.height}px`).join(", ")
+                  : ""
         logCapture(capture, viewport, `${review.id} state:${interaction.id.padEnd(28)}`, detail)
       }
     }
@@ -1278,6 +1337,8 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     exampleBelowFold: report.pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
     visualsChecked: sum((item) => item.result?.visuals?.length ?? 0),
     visualsBroken: sum((item) => item.result?.visuals?.filter((visual) => !visual.pass).length ?? 0),
+    diagramsChecked: sum((item) => item.result?.diagrams?.length ?? 0),
+    diagramsBroken: sum((item) => (item.result?.diagrams?.filter((diagram) => !diagram.pass).length ?? 0) + (item.result?.nodeLink?.opened === false ? 1 : 0)),
     modelCheckStates: all.filter((item) => item.id === "model-checks-revealed").length,
     quizDrawerStates: all.filter((item) => item.id === "quiz-drawer").length,
   }

@@ -11,6 +11,17 @@
           "text": "The API locks the order row in [the refund service](hunk:refund-service#33) before it reads the balance, so two agents cannot both refund the last of it."
         },
         {
+          "kind": "diagram",
+          "title": "Where a refund goes",
+          "source": "flowchart LR\n  D[Refund dialog] -->|POST /refunds| S[Refund service]\n  S -->|lock| O[(orders)]\n  S -->|refund| P[Payment provider]\n  S -->|insert| R[(refunds)]",
+          "nodeLinks": {
+            "D": "hunk:use-refund#10",
+            "S": "hunk:refund-service#37",
+            "R": "hunk:migration-0042"
+          },
+          "caption": "Each step with code opens it in the evidence drawer."
+        },
+        {
           "kind": "visual",
           "slot": "refund-walkthrough",
           "caption": "The request, the lock it takes, and the rows it writes."

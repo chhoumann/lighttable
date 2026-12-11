@@ -234,6 +234,13 @@ function cleanPacket() {
             { kind: "analogy", text: "A gift card balance: each purchase spends from what the last one left." },
             { kind: "table", columns: ["", "Before", "After"], rows: [["Refunded so far", "not stored", "`refundedCents`"]] },
             { kind: "visual", slot: "refund-flow", caption: "Two refunds in a row.", heightHint: 240 },
+            {
+              kind: "diagram",
+              title: "One refund",
+              source: "flowchart LR\n  R[Refund] --> O[Order row]\n  O --> T[(refunds table)]",
+              nodeLinks: { T: "hunk:migration-sql" } as Record<string, unknown>,
+              caption: "A refund reads the order row before it writes.",
+            },
           ],
           checks: [
             {
@@ -603,7 +610,7 @@ const MUTANTS: Mutant[] = [
   /* The walkthrough: structure, citations, visuals, tradeoffs, model checks, concept map, prose and pacing */
   { defect: "em dash in the walkthrough", mutate: (p) => (section(p, "remainder").lead = `A second refund ${EM_DASH} after the first.`), expect: /FAIL data\/walkthrough\.json:\d+ holds an em dash; use a plain dash/ },
   { defect: "unknown section kind", mutate: (p) => (section(p, "remainder").kind = "essay"), expect: /FAIL walkthrough section remainder kind: "essay" is not one of first-principles, what-changed, tradeoffs, rollout, custom/ },
-  { defect: "unknown block kind", mutate: (p) => (section(p, "remainder").blocks[1].kind = "quote"), expect: /FAIL walkthrough section remainder blocks\[1\]\.kind: "quote" is not one of prose, analogy, callout, specimen, payload, table, visual/ },
+  { defect: "unknown block kind", mutate: (p) => (section(p, "remainder").blocks[1].kind = "quote"), expect: /FAIL walkthrough section remainder blocks\[1\]\.kind: "quote" is not one of prose, analogy, callout, specimen, payload, table, visual, diagram/ },
   {
     defect: "visual slot the entry does not register",
     mutate: (p) => (p.index = p.index.replace('  visuals: [{ id: "refund-flow", component: () => null }],\n', "")),
@@ -621,6 +628,26 @@ const MUTANTS: Mutant[] = [
     defect: "inline citation that is not a ref",
     mutate: (p) => (section(p, "remainder").blocks[0].text += " See [the commit](commit:abc123)."),
     expect: /FAIL walkthrough section remainder blocks\[0\]\.text cites "commit:abc123", which is not a ref/,
+  },
+  {
+    defect: "diagram pele cannot draw",
+    mutate: (p) => (section(p, "remainder").blocks[4].source = "flowchart LR\n  R[Refund] -->"),
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.source: pele cannot draw it \(syntax\): line 2, column \d+: "R\[Refund\] -->"; Expecting /,
+  },
+  {
+    defect: "diagram link on a node it does not draw",
+    mutate: (p) => (section(p, "remainder").blocks[4].nodeLinks = { X: "hunk:migration-sql" }),
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeLinks names node "X", which the diagram does not draw; it draws R, O, T/,
+  },
+  {
+    defect: "diagram link that is not a ref",
+    mutate: (p) => (section(p, "remainder").blocks[4].nodeLinks = { T: "migration-sql" }),
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeLinks\.T is "migration-sql", which is not a ref; write hunk:<id>\[#<line>\], receipt:<id>/,
+  },
+  {
+    defect: "diagram link to a hunk that does not exist",
+    mutate: (p) => (section(p, "remainder").blocks[4].nodeLinks = { T: "hunk:migration" }),
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeLinks\.T points at hunk "migration", which does not exist/,
   },
   { defect: "model check without a reveal", mutate: (p) => (check(p).reveal = " "), expect: /FAIL walkthrough section remainder check second-refund has no reveal/ },
   { defect: "model check without a prompt", mutate: (p) => delete check(p).prompt, expect: /FAIL walkthrough section remainder check second-refund has no prompt/ },
@@ -696,7 +723,7 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.doesNotMatch(result.stdout, /^FAIL/m)
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
-  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 tradeoff, 1 model check$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 1 tradeoff, 1 model check$/m)
   assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts and visuals cited by the brief, the walkthrough or a finding$/m)
 })
 
@@ -727,7 +754,17 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 97)
+  assert.equal(ran, 101)
+})
+
+test("a hunk that only a diagram node links counts as cited", () => {
+  const packet = cleanPacket()
+  finding(packet, "remainder").proof = { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head }
+  finding(packet, "remainder").see.shift()
+  section(packet, "remainder").blocks[4].nodeLinks.R = "hunk:refundable-fn#12"
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.doesNotMatch(result.stdout, /nothing cites hunk/)
 })
 
 test("a section's pace counts what the reader sees: folded model check answers stay out, and one tradeoffs section holds ten cards", () => {
@@ -746,7 +783,7 @@ test("a section's pace counts what the reader sees: folded model check answers s
   section(packet, "tradeoffs").tradeoffs = shortcuts(10)
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(1\d\d\d of 3450 words\), 1 inline visual, 10 tradeoffs, 3 model checks$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(1\d\d\d of 3450 words\), 1 inline visual, 1 diagram, 10 tradeoffs, 3 model checks$/m)
 })
 
 test("a URL's userinfo is no email, and run logs and probe snapshots keep the addresses their fixtures use", () => {

@@ -2,20 +2,25 @@ import { Check, Eye, EyeOff, Info, Lightbulb, X } from "lucide-react"
 import { useId, useState } from "react"
 import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
+import { PeleDiagram } from "../PeleDiagram"
 import { useReview } from "../ReviewContext"
+import { refTarget } from "../viewRefs"
 import { RefLinks, RichText } from "./RichText"
 import "./walkthrough.css"
 
 /*
   The walkthrough: the change explained in order, right under the brief's
-  first screen. Sections hold prose, analogies, data, tables and the
-  packet's own interactive visuals where the reader needs them; a tradeoffs
+  first screen. Sections hold prose, analogies, data, tables, diagrams and
+  the packet's own interactive visuals where the reader needs them; a tradeoffs
   section names the shortcuts, deliberate choices and unverified
   assumptions; and skippable model checks let a reader test what they took
   in before moving on.
 */
 
 export const sectionAnchor = (id: string) => `wt-${id}`
+
+/** A block's key, unique in the review: its section's id and its place there. A diagram's figure carries it as data-diagram. */
+export const blockKey = (sectionId: string, index: number) => `${sectionId}-${index}`
 
 const TRADEOFF_LABEL: Record<TradeoffKind, { badge: string; second: string }> = {
   shortcut: { badge: "Shortcut", second: "Standard practice" },
@@ -30,7 +35,7 @@ const CHECK_LABEL: Record<ModelCheckKind, string> = {
 }
 
 function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
-  const { review, index } = useReview()
+  const { review, index, navigate, openEvidence } = useReview()
   switch (block.kind) {
     case "prose":
       return (
@@ -111,6 +116,27 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
           )}
         </figure>
       )
+    case "diagram": {
+      const links = block.nodeLinks ?? {}
+      // A node opens what its ref cites, the way an inline citation does.
+      const open = (id: string) => {
+        const ref = links[id]
+        const target = ref && refTarget(ref, review, index)
+        if (!target) return
+        if ("route" in target) navigate(target.route)
+        else openEvidence(target.evidence)
+      }
+      return (
+        <figure className="wt-figure" data-block="diagram" data-diagram={at}>
+          <PeleDiagram source={block.source} title={block.title} linked={Object.keys(links)} onNodeClick={open} />
+          {block.caption && (
+            <figcaption className="wt-caption">
+              <RichText text={block.caption} />
+            </figcaption>
+          )}
+        </figure>
+      )
+    }
     case "visual": {
       const Visual = review.visuals?.find((visual) => visual.id === block.slot)?.component
       if (!Visual) return null
@@ -265,7 +291,7 @@ function Section({ section }: { section: WalkthroughSection }) {
           <RichText text={section.lead} />
         </p>
       )}
-      {section.blocks?.map((block, i) => <Block key={i} block={block} at={`${section.id}-${i}`} />)}
+      {section.blocks?.map((block, i) => <Block key={i} block={block} at={blockKey(section.id, i)} />)}
       {section.kind === "tradeoffs" && (
         <ul className="wt-tradeoffs">
           {section.tradeoffs.map((tradeoff) => (

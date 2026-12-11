@@ -7,8 +7,10 @@ export interface PeleDiagramProps {
   source: string
   title?: string
   caption?: string
-  /** Called with a node's Mermaid id when it is clicked. */
+  /** Called with a node's Mermaid id when it is clicked, or focused and Enter or Space is pressed. */
   onNodeClick?: (id: string) => void
+  /** The node ids onNodeClick serves. Only they act as links; without it, every node does. */
+  linked?: readonly string[]
 }
 
 /*
@@ -17,17 +19,20 @@ export interface PeleDiagramProps {
   --pele-* tokens in tokens.css, so a theme switch repaints a diagram without
   laying it out again.
 */
-export function PeleDiagram({ source, title, caption, onNodeClick }: PeleDiagramProps) {
+export function PeleDiagram({ source, title, caption, onNodeClick, linked }: PeleDiagramProps) {
   const host = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const clicks = useRef(onNodeClick)
   clicks.current = onNodeClick
+  const interactive = Boolean(onNodeClick) && (linked === undefined || linked.length > 0)
+  const linkedKey = linked?.join("\n")
 
   useEffect(() => {
     const el = host.current
     if (!el) return
     let alive = true
     let mounted: Mounted | undefined
+    const only = linkedKey === undefined ? null : new Set(linkedKey.split("\n"))
     setError(null)
     mountAsync(el, source, {
       autoDirection: true,
@@ -36,10 +41,20 @@ export function PeleDiagram({ source, title, caption, onNodeClick }: PeleDiagram
       monospace: ["attributes", "messages", "members", "files"],
       onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)),
       onRender: () => {
+        if (!clicks.current) return
         for (const node of el.querySelectorAll<SVGGElement>(".pele-node[data-id]")) {
-          if (!clicks.current) continue
+          const id = node.dataset.id ?? ""
+          if (only && !only.has(id)) continue
           node.style.cursor = "pointer"
-          node.addEventListener("click", () => clicks.current?.(node.dataset.id ?? ""))
+          node.setAttribute("tabindex", "0")
+          node.setAttribute("role", "link")
+          node.setAttribute("aria-label", node.textContent?.trim() || id)
+          node.addEventListener("click", () => clicks.current?.(id))
+          node.addEventListener("keydown", (event) => {
+            if (event.key !== "Enter" && event.key !== " ") return
+            event.preventDefault()
+            clicks.current?.(id)
+          })
         }
       },
     })
@@ -52,12 +67,14 @@ export function PeleDiagram({ source, title, caption, onNodeClick }: PeleDiagram
       alive = false
       mounted?.destroy()
     }
-  }, [source])
+  }, [source, linkedKey])
 
+  const label = title ?? caption ?? "Diagram"
   return (
     <figure className="pd" data-pele-diagram="">
       {title && <figcaption className="pd-title">{title}</figcaption>}
-      <div ref={host} className="pd-host" role="img" aria-label={title ?? caption ?? "Diagram"} />
+      {/* An image to assistive tech, unless its nodes are links, which an image would hide. */}
+      <div ref={host} className="pd-host" role={interactive ? "group" : "img"} aria-label={label} />
       {error && <p className="pd-error">Diagram failed to render: {error}</p>}
       {caption && <p className="pd-caption">{caption}</p>}
     </figure>

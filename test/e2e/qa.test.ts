@@ -38,6 +38,7 @@ const GATES = [
   "verdictBelowFold",
   "exampleBelowFold",
   "visualsBroken",
+  "diagramsBroken",
 ]
 
 interface Capture {
@@ -59,6 +60,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
+  assert.equal(summary.diagramsChecked, 4, "the shop's diagram is drawn and checked in all four viewports")
   assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the verdict fold in all four viewports")
   assert.deepEqual(summary.reviews, ["acme-billing-pr7", "acme-library-pr12", "acme-shop-pr42"])
 
@@ -77,7 +79,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
+  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
@@ -91,7 +93,36 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|ui-flow|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
   for (const state of ["walkthrough-visuals", "backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
 
+  // Its linked node opened the code it cites, in every viewport.
+  const diagrams = report.interactions.filter((item: Capture) => item.review === "acme-shop-pr42" && item.id === "walkthrough-diagrams")
+  assert.equal(diagrams.length, 4)
+  for (const item of diagrams) assert.deepEqual(item.result.nodeLink, { diagram: "one-refund-1", node: "D", opened: true }, item.config)
+
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
+})
+
+const BROKEN_DIAGRAM = { sections: [{ id: "flow", kind: "custom", title: "Flow", blocks: [{ kind: "diagram", source: "flowchart LR\n  A[Client] -->", caption: "A broken diagram." }] }] }
+
+test("a diagram pele cannot draw fails verify with its line, and with verify skipped, fails qa with its render error", async () => {
+  const reviews = tempDir("qa-diagram")
+  const out = tempDir("qa-diagram-out")
+  const init = await runAsync(process.execPath, [CLI, "init", "acme-flow-pr1", "--dir", reviews, "--repo", "acme/flow", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
+  assert.equal(init.code, 0, init.output)
+  const packet = path.join(reviews, "acme-flow-pr1")
+  writeFileSync(path.join(packet, "data", "walkthrough.json"), JSON.stringify(BROKEN_DIAGRAM))
+  writeFileSync(path.join(packet, "index.tsx"), readFileSync(path.join(packet, "index.tsx"), "utf8").replace('import core from "./data/review-core.json"', 'import core from "./data/review-core.json"\nimport walkthrough from "./data/walkthrough.json"').replace("fromDataPack({ core, receipts })", "fromDataPack({ core, receipts, walkthrough })"))
+
+  const verify = await runAsync(process.execPath, [CLI, "verify", "--dir", reviews])
+  assert.equal(verify.code, 1, verify.output)
+  assert.match(verify.stdout, /^FAIL walkthrough section flow blocks\[0\]\.source: pele cannot draw it \(syntax\): line 2, column \d+: "A\[Client\] -->"; Expecting /m)
+
+  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-flow-pr1", "--out", out])
+  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  assert.match(qa.stdout, /FAIL\s+desktop-light acme-flow-pr1 state:walkthrough-diagrams .*diagram flow-0 shows a render error/)
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  assert.equal(report.summary.diagramsChecked, 4)
+  assert.equal(report.summary.diagramsBroken, 4)
+  rmSync(reviews, { recursive: true, force: true })
 })
 
 const WIDE_INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"

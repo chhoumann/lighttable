@@ -1,4 +1,5 @@
 import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
+import { blockKey } from "../kit/narrative/Walkthrough"
 import { architectureTabs } from "../kit/pages/architectureTabs"
 import { reviewBase } from "../kit/router"
 import type { ReviewDefinition, ViewRef } from "../types/review"
@@ -13,6 +14,13 @@ function databaseTargets(review: ReviewDefinition) {
     table: schema.tables.find((table) => table.status !== "unchanged")?.id ?? schema.tables[0]?.id ?? null,
     inspectMigration: migrations.find((migration) => (migration.hunkId && hunks.has(migration.hunkId)) || migration.anchors?.length)?.id ?? null,
   }
+}
+
+/** Each walkthrough diagram's key, and the first node it links, which qa clicks. */
+function diagramTargets(review: ReviewDefinition) {
+  return (review.walkthrough ?? []).flatMap((section) =>
+    (section.blocks ?? []).flatMap((block, i) => (block.kind === "diagram" ? [{ id: blockKey(section.id, i), linked: Object.keys(block.nodeLinks ?? {})[0] ?? null }] : [])),
+  )
 }
 
 /** The first finding proven each way, to open its proof; an open finding shows the brief with it unfolded. */
@@ -43,6 +51,7 @@ export function qaManifest(reviews: ReviewDefinition[], standalone: string | nul
         hasConfirmed: review.findings.some((finding) => finding.severity === "confirmed"),
         database: review.databaseSchema ? databaseTargets(review) : null,
         visuals: narrativeVisuals(review.walkthrough),
+        diagrams: diagramTargets(review),
         projectionCite: narrativeRefs(review.walkthrough).map((item) => item.ref as ViewRef).find((ref) => ref.kind === "projection")?.id ?? null,
         sourceProjections: { system: review.architecture?.sourceProjection ?? null, database: review.databaseSchema?.sourceProjection ?? null },
         modelChecks: (review.walkthrough ?? []).flatMap((section) => (section.checks ?? []).map((check) => ({ id: check.id, choices: check.choices?.length ?? 0 }))),

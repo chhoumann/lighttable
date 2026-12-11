@@ -107,7 +107,11 @@ export function narrativeTexts(sections: unknown, conceptMap?: unknown): Narrati
   return out
 }
 
-/** Every ref the walkthrough cites: inline in its text, in `evidence` lists, and the specimens its blocks show. */
+/**
+ * Every ref the walkthrough cites: inline in its text, in `evidence` lists, the specimens its blocks show, and what its
+ * diagrams' nodes open. A diagram's nodeLinks are ref strings in walkthrough.json and parsed refs once loaded; a string
+ * that is not a ref is left for verify to name.
+ */
 export function narrativeRefs(sections: unknown, conceptMap?: unknown): NarrativeRef[] {
   const out: NarrativeRef[] = []
   for (const text of narrativeTexts(sections, conceptMap)) {
@@ -117,6 +121,12 @@ export function narrativeRefs(sections: unknown, conceptMap?: unknown): Narrativ
     const where = at(section, i)
     for (const [j, block] of items(section.blocks).entries()) {
       if (block.kind === "specimen") out.push({ where: `${where} blocks[${j}]`, ref: { kind: "specimen", id: block.specimenId } })
+      if (block.kind === "diagram" && block.nodeLinks && typeof block.nodeLinks === "object") {
+        for (const [node, raw] of Object.entries(block.nodeLinks)) {
+          const ref = typeof raw === "string" ? parseRef(raw) : raw
+          if (ref) out.push({ where: `${where} blocks[${j}].nodeLinks.${node}`, ref })
+        }
+      }
     }
     for (const tradeoff of items(section.tradeoffs)) for (const [k, ref] of (Array.isArray(tradeoff.evidence) ? tradeoff.evidence : []).entries()) out.push({ where: `${where} tradeoff ${tradeoff.id} evidence[${k}]`, ref })
     for (const check of items(section.checks)) for (const [k, ref] of (Array.isArray(check.evidence) ? check.evidence : []).entries()) out.push({ where: `${where} check ${check.id} evidence[${k}]`, ref })
