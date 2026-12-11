@@ -136,11 +136,11 @@ writeFileSync(path.join(services, "before.json"), JSON.stringify(before))
 writeFileSync(path.join(services, "after.json"), JSON.stringify(after))
 writeFileSync(path.join(OUT, "services.comparison.json"), run(PROJECTIONS, ["compare", "-p", "services", "--before-extraction", "before.json", "--after-extraction", "after.json", "--json"], services))
 
-// The demo: strip the ledger comparison into acme-ledger-pr42 with head's enforce result.
+// The demo: strip the ledger comparison into acme-ledger-pr42 with head's enforce result, whose --json form describes each rule.
 console.log(
   run(
     process.execPath,
-    [path.join(ROOT, "dist/cli.js"), "extract", "--dir", path.join(ROOT, "examples/demo"), "--review", "acme-ledger-pr42", "--from", ledgerComparison, "--id", "ledger-schema", "--enforce", path.join(OUT, "ledger-enforce-head.txt")],
+    [path.join(ROOT, "dist/cli.js"), "extract", "--dir", path.join(ROOT, "examples/demo"), "--review", "acme-ledger-pr42", "--from", ledgerComparison, "--id", "ledger-schema", "--enforce", path.join(OUT, "ledger-enforce-head.json")],
     ROOT,
   ),
 )

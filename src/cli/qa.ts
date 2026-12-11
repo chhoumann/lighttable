@@ -458,6 +458,10 @@ interface ManifestReview {
   hasConfirmed: boolean
   database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
   visuals: string[]
+  /** The first stored comparison the walkthrough cites inline. */
+  projectionCite: string | null
+  /** The stored comparison each drawn structure was mapped from. */
+  sourceProjections: { system: string | null; database: string | null }
   modelChecks: { id: string; choices: number }[]
   hasQuiz: boolean
   qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]; expect?: string }[]
@@ -505,6 +509,21 @@ function combineCanvases(canvases: Record<string, CanvasResult>): CanvasResult {
   }
 }
 
+/** Waits until the evidence drawer shows stored comparison `id` loaded and at rest, since a phone's sheet is still sliding up when it loads, and counts its rule pills. */
+async function projectionShown(tab: Tab, id: string): Promise<number> {
+  let top: number | null = null
+  await waitFor(
+    async () => {
+      const now = await tab.evaluate((i: string) => document.querySelector(`[data-evidence-drawer] [data-projection-evidence="${CSS.escape(i)}"] [data-projection-toggle]`)?.getBoundingClientRect().top ?? null, id)
+      const still = now !== null && now === top
+      top = now
+      return still
+    },
+    { what: `projection ${id} at rest in the evidence drawer` },
+  )
+  return tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-rule-status]").length)
+}
+
 /** Focuses a canvas node first, which pans the canvas to it, so a click lands on it even when it starts outside the view. */
 async function clickCanvasNode(tab: Tab, selector: string) {
   const found = await tab.evaluate((sel: string) => {
@@ -543,24 +562,34 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   if (projection) {
     // The extracted changes open too, so their rows are captured and contrast-checked.
     add("brief-finding-projection", `finding/${projection}`, async (tab) => {
+      const proofId = await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"] [data-open-projection]`)?.getAttribute("data-open-projection") ?? "", projection)
       await tab.click(`[data-finding="${projection}"] [data-open-projection]`)
-      // On a phone the sheet is still sliding up when the comparison loads, so the toggle is clicked once it stops moving.
-      let top: number | null = null
-      await waitFor(
-        async () => {
-          const now = await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-projection-toggle]")?.getBoundingClientRect().top ?? null)
-          const still = now !== null && now === top
-          top = now
-          return still
-        },
-        { what: "the extracted changes toggle at rest in the evidence drawer" },
-      )
+      const rules = await projectionShown(tab, proofId)
       await tab.click("[data-evidence-drawer] [data-projection-toggle]")
       await waitFor(() => tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length > 0), { what: "the extracted change rows" })
       const rows = await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length)
       // Clicking inside the docked drawer can scroll the page, so the finding and its proof come back into view.
       await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"]`)?.scrollIntoView({ block: "start" }), projection)
-      return { drawerOpen: true, rows, pass: rows > 0 }
+      return { drawerOpen: true, rows, rules, pass: rows > 0 }
+    })
+  }
+  if (review.projectionCite) {
+    const id = review.projectionCite
+    add("walkthrough-projection-cite", "", async (tab) => {
+      const cite = `[data-ref="projection:${id}"]`
+      await tab.click(cite)
+      const rules = await projectionShown(tab, id)
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), cite)
+      return { drawerOpen: true, rules }
+    })
+  }
+  for (const view of ["system", "database"] as const) {
+    const id = review.sourceProjections[view]
+    if (!id || !tabs.includes(view)) continue
+    add(`architecture-${view}-source`, `architecture/${view}`, async (tab) => {
+      await tab.click(`[data-source-projection="${id}"]`)
+      const rules = await projectionShown(tab, id)
+      return { drawerOpen: true, rules }
     })
   }
   if (review.hasAreas) {

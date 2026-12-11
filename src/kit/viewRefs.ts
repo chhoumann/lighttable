@@ -66,6 +66,10 @@ function derivedTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewInde
       const extra = review.extraRoutes?.find((item) => item.id === ref.id)
       return extra ? { label: extra.label, route: { page: "extra", id: ref.id } } : null
     }
+    case "projection": {
+      const proof = index.projections.get(ref.id)
+      return proof || review.projectionFiles?.[ref.id] ? { label: `Extraction: ${proof?.projectionId ?? ref.id}`, evidence: { kind: "projection", id: ref.id } } : null
+    }
   }
 }
 

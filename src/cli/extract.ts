@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { changeCounts, parseComparison, ProjectionsFormatError, schemaOf, stripComparison, toolchainOf, type ComparisonDocument } from "../projections/comparison"
+import { comparisonFacts, parseComparison, ProjectionsFormatError, schemaOf, stripComparison, type ComparisonDocument } from "../projections/comparison"
 import { parseEnforce } from "../projections/enforce"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd, mapperFor } from "../projections/mappers"
 import type { ArchitectureGraph, DatabaseSchemaDiff, ProjectionProof } from "../types/review"
@@ -116,21 +116,9 @@ export async function extract(args: ParsedArgs): Promise<number> {
   mkdirSync(path.join(packet!.dir, "projections"), { recursive: true })
   writeFileSync(path.join(packet!.dir, file), text)
 
-  const counts = changeCounts(stripped)
-  const enforce = stripped.lighttable!.enforce
-  const toolchain = toolchainOf(stripped)
-  const proof: ProjectionProof = {
-    kind: "projection",
-    id,
-    projectionId: stripped.after.projection.id,
-    schema,
-    comparator: stripped.comparator.id,
-    file,
-    sha256: sha256(text),
-    ...(toolchain ? { toolchain } : {}),
-    counts,
-    ...(enforce ? { enforce: { status: enforce.status, ...(enforce.rulesChecked !== undefined ? { rulesChecked: enforce.rulesChecked } : {}), ...(enforce.violations !== undefined ? { violations: enforce.violations } : {}), ...(enforce.summary ? { summary: enforce.summary } : {}) } } : {}),
-  }
+  const facts = comparisonFacts(stripped)
+  const { counts, enforce, toolchain } = facts
+  const proof: ProjectionProof = { kind: "projection", id, file, sha256: sha256(text), ...facts }
 
   const written: string[] = []
   const dataDir = path.join(packet!.dir, "data")

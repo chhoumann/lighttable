@@ -184,12 +184,15 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
       <IndexGroup title="Data examples" items={(review.specimens ?? []).map((specimen) => ({ key: specimen.id, title: specimen.title, target: { kind: "specimen", id: specimen.id } }))} onOpen={onOpen} />
       <IndexGroup
         title="Extractions"
-        items={[...index.projections.values()].map((proof) => ({
-          key: `projection:${proof.id}`,
-          title: proof.projectionId,
-          detail: `${proof.schema}${proof.counts ? `, ${countsText(proof.counts)}` : ""}`,
-          target: { kind: "projection", id: proof.id },
-        }))}
+        items={[...new Set([...index.projections.keys(), ...Object.keys(review.projectionFiles ?? {})])].map((id) => {
+          const proof = index.projections.get(id)
+          return {
+            key: `projection:${id}`,
+            title: proof?.projectionId ?? id,
+            detail: proof && `${proof.schema}${proof.counts ? `, ${countsText(proof.counts)}` : ""}`,
+            target: { kind: "projection", id },
+          }
+        })}
         onOpen={onOpen}
       />
     </div>
@@ -197,7 +200,7 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
 }
 
 function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (target: EvidenceTarget) => void }) {
-  const { index } = useReview()
+  const { review, index } = useReview()
   switch (target.kind) {
     case "index":
       return <EvidenceIndex onOpen={onOpen} />
@@ -227,8 +230,8 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
     }
     case "projection": {
       const proof = index.projections.get(target.id)
-      if (!proof) return <p className="ev-missing">No projection "{target.id}" in this review.</p>
-      return <ProjectionEvidence proof={proof} />
+      if (!proof && !review.projectionFiles?.[target.id]) return <p className="ev-missing">No projection "{target.id}" in this review.</p>
+      return <ProjectionEvidence id={target.id} proof={proof} />
     }
   }
 }

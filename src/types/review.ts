@@ -299,6 +299,8 @@ export type ViewRef = (
   | { kind: "view"; view: ArchitectureTab; id?: string }
   | { kind: "primer"; id: string }
   | { kind: "route"; id: string }
+  /** A stored comparison, `projections/<id>.json`. */
+  | { kind: "projection"; id: string }
 ) & {
   /** The link's text, over the one the kit derives. */
   label?: string

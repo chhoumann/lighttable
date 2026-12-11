@@ -1,4 +1,5 @@
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus, DatabaseSchemaDiff, ErdColumn, ErdIndex, ErdRelation, ErdTable } from "../types/review"
+import { countOf } from "../kit/count.ts"
 import {
   changeRows,
   compatibilityCounts,
@@ -303,6 +304,9 @@ export function mapDatabaseComparisonToErd(doc: ComparisonDocument): DatabaseSch
  */
 export const FOLD_LEAVES_OVER = 8
 
+/** A kind's plural for a count label: "routes", "api-roots", "classes". */
+const pluralOf = (kind: string) => (/(s|x|z|ch|sh)$/.test(kind) ? `${kind}es` : `${kind}s`)
+
 /** A code anchor for an item's first evidence with a line, at the commit its side was extracted from. */
 function anchorFor(item: Item, commit: string | undefined): string | undefined {
   const evidence = item.evidence?.find((entry) => isText(entry.source) && Number.isInteger(entry.location?.line))
@@ -312,8 +316,9 @@ function anchorFor(item: Item, commit: string | undefined): string | undefined {
 /**
  * `architecture/v0` or `graph/v0` to the system map: entities as nodes laid
  * out in one layer per kind, relationships as edges, each with its status. A
- * node's subtitle is its `file:line` evidence, and it carries a code anchor
- * when its side was extracted from a commit. A modified node lists what
+ * node's subtitle is its `file:line` evidence by file name alone, which fits
+ * a map card, and it carries a code anchor with the whole repo path when its
+ * side was extracted from a commit. A modified node lists what
  * changed as its before and after summaries. When one node gains or loses
  * more than FOLD_LEAVES_OVER leaves of one kind and status, they fold into
  * one node that counts them.
@@ -337,7 +342,7 @@ export function mapArchitectureComparisonToGraph(doc: ComparisonDocument): Archi
     nodes.push({
       id,
       label: item.label ?? item.id,
-      ...(where ? { subtitle: where } : {}),
+      ...(where ? { subtitle: where.slice(where.lastIndexOf("/") + 1) } : {}),
       layer: item.kind,
       status: nodeStatus,
       ...(fields.length ? { beforeSummary: fields.map((field) => `${field.path}: ${showValue(field.before)}`).join("; "), afterSummary: fields.map((field) => `${field.path}: ${showValue(field.after)}`).join("; ") } : {}),
@@ -373,7 +378,7 @@ export function mapArchitectureComparisonToGraph(doc: ComparisonDocument): Archi
     const sample = group.leaves[0]!
     const id = slug(`${group.hub}-${sample.layer}-${sample.status}`)
     for (const leaf of group.leaves) folded.add(leaf.id)
-    nodes.push({ id, label: `${group.leaves.length} ${sample.layer} ${sample.status === "unchanged" ? "unchanged" : sample.status}`, subtitle: group.leaves.map((leaf) => leaf.label).sort().slice(0, 3).join(", ") + ", ...", layer: sample.layer, status: sample.status })
+    nodes.push({ id, label: `${countOf(group.leaves.length, sample.layer, pluralOf(sample.layer))} ${sample.status}`, subtitle: group.leaves.map((leaf) => leaf.label).sort().slice(0, 3).join(", ") + ", ...", layer: sample.layer, status: sample.status })
     edges.push({ id: edgeSlug(`${id}-edge`), source: group.leafIsTarget ? group.hub : id, target: group.leafIsTarget ? id : group.hub, label: group.edge.label, status: group.edge.status })
   }
   edges = edges.filter((edge) => !folded.has(edge.source) && !folded.has(edge.target))

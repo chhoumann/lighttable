@@ -1,8 +1,11 @@
-import { ArrowUpRight, Database, FileCode2, ScrollText } from "lucide-react"
+import { ArrowUpRight, Database, FileCode2, Layers, ScrollText, type LucideIcon } from "lucide-react"
 import type { Finding, ViewRef } from "../../types/review"
-import { useReview } from "../ReviewContext"
+import { useReview, type EvidenceTarget } from "../ReviewContext"
 import { refTarget } from "../viewRefs"
 import { tokenize } from "./inline"
+
+/** The icon an inline citation to the evidence drawer ends with; code is the rest. */
+const EVIDENCE_ICON: Partial<Record<EvidenceTarget["kind"], LucideIcon>> = { receipt: ScrollText, specimen: Database, projection: Layers }
 
 /** One inline citation: a run, code or data opens the evidence drawer, a page is a link. */
 function RefChip({ label, refTo }: { label: string; refTo: ViewRef }) {
@@ -18,7 +21,7 @@ function RefChip({ label, refTo }: { label: string; refTo: ViewRef }) {
       </a>
     )
   }
-  const Icon = target.evidence.kind === "receipt" ? ScrollText : target.evidence.kind === "specimen" ? Database : FileCode2
+  const Icon = EVIDENCE_ICON[target.evidence.kind] ?? FileCode2
   return (
     <button type="button" className="lt-cite" onClick={() => openEvidence(target.evidence)} data-ref={key}>
       {label}

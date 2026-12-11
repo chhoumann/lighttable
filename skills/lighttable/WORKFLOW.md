@@ -71,7 +71,7 @@ Set `--label` for a plain-English run name and `--excerpt` for the proving lines
 
 A static witness states only what the code says. "The sweep queries only deferred rows" is a static witness; "a crash strands the row" requires an executed run. `verify` fails static-witness findings that mention crash, race, leak, slow, timeout, or under load.
 A `confirmed` finding requires an executed run, CI check, doc citation, or projection.
-A projection proves what changed in the extracted structure, never what the code does at runtime. When the packet also draws that structure, draw it from the extraction (`--write-db` or `--write-map`) and add the prose; `verify` fails a drawing that disagrees with it.
+A projection proves what changed in the extracted structure, never what the code does at runtime. When the packet also draws that structure, draw it from the extraction (`--write-db` or `--write-map`) and add the prose; `verify` fails a drawing that disagrees with it. Cite the extraction from the walkthrough as `[label](projection:<id>)` where the prose leans on it.
 
 Record anything untested in `unchecked` as a plain fact, never as speculation: "Migrations were not run on a live database."
 

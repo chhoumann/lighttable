@@ -40,6 +40,7 @@ test("the built package exports the public API and nothing else", async () => {
     "parseComparison",
     "parseEnforce",
     "stripComparison",
+    "useOptionalReview",
     "useReview",
   ])
 })

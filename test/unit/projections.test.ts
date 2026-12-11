@@ -131,11 +131,11 @@ test("architecture/v0 maps to the system map, folding a fan-out of more than eig
     [
       ["Fax bridge", "service", "removed"],
       ["Gateway", "service", "modified"],
-      ["12 route added", "route", "added"],
+      ["12 routes added", "route", "added"],
     ],
   )
   const gateway = graph.nodes.find((node) => node.label === "Gateway")!
-  assert.deepEqual([gateway.beforeSummary, gateway.afterSummary, gateway.subtitle], ["replicas: 2", "replicas: 3", "services/gateway/main.ts:1"])
+  assert.deepEqual([gateway.beforeSummary, gateway.afterSummary, gateway.subtitle], ["replicas: 2", "replicas: 3", "main.ts:1"])
   const routes = graph.nodes.find((node) => node.layer === "route")!
   assert.deepEqual(
     graph.edges.map((edge) => [edge.source, edge.target, edge.label, edge.status]),
@@ -158,6 +158,28 @@ test("architecture/v0 maps to the system map, folding a fan-out of more than eig
   const unfolded = mapArchitectureComparisonToGraph(strip(doc))
   assert.equal(unfolded.nodes.filter((node) => node.layer === "route").length, FOLD_LEAVES_OVER)
   assert.ok(unfolded.nodes.every((node) => !/^\d+ route/.test(node.label)))
+})
+
+test("a mapped node's subtitle is its file name and line, which fits a map card, while its anchor keeps the repo path", () => {
+  const doc = load("services.comparison.json")
+  const commit = "a".repeat(40)
+  for (const side of ["before", "after"] as const) doc[side].provenance.revision = { kind: "commit", commit }
+  const gateway = mapArchitectureComparisonToGraph(strip(doc)).nodes.find((node) => node.label === "Gateway")!
+  assert.equal(gateway.subtitle, "main.ts:1")
+  assert.deepEqual(gateway.anchors, [`${commit}:services/gateway/main.ts:1`])
+})
+
+test("a folded count node names its kind in the plural", () => {
+  for (const [kind, plural] of [
+    ["api-root", "api-roots"],
+    ["class", "classes"],
+    ["route", "routes"],
+  ]) {
+    const doc = load("services.comparison.json")
+    for (const item of doc.after.extraction.entities) if (item.kind === "route") item.kind = kind!
+    const folded = mapArchitectureComparisonToGraph(strip(doc)).nodes.find((node) => node.layer === kind)!
+    assert.equal(folded.label, `12 ${plural} added`)
+  }
 })
 
 test("api/v0 maps to a compatibility table: the comparator's counts, and every change with its level and signatures, breaking first", () => {
@@ -191,6 +213,31 @@ test("enforce output parses from its text, its --json document and its SARIF fil
     assert.deepEqual({ status: result.status, rulesChecked: result.rulesChecked, violations: result.violations, failedRules: result.failedRules }, { status: "pass", rulesChecked: 1, violations: 0, failedRules: undefined }, name)
   }
   assert.throws(() => parseEnforce("all good\n"), /no projection or rule lines/)
+})
+
+test("enforce output keeps each rule's id and verdict, the same in all three forms", () => {
+  const rule = "ledger-schema/no-cascading-deletes"
+  for (const [side, status] of [
+    ["base", "fail"],
+    ["head", "pass"],
+  ]) {
+    for (const form of ["txt", "json", "sarif"]) {
+      const rules = parseEnforce(text(`ledger-enforce-${side}.${form}`)).rules
+      assert.deepEqual(rules?.map(({ id, status }) => ({ id, status })), [{ id: rule, status }], `ledger-enforce-${side}.${form}`)
+    }
+  }
+  assert.equal(parseEnforce(text("ledger-enforce-base.json")).summary, "1 of 1 rule failed")
+  assert.equal(parseEnforce(text("ledger-enforce-head.json")).rules![0]!.message, "Deleting a row never deletes the journal rows that point at it.")
+
+  // A violated advisory rule warns: in the text its line says [advisory], in the JSON its enforcement is warn, in SARIF its result is a warning.
+  const advisory = text("ledger-enforce-base.txt").replace("[required]", "[advisory]")
+  assert.deepEqual(parseEnforce(advisory).rules?.map((item) => item.status), ["warn"])
+  const json = JSON.parse(text("ledger-enforce-base.json"))
+  json.projections[0].results[0].enforcement = "warn"
+  assert.deepEqual(parseEnforce(JSON.stringify(json)).rules?.map((item) => item.status), ["warn"])
+  const sarif = JSON.parse(text("ledger-enforce-base.sarif"))
+  for (const run of sarif.runs) for (const result of run.results) result.level = "warning"
+  assert.deepEqual(parseEnforce(JSON.stringify(sarif)).rules?.map((item) => item.status), ["warn"])
   assert.throws(() => parseEnforce('{"format":"projections.comparison"}'), /neither SARIF 2\.1\.0 nor a projections\.enforce document/)
   assert.throws(() => parseEnforce('{"format":"projections.enforce","version":1}'), /projections\.enforce version 1 is not supported/)
 })

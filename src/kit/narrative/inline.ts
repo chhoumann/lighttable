@@ -17,9 +17,9 @@ export type InlineToken =
   | { kind: "bad-ref"; label: string; raw: string }
 
 const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)/g
-const REF = /^(hunk|receipt|specimen|screen|primer|route|view):([^#\s]+)(?:#(\d+))?$/
+const REF = /^(hunk|receipt|specimen|screen|primer|route|view|projection):([^#\s]+)(?:#(\d+))?$/
 
-/** `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `primer:<id>`, `route:<id>` or `view:<tab>[/<id>]`, or null. */
+/** `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `primer:<id>`, `route:<id>`, `projection:<id>` or `view:<tab>[/<id>]`, or null. */
 export function parseRef(raw: string): ViewRef | null {
   const match = REF.exec(raw)
   if (!match) return null

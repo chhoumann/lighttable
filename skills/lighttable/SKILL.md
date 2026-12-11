@@ -70,7 +70,8 @@ npx lighttable extract --review <slug> --from /tmp/comparison.json --enforce /tm
 ```
 
 - `extract` accepts only `projections.comparison` version 0, strips it to the changed items plus the context Projections names for them, and writes `projections/<id>.json`. It prints the proof to paste into a finding.
-- `--write-db` maps `database/v0` into `data/database-schema.json`; `--write-map` maps `architecture/v0` or `graph/v0` into `data/architecture-diff.json`, folding more than 8 alike leaves on one node into a count. An existing file keeps its prose, ids and migrations; the extraction sets which tables, columns, nodes and edges exist and their status.
+- `--write-db` maps `database/v0` into `data/database-schema.json`; `--write-map` maps `architecture/v0` or `graph/v0` into `data/architecture-diff.json`, folding more than 8 alike leaves on one node into a count. An existing file keeps its prose, ids and migrations; the extraction sets which tables, columns, nodes and edges exist and their status. The drawing records its `sourceProjection`, which shows as a link that opens the comparison.
+- Cite a stored comparison from prose as `[label](projection:<id>)`, or from a finding's `see` as `{ kind: "projection", id }`. Either opens it in the evidence drawer, with each rule `enforce` judged and its verdict.
 - Both revisions must be the packet's pinned base and head. Pick the severity as for any proof: a failing `enforce` on an `APPROVE` packet must sit on a concern or blocker.
 - When a packet cites a `database/v0` projection and draws `database-schema.json` (or an `architecture/v0` projection and `architecture-diff.json`), every table (component) the extraction changes is drawn with the same status, and nothing drawn as changed is missing from it.
 
@@ -106,7 +107,7 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 | `brief` | `{ context, problem, change, example }`: what the system is, before, after. `example` is `{ kind: "specimen", specimenId, scenarioId? }`, `{ kind: "screens", beforeScreenId, afterScreenId }`, or `{ kind: "receipts", baseReceiptId, headReceiptId }` (for refactors, identical output at base and head). |
 | `findings[]` | `{ id, severity: "blocker" \| "concern" \| "confirmed", title, claim, ask?, impact?, productionEngineerCheck?, recommendation?, reason?, disproveNote?, proof, see? }`. Wrap code identifiers in backticks inside `claim`, `ask`, `reason`, and notes. |
 | `findings[].proof` | `{ kind: "executed", receiptId }`, `{ kind: "static-witness", anchor, quote }`, `{ kind: "ci-check", name, url, conclusion, headSha }`, `{ kind: "doc-citation", url, quote, title? }`, or the `{ kind: "projection", id, projectionId, schema, comparator, file, sha256, toolchain?, counts?, enforce? }` that `lighttable extract` prints |
-| `findings[].see` | Cited views: `{ kind: "hunk", id, line? }`, `specimen`, `screen`, `receipt`, `primer`, `route` (extra route), or `{ kind: "view", view: "system" \| "ui-flow" \| "side-effects" \| "file-tree" \| "database", id? }`. Optional `label` overrides the link text. |
+| `findings[].see` | Cited views: `{ kind: "hunk", id, line? }`, `specimen`, `screen`, `receipt`, `primer`, `route` (extra route), `projection` (a stored comparison), or `{ kind: "view", view: "system" \| "ui-flow" \| "side-effects" \| "file-tree" \| "database", id? }`. Optional `label` overrides the link text. |
 | `unchecked[]` | Facts about what was not tested ("Migrations were not run on a live database."). Never risk speculation. |
 | `history` | One folded note summarizing earlier review rounds. |
 | `subsystems[]` | `{ id, label, summary, fileCount, additions, deletions, skim?, structuralBreakdown? }`. Counts must sum to the full diff. |
@@ -114,7 +115,7 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repo.
 
 ## `walkthrough.json`
 
-`{ sections: WalkthroughSection[], conceptMap?: ConceptPillar[] }`. Every string except titles, names, and labels is rich text: backticks for code, and `[label](<ref>)` for an inline citation, where `<ref>` is `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `primer:<id>`, `route:<id>`, or `view:<tab>[/<id>]`.
+`{ sections: WalkthroughSection[], conceptMap?: ConceptPillar[] }`. Every string except titles, names, and labels is rich text: backticks for code, and `[label](<ref>)` for an inline citation, where `<ref>` is `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `primer:<id>`, `route:<id>`, `projection:<id>`, or `view:<tab>[/<id>]`. A `projection:<id>` citation opens the stored comparison in the evidence drawer.
 
 | Field | Rule |
 | --- | --- |
@@ -133,7 +134,7 @@ Register every visual in `index.tsx` with `visuals: [{ id: "<slot>", component: 
 | Brief | any brief field or verdict title is empty, or `example` points to a missing target |
 | Proof | a finding lacks proof; a receipt log or probe snapshot is missing, fails its SHA-256 check, lacks its excerpt, or ran off base/head; a CI check ran at another SHA; a doc citation has no quote |
 | Witness | with `--target-repo`, a quote is not found verbatim at its anchor |
-| Projection | a stored comparison is missing, fails its SHA-256 check, is not a stripped `projections.comparison` version 0, was extracted off base or head, or disagrees with its proof's schema, comparator, release, counts or rules verdict; a file in `projections/` is cited by nothing; failing rules sit on a `confirmed` finding of an `APPROVE` packet; the drawn schema or map disagrees with the extraction on what changed |
+| Projection | a stored comparison is missing, fails its SHA-256 check, is not a stripped `projections.comparison` version 0, was extracted off base or head, or disagrees with its proof's schema, comparator, release, counts or rules verdict; a file in `projections/` is cited by no proof, `projection:<id>` citation or `sourceProjection`; a citation or `sourceProjection` names a file that is not stored; failing rules sit on a `confirmed` finding of an `APPROVE` packet; the drawn schema or map disagrees with the extraction on what changed |
 | Confirmed | a `confirmed` finding relies on a static witness alone |
 | Earned severity | a blocker omits `impact.whoIsHurt`, `how`, `likelihood`, or `productionEngineerCheck`, or is not `fix-now` |
 | Decision | a blocker or concern omits `recommendation` (`fix-now`, `known-limit`, `drop`) or `reason` |
@@ -174,11 +175,11 @@ Extra route ids cannot collide with `brief`, `architecture`, `journeys`, `findin
 
 Routes: `#/` (brief), `#/finding/<id>` (brief with finding expanded), `#/architecture[/<tab>][/<node>]`, `#/journeys[/<journey>/<screen>]`, `#/primer/<id>`, and `#/<extra route>`.
 Hub builds prefix routes with `#/r/<slug>`.
-Inside a visual or lab, `useReview()` provides `review`, `href(route)`, `navigate(route)`, `openEvidence(target)`, reviewed state (`isFindingReviewed`, `toggleFindingReviewed`), and notes.
+Inside a visual or lab, `useReview()` provides `review`, `href(route)`, `navigate(route)`, `openEvidence(target)`, reviewed state (`isFindingReviewed`, `toggleFindingReviewed`), and notes. A component that also renders outside a review uses `useOptionalReview()`, which returns null there.
 
 ## Kit exports
 
-`ArchitectureMap`, `ComponentStateFlow`, `RequestSideEffects`, `FileTreeDiff`, `DatabaseSchemaDiff`, `ErdDiagram`, `MigrationTimeline`, `UserJourneyCanvas`, `DataSpecimen`, `ConceptPrimer`, `CodeViewer`, `Cite`, `InteractiveStepper`, `PeleDiagram`, `PanZoomCanvas`, `PageHeader`, `Section`, `Prose`, `StatusMark`, `useReview`, `defineReview`, `fromDataPack`.
+`ArchitectureMap`, `ComponentStateFlow`, `RequestSideEffects`, `FileTreeDiff`, `DatabaseSchemaDiff`, `ErdDiagram`, `MigrationTimeline`, `UserJourneyCanvas`, `DataSpecimen`, `ConceptPrimer`, `CodeViewer`, `Cite`, `InteractiveStepper`, `PeleDiagram`, `PanZoomCanvas`, `PageHeader`, `Section`, `Prose`, `StatusMark`, `useReview`, `useOptionalReview`, `defineReview`, `fromDataPack`.
 The Projections importer is pure and exported too: `parseComparison`, `stripComparison`, `changeCounts`, `changeRows`, `fieldDiff`, `parseEnforce`, `mapDatabaseComparisonToErd`, `mapArchitectureComparisonToGraph`, and `mapApiComparisonToTable`.
 Props live in `dist/types/index.d.ts`.
 Style visuals with the kit's CSS variables (`--ink`, `--surface`, `--line`, `--accent`, `--added`, `--removed`, `--modified`) under a packet-prefixed class so light and dark themes both work.

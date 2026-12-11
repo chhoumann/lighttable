@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { changeCounts, parseComparison, revisionCommit, schemaOf, toolchainOf, type ComparisonDocument } from "../projections/comparison"
+import { narrativeRefs } from "../kit/narrative/inline"
+import { comparisonFacts, parseComparison, revisionCommit, schemaOf, type ComparisonDocument } from "../projections/comparison"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd } from "../projections/mappers"
 import { ENFORCE_STATUSES } from "../types/vocab"
 import { filled, list, type Data, type Report } from "./check"
-import type { ReviewData } from "./gates"
+import { storedProjections, type ReviewData } from "./gates"
 
 /*
   The gates for projection proofs, which cite a githubnext/projections
@@ -14,7 +15,9 @@ import type { ReviewData } from "./gates"
   release, change counts and rules verdict are recomputed from the file, and
   the file's revisions must be the packet's pinned base and head. A failing
   rules verdict cannot sit on an approved packet unless a concern or blocker
-  carries it. Where the packet also draws the same structure, the drawing
+  carries it. A `projection:<id>` citation or a drawing's `sourceProjection`
+  also cites a stored file, whose revisions must be pinned the same way, and
+  a stored file nothing cites fails. Where the packet also draws the same structure, the drawing
   and the extraction must agree on what changed: every table (or component)
   the extraction changes is drawn with that status, and nothing drawn as
   changed is missing from the extraction. A packet with no projection proof
@@ -35,55 +38,68 @@ export interface ProjectionSummary {
   agreements: string[]
 }
 
-/** The stored comparison a proof cites, parsed, or null after failing why. */
-function loadComparison(r: Report, packetDir: string, at: string, proof: Data): ComparisonDocument | null {
-  const file = path.join(packetDir, proof.file)
-  if (!existsSync(file)) {
-    r.fail(`${at}: ${proof.file} does not exist; run lighttable extract`)
+/** A stored comparison, parsed, or null after failing why. A proof also pins its digest. */
+function loadComparison(r: Report, packetDir: string, at: string, file: string, sha256?: string): ComparisonDocument | null {
+  const full = path.join(packetDir, file)
+  if (!existsSync(full)) {
+    r.fail(`${at}: ${file} does not exist; run lighttable extract`)
     return null
   }
-  const bytes = readFileSync(file)
-  r.require(createHash("sha256").update(bytes).digest("hex") === proof.sha256, `${at}: ${proof.file} does not match its sha256`)
+  const bytes = readFileSync(full)
+  if (sha256 !== undefined) r.require(createHash("sha256").update(bytes).digest("hex") === sha256, `${at}: ${file} does not match its sha256`)
   let doc: ComparisonDocument
   try {
     doc = parseComparison(JSON.parse(bytes.toString("utf8")))
   } catch (error) {
-    r.fail(`${at}: ${proof.file}: ${(error as Error).message}`)
+    r.fail(`${at}: ${file}: ${(error as Error).message}`)
     return null
   }
   if (!doc.lighttable) {
-    r.fail(`${at}: ${proof.file} is a whole comparison; store it with lighttable extract, which strips it`)
+    r.fail(`${at}: ${file} is a whole comparison; store it with lighttable extract, which strips it`)
     return null
   }
   return doc
 }
 
-/** The proof says what the file says, and the file compared the pinned base with the pinned head. */
-function checkProof(r: Report, at: string, proof: Data, doc: ComparisonDocument, meta: Data): void {
-  const recorded = doc.lighttable!.enforce
-  const facts: [string, unknown, unknown][] = [
-    ["projectionId", proof.projectionId, doc.after.projection.id],
-    ["schema", proof.schema, schemaOf(doc)],
-    ["comparator", proof.comparator, doc.comparator.id],
-    ["toolchain", proof.toolchain, toolchainOf(doc)],
-    ["counts", proof.counts, changeCounts(doc)],
-  ]
-  for (const [key, stated, actual] of facts) {
-    // toolchain and counts are optional; a proof that states one states what the file says.
-    if (stated === undefined) continue
-    r.require(same(stated, actual), `${at}: ${key} is ${JSON.stringify(stated)}, but ${proof.file} says ${JSON.stringify(actual)}`)
-  }
-  if (recorded) {
-    const verdict = (result: Data) => ({ status: result?.status, rulesChecked: result?.rulesChecked, violations: result?.violations })
-    r.require(same(verdict(proof.enforce), verdict(recorded)), `${at}: enforce is ${JSON.stringify(proof.enforce ?? null)}, but ${proof.file} recorded ${JSON.stringify(verdict(recorded))}`)
-  } else r.require(proof.enforce === undefined, `${at} states an enforce result, but ${proof.file} recorded none; pass --enforce to lighttable extract`)
+/** The file compared the pinned base with the pinned head. */
+function checkPinned(r: Report, at: string, file: string, doc: ComparisonDocument, meta: Data): void {
   for (const [side, pin] of [
     ["before", meta.base],
     ["after", meta.head],
   ] as const) {
     const commit = revisionCommit(doc, side)
-    if (commit) r.require(pinned(commit, pin), `${at}: ${proof.file} extracted ${side === "before" ? "base" : "head"} at ${commit.slice(0, 12)}, not the pinned ${side === "before" ? "meta.base" : "meta.head"}`)
+    if (commit) r.require(pinned(commit, pin), `${at}: ${file} extracted ${side === "before" ? "base" : "head"} at ${commit.slice(0, 12)}, not the pinned ${side === "before" ? "meta.base" : "meta.head"}`)
   }
+}
+
+/** The proof says what the file says. */
+function checkProof(r: Report, at: string, proof: Data, doc: ComparisonDocument): void {
+  const actual = comparisonFacts(doc)
+  for (const key of ["projectionId", "schema", "comparator", "toolchain", "counts"] as const) {
+    // toolchain and counts are optional; a proof that states one states what the file says.
+    if (proof[key] === undefined) continue
+    r.require(same(proof[key], actual[key]), `${at}: ${key} is ${JSON.stringify(proof[key])}, but ${proof.file} says ${JSON.stringify(actual[key])}`)
+  }
+  if (actual.enforce) {
+    const verdict = (result: Data) => ({ status: result?.status, rulesChecked: result?.rulesChecked, violations: result?.violations })
+    r.require(same(verdict(proof.enforce), verdict(actual.enforce)), `${at}: enforce is ${JSON.stringify(proof.enforce ?? null)}, but ${proof.file} recorded ${JSON.stringify(verdict(actual.enforce))}`)
+  } else r.require(proof.enforce === undefined, `${at} states an enforce result, but ${proof.file} recorded none; pass --enforce to lighttable extract`)
+}
+
+/** Every stored comparison a citation or a drawing names by id, with where it does. A proof is checked on its own. */
+function projectionRefs(review: ReviewData, findings: Map<string, Data>): { where: string; id: string; drawing?: true }[] {
+  const refs = [
+    ...[...findings.values()].flatMap((finding) => list(finding.see).map((ref, i) => ({ where: `finding ${finding.id} see[${i}]`, ref }))),
+    ...narrativeRefs(review.walkthrough?.sections, review.walkthrough?.conceptMap),
+  ]
+  const out: { where: string; id: string; drawing?: true }[] = refs.flatMap(({ where, ref }) => ((ref as Data)?.kind === "projection" && typeof (ref as Data).id === "string" ? [{ where, id: (ref as Data).id as string }] : []))
+  for (const [file, drawing] of [
+    ["architecture-diff.json", review.architecture],
+    ["database-schema.json", review.databaseSchema],
+  ] as const) {
+    if (drawing?.sourceProjection !== undefined) out.push({ where: `${file} sourceProjection`, id: String(drawing.sourceProjection), drawing: true })
+  }
+  return out
 }
 
 /** The authored database schema and the extraction agree on which tables changed and how. */
@@ -125,13 +141,14 @@ function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocume
 }
 
 export function checkProjections(r: Report, review: ReviewData, findings: Map<string, Data>): ProjectionSummary | null {
-  const dir = path.join(review.packetDir, "projections")
-  const files = existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")) : []
+  const stored = storedProjections(review.packetDir)
   const cited = [...findings.values()].filter((finding) => finding.proof?.kind === "projection")
-  if (cited.length === 0 && files.length === 0) return null
+  const refs = projectionRefs(review, findings)
+  if (cited.length === 0 && refs.length === 0 && stored.length === 0) return null
 
   const meta = review.core.meta ?? {}
-  const docs = new Map<string, ComparisonDocument>()
+  // Each stored file loads once, and one that fails to load fails once, whoever else cites it.
+  const docs = new Map<string, ComparisonDocument | null>()
   for (const finding of cited) {
     const proof = finding.proof
     const at = `finding ${finding.id}`
@@ -148,18 +165,33 @@ export function checkProjections(r: Report, review: ReviewData, findings: Map<st
       r.fail(`${at}: a projection proof needs an id, file projections/<id>.json, a sha256, projectionId, schema and comparator, and an enforce status of pass or fail`)
       continue
     }
-    const doc = docs.get(proof.id) ?? loadComparison(r, review.packetDir, at, proof)
+    if (!docs.has(proof.id)) docs.set(proof.id, loadComparison(r, review.packetDir, at, proof.file, proof.sha256))
+    const doc = docs.get(proof.id)
     if (!doc) continue
-    docs.set(proof.id, doc)
-    checkProof(r, at, proof, doc, meta)
+    checkProof(r, at, proof, doc)
+    checkPinned(r, at, proof.file, doc, meta)
     if (proof.enforce?.status === "fail" && meta.verdict?.status === "APPROVE" && finding.severity === "confirmed") {
       r.fail(`verdict APPROVE, but finding ${finding.id}'s structural rules fail (${proof.enforce.summary ?? "projections enforce failed"}); make it a concern or blocker, or fix the violation`)
     }
   }
-  for (const name of files) r.require(cited.some((finding) => finding.proof.file === `projections/${name}`), `nothing cites projections/${name}; cite it from a finding's projection proof, or delete it`)
+  for (const { where, id, drawing } of refs) {
+    // checkViewRef fails a citation of a file that is not stored; a drawing's source fails here.
+    if (!stored.includes(id)) {
+      if (drawing) r.fail(`${where} is "${id}", but projections/${id}.json does not exist; run lighttable extract`)
+      continue
+    }
+    if (docs.has(id)) continue
+    const file = `projections/${id}.json`
+    const doc = loadComparison(r, review.packetDir, where, file)
+    docs.set(id, doc)
+    if (doc) checkPinned(r, where, file, doc, meta)
+  }
+  const citedIds = new Set([...cited.map((finding) => finding.proof.id), ...refs.map((ref) => ref.id)])
+  for (const id of stored) r.require(citedIds.has(id), `nothing cites projections/${id}.json; cite it from a finding's projection proof or as [label](projection:${id}), or delete it`)
 
   const agreements: string[] = []
   for (const [id, doc] of docs) {
+    if (!doc) continue
     const schema = schemaOf(doc)
     if (schema === "database/v0" && review.databaseSchema) {
       checkDatabaseAgreement(r, id, doc, review.databaseSchema)
@@ -170,5 +202,5 @@ export function checkProjections(r: Report, review: ReviewData, findings: Map<st
       agreements.push(`architecture-diff.json agrees with the components projection ${id} extracted`)
     }
   }
-  return { proofs: cited.length, files: files.length, agreements }
+  return { proofs: cited.length, files: stored.length, agreements }
 }

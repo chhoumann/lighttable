@@ -6,6 +6,7 @@ import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { FeedbackNotePin } from "./FeedbackNotePin"
+import { ProjectionSource } from "./ProjectionEvidence"
 import { useOptionalReview } from "./ReviewContext"
 import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
@@ -339,6 +340,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
             )}
           </ul>
         )}
+        <ProjectionSource id={graph.sourceProjection} />
       </div>
 
       <div className="lt-canvas-stage">

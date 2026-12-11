@@ -266,6 +266,7 @@
 }
 
 .ev-badge[data-enforce="pass"],
+.ev-badge[data-rule-status="pass"],
 .ev-badge[data-level="additive"],
 .ev-badge[data-level="compatible"] {
   border-color: transparent;
@@ -274,10 +275,22 @@
 }
 
 .ev-badge[data-enforce="fail"],
+.ev-badge[data-rule-status="fail"],
 .ev-badge[data-level="breaking"] {
   border-color: transparent;
   background: var(--removed-soft);
   color: var(--removed);
+}
+
+.ev-badge[data-rule-status="warn"] {
+  border-color: transparent;
+  background: var(--modified-soft);
+  color: var(--modified);
+}
+
+.ev-rules {
+  padding: 0;
+  list-style: none;
 }
 
 .ev-changes {

@@ -28,3 +28,7 @@
   min-width: 0;
   scroll-margin-top: calc(var(--topbar-height) + 16px);
 }
+
+.dsd-head > [data-source-projection] {
+  justify-self: start;
+}

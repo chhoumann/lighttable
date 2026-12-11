@@ -1,4 +1,5 @@
 {
+  "sourceProjection": "ledger-schema",
   "engine": "PostgreSQL / standard ANSI SQL (migrations 001-006; runtime store is in-memory)",
   "summary": "Adds journal_reversals with client-scoped idempotency, links journal_entries to its compensating entry and lifecycle_state, tightens entry_lines from ON DELETE CASCADE to RESTRICT, backfills lifecycle_state, and drops journal_entries.status in migration 006 despite the PR claiming it stays for rolling deploys.",
   "tables": [

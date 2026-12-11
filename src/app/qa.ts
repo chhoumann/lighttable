@@ -1,7 +1,7 @@
-import { narrativeVisuals } from "../kit/narrative/inline"
+import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
 import { architectureTabs } from "../kit/pages/architectureTabs"
 import { reviewBase } from "../kit/router"
-import type { ReviewDefinition } from "../types/review"
+import type { ReviewDefinition, ViewRef } from "../types/review"
 
 /** The first migration in run order, a changed table, and the first migration whose source the review carries. */
 function databaseTargets(review: ReviewDefinition) {
@@ -43,6 +43,8 @@ export function qaManifest(reviews: ReviewDefinition[], standalone: string | nul
         hasConfirmed: review.findings.some((finding) => finding.severity === "confirmed"),
         database: review.databaseSchema ? databaseTargets(review) : null,
         visuals: narrativeVisuals(review.walkthrough),
+        projectionCite: narrativeRefs(review.walkthrough).map((item) => item.ref as ViewRef).find((ref) => ref.kind === "projection")?.id ?? null,
+        sourceProjections: { system: review.architecture?.sourceProjection ?? null, database: review.databaseSchema?.sourceProjection ?? null },
         modelChecks: (review.walkthrough ?? []).flatMap((section) => (section.checks ?? []).map((check) => ({ id: check.id, choices: check.choices?.length ?? 0 }))),
         hasQuiz: (review.conceptMap?.length ?? 0) > 0,
         qaStates: review.qaStates ?? [],

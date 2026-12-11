@@ -170,5 +170,51 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   const projection = report.interactions.filter((item: Capture & { result?: { rows?: number } }) => item.id === "brief-finding-projection")
   assert.deepEqual(projection.map((item: Capture) => item.config).sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
   for (const item of projection) assert.equal(item.result?.rows, 50, `${item.config} shows ${item.result?.rows} change rows`)
+  // The drawer lists the one rule enforce judged, whether a finding, an inline citation or the drawn schema's source opened it.
+  for (const id of ["brief-finding-projection", "walkthrough-projection-cite", "architecture-database-source"]) {
+    const opened = report.interactions.filter((item: Capture) => item.review === "acme-ledger-pr42" && item.id === id)
+    assert.equal(opened.length, 4, `${id} runs in all four viewports`)
+    for (const item of opened as (Capture & { result?: { rules?: number } })[]) assert.equal(item.result?.rules, 1, `${item.config} ${id} lists ${item.result?.rules} rules`)
+  }
   console.log(`demo qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${DEMO_OUT}`)
+})
+
+test("qa over a system map written by extract --write-map: its source opens the comparison and its rules in all four viewports", async () => {
+  const reviews = tempDir("qa-map")
+  const out = tempDir("qa-map-out")
+  const slug = "acme-map-pr1"
+  const init = await runAsync(process.execPath, [CLI, "init", slug, "--dir", reviews, "--repo", "acme/map", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
+  assert.equal(init.code, 0, init.output)
+  const projections = path.join(ROOT, "test", "fixtures", "projections")
+  const extract = await runAsync(process.execPath, [CLI, "extract", "--dir", reviews, "--review", slug, "--from", path.join(projections, "services.comparison.json"), "--write-map", "--enforce", path.join(projections, "ledger-enforce-base.json")])
+  assert.equal(extract.code, 0, extract.output)
+  // As an author would: pass the map to the review and cite it, and the comparison, from a finding.
+  const index = path.join(reviews, slug, "index.tsx")
+  writeFileSync(index, readFileSync(index, "utf8").replace('import receipts from "./data/receipts.json"', 'import architecture from "./data/architecture-diff.json"\nimport receipts from "./data/receipts.json"').replace("fromDataPack({ core, receipts })", "fromDataPack({ core, receipts, architecture })"))
+  const corePath = path.join(reviews, slug, "data", "review-core.json")
+  const core = JSON.parse(readFileSync(corePath, "utf8"))
+  core.findings = [
+    {
+      id: "services-map",
+      severity: "concern",
+      recommendation: "known-limit",
+      reason: "The fax bridge is retired on purpose.",
+      title: "The gateway drops its fax bridge and serves twelve new routes",
+      claim: "Projections extracted the services at base and head.",
+      proof: { kind: "ci-check", name: "ci", url: "https://ci.acme.example/1", conclusion: "success", headSha: "2".repeat(40) },
+      see: [{ kind: "view", view: "system" }, { kind: "projection", id: "services" }],
+    },
+  ]
+  writeFileSync(corePath, JSON.stringify(core))
+
+  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", slug, "--out", out])
+  assert.equal(qa.code, 0, qa.output.slice(-4000))
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  // A packet with no code hunks measures no code viewer shift, so the report's own verdict covers every gate it ran.
+  assert.equal(report.pass, true)
+  assert.deepEqual(report.summary.failed, [])
+  const source = report.interactions.filter((item: Capture) => item.id === "architecture-system-source")
+  assert.deepEqual(source.map((item: Capture) => item.config).sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
+  for (const item of source) assert.equal((item as Capture & { result?: { rules?: number } }).result?.rules, 1, `${item.config} lists the failing rule`)
+  rmSync(reviews, { recursive: true, force: true })
 })

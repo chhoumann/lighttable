@@ -102,7 +102,7 @@
         },
         {
           "kind": "prose",
-          "text": "In SQL, migration 004 adds `journal_reversals` with a unique constraint on `(requested_by_client_id, idempotency_key)`, so the database blocks duplicate reversals per client. Migrations 005 and 006 backfill and enforce `lifecycle_state` on `journal_entries`. The [database view](view:database) shows every table before and after."
+          "text": "In SQL, migration 004 adds `journal_reversals` with a unique constraint on `(requested_by_client_id, idempotency_key)`, so the database blocks duplicate reversals per client. Migrations 005 and 006 backfill and enforce `lifecycle_state` on `journal_entries`. The [database view](view:database) shows every table before and after, and [the schema extraction](projection:ledger-schema) lists each change Projections found."
         }
       ],
       "checks": [

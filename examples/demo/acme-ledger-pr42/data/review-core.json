@@ -245,7 +245,7 @@
         "schema": "database/v0",
         "comparator": "default",
         "file": "projections/ledger-schema.json",
-        "sha256": "46ef91f223ec13e39ff81060a66247bfb42f0db831ea77db57a4897088a9fb9a",
+        "sha256": "a603b42f18dcf563e8f3664564c6a9955b25cff209eb1cc72f9061490fe6a6a3",
         "toolchain": "0.4.0",
         "counts": {
           "added": 72,

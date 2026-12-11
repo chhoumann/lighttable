@@ -121,7 +121,7 @@ test("extract --write-map maps an architecture comparison into architecture-diff
     [
       ["Fax bridge", "removed"],
       ["Gateway", "modified"],
-      ["12 route added", "added"],
+      ["12 routes added", "added"],
     ],
   )
 })
@@ -162,6 +162,10 @@ const editSchema = (copy: Copy, edit: (schema: any) => void) => {
   const schema = readJson(file)
   edit(schema)
   writeJson(file, schema)
+}
+const editWalkthrough = (copy: Copy, edit: (text: string) => string) => {
+  const file = path.join(copy.dir, "data/walkthrough.json")
+  writeFileSync(file, edit(readFileSync(file, "utf8")))
 }
 const table = (schema: any, name: string) => schema.tables.find((item: { name: string }) => item.name === name)
 
@@ -244,7 +248,7 @@ const MUTANTS: Mutant[] = [
   {
     defect: "a stored comparison nothing cites",
     mutate: (copy) => writeFileSync(path.join(copy.dir, "projections/extra.json"), readFileSync(copy.stored)),
-    expect: [/FAIL nothing cites projections\/extra\.json; cite it from a finding's projection proof, or delete it/],
+    expect: [/FAIL nothing cites projections\/extra\.json; cite it from a finding's projection proof or as \[label\]\(projection:extra\), or delete it/],
   },
   {
     defect: "a proof whose file is not projections/<id>.json",
@@ -253,8 +257,38 @@ const MUTANTS: Mutant[] = [
       proofOf(core).file = "projections/other.json"
       copy.setCore(core)
     },
-    // The file it should cite is then cited by nothing.
-    expect: [/FAIL finding schema-extracted: a projection proof needs an id, file projections\/<id>\.json, a sha256/, /FAIL nothing cites projections\/ledger-schema\.json/],
+    // The walkthrough and the drawn schema still cite the file by id.
+    expect: [/FAIL finding schema-extracted: a projection proof needs an id, file projections\/<id>\.json, a sha256/],
+  },
+  {
+    defect: "a walkthrough citation of a comparison that is not stored",
+    mutate: (copy) => editWalkthrough(copy, (text) => text.replace("(projection:ledger-schema)", "(projection:ledger-shema)")),
+    expect: [/FAIL walkthrough section one-reversal blocks\[\d+\]\.text points at projection "ledger-shema", but projections\/ledger-shema\.json does not exist; run lighttable extract/],
+  },
+  {
+    defect: "a finding that sends the reader to a comparison that is not stored",
+    mutate: (copy) => {
+      const core = copy.core()
+      const finding = core.findings.find((item: { id: string }) => item.id === "schema-extracted")
+      finding.see = [...(finding.see ?? []), { kind: "projection", id: "services" }]
+      copy.setCore(core)
+    },
+    expect: [/FAIL finding schema-extracted see\[\d+\] points at projection "services", but projections\/services\.json does not exist/],
+  },
+  {
+    defect: "a drawing mapped from a comparison that is not stored",
+    mutate: (copy) => editSchema(copy, (schema) => (schema.sourceProjection = "ledger-schema-v2")),
+    expect: [/FAIL database-schema\.json sourceProjection is "ledger-schema-v2", but projections\/ledger-schema-v2\.json does not exist; run lighttable extract/],
+  },
+  {
+    defect: "a comparison only a citation names, extracted at another head",
+    mutate: (copy) => {
+      const doc = readJson(copy.stored)
+      doc.after.provenance.revision.commit = "f".repeat(40)
+      writeFileSync(path.join(copy.dir, "projections/extra.json"), `${JSON.stringify(doc)}\n`)
+      editWalkthrough(copy, (text) => text.replace("(projection:ledger-schema)", "(projection:extra)"))
+    },
+    expect: [/FAIL walkthrough section one-reversal blocks\[\d+\]\.text: projections\/extra\.json extracted head at ffffffffffff, not the pinned meta\.head/],
   },
 ]
 
@@ -269,6 +303,26 @@ test("the demo packet's projection proof passes verify, and its stored file may 
   })
   result = verifyCopy(copy)
   assert.equal(result.code, 0, result.output)
+})
+
+test("a stored comparison that only a walkthrough citation or a drawing names counts as cited", () => {
+  const copy = copyDemo("acme-ledger-pr42")
+  writeFileSync(path.join(copy.dir, "projections/extra.json"), readFileSync(copy.stored))
+  let result = verifyCopy(copy)
+  assert.match(result.stdout, /^FAIL nothing cites projections\/extra\.json/m)
+  assert.match(result.stdout, /verify acme-ledger-pr42: 1 failure$/m)
+
+  editWalkthrough(copy, (text) => text.replace("(projection:ledger-schema)", "(projection:extra)"))
+  result = verifyCopy(copy)
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^PASS 1 projection proof and 2 stored comparisons in projections\//m)
+
+  editWalkthrough(copy, (text) => text.replace("(projection:extra)", "(projection:ledger-schema)"))
+  editSchema(copy, (schema) => (schema.sourceProjection = "extra"))
+  result = verifyCopy(copy)
+  assert.equal(result.code, 0, result.output)
+  // The drawing is checked against the comparison it names, too.
+  assert.match(result.stdout, /^PASS database-schema\.json agrees with the tables projection extra extracted$/m)
 })
 
 test("each projection mutant fails verify with exactly the failures that name its defect", () => {

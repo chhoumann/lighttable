@@ -78,6 +78,14 @@ export interface Step {
   summary?: string
 }
 
+/** One structural rule `projections enforce` judged, named `<projection>/<rule>`. An advisory rule that is violated warns. */
+export interface EnforceRule {
+  id: string
+  status: "pass" | "fail" | "warn"
+  /** What the rule requires, when the output says. */
+  message?: string
+}
+
 export interface EnforceResult {
   status: "pass" | "fail"
   /** Rules the run judged, when the output says. */
@@ -86,6 +94,8 @@ export interface EnforceResult {
   warnings?: number
   /** Rule ids that failed. */
   failedRules?: string[]
+  /** Every rule the output names, in its order. */
+  rules?: EnforceRule[]
   summary?: string
 }
 
@@ -242,6 +252,38 @@ export function revisionCommit(doc: ComparisonDocument, side: Side): string | un
 }
 
 export const toolchainOf = (doc: ComparisonDocument): string | undefined => doc.after.provenance.toolchain?.projections ?? doc.before.provenance.toolchain?.projections
+
+/** What a projection proof states about a stored comparison, read from the comparison itself. */
+export interface ComparisonFacts {
+  projectionId: string
+  schema: string
+  comparator: string
+  toolchain?: string
+  counts: ChangeCounts
+  enforce?: Pick<EnforceResult, "status" | "rulesChecked" | "violations" | "summary">
+}
+
+export function comparisonFacts(doc: ComparisonDocument): ComparisonFacts {
+  const toolchain = toolchainOf(doc)
+  const enforce = doc.lighttable?.enforce
+  return {
+    projectionId: doc.after.projection.id,
+    schema: schemaOf(doc),
+    comparator: doc.comparator.id,
+    ...(toolchain ? { toolchain } : {}),
+    counts: changeCounts(doc),
+    ...(enforce
+      ? {
+          enforce: {
+            status: enforce.status,
+            ...(enforce.rulesChecked !== undefined ? { rulesChecked: enforce.rulesChecked } : {}),
+            ...(enforce.violations !== undefined ? { violations: enforce.violations } : {}),
+            ...(enforce.summary ? { summary: enforce.summary } : {}),
+          },
+        }
+      : {}),
+  }
+}
 
 /* Field diffs */
 

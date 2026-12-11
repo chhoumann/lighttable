@@ -4,7 +4,7 @@
   The shell, hub, router, command palette, evidence drawer and default pages
   stay internal; a packet reaches them through defineReview's options, and
   its own pages and playgrounds reach the review they render in through
-  useReview.
+  useReview, or useOptionalReview when they also render outside one.
 */
 import "./styles/global.css"
 
@@ -24,7 +24,7 @@ export { MigrationTimeline, type MigrationTimelineProps } from "./kit/MigrationT
 export { PanZoomCanvas, type PanZoomCanvasHandle, type PanZoomCanvasProps } from "./kit/canvas/PanZoomCanvas"
 export { PeleDiagram, type PeleDiagramProps } from "./kit/PeleDiagram"
 export { RequestSideEffects, type RequestSideEffectsProps } from "./kit/RequestSideEffects"
-export { useReview } from "./kit/ReviewContext"
+export { useOptionalReview, useReview } from "./kit/ReviewContext"
 export { PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
 export { UserJourneyCanvas, type JourneyMode, type UserJourneyCanvasProps } from "./kit/UserJourneyCanvas"
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import type { ChangeStatus, DatabaseSchemaDiff as SchemaDiff } from "../types/review"
 import { ErdDiagram } from "./ErdDiagram"
 import { MigrationTimeline } from "./MigrationTimeline"
+import { ProjectionSource } from "./ProjectionEvidence"
 import { Section } from "./Typography"
 import "./DatabaseSchemaDiff.css"
 
@@ -55,6 +56,7 @@ export function DatabaseSchemaDiff({ schema, focusId, onFocusChange, maxHeight }
     <div className="dsd" data-database-schema="">
       <header className="dsd-head">
         <p className="dsd-summary">{schema.summary}</p>
+        <ProjectionSource id={schema.sourceProjection} />
         <dl className="lt-facts dsd-facts">
           <div>
             <dt>Engine</dt>

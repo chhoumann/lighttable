@@ -1,12 +1,14 @@
-import type { EnforceResult } from "./comparison.ts"
+import { countOf } from "../kit/count.ts"
+import type { EnforceResult, EnforceRule } from "./comparison.ts"
 
 /*
   Reads what `projections enforce` reported about a revision's structural
   rules, in any of the three forms it writes: its text on stdout, its
   `--json` document (`projections.enforce` v0), or its `--sarif` file (SARIF
-  2.1.0). The result is the verdict and how many rules and violations it
+  2.1.0). The result is the verdict, how many rules and violations it
   names, which a projection proof carries and `lighttable verify` weighs
-  against the review's verdict.
+  against the review's verdict, and each rule's own verdict, named
+  `<projection>/<rule>` in every form, which the evidence drawer lists.
 */
 
 const isObject = (value: unknown): value is Record<string, any> => Boolean(value) && typeof value === "object" && !Array.isArray(value)
@@ -20,12 +22,19 @@ function fromSarif(sarif: Record<string, any>): EnforceResult {
   const warnings = results.length - errors.length
   const failedRules = [...new Set(errors.map((result: Record<string, any>) => String(result.ruleId ?? "unknown")))].sort()
   const status = errors.length ? "fail" : "pass"
+  const warned = new Set(results.filter((result: Record<string, any>) => (result.level ?? "warning") !== "error").map((result: Record<string, any>) => String(result.ruleId)))
+  const ruleResults: EnforceRule[] = rules.map((rule: Record<string, any>) => {
+    const id = String(rule.id)
+    const message = rule.shortDescription?.text
+    return { id, status: failedRules.includes(id) ? "fail" : warned.has(id) ? "warn" : "pass", ...(typeof message === "string" ? { message } : {}) }
+  })
   return {
     status,
     ...(rules.length ? { rulesChecked: rules.length } : {}),
     violations: errors.length,
     warnings,
     ...(failedRules.length ? { failedRules } : {}),
+    ...(ruleResults.length ? { rules: ruleResults } : {}),
     summary: errors.length ? `${errors.length} violation${errors.length === 1 ? "" : "s"} of ${failedRules.join(", ")}` : "No violations",
   }
 }
@@ -40,13 +49,19 @@ function fromEnforceJson(doc: Record<string, any>): EnforceResult {
   const warnings = results.filter((result) => result.enforcement === "warn").length
   const status = doc.enforcement === "fail" ? "fail" : "pass"
   const failedRules = failed.map((result) => `${result.projection}/${result.rule}`).sort()
+  const rules: EnforceRule[] = results.map((result) => ({
+    id: `${result.projection}/${result.rule}`,
+    status: result.enforcement === "fail" ? "fail" : result.enforcement === "warn" ? "warn" : "pass",
+    ...(typeof result.description === "string" ? { message: result.description } : {}),
+  }))
   return {
     status,
     rulesChecked: results.length,
     violations,
     warnings,
     ...(failedRules.length ? { failedRules } : {}),
-    summary: status === "fail" ? `${failed.length} of ${results.length} rules failed` : `${results.length} rule${results.length === 1 ? "" : "s"} passed${warnings ? `, ${warnings} warned` : ""}`,
+    ...(rules.length ? { rules } : {}),
+    summary: status === "fail" ? `${failed.length} of ${countOf(results.length, "rule")} failed` : `${results.length} rule${results.length === 1 ? "" : "s"} passed${warnings ? `, ${warnings} warned` : ""}`,
   }
 }
 
@@ -59,6 +74,15 @@ function fromText(text: string): EnforceResult {
   const lines = text.replace(/\u001b\[[0-9;]*m/g, "").split("\n")
   const projections = lines.map((line) => PROJECTION_LINE.exec(line)).filter((match) => match !== null)
   const rules = lines.map((line) => RULE_LINE.exec(line)).filter((match) => match !== null)
+  // A rule line belongs to the projection line above it.
+  const ruleResults: EnforceRule[] = []
+  let projection = ""
+  for (const line of lines) {
+    const head = PROJECTION_LINE.exec(line)
+    if (head) projection = head[2]!
+    const rule = RULE_LINE.exec(line)
+    if (rule) ruleResults.push({ id: projection ? `${projection}/${rule[2]}` : rule[2]!, status: rule[4] === "pass" ? "pass" : rule[3] === "required" ? "fail" : "warn" })
+  }
   if (projections.length === 0 && rules.length === 0) {
     throw new Error("The enforce output has no projection or rule lines. Pass the stdout of projections enforce, its --json document, or its --sarif file.")
   }
@@ -72,6 +96,7 @@ function fromText(text: string): EnforceResult {
     violations,
     warnings,
     ...(failedRules.length ? { failedRules: [...new Set(failedRules)].sort() } : {}),
+    ...(ruleResults.length ? { rules: ruleResults } : {}),
     summary: status === "fail" ? `${failedRules.length || "Some"} rule${failedRules.length === 1 ? "" : "s"} failed${failedRules.length ? `: ${failedRules.join(", ")}` : ""}` : `${rules.length || "Every"} rule${rules.length === 1 ? "" : "s"} passed`,
   }
 }

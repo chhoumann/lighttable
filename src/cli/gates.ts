@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { existsSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { BUDGET_SECONDS, countWords, FINDING_TITLE_CHARS, readingSeconds, wordBudget } from "../types/budgets"
 import {
@@ -49,6 +49,8 @@ export interface Index {
   primers: Map<string, Data>
   /** The ids a view ref may focus, per architecture tab the packet has. */
   views: Map<string, Set<string>>
+  /** The ids of the stored comparisons in projections/. */
+  projections: Set<string>
 }
 
 const SHA40 = /^[0-9a-f]{40}$/
@@ -82,6 +84,12 @@ const TAB_SOURCE: Record<string, string> = {
 /** Diff paths that change stored data, so the packet must show the schema. */
 const SCHEMA_PATH = /(?:^|\/)migrations?\/|\.sql$|(?:^|\/)schema\.prisma$|(?:^|\/)drizzle\//
 
+/** The ids of the comparisons `lighttable extract` stored in a packet's projections/ folder. */
+export function storedProjections(packetDir: string): string[] {
+  const dir = path.join(packetDir, "projections")
+  return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)) : []
+}
+
 export function buildIndex(r: Report, review: ReviewData): Index {
   const { core, architecture, implications, databaseSchema } = review
   const views = new Map<string, Set<string>>()
@@ -97,6 +105,7 @@ export function buildIndex(r: Report, review: ReviewData): Index {
     receipts: r.index(review.receipts, "receipts"),
     primers: r.index(core.primers, "primers"),
     views,
+    projections: new Set(storedProjections(review.packetDir)),
   }
 }
 
@@ -234,6 +243,7 @@ export function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: st
   else if (ref.kind === "receipt") exists(index.receipts, "receipt")
   else if (ref.kind === "primer") exists(index.primers, "primer")
   else if (ref.kind === "route") exists(new Set(extraRoutes), "extra route")
+  else if (ref.kind === "projection") r.require(index.projections.has(ref.id), `${at} points at projection "${ref.id}", but projections/${ref.id}.json does not exist; run lighttable extract`)
   else if (ref.kind === "view") {
     if (!(ARCHITECTURE_TABS as readonly string[]).includes(ref.view)) r.fail(`${at}: view "${ref.view}" is not one of ${ARCHITECTURE_TABS.join(", ")}`)
     else if (!index.views.has(ref.view)) r.fail(`${at} points at the ${ref.view} view, which this packet does not have`)

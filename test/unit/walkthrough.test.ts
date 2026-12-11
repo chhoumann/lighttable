@@ -33,6 +33,12 @@ test("rich text splits into code spans, citations and plain text, and keeps a ta
   assert.deepEqual(parseRef("view:file-tree"), { kind: "view", view: "file-tree" })
   assert.equal(parseRef("view:galaxy"), null, "a view must be one of the architecture tabs")
   assert.equal(parseRef("receipt:tests-head#4"), null, "only a hunk takes a line")
+  assert.deepEqual(parseRef("projection:ledger-schema"), { kind: "projection", id: "ledger-schema" })
+  assert.deepEqual(tokenize("Read [the extraction](projection:ledger-schema)."), [
+    { kind: "text", text: "Read " },
+    { kind: "ref", label: "the extraction", ref: { kind: "projection", id: "ledger-schema" } },
+    { kind: "text", text: "." },
+  ])
 })
 
 test("the walkthrough's citations include inline refs, evidence lists and the specimens its blocks show", () => {
