@@ -1,0 +1,54 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    # The whole job took about 21 minutes on an Apple silicon laptop (e2e about 16); a 4-vCPU runner is up to twice as slow.
+    timeout-minutes: 45
+    steps:
+      # Each action is pinned to the commit of its newest release that was two weeks old when this was written.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # check:clean scans every commit in `git log --all`.
+          fetch-depth: 0
+      # Installs the pnpm that package.json's packageManager names.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # engines says >=22, so CI holds the floor. The tests run .ts files directly, which Node 22 does by default from 22.18.
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run typecheck
+      - run: pnpm run build
+      - run: pnpm run check:dead
+      - run: pnpm run check:clean
+      # npm test would build and scan again; the steps above already did.
+      - run: node --test --test-concurrency=1 test/unit/*.test.ts
+      - name: e2e and Chrome QA
+        env:
+          # The ubuntu-24.04 image ships Google Chrome here; src/cli/qa.ts finds it on Linux without this too.
+          CHROME_PATH: /usr/bin/google-chrome
+          LIGHTTABLE_QA_OUT: ${{ runner.temp }}/lighttable-qa
+          LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/lighttable-qa-demo
+        run: node --test --test-concurrency=1 test/e2e/*.test.ts
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qa-screenshots
+          path: |
+            ${{ runner.temp }}/lighttable-qa
+            ${{ runner.temp }}/lighttable-qa-demo
+          if-no-files-found: ignore
