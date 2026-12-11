@@ -613,18 +613,18 @@ const MUTANTS: Mutant[] = [
   {
     defect: "brief over its 30 seconds",
     mutate: (p) => (p.core.brief.context = Array(110).fill("orders").join(" ")),
-    expect: /FAIL brief \(context \+ problem \+ change \+ verdict\.title\) is \d+ words, budget 115 \(30 s\)/,
+    expect: /FAIL brief is 1\d\d of 115 words \(30 s\): context 110 \+ problem \d+ \+ change \d+ \+ verdict\.title \d+; cut \d+, keeping what changed for a user/,
   },
   {
     defect: "finding over its 20 seconds",
     mutate: (p) => (finding(p, "remainder").claim = Array(80).fill("refunds").join(" ")),
-    expect: /FAIL finding remainder \(claim \+ ask \+ reason\) is \d+ words, budget 76 \(20 s; the title has its own 90-character limit\); split it or move detail into its proof/,
+    expect: /FAIL finding remainder is 9\d of 76 words \(20 s\): claim 80 \+ ask \d+ \+ reason \d+; cut \d+, split it, or move detail into its proof \(the title has its own 90-character limit\)/,
   },
-  { defect: "finding title over 90 characters", mutate: (p) => (finding(p, "remainder").title = "A refund subtracts what was already refunded from the total that the customer paid for the order"), expect: /FAIL finding remainder title is 96 characters, budget 90/ },
+  { defect: "finding title over 90 characters", mutate: (p) => (finding(p, "remainder").title = "A refund subtracts what was already refunded from the total that the customer paid for the order"), expect: /FAIL finding remainder title is 96 of 90 characters; cut 6/ },
   {
     defect: "reading path over five minutes",
     mutate: (p) => (p.core.unchecked = Array(14).fill(Array(70).fill("refunds").join(" "))),
-    expect: /FAIL reading path is \d+\.\d min \(\d+ words\), budget 5\.0 min \(1150 words\); drop or merge findings/,
+    expect: /FAIL reading path is \d+\.\d of 5\.0 min \(\d+ of 1150 words\): brief \d+ \+ 5 findings \d+ \+ unchecked 980 \+ ownerContext \d+; cut 47, starting with the longest: unchecked 980, finding lock-orders 68, brief 52/,
   },
 
   /* Citations: B6 */
@@ -736,19 +736,19 @@ const MUTANTS: Mutant[] = [
   {
     defect: "paragraph over its 30 seconds",
     mutate: (p) => (section(p, "remainder").blocks[0].text = words(120)),
-    expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 120 words, budget 115 \(30 s\); split it/,
+    expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 120 of 115 words \(30 s\); cut 5, or split it/,
   },
   {
     defect: "section over its 4 minutes",
     mutate: (p) => section(p, "remainder").blocks.push(...Array(9).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
-    expect: /FAIL walkthrough section remainder is \d+ words, budget 920 \(4 min\); split it into two sections/,
+    expect: /FAIL walkthrough section remainder is \d+ of 920 words \(4 min\), the longest blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100; cut \d+, or split it into two sections/,
   },
   {
     defect: "tradeoffs section over its 6 minutes",
     mutate: (p) => (section(p, "tradeoffs").tradeoffs = shortcuts(12)),
-    expect: /FAIL walkthrough section tradeoffs is 14\d\d words, budget 1380 \(6 min\); cut the tradeoffs a reviewer would not challenge/,
+    expect: /FAIL walkthrough section tradeoffs is 14\d\d of 1380 words \(6 min\), the longest tradeoff shortcut-0 whatWeDid 40, .*; cut \d+ from the tradeoffs a reviewer would not challenge/,
   },
-  { defect: "model check reveal over its 30 seconds", mutate: (p) => (check(p).reveal = words(120)), expect: /FAIL walkthrough section remainder check second-refund reveal is 120 words, budget 115 \(30 s\); split it/ },
+  { defect: "model check reveal over its 30 seconds", mutate: (p) => (check(p).reveal = words(120)), expect: /FAIL walkthrough section remainder check second-refund reveal is 120 of 115 words \(30 s\); cut 5, or split it/ },
   {
     defect: "em dash in model check feedback",
     mutate: (p) => (check(p).choices[1].feedback = `It subtracts ${EM_DASH} what was refunded.`),
@@ -758,7 +758,7 @@ const MUTANTS: Mutant[] = [
     defect: "walkthrough over its 15 minutes",
     mutate: (p) =>
       p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, kind: "custom", title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
-    expect: /FAIL walkthrough is \d+ words, budget 3450 \(15 min\); cut what the reader does not need to judge this PR/,
+    expect: /FAIL walkthrough is 3\d\d\d of 3450 words \(15 min\): section remainder \d+ \+ section tradeoffs \d+ \+ section more-0 \d+ .*; cut \d+ the reader does not need to judge this PR/,
   },
 
   /* Against git: P3 and stored data */
@@ -958,8 +958,8 @@ test("the probe that passed verify before this gate fails it, naming each defect
     /^FAIL nothing cites receipt "trust-me"/m,
     /^FAIL finding filler-0 title reports nothing \("Nothing to report"\); delete the finding$/m,
     /^FAIL finding filler-39 claim reports nothing/m,
-    /^FAIL finding filler-0 \(claim \+ reason\) is 163 words, budget 76 \(20 s/m,
-    /^FAIL reading path is \d+\.\d min \(\d+ words\), budget 5\.0 min \(1150 words\)/m,
+    /^FAIL finding filler-0 is 163 of 76 words \(20 s\): claim 160 \+ reason 3; cut 87, split it/m,
+    /^FAIL reading path is \d+\.\d of 5\.0 min \(\d+ of 1150 words\): brief \d+ \+ 46 findings \d+ \+ unchecked \d+ \+ ownerContext \d+; cut \d+, starting with the longest: finding filler-0 166, finding filler-1 166, finding filler-2 166$/m,
   ]) {
     assert.match(result.stdout, expected)
   }

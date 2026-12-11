@@ -320,7 +320,7 @@ export function checkProse(r: Report, review: ReviewData, findings: Map<string, 
     if (symbol) r.fail(`${where} names a code symbol ("${symbol}"); use plain words, and keep symbols for the claim`)
   }
   for (const [id, finding] of findings) {
-    if (typeof finding.title === "string" && finding.title.length > FINDING_TITLE_CHARS) r.fail(`finding ${id} title is ${finding.title.length} characters, budget ${FINDING_TITLE_CHARS}`)
+    if (typeof finding.title === "string" && finding.title.length > FINDING_TITLE_CHARS) r.fail(`finding ${id} title is ${finding.title.length} of ${FINDING_TITLE_CHARS} characters; cut ${finding.title.length - FINDING_TITLE_CHARS}`)
   }
 }
 
@@ -348,6 +348,12 @@ function proseWords(value: unknown, key = ""): number {
 
 const minutes = (words: number) => (readingSeconds(words) / 60).toFixed(1)
 
+/** The parts a budget counted, each with its words, largest first when `bySize`: "problem 44 + context 31". */
+export function tally(parts: readonly (readonly [string, number])[], bySize = false): string {
+  const counted = parts.filter(([, words]) => words > 0)
+  return (bySize ? [...counted].sort((a, b) => b[1] - a[1]) : counted).map(([name, words]) => `${name} ${words}`).join(" + ")
+}
+
 export interface Spend {
   briefWords: number
   pathWords: number
@@ -357,25 +363,33 @@ export interface Spend {
 export function checkBudget(r: Report, review: ReviewData, findings: Map<string, Data>): Spend {
   const { core } = review
   const words = (text: unknown) => (typeof text === "string" ? countWords(text) : 0)
-  const briefWords = ["context", "problem", "change"].reduce((sum, key) => sum + words(core.brief?.[key]), 0) + words(core.meta?.verdict?.title)
+  const briefParts = [...["context", "problem", "change"].map((key) => [key, words(core.brief?.[key])] as const), ["verdict.title", words(core.meta?.verdict?.title)] as const]
+  const briefWords = briefParts.reduce((sum, [, count]) => sum + count, 0)
   const briefBudget = wordBudget(BUDGET_SECONDS.brief)
-  r.require(briefWords <= briefBudget, `brief (context + problem + change + verdict.title) is ${briefWords} words, budget ${briefBudget} (${BUDGET_SECONDS.brief} s); cut it to what changed for a user`)
+  r.require(briefWords <= briefBudget, `brief is ${briefWords} of ${briefBudget} words (${BUDGET_SECONDS.brief} s): ${tally(briefParts)}; cut ${briefWords - briefBudget}, keeping what changed for a user`)
   const findingBudget = wordBudget(BUDGET_SECONDS.finding)
-  let pathWords = briefWords
+  const findingWords: [string, number][] = []
   for (const [id, finding] of findings) {
-    const parts: [string, unknown][] = [...FINDING_BODY.map((key): [string, unknown] => [key, finding[key]]), ...IMPACT.map((key): [string, unknown] => [`impact.${key}`, finding.impact?.[key]])]
-    const counted = parts.filter(([, text]) => words(text) > 0)
-    const body = counted.reduce((sum, [, text]) => sum + words(text), 0)
+    const parts = [...FINDING_BODY.map((key) => [key, words(finding[key])] as const), ...IMPACT.map((key) => [`impact.${key}`, words(finding.impact?.[key])] as const)]
+    const body = parts.reduce((sum, [, count]) => sum + count, 0)
     r.require(
       body <= findingBudget,
-      `finding ${id} (${counted.map(([key]) => key).join(" + ")}) is ${body} words, budget ${findingBudget} (${BUDGET_SECONDS.finding} s; the title has its own ${FINDING_TITLE_CHARS}-character limit); split it or move detail into its proof`,
+      `finding ${id} is ${body} of ${findingBudget} words (${BUDGET_SECONDS.finding} s): ${tally(parts)}; cut ${body - findingBudget}, split it, or move detail into its proof (the title has its own ${FINDING_TITLE_CHARS}-character limit)`,
     )
-    pathWords += words(finding.title) + body
+    findingWords.push([id, words(finding.title) + body])
   }
-  pathWords += list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)
-  pathWords += words(core.ownerContext?.deploy) + words(core.ownerContext?.audience) + list(core.ownerContext?.rules).reduce((sum: number, rule) => sum + words(rule), 0)
+  const pathParts = [
+    ["brief", briefWords],
+    [countOf(findingWords.length, "finding"), findingWords.reduce((sum, [, count]) => sum + count, 0)],
+    ["unchecked", list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)],
+    ["ownerContext", words(core.ownerContext?.deploy) + words(core.ownerContext?.audience) + list(core.ownerContext?.rules).reduce((sum: number, rule) => sum + words(rule), 0)],
+  ] as const
+  const pathWords = pathParts.reduce((sum, [, count]) => sum + count, 0)
   const pathBudget = wordBudget(BUDGET_SECONDS.path)
-  r.require(pathWords <= pathBudget, `reading path is ${minutes(pathWords)} min (${pathWords} words), budget ${minutes(pathBudget)} min (${pathBudget} words); drop or merge findings`)
+  r.require(
+    pathWords <= pathBudget,
+    `reading path is ${minutes(pathWords)} of ${minutes(pathBudget)} min (${pathWords} of ${pathBudget} words): ${tally(pathParts)}; cut ${pathWords - pathBudget}, starting with the longest: ${tally([pathParts[0], ...findingWords.map(([id, count]) => [`finding ${id}`, count] as const), pathParts[2], pathParts[3]], true).split(" + ").slice(0, 3).join(", ")}`,
+  )
   const offPathWords =
     proseWords(review.architecture) +
     proseWords(review.specimens) +

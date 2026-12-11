@@ -4,7 +4,7 @@ import { countOf } from "../kit/count"
 import { narrativeRefs, narrativeTexts, parseRef, plainText, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Data, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkViewRef, CODE, TALLY, type Index, type ReviewData } from "./gates"
+import { checkViewRef, CODE, TALLY, tally, type Index, type ReviewData } from "./gates"
 
 /*
   The walkthrough gates (data/walkthrough.json). Its sections are well
@@ -197,22 +197,25 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
 
   // Pacing: a paragraph, a section, the whole.
   const paragraph = wordBudget(WALKTHROUGH_SECONDS.paragraph)
-  const perSection = new Map<string, number>()
+  const perSection = new Map<string, [string, number][]>()
   for (const { where, text, sectionId, hidden } of texts) {
     const words = countWords(plainText(text))
-    r.require(words <= paragraph, `${where} is ${words} words, budget ${paragraph} (${WALKTHROUGH_SECONDS.paragraph} s); split it`)
-    if (sectionId !== undefined && !hidden) perSection.set(sectionId, (perSection.get(sectionId) ?? 0) + words)
+    r.require(words <= paragraph, `${where} is ${words} of ${paragraph} words (${WALKTHROUGH_SECONDS.paragraph} s); cut ${words - paragraph}, or split it`)
+    if (sectionId !== undefined && !hidden) perSection.set(sectionId, [...(perSection.get(sectionId) ?? []), [where.replace(/^walkthrough section \S+ /, ""), words]])
   }
+  const sectionWords: [string, number][] = []
   for (const [i, section] of sectionsList.entries()) {
     const id = typeof section?.id === "string" ? section.id : `[${i}]`
-    const words = (perSection.get(id) ?? 0) + countWords(String(section?.title ?? ""))
-    perSection.set(id, words)
-    const [seconds, advice] = section?.kind === "tradeoffs" ? [WALKTHROUGH_SECONDS.tradeoffs, "cut the tradeoffs a reviewer would not challenge"] : [WALKTHROUGH_SECONDS.section, "split it into two sections"]
-    r.require(words <= wordBudget(seconds), `walkthrough section ${id} is ${words} words, budget ${wordBudget(seconds)} (${seconds / 60} min); ${advice}`)
+    const parts: [string, number][] = [["title", countWords(String(section?.title ?? ""))], ...(perSection.get(id) ?? [])]
+    const words = parts.reduce((sum, [, count]) => sum + count, 0)
+    sectionWords.push([`section ${id}`, words])
+    const [seconds, advice] = section?.kind === "tradeoffs" ? [WALKTHROUGH_SECONDS.tradeoffs, " from the tradeoffs a reviewer would not challenge"] : [WALKTHROUGH_SECONDS.section, ", or split it into two sections"]
+    const budget = wordBudget(seconds)
+    r.require(words <= budget, `walkthrough section ${id} is ${words} of ${budget} words (${seconds / 60} min), the longest ${tally(parts, true).split(" + ").slice(0, 4).join(", ")}; cut ${words - budget}${advice}`)
   }
-  const total = [...perSection.values()].reduce((sum, words) => sum + words, 0)
+  const total = sectionWords.reduce((sum, [, words]) => sum + words, 0)
   const totalBudget = wordBudget(WALKTHROUGH_SECONDS.total)
-  r.require(total <= totalBudget, `walkthrough is ${total} words, budget ${totalBudget} (${WALKTHROUGH_SECONDS.total / 60} min); cut what the reader does not need to judge this PR`)
+  r.require(total <= totalBudget, `walkthrough is ${total} of ${totalBudget} words (${WALKTHROUGH_SECONDS.total / 60} min): ${tally(sectionWords)}; cut ${total - totalBudget} the reader does not need to judge this PR`)
   return { words: total, sections: sectionsList.length, visuals: visualCount, diagrams: diagramCount, checks: checkCount, tradeoffs: tradeoffCount }
 }
 
