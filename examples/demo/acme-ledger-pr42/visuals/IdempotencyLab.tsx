@@ -410,7 +410,7 @@ export function IdempotencyLab() {
             reversalService.js
           </Cite>
         </h3>
-        <button type="button" className="lt-button" data-variant="ghost" onClick={resetAll} data-pr42-lab-reset="">
+        <button type="button" className="lt-button" onClick={resetAll} data-pr42-lab-reset="">
           Reset ledger
         </button>
       </div>
