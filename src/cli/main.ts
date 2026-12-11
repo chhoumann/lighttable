@@ -28,7 +28,7 @@ const COMMANDS: Command[] = [
   {
     name: "init",
     summary: "Scaffold a review packet.",
-    details: "Creates <reviewsDir>/<slug>/ with index.tsx, README.md and empty but valid data/*.json files. Without --base and --head the SHAs are zeros, which verify rejects.",
+    details: "Creates <reviewsDir>/<slug>/ with README.md and empty but valid data/*.json files. lighttable loads data/ itself; add an index.tsx only for visuals. Without --base and --head the SHAs are zeros, which verify rejects.",
     positionals: [{ name: "slug", help: "The packet's folder name and id, e.g. acme-api-pr42." }],
     flags: [
       DIR_FLAG,

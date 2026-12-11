@@ -1,15 +1,8 @@
-import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import databaseSchema from "./data/database-schema.json"
-import specimens from "./data/data-specimens.json"
-import journeys from "./data/journey-graph.json"
-import receipts from "./data/receipts.json"
-import core from "./data/review-core.json"
-import walkthrough from "./data/walkthrough.json"
+import { definePacket } from "@chhoumann/lighttable"
 import { CommitWebhookSimulator } from "./visuals/CommitWebhookSimulator"
 import { IdempotencyLab } from "./visuals/IdempotencyLab"
 
-export const review = defineReview({
-  ...fromDataPack({ core, receipts, specimens, journeys, databaseSchema, walkthrough }),
+export const packet = definePacket({
   visuals: [
     { id: "idempotency-lab", component: IdempotencyLab },
     { id: "webhook-simulator", component: CommitWebhookSimulator },

@@ -15,6 +15,7 @@ import {
 } from "../types/vocab"
 import { excerptLines, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
+import { PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError, type ParsedArgs } from "./args"
 import { ANCHOR, filled, isCount, list, Report, strings, type Data } from "./check"
 import { structuralData } from "./classify"
@@ -34,7 +35,7 @@ import {
   type ReviewData,
 } from "./gates"
 import { checkProjections } from "./projectionGates"
-import { requirePackets, reviewsDir, type Packet } from "./reviews"
+import { EXPLICIT_ENTRY, requirePackets, reviewsDir, type Packet } from "./reviews"
 import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
 
 /*
@@ -68,7 +69,6 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   target repo's HEAD or `git status --short` moved.
 */
 
-const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "file-tree.json", "journey-graph.json", "database-schema.json", "walkthrough.json", "structural.json"] as const
 const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 /** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
 const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
@@ -472,11 +472,28 @@ function entryIds(source: string, key: string): string[] {
   return [...source.slice(start, end).matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1]!)
 }
 
-/** The entry exports a review. Returns its visual ids. */
-function checkEntry(r: Report, packet: Packet): { visuals: string[] } {
+/**
+ * What index.tsx adds, read from its source: a packet without one is its data alone. One that exports
+ * `packet = definePacket(...)` lets lighttable load data/. One that exports `review = defineReview(...)` loads data
+ * itself, so it must import every data file the packet holds, or the built review never shows that file while the
+ * checks below, which read data/ from disk, pass it. Returns the visual slots index.tsx registers.
+ */
+function checkEntry(r: Report, packet: Packet, present: ReadonlySet<string>): { visuals: string[] } {
+  if (!packet.entry) return { visuals: [] }
   const source = readFileSync(packet.entry, "utf8")
-  r.require(/export const review = defineReview\(/.test(source), `${packet.slug}/index.tsx must export \`review = defineReview(...)\``)
+  const explicit = EXPLICIT_ENTRY.test(source)
+  r.require(
+    explicit || /\bexport\s+const\s+packet\s*=\s*definePacket\(/.test(source),
+    "index.tsx must export `packet = definePacket({ visuals, qaStates, kinds, feedbackEndpoint })`, and lighttable loads data/ itself; delete index.tsx if the packet needs none of those",
+  )
   r.require(!/\bextraRoutes\s*:/.test(source), "index.tsx passes extraRoutes, which lighttable 0.4 removed; register each page as a visual in `visuals` and place it with a walkthrough block { kind: \"visual\", slot, caption }")
+  if (explicit) {
+    for (const [key, file] of Object.entries(PACKET_DATA_FILES)) {
+      if (present.has(file) && !source.includes(`"./data/${file}"`) && !source.includes(`'./data/${file}'`)) {
+        r.fail(`data/${file} exists but index.tsx does not import it, so the built review never shows it; pass it to fromDataPack as ${key}, or switch index.tsx to definePacket and let lighttable load data/ itself`)
+      }
+    }
+  }
   return { visuals: entryIds(source, "visuals") }
 }
 
@@ -619,20 +636,21 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     !existsSync(path.join(dataDir, "implications-risk.json")),
     "data/implications-risk.json is a file lighttable 0.4 removed; move refactorFileTree into data/file-tree.json, and draw each UI flow or request path as a walkthrough block { kind: \"diagram\", source, nodeLinks }",
   )
-  const present = DATA_FILES.filter((name) => existsSync(path.join(dataDir, name)))
-  if (!present.includes("review-core.json")) {
+  const present = new Set<string>(Object.values(PACKET_DATA_FILES).filter((file) => existsSync(path.join(dataDir, file))))
+  if (!present.has(PACKET_DATA_FILES.core)) {
     console.log(`FAIL ${packet.slug}/data/review-core.json is missing`)
     return 1
   }
-  const [core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural] = DATA_FILES.map((name) =>
-    present.includes(name) ? readJson(r, path.join(dataDir, name), `${packet.slug}/data/${name}`) : null,
-  )
+  const read = (file: string) => (present.has(file) ? readJson(r, path.join(dataDir, file), `${packet.slug}/data/${file}`) : null)
+  const [core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural] = (
+    ["core", "receipts", "architecture", "specimens", "fileTree", "journeys", "databaseSchema", "walkthrough", "structural"] as const
+  ).map((key) => read(PACKET_DATA_FILES[key]))
   if (!core) {
     for (const message of r.failures) console.log(`FAIL ${message}`)
     return r.failures.length
   }
 
-  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural, ...checkEntry(r, packet) }
+  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural, ...checkEntry(r, packet, present) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -642,7 +660,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     screens: index.screens,
   }
   r.index(architecture?.edges, "architecture.edges")
-  r.pass(`${countOf(present.length, "data file")} (${present.join(", ")})`)
+  r.pass(`${countOf(present.size, "data file")} (${[...present].join(", ")})${packet.entry ? "" : ", loaded with no index.tsx"}`)
 
   checkCore(r, core)
   if (structural) r.pass(`structural diff: data/structural.json classifies the pinned range, ${countOf(checkStructural(r, structural, core.meta ?? {}), "file")}`)

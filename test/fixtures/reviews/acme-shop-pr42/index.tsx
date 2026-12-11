@@ -1,12 +1,4 @@
-import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import architecture from "./data/architecture-diff.json"
-import databaseSchema from "./data/database-schema.json"
-import specimens from "./data/data-specimens.json"
-import fileTree from "./data/file-tree.json"
-import journeys from "./data/journey-graph.json"
-import core from "./data/review-core.json"
-import structural from "./data/structural.json"
-import walkthrough from "./data/walkthrough.json"
+import { definePacket, useReview } from "@chhoumann/lighttable"
 import { RefundRace } from "./visuals/RefundRace"
 import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
 
@@ -14,27 +6,21 @@ import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
   The full fixture: a fictional PR that adds refunds to a shop. It has every
   change map, a database schema with migrations, a journey over screens drawn
   by test/fixtures/make-screens.ts, walkthrough diagrams, two inline visuals
-  and the QA states that capture them.
+  and the QA states that capture them. lighttable loads its data/ itself; a
+  visual reaches the parsed review through useReview.
 */
-const data = fromDataPack({ core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough, structural })
-const schema = data.databaseSchema!
-const serviceHunk = data.hunks!.find((hunk) => hunk.id === "refund-service")!
-
 function RefundEndToEnd() {
-  return <RefundWalkthrough hunk={serviceHunk} schema={schema} />
+  const { review } = useReview()
+  return <RefundWalkthrough hunk={review.hunks!.find((hunk) => hunk.id === "refund-service")!} schema={review.databaseSchema!} />
 }
 
-export const review = defineReview({
-  ...data,
+export const packet = definePacket({
   visuals: [
     { id: "refund-walkthrough", component: RefundEndToEnd },
     { id: "refund-race", component: RefundRace },
   ],
-  kinds: {
-    "db-lock": { label: "Row lock", tone: "warn" },
-    "external-call": { label: "Provider call", tone: "info" },
-    endpoint: { label: "Endpoint", tone: "warn" },
-  },
+  // The file tree's own name and color for one of its kinds, over the kit's default.
+  kinds: { "new-feature": { label: "Refund code", tone: "good" } },
   qaStates: [
     {
       id: "race-locked-outcome",

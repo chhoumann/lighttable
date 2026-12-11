@@ -1,12 +1,13 @@
 import react from "@vitejs/plugin-react"
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { normalizePath, type InlineConfig, type Plugin, type ViteDevServer } from "vite"
+import { PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError } from "./args"
-import { selectPackets } from "./reviews"
+import { EXPLICIT_ENTRY, selectPackets } from "./reviews"
 
 /*
   The Vite app the CLI runs, with no config in the reviews dir. Vite's root
@@ -29,12 +30,22 @@ const PROJECTION = /\.json$/
 /** Imports a packet may make that must resolve to the copy the shell uses. */
 const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-react"]
 
-/** The virtual module's source: each packet's index.tsx, its screens/ images, its receipts/ logs and probe snapshots and its projections/ comparisons, as imports. */
+/**
+ * The virtual module's source, as imports: each packet's data/*.json files, its index.tsx when it has one, its
+ * screens/ images, its receipts/ logs and probe snapshots and its projections/ comparisons. An index.tsx that
+ * exports a whole `review` loads its own data, so its data files are not imported here.
+ */
 function packetsModule(dir: string, only: string | undefined): string {
   const lines: string[] = []
   const entries: string[] = []
   selectPackets(dir, only).forEach((packet, i) => {
-    lines.push(`import * as p${i} from ${JSON.stringify(packet.entry)}`)
+    if (packet.entry) lines.push(`import * as p${i} from ${JSON.stringify(packet.entry)}`)
+    const explicit = packet.entry !== null && EXPLICIT_ENTRY.test(readFileSync(packet.entry, "utf8"))
+    const data = explicit
+      ? []
+      : Object.entries(PACKET_DATA_FILES).filter(([, file]) => existsSync(path.join(packet.dir, "data", file)))
+    data.forEach(([key, file]) => lines.push(`import p${i}d_${key} from ${JSON.stringify(path.join(packet.dir, "data", file))}`))
+    const dataFields = data.map(([key]) => `${key}: p${i}d_${key}`).join(", ")
     const screensDir = path.join(packet.dir, "screens")
     const screens = existsSync(screensDir) ? readdirSync(screensDir).filter((file) => SCREEN.test(file)).sort() : []
     screens.forEach((file, j) => lines.push(`import p${i}s${j} from ${JSON.stringify(path.join(screensDir, file))}`))
@@ -53,12 +64,14 @@ function packetsModule(dir: string, only: string | undefined): string {
     // A stripped comparison is fetched when its drawer opens, like a log.
     comparisons.forEach((file, j) => lines.push(`import p${i}x${j} from ${JSON.stringify(`${path.join(projectionsDir, file)}?url`)}`))
     const projectionUrls = comparisons.map((file, j) => `${JSON.stringify(file.replace(PROJECTION, ""))}: p${i}x${j}`).join(", ")
-    entries.push(`{ id: ${JSON.stringify(packet.slug)}, module: p${i}, screens: { ${urls} }, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} } }`)
+    entries.push(
+      `{ id: ${JSON.stringify(packet.slug)}, module: ${packet.entry ? `p${i}` : "null"}, data: { ${dataFields} }, screens: { ${urls} }, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} } }`,
+    )
   })
   return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
 }
 
-/** Serves the packet list, and in dev rebuilds it when a packet or a screen comes or goes. */
+/** Serves the packet list, and in dev rebuilds it when a packet, an index.tsx, a data file or a screen comes or goes. */
 function packetsPlugin(dir: string, only: string | undefined): Plugin {
   return {
     name: "lighttable:packets",
@@ -69,7 +82,11 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
       const changed = (file: string) => {
         const parts = path.relative(dir, file).split(path.sep)
         if (parts[0] === ".." || path.isAbsolute(parts[0] ?? "")) return
-        const listed = parts.length === 1 || (parts.length === 2 && parts[1] === "index.tsx") || (parts.length === 3 && (parts[1] === "screens" || parts[1] === "receipts" || parts[1] === "projections")) || (parts.length === 4 && parts[1] === "receipts" && parts[2] === "probes")
+        const listed =
+          parts.length === 1 ||
+          (parts.length === 2 && (parts[1] === "index.tsx" || parts[1] === "data")) ||
+          (parts.length === 3 && (parts[1] === "data" || parts[1] === "screens" || parts[1] === "receipts" || parts[1] === "projections")) ||
+          (parts.length === 4 && parts[1] === "receipts" && parts[2] === "probes")
         if (!listed) return
         const module = server.moduleGraph.getModuleById(RESOLVED)
         if (module) server.moduleGraph.invalidateModule(module)

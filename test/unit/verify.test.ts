@@ -75,12 +75,18 @@ before(() => {
   head = git(["rev-parse", "HEAD"])
 })
 
-const INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import receipts from "./data/receipts.json"
-import core from "./data/review-core.json"
+const INDEX = `import { definePacket } from "@chhoumann/lighttable"
+
+export const packet = definePacket({
+  visuals: [{ id: "refund-flow", component: () => null }],
+})
+`
+/** An index.tsx that loads data itself, as 0.3 packets did, and leaves database-schema.json out. */
+const EXPLICIT_INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
+${["architecture-diff", "data-specimens", "journey-graph", "receipts", "review-core", "structural", "walkthrough"].map((file, i) => `import d${i} from "./data/${file}.json"`).join("\n")}
 
 export const review = defineReview({
-  ...fromDataPack({ core, receipts }),
+  ...fromDataPack({ core: d4, receipts: d3, architecture: d0, specimens: d1, journeys: d2, structural: d5, walkthrough: d6 }),
   visuals: [{ id: "refund-flow", component: () => null }],
 })
 `
@@ -90,7 +96,7 @@ const TEST_LOG = "ok 1 - refundable subtracts refunds\nok 2 - a second refund se
 function cleanPacket() {
   const anchor = (file: string, start: number, end: number) => `${head}:${file}:${start}-${end}`
   return {
-    index: INDEX,
+    index: INDEX as string | null,
     log: TEST_LOG as string | null,
     /** Other files under the packet folder, by path. */
     files: {} as Record<string, string>,
@@ -340,7 +346,7 @@ function writePacket(packet: Packet): string {
   const reviews = tempDir("verify-packet")
   const dir = path.join(reviews, "acme-shop-pr9")
   const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
-  write(dir, "index.tsx", packet.index)
+  if (packet.index !== null) write(dir, "index.tsx", packet.index)
   write(dir, "data/review-core.json", json(packet.core))
   write(dir, "data/receipts.json", json(packet.receipts))
   write(dir, "data/data-specimens.json", json(packet.specimens))
@@ -411,11 +417,11 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => (p.core.subsystems[0]!.summary = `Calls https://u:p@api.acme-mail.io for ${REAL_LOOKING_EMAIL}.`),
     expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/,
   },
-  { defect: "real email in index.tsx", mutate: (p) => (p.index += `// Ask ${REAL_LOOKING_EMAIL}.\n`), expect: /FAIL index\.tsx:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
+  { defect: "real email in index.tsx", mutate: (p) => (p.index = p.index! + `// Ask ${REAL_LOOKING_EMAIL}.\n`), expect: /FAIL index\.tsx:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
   { defect: "credential in a run log", mutate: (p) => setLog(p, `${TEST_LOG}token ${FAKE_TOKEN}\n`), expect: /FAIL receipts\/tests-head\.log:6 looks like a credential/ },
   {
     defect: "an extra route, which 0.4 removed",
-    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core, receipts }),", '...fromDataPack({ core, receipts }),\n  extraRoutes: [{ id: "refund-lab", label: "Refund lab", component: () => null }],')),
+    mutate: (p) => (p.index = p.index!.replace("  visuals: [", '  extraRoutes: [{ id: "refund-lab", label: "Refund lab", component: () => null }],\n  visuals: [')),
     expect: /FAIL index\.tsx passes extraRoutes, which lighttable 0\.4 removed; register each page as a visual in `visuals` and place it with a walkthrough block \{ kind: "visual", slot, caption \}/,
   },
   {
@@ -618,6 +624,16 @@ const MUTANTS: Mutant[] = [
   },
   { defect: "map nothing cites", mutate: (p) => (finding(p, "remainder").see = [{ kind: "hunk", id: "refundable-fn" }, { kind: "screen", id: "s1" }]), expect: /FAIL nothing cites data\/architecture-diff\.json/ },
   {
+    defect: "an index.tsx that loads data itself and leaves a data file out",
+    mutate: (p) => (p.index = EXPLICIT_INDEX),
+    expect: /FAIL data\/database-schema\.json exists but index\.tsx does not import it, so the built review never shows it; pass it to fromDataPack as databaseSchema, or switch index\.tsx to definePacket and let lighttable load data\/ itself/,
+  },
+  {
+    defect: "an index.tsx that exports neither a packet nor a review",
+    mutate: (p) => (p.index = p.index!.replace("export const packet = definePacket(", "export default (")),
+    expect: /FAIL index\.tsx must export `packet = definePacket\(\{ visuals, qaStates, kinds, feedbackEndpoint \}\)`, and lighttable loads data\/ itself; delete index\.tsx if the packet needs none of those/,
+  },
+  {
     defect: "a primer, which 0.4 removed",
     mutate: (p) => (p.core.primers = [{ id: "refunds-101", title: "Partial refunds", intro: "A refund returns part of a payment." }]),
     expect: /FAIL review-core\.json holds primers, which lighttable 0\.4 removed; teach each concept in data\/walkthrough\.json with an analogy or callout block/,
@@ -639,12 +655,12 @@ const MUTANTS: Mutant[] = [
   { defect: "unknown block kind", mutate: (p) => (section(p, "remainder").blocks[1].kind = "quote"), expect: /FAIL walkthrough section remainder blocks\[1\]\.kind: "quote" is not one of prose, analogy, callout, specimen, payload, table, visual, diagram/ },
   {
     defect: "visual slot the entry does not register",
-    mutate: (p) => (p.index = p.index.replace('  visuals: [{ id: "refund-flow", component: () => null }],\n', "")),
-    expect: /FAIL walkthrough section remainder blocks\[3\] shows visual "refund-flow", which index\.tsx does not register in defineReview\(\{ visuals \}\)/,
+    mutate: (p) => (p.index = p.index!.replace('  visuals: [{ id: "refund-flow", component: () => null }],\n', "")),
+    expect: /FAIL walkthrough section remainder blocks\[3\] shows visual "refund-flow", which index\.tsx does not register; export packet = definePacket\(\{ visuals: \[\{ id: "refund-flow", component \}\] \}\) from index\.tsx/,
   },
   {
     defect: "registered visual nothing shows",
-    mutate: (p) => (p.index = p.index.replace('{ id: "refund-flow", component: () => null }', '{ id: "refund-flow", component: () => null }, { id: "refund-chart", component: () => null }')),
+    mutate: (p) => (p.index = p.index!.replace('{ id: "refund-flow", component: () => null }', '{ id: "refund-flow", component: () => null }, { id: "refund-chart", component: () => null }')),
     expect: /FAIL nothing shows visual "refund-chart"; delete it, or place it in the walkthrough with a visual block/,
   },
   { defect: "visual without a caption", mutate: (p) => (section(p, "remainder").blocks[3].caption = ""), expect: /FAIL walkthrough section remainder blocks\[3\] needs a caption/ },
@@ -781,7 +797,21 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 104)
+  assert.equal(ran, 106)
+})
+
+test("a packet with no index.tsx is its data alone, and one that loads data itself passes once it imports every file", () => {
+  const alone = cleanPacket()
+  alone.index = null
+  section(alone, "remainder").blocks.splice(3, 1)
+  const loaded = verify(alone, { targetRepo: false })
+  assert.equal(loaded.code, 0, loaded.output)
+  assert.match(loaded.stdout, /^PASS 8 data files \(.*\), loaded with no index\.tsx$/m)
+
+  const explicit = cleanPacket()
+  explicit.index = EXPLICIT_INDEX.replace('import d6 from "./data/walkthrough.json"', 'import d6 from "./data/walkthrough.json"\nimport d7 from "./data/database-schema.json"')
+  const all = verify(explicit, { targetRepo: false })
+  assert.equal(all.code, 0, all.output)
 })
 
 test("a hunk that only a diagram node links counts as cited", () => {

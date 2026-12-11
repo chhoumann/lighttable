@@ -6,8 +6,9 @@ import { UsageError, type ParsedArgs } from "./args"
 import { reviewsDir } from "./reviews"
 
 /*
-  Scaffolds <dir>/<slug>/ with index.tsx, README.md, data/review-core.json
-  and data/receipts.json; index.tsx lists the next steps. The brief and
+  Scaffolds <dir>/<slug>/ with README.md, data/review-core.json and
+  data/receipts.json; README.md says what goes where. lighttable loads
+  data/ itself, so a packet needs an index.tsx only for visuals. The brief and
   verdict start empty, which verify rejects until they are written, and
   without --base and --head the SHAs are zeros, which verify rejects until
   the real pinned range is filled in.
@@ -27,35 +28,6 @@ function gitHome(dir: string): { root: string; ignored: boolean } | null {
   return { root: root.stdout.trim(), ignored: spawnSync("git", ["-C", dir, "check-ignore", "-q", "."]).status === 0 }
 }
 
-function indexTsx(): string {
-  return `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import receipts from "./data/receipts.json"
-import core from "./data/review-core.json"
-
-/*
-  Every fact lives in data/*.json; README.md says what goes where.
-
-  1. Write the verdict, the brief and the findings in review-core.json.
-  2. Teach the change in data/walkthrough.json: sections, one tradeoffs
-     section, two or three model checks, and a conceptMap of 3 to 8
-     pillars. Import it here and pass it to fromDataPack as \`walkthrough\`.
-  3. Build an interactive diagram under visuals/ only where a mechanism
-     moves. Register it in defineReview's \`visuals\` under the slot a
-     walkthrough visual block names, and add \`qaStates\` for the states
-     lighttable qa must reach.
-
-  Pass a view to fromDataPack only when the brief, the walkthrough or a
-  finding cites it: \`specimens\` (data-specimens.json), \`journeys\`
-  (journey-graph.json, images in screens/), \`architecture\`,
-  \`implications\`, or \`databaseSchema\`, which verify requires when the
-  diff changes a migration or schema file.
-*/
-export const review = defineReview({
-  ...fromDataPack({ core, receipts }),
-})
-`
-}
-
 function readme({ slug, repo, pr, dirFlag }: { slug: string; repo: string; pr: number; dirFlag: string }): string {
   return `# ${repo} #${pr}
 
@@ -66,7 +38,8 @@ A lighttable review packet.
 | \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
 | \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
 | \`data/walkthrough.json\` | The walkthrough: \`sections\` (with \`tradeoffs\` and model \`checks\`) and the \`conceptMap\`. |
-| \`visuals/*.tsx\` | Interactive diagrams a walkthrough \`visual\` block places, registered in \`index.tsx\`. |
+| \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\`, \`kinds\` or a \`feedbackEndpoint\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
+| \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
 | \`receipts/<id>.log\` | Each receipt's whole output. |
 
 Every view (maps, data examples, screens, visuals) must be cited by the brief, the walkthrough or a finding.
@@ -100,7 +73,6 @@ export async function init(args: ParsedArgs): Promise<number> {
   const head = args.get("head") ?? ZERO_SHA
   const dirFlag = args.get("dir") === undefined ? "" : ` --dir ${args.get("dir")}`
   const files: Record<string, string> = {
-    "index.tsx": indexTsx(),
     "README.md": readme({ slug, repo, pr, dirFlag }),
     "data/review-core.json": json({
       meta: {

@@ -9,9 +9,11 @@ import type {
   FileTreeNode,
   Finding,
   JourneyGraph,
+  KindStyle,
   ModelCheck,
   OwnerContext,
   Proof,
+  QaState,
   Receipt,
   ReviewDefinition,
   ReviewMeta,
@@ -23,6 +25,7 @@ import type {
   SubsystemEntry,
   Tradeoff,
   ViewRef,
+  VisualSlot,
   WalkthroughBlock,
   WalkthroughSection,
 } from "../types/review"
@@ -54,10 +57,14 @@ import { parseRef } from "./narrative/inline.ts"
 import { annotateFileTree, hunkStructure } from "./structural.ts"
 
 /*
-  The packet boundary. A review packet is a folder <reviews dir>/<slug>/
-  whose index.tsx exports `review = defineReview(...)`. Its data/*.json files
-  come in through fromDataPack, which parses the closed vocabularies so a typo
-  in a status fails loudly at load instead of rendering an uncolored dot.
+  The packet boundary. A review packet is a folder <reviews dir>/<slug>/ whose
+  data/*.json files hold every fact (PACKET_DATA_FILES). lighttable loads them
+  itself, through fromDataPack, which parses the closed vocabularies so a typo
+  in a status fails loudly at load instead of rendering an uncolored dot. A
+  packet needs an index.tsx only for what only code can say: its visuals,
+  qaStates, kinds and feedbackEndpoint, as `packet = definePacket({ ... })`.
+  An index.tsx that exports `review = defineReview({ ...fromDataPack(...) })`
+  loads the data itself instead, and verify fails one that leaves a file out.
   Whether a finding's proof holds is `lighttable verify`'s job, not the app's.
   defineReview also fails a walkthrough visual whose slot the packet does not
   register, since the brief could not render it.
@@ -68,6 +75,23 @@ type Loose<T> = T extends string ? string : T extends readonly (infer U)[] ? Loo
 
 /** What a packet's index.tsx exports. The app sets `id` to the packet's folder name. */
 export type ReviewPacket = Omit<ReviewDefinition, "id"> & { id?: string }
+
+/** What a packet's index.tsx adds to the data lighttable loads from data/: what only code can express. */
+export interface PacketOptions {
+  /** Interactive components the walkthrough places with { kind: "visual", slot }, by slot id. */
+  visuals?: VisualSlot[]
+  /** Interactive states lighttable qa reaches and captures. */
+  qaStates?: QaState[]
+  /** Names and colors for this PR's own file tree `kind` strings, over the kit's defaults. */
+  kinds?: Record<string, KindStyle>
+  /** An HTTP endpoint to POST exported reviewer feedback to. */
+  feedbackEndpoint?: string
+}
+
+/** What `export const packet = definePacket({ ... })` in index.tsx declares; lighttable loads data/ itself. */
+export function definePacket(options: PacketOptions): PacketOptions {
+  return options
+}
 
 /** Checks what the type system cannot, then returns the packet unchanged. */
 export function defineReview(review: ReviewPacket): ReviewPacket {
@@ -153,6 +177,19 @@ export interface DataPack {
   /** structural.json: what `lighttable classify --write` derived from the pinned range. */
   structural?: Loose<StructuralData>
 }
+
+/** Each DataPack part and the file under data/ that holds it. The CLI loads, watches and verifies exactly these. */
+export const PACKET_DATA_FILES = {
+  core: "review-core.json",
+  receipts: "receipts.json",
+  walkthrough: "walkthrough.json",
+  specimens: "data-specimens.json",
+  architecture: "architecture-diff.json",
+  databaseSchema: "database-schema.json",
+  journeys: "journey-graph.json",
+  fileTree: "file-tree.json",
+  structural: "structural.json",
+} as const satisfies Record<keyof DataPack, string>
 
 function parseView(view: LooseSpecimenView, where: string): SpecimenView {
   const kind = oneOf(SPECIMEN_VIEW_KINDS, view.kind, `${where}.kind`)

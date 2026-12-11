@@ -109,8 +109,8 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   const init = await runAsync(process.execPath, [CLI, "init", "acme-flow-pr1", "--dir", reviews, "--repo", "acme/flow", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
   assert.equal(init.code, 0, init.output)
   const packet = path.join(reviews, "acme-flow-pr1")
+  // No index.tsx: lighttable loads the walkthrough from data/ itself.
   writeFileSync(path.join(packet, "data", "walkthrough.json"), JSON.stringify(BROKEN_DIAGRAM))
-  writeFileSync(path.join(packet, "index.tsx"), readFileSync(path.join(packet, "index.tsx"), "utf8").replace('import core from "./data/review-core.json"', 'import core from "./data/review-core.json"\nimport walkthrough from "./data/walkthrough.json"').replace("fromDataPack({ core, receipts })", "fromDataPack({ core, receipts, walkthrough })"))
 
   const verify = await runAsync(process.execPath, [CLI, "verify", "--dir", reviews])
   assert.equal(verify.code, 1, verify.output)
@@ -125,19 +125,13 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   rmSync(reviews, { recursive: true, force: true })
 })
 
-const WIDE_INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import receipts from "./data/receipts.json"
-import core from "./data/review-core.json"
-import walkthrough from "./data/walkthrough.json"
+const WIDE_INDEX = `import { definePacket } from "@chhoumann/lighttable"
 
 function Wide() {
   return <p className="lt-prose">See keyedItems/createDropRecovery/moveByKeyboard/handleDrop for the path.</p>
 }
 
-export const review = defineReview({
-  ...fromDataPack({ core, receipts, walkthrough }),
-  visuals: [{ id: "wide", component: Wide }],
-})
+export const packet = definePacket({ visuals: [{ id: "wide", component: Wide }] })
 `
 const WIDE_WALKTHROUGH = { sections: [{ id: "wide", kind: "custom", title: "Wide", blocks: [{ kind: "visual", slot: "wide", caption: "Wide." }] }] }
 
@@ -215,9 +209,7 @@ test("qa over a system map written by extract --write-map: its source opens the 
   const projections = path.join(ROOT, "test", "fixtures", "projections")
   const extract = await runAsync(process.execPath, [CLI, "extract", "--dir", reviews, "--review", slug, "--from", path.join(projections, "services.comparison.json"), "--write-map", "--enforce", path.join(projections, "ledger-enforce-base.json")])
   assert.equal(extract.code, 0, extract.output)
-  // As an author would: pass the map to the review and cite it, and the comparison, from a finding.
-  const index = path.join(reviews, slug, "index.tsx")
-  writeFileSync(index, readFileSync(index, "utf8").replace('import receipts from "./data/receipts.json"', 'import architecture from "./data/architecture-diff.json"\nimport receipts from "./data/receipts.json"').replace("fromDataPack({ core, receipts })", "fromDataPack({ core, receipts, architecture })"))
+  // As an author would: cite the map, which lighttable loads from data/ itself, and the comparison, from a finding.
   const corePath = path.join(reviews, slug, "data", "review-core.json")
   const core = JSON.parse(readFileSync(corePath, "utf8"))
   core.findings = [

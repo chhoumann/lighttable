@@ -28,6 +28,7 @@ test("the built package exports the public API and nothing else", async () => {
     "UserJourneyCanvas",
     "changeCounts",
     "changeRows",
+    "definePacket",
     "defineReview",
     "fieldDiff",
     "fromDataPack",

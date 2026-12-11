@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
-import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
+import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
@@ -65,6 +65,39 @@ test("build makes the hub of every packet, and --review one review that holds no
   }
   assert.ok(!billingText.includes("j1-01-order-page"), "the billing build holds the shop packet's screens")
   rmSync(out, { recursive: true, force: true })
+})
+
+test("an index.tsx that loads data itself and leaves a file out fails verify, which the build would otherwise drop without a word", () => {
+  // The reproduction: demo pr42 with an index.tsx that imports every data file but its database schema.
+  const reviews = tempDir("drift")
+  const packet = path.join(reviews, "acme-ledger-pr42")
+  cpSync(path.join(ROOT, "examples", "demo", "acme-ledger-pr42"), packet, { recursive: true })
+  const definePacketEntry = readFileSync(path.join(packet, "index.tsx"), "utf8")
+  const loaded = ["data-specimens", "journey-graph", "receipts", "review-core", "walkthrough"]
+  writeFileSync(
+    path.join(packet, "index.tsx"),
+    definePacketEntry
+      .replace('import { definePacket } from "@chhoumann/lighttable"', `import { defineReview, fromDataPack } from "@chhoumann/lighttable"\n${loaded.map((file, i) => `import d${i} from "./data/${file}.json"`).join("\n")}`)
+      .replace("export const packet = definePacket({", "export const review = defineReview({\n  ...fromDataPack({ specimens: d0, journeys: d1, receipts: d2, core: d3, walkthrough: d4 }),"),
+  )
+  const schema = JSON.parse(readFileSync(path.join(packet, "data", "database-schema.json"), "utf8")).summary as string
+  const built = (out: string) => {
+    const result = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr42", "--out", out])
+    assert.equal(result.code, 0, result.output)
+    return builtText(out)
+  }
+
+  const drifted = lighttable(["verify", "--dir", reviews])
+  assert.equal(drifted.code, 1, drifted.output)
+  assert.match(drifted.stdout, /^FAIL data\/database-schema\.json exists but index\.tsx does not import it, so the built review never shows it; pass it to fromDataPack as databaseSchema, or switch index\.tsx to definePacket and let lighttable load data\/ itself$/m)
+  assert.match(drifted.stdout, /^verify acme-ledger-pr42: 1 failure$/m)
+  assert.ok(!built(path.join(reviews, "out-drifted")).includes(schema), "the drifted build still shows the schema, so the gate guards nothing")
+
+  // With definePacket, lighttable loads every data file itself, and the schema is back.
+  writeFileSync(path.join(packet, "index.tsx"), definePacketEntry)
+  assert.doesNotMatch(lighttable(["verify", "--dir", reviews]).stdout, /does not import it/)
+  assert.ok(built(path.join(reviews, "out-loaded")).includes(schema), "the definePacket build lacks the database schema")
+  rmSync(reviews, { recursive: true, force: true })
 })
 
 test("a build carries Shiki's JSON grammar and JavaScript engine, and none of the grammars, themes or engines it never loads", () => {
@@ -191,8 +224,10 @@ test("dev serves the packets and picks up a packet added or removed while it run
     assert.equal(init.code, 0, init.output)
     await waitFor("the new packet", async () => ((await listed()).includes("acme-api-pr5") ? true : undefined))
     assert.deepEqual(await listed(), ["acme-api-pr5", "acme-billing-pr7"])
-    const entry = await fetch(`${base}@fs${path.join(reviews, "acme-api-pr5", "index.tsx")}`)
-    assert.equal(entry.status, 200, "the new packet's index.tsx is served")
+    // A packet with no index.tsx is its data: the module imports each data file, and picks up one written later.
+    assert.match(await (await fetch(`${base}@id/__x00__virtual:lighttable/packets`)).text(), /acme-api-pr5\/data\/review-core\.json/)
+    writeFileSync(path.join(reviews, "acme-api-pr5", "data", "walkthrough.json"), JSON.stringify({ sections: [] }))
+    await waitFor("the new data file", async () => ((await (await fetch(`${base}@id/__x00__virtual:lighttable/packets`)).text()).includes("acme-api-pr5/data/walkthrough.json") ? true : undefined))
 
     rmSync(path.join(reviews, "acme-api-pr5"), { recursive: true })
     await waitFor("the removed packet to drop out", async () => ((await listed()).includes("acme-api-pr5") ? undefined : true))

@@ -94,7 +94,7 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
       break
     }
     case "visual":
-      r.require(visuals.has(block.slot), `${where} shows visual "${block.slot}", which index.tsx does not register in defineReview({ visuals })`)
+      r.require(visuals.has(block.slot), `${where} shows visual "${block.slot}", which index.tsx does not register; export packet = definePacket({ visuals: [{ id: "${block.slot}", component }] }) from index.tsx`)
       r.require(filled(block.caption), `${where} needs a caption`)
       r.require(block.heightHint === undefined || (Number.isInteger(block.heightHint) && block.heightHint > 0), `${where}.heightHint must be a positive whole number of pixels`)
       break

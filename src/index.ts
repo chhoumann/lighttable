@@ -2,13 +2,13 @@
   The public API of lighttable: what a review packet's index.tsx imports,
   and the pure githubnext/projections importer the CLI runs.
   The shell, hub, router, command palette, evidence drawer and default pages
-  stay internal; a packet reaches them through defineReview's options, and
+  stay internal; a packet reaches them through definePacket's options, and
   its own visuals reach the review they render in through useReview, or
   useOptionalReview when they also render outside one.
 */
 import "./styles/global.css"
 
-export { defineReview, fromDataPack, type DataPack, type ReviewPacket } from "./kit/packet"
+export { definePacket, defineReview, fromDataPack, type DataPack, type PacketOptions, type ReviewPacket } from "./kit/packet"
 
 export { ArchitectureMap, type ArchitectureMapProps, type ArchitectureMode } from "./kit/ArchitectureMap"
 export { Cite } from "./kit/Cite"

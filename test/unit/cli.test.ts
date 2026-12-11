@@ -76,18 +76,14 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   assert.equal(init.code, 0, init.output)
   // No git repository holds the temp folder, so there is nothing to ignore.
   assert.doesNotMatch(init.stdout, /gitignore/)
+  // lighttable loads data/ itself, so a new packet has no index.tsx.
   assert.deepEqual(filesUnder(cwd).sort(), [
     ".lighttable/acme-api-pr42/README.md",
     ".lighttable/acme-api-pr42/data/receipts.json",
     ".lighttable/acme-api-pr42/data/review-core.json",
-    ".lighttable/acme-api-pr42/index.tsx",
   ])
-  const entry = readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/index.tsx"), "utf8")
-  assert.match(entry, /from "@chhoumann\/lighttable"/)
-  // The next steps name the walkthrough flow: its file, its concept map, and the visuals and qa states it places.
-  for (const step of ["data/walkthrough.json", "conceptMap", "`walkthrough`", "visuals/", "`visuals`", "`qaStates`"]) assert.ok(entry.includes(step), `index.tsx does not mention ${step}`)
-  assert.doesNotMatch(entry, /walkthrough a finding cites goes in `extraRoutes`/)
-  assert.match(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/README.md"), "utf8"), /\| `data\/walkthrough\.json` \|/)
+  const readme = readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/README.md"), "utf8")
+  for (const step of ["| `data/walkthrough.json` |", "`conceptMap`", "| `index.tsx` |", "definePacket", "`visuals`", "`qaStates`"]) assert.ok(readme.includes(step), `README.md does not mention ${step}`)
   const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/data/review-core.json"), "utf8"))
   assert.equal(core.meta.title, "Paginate the orders list")
 
@@ -124,7 +120,7 @@ test("commands that need a packet name the one that is missing", () => {
   lighttable(["init", "acme-api-pr1"], { cwd })
   const missing = lighttable(["build", "--review", "acme-api-pr2"], { cwd })
   assert.equal(missing.code, 2)
-  assert.match(missing.stderr, /No packet "acme-api-pr2" in .*: .*acme-api-pr2\/index\.tsx does not exist\. Packets there: acme-api-pr1\./)
+  assert.match(missing.stderr, /No packet "acme-api-pr2" in .*: .*acme-api-pr2\/data\/review-core\.json does not exist\. Packets there: acme-api-pr1\./)
 })
 
 test("build refuses an --out whose emptying would delete the reviews dir", () => {
@@ -133,7 +129,7 @@ test("build refuses an --out whose emptying would delete the reviews dir", () =>
   const result = lighttable(["build", "--out", "."], { cwd })
   assert.equal(result.code, 2)
   assert.match(result.stderr, /would be emptied before the build, and it holds the reviews dir/)
-  assert.ok(existsSync(path.join(cwd, ".lighttable/acme-api-pr1/index.tsx")))
+  assert.ok(existsSync(path.join(cwd, ".lighttable/acme-api-pr1/data/review-core.json")))
 })
 
 test("skill prints the bundled SKILL.md and copies the skill folder", () => {
