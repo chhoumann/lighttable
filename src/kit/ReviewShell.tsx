@@ -2,7 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, Drawer
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
 import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
@@ -432,17 +432,41 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     document.title = `${review.meta.title} · Review`
   }, [review])
 
-  useEffect(() => {
+  // Docking or closing the drawer reflows the reading column, and closing can clamp the scroll before any effect runs.
+  // So before the state changes, note where on screen the reader's place is: the control that opened the drawer while
+  // it is in view, else whatever sits mid-column. Once the layout settles, scroll it back there.
+  const docked = useRef(false)
+  docked.current = !narrow && evidence !== null
+  const trigger = useRef<Element | null>(null)
+  const held = useRef<{ anchor: Element; top: number } | null>(null)
+  const changeEvidence = useCallback(
+    (next: EvidenceTarget | null) => {
+      const main = document.getElementById("main")
+      if (!narrow && main && (next !== null) !== docked.current) {
+        // window.event is the click (or Enter on a button) being handled; its target opened the drawer.
+        if (next) trigger.current = window.event?.target instanceof Element && main.contains(window.event.target) ? window.event.target : null
+        const shown = trigger.current?.isConnected ? trigger.current.getBoundingClientRect() : null
+        const column = main.getBoundingClientRect()
+        const anchor = shown && shown.bottom > 0 && shown.top < window.innerHeight ? trigger.current : document.elementFromPoint(column.left + column.width / 2, window.innerHeight / 2)
+        held.current = anchor && main.contains(anchor) ? { anchor, top: anchor.getBoundingClientRect().top } : null
+      }
+      setEvidence(next)
+    },
+    [narrow],
+  )
+  useLayoutEffect(() => {
     if (narrow) return
     if (evidence) resizer.setLayout([100 - evidenceWidth.current, evidenceWidth.current])
     else resizer.setLayout([100, 0])
+    const place = held.current
+    held.current = null
+    if (place?.anchor.isConnected) window.scrollBy(0, place.anchor.getBoundingClientRect().top - place.top)
   }, [evidence === null, narrow, resizer])
 
-  const openEvidence = useCallback((target: EvidenceTarget) => setEvidence(target), [])
   const openFeedback = useCallback(() => setFeedbackOpen(true), [])
 
   return (
-    <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={openEvidence} onOpenFeedback={openFeedback}>
+    <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={changeEvidence} onOpenFeedback={openFeedback}>
       <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
         {!narrow && (
           <aside className="lt-rail">
@@ -458,7 +482,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
             reviews={reviews}
             onJump={jump}
             evidenceOpen={evidence !== null}
-            onEvidence={() => setEvidence(evidence ? null : { kind: "index" })}
+            onEvidence={() => changeEvidence(evidence ? null : { kind: "index" })}
             feedbackOpen={feedbackOpen}
             onFeedback={() => setFeedbackOpen((prev) => !prev)}
             quizOpen={quizOpen}
@@ -469,7 +493,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
               <main className="lt-content" id="main">
                 <CurrentPage />
               </main>
-              <EvidenceDrawer target={evidence} onTargetChange={setEvidence} presentation="sheet" />
+              <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="sheet" />
             </>
           ) : (
             <Resizable
@@ -488,7 +512,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
               </ResizablePanel>
               <ResizableHandle className="lt-evidence-handle" aria-label="Resize evidence drawer" disabled={!evidence} />
               <ResizablePanel id="lt-evidence" defaultSize={0} minSize={0} maxSize={65} className="lt-evidence-panel">
-                <EvidenceDrawer target={evidence} onTargetChange={setEvidence} presentation="docked" />
+                <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="docked" />
               </ResizablePanel>
             </Resizable>
           )}

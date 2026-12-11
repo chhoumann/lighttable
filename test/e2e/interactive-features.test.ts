@@ -185,6 +185,28 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-receipt-setup]")), null)
     await tab.click('[aria-label="Close evidence"]')
 
+    // Docking the drawer narrows the reading column; the finding whose log the reader opened stays where it was on screen, and closing keeps it there.
+    await tab.click("[data-checks-toggle]")
+    await tab.click('[data-finding-toggle="tests-pass"]')
+    const lastLog = "tests-head"
+    const fullLog = `[data-finding="tests-pass"] [data-open-receipt="${lastLog}"]`
+    const logTop = () => tab.evaluate((sel: string) => Math.round(document.querySelector(sel)!.getBoundingClientRect().top), fullLog)
+    await tab.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), fullLog)
+    const beforeDock = await logTop()
+    await tab.click(fullLog)
+    await waitFor(() => tab.evaluate((id: string) => Boolean(document.querySelector(`[data-evidence-drawer] [data-receipt-log="${id}"]`)), lastLog), { what: "the finding's run in the docked drawer" })
+    assert.equal(await logTop(), beforeDock, "the clicked Full log stays put while the drawer docks")
+    // The close button is in view, so it is clicked where it is: tab.click would first scroll the page to center it.
+    assert.ok(await tab.evaluate(() => {
+      const rect = document.querySelector('[aria-label="Close evidence"]')!.getBoundingClientRect()
+      return rect.top >= 0 && rect.bottom <= innerHeight
+    }), "the docked drawer's close button is in view")
+    await tab.evaluate(() => document.querySelector<HTMLElement>('[aria-label="Close evidence"]')!.click())
+    await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    assert.equal(await logTop(), beforeDock, "the clicked Full log stays put while the drawer closes")
+    await tab.click('[data-finding-toggle="tests-pass"]')
+    await tab.click("[data-checks-toggle]")
+
     // Quiz me: the drawer lists the four pillars, and the prompt it copies holds the Socratic rules.
     await tab.click("[data-quiz-button]")
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-quiz-drawer] [data-quiz-prompt]"))), { what: "the quiz drawer" })
