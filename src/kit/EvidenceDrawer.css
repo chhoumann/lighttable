@@ -131,6 +131,16 @@
   cursor: pointer;
 }
 
+/* Inline-block keeps the toggle's hover underline off the file name. */
+.ev-fold-detail {
+  display: inline-block;
+  margin-left: 4px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
 .ev-setup summary::-webkit-details-marker {
   display: none;
 }

@@ -125,7 +125,9 @@ test("--with copies a probe in and snapshots it, --setup prepares the export out
   assert.equal(receipt.setup, "echo setting up && echo ready > prepared.txt")
   assert.equal(receipt.label, "The probe sees what setup prepared")
   assert.deepEqual(receipt.probeFiles, ["receipts/probes/checked-head-check.mjs"])
-  assert.equal(readFileSync(path.join(packetDir(), "receipts", "probes", "checked-head-check.mjs"), "utf8"), readFileSync(path.join(probes, "deep", "check.mjs"), "utf8"))
+  const probe = readFileSync(path.join(probes, "deep", "check.mjs"))
+  assert.deepEqual(readFileSync(path.join(packetDir(), "receipts", "probes", "checked-head-check.mjs")), probe)
+  assert.deepEqual(receipt.probeSha256, [createHash("sha256").update(probe).digest("hex")])
   const log = readFileSync(path.join(packetDir(), "receipts", "checked-head.log"), "utf8")
   assert.equal(log, "prepared: ready\n", "setup output stays out of the log")
 
@@ -143,6 +145,32 @@ test("--with copies a probe in and snapshots it, --setup prepares the export out
   assert.equal(failedSetup.code, 1)
   assert.match(failedSetup.stderr, /--setup exited 4; no receipt was written\./)
   assert.ok(!receipts().some((item) => item.id === "x"))
+})
+
+test("the command and --setup see none of the caller's secrets unless --env names them", () => {
+  const show = "console.log(`secret=${process.env.LIGHTTABLE_TEST_SECRET ?? 'unset'} home=${process.env.HOME ? 'set' : 'unset'}`)"
+  const env = { ...process.env, LIGHTTABLE_TEST_SECRET: "shh-secret" }
+  const proveWith = (id: string, extra: string[]) =>
+    lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--target-repo", repo, "--id", id, "--sha", "head", "--setup", "echo \"setup sees ${LIGHTTABLE_TEST_SECRET:-unset}\"", ...extra, "--", "node", "-e", show], { env })
+
+  const scrubbed = proveWith("env-default", [])
+  assert.equal(scrubbed.code, 0, scrubbed.output)
+  assert.match(scrubbed.stdout, /setup sees unset/)
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "env-default.log"), "utf8"), "secret=unset home=set\n")
+
+  const named = proveWith("env-named", ["--env", "LIGHTTABLE_TEST_SECRET"])
+  assert.equal(named.code, 0, named.output)
+  assert.match(named.stdout, /setup sees shh-secret/)
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "env-named.log"), "utf8"), "secret=shh-secret home=set\n")
+
+  const given = proveWith("env-given", ["--env", "LIGHTTABLE_TEST_SECRET=given"])
+  assert.equal(given.code, 0, given.output)
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "env-given.log"), "utf8"), "secret=given home=set\n")
+
+  const unset = proveWith("x", ["--env", "LIGHTTABLE_NOT_SET"])
+  assert.equal(unset.code, 2)
+  assert.match(unset.stderr, /--env LIGHTTABLE_NOT_SET: this shell does not set LIGHTTABLE_NOT_SET; pass --env LIGHTTABLE_NOT_SET=<value>\./)
+  for (const id of ["env-default", "env-named", "env-given"]) assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", id]).code, 0)
 })
 
 test("--rm deletes a receipt, its log and its probe snapshots, and names findings that still cite it", () => {
@@ -198,4 +226,17 @@ test("a packet whose findings cite those receipts passes verify against the repo
   const after = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(after.code, 1)
   assert.match(after.stdout, /FAIL finding prepared cites receipt "checked-head", which receipts\.json does not have/)
+})
+
+test("a probe snapshot swapped after the run fails verify", () => {
+  const probes = tempDir("prove-swap")
+  writeFileSync(path.join(probes, "check.mjs"), "console.log('checked')\n")
+  assert.equal(prove("checked-head", "head", ["node", "check.mjs"], ["--with", path.join(probes, "check.mjs"), "--label", "The probe sees what setup prepared"]).code, 0)
+  const passing = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
+  assert.equal(passing.code, 0, passing.output)
+
+  writeFileSync(path.join(packetDir(), "receipts", "probes", "checked-head-check.mjs"), "console.log('checked') // and nothing else\n")
+  const swapped = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
+  assert.equal(swapped.code, 1)
+  assert.match(swapped.stdout, /FAIL receipt checked-head: probe snapshot receipts\/probes\/checked-head-check\.mjs does not match its probeSha256; rerun lighttable prove with --with/)
 })

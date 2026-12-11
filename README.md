@@ -20,7 +20,7 @@ One CLI records runs, verifies the packet read-only against git, and builds, ser
 
 1. **Assume no context.** The first screen states what the system does, what a user saw before, what they see after, and one real example under the verdict. `verify` rejects code symbols there and in finding titles, and `qa` fails a brief whose verdict or example starts below the fold.
 2. **Teach, then decide.** The walkthrough gets room to explain a complex PR (up to 15 minutes of reading) while keeping a steady pace: 30 seconds per paragraph and 4 minutes per section. The decision path stays tight at 115 words for the brief and 1,150 words across all findings. Any map, code hunk, data sample, screenshot, primer, lab, or visual that nothing cites fails `verify`.
-3. **Prove every finding.** `lighttable prove` runs commands in a temporary `git archive` export of the pinned base or head, leaving your checkout untouched, and records the exit code, full log, and SHA-256 digest. `verify` fails unproven findings, modified logs, and quotes that do not match git.
+3. **Prove every finding.** `lighttable prove` runs commands in a temporary `git archive` export of the pinned base or head, leaving your checkout untouched and your tokens out of its environment, and records the exit code, full log, and SHA-256 digests of the log and any probe it copied in. `verify` fails unproven findings, modified logs or probes, and quotes that do not match git.
 
 ## The walkthrough
 
@@ -183,7 +183,7 @@ npx lighttable extract --review pr-42 --from /tmp/comparison.json --write-db
 | Command | Purpose |
 | --- | --- |
 | `init <slug>` | Scaffold a packet with an empty brief that `verify` rejects until filled in. |
-| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of base or head and record its exit code, log, and SHA-256 digest. |
+| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of base or head, with a scrubbed environment (`--env` passes a variable), and record its exit code, log, and SHA-256 digests. |
 | `verify` | Run all content, proof, pacing, and citation gates, plus read-only git checks with `--target-repo`. |
 | `extract` | Import a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof, optionally mapped into the database schema or system map. |
 | `classify` | Tag moved, renamed, extracted, inlined, reformatted, and edited lines with `@plannotator/sem-jiff`. |

@@ -42,17 +42,43 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>):
 /** Two lines of the phone sheet: its 328 px of 12 px mono text hold 45 characters. A longer setup folds so the command and log lead. */
 const SETUP_INLINE_CHARS = 90
 
-/** A long setup command, folded under the run's command. */
-function FoldedSetup({ setup }: { setup: string }) {
+/** A block folded under a "Show ..." toggle beneath the run's command, so the command and log lead. */
+function Fold({ what, detail, onOpen, children, ...data }: { what: string; detail?: string; onOpen?: () => void; children: ReactNode } & Record<`data-${string}`, string>) {
   const [open, setOpen] = useState(false)
   return (
-    <details className="ev-setup" onToggle={(event) => setOpen(event.currentTarget.open)} data-receipt-setup="">
+    <details
+      className="ev-setup"
+      onToggle={(event) => {
+        setOpen(event.currentTarget.open)
+        if (event.currentTarget.open) onOpen?.()
+      }}
+      {...data}
+    >
       <summary className="lt-link-button">
         <ChevronRight className="ev-setup-chevron" aria-hidden="true" />
-        {open ? "Hide" : "Show"} setup command
+        {open ? "Hide" : "Show"} {what}
+        {detail && <span className="ev-fold-detail lt-mono">{detail}</span>}
       </summary>
-      <pre className="ev-command">{setup}</pre>
+      {children}
     </details>
+  )
+}
+
+/** A probe copied into the export, by the name the command uses, its source loaded when opened. */
+function ProbeSource({ receipt, file }: { receipt: Receipt; file: string }) {
+  const { review } = useReview()
+  const load = review.probeSources?.[file]
+  const [source, setSource] = useState<string | null>(null)
+  const [failed, setFailed] = useState(!load)
+  const name = file.slice(file.lastIndexOf("/") + 1).replace(`${receipt.id}-`, "")
+  const fetchSource = () => {
+    if (!load || source !== null) return
+    load().then(setSource, () => setFailed(true))
+  }
+  return (
+    <Fold what="probe source" detail={name} onOpen={fetchSource} data-probe-source={file}>
+      {source !== null ? <pre className="ev-log">{source}</pre> : <p className="ev-missing">{failed ? "The probe could not be loaded." : "Loading the probe..."}</p>}
+    </Fold>
   )
 }
 
@@ -96,12 +122,14 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
       </dl>
       {receipt.setup && !foldSetup && <pre className="ev-command">set up: {receipt.setup}</pre>}
       <pre className="ev-command">$ {receipt.command}</pre>
-      {receipt.setup && foldSetup && <FoldedSetup setup={receipt.setup} />}
-      {receipt.probeFiles && receipt.probeFiles.length > 0 && (
-        <p className="ev-anchor-note">
-          Copied in before the run, kept in the packet: <span className="lt-mono">{receipt.probeFiles.join(", ")}</span>
-        </p>
+      {receipt.setup && foldSetup && (
+        <Fold what="setup command" data-receipt-setup="">
+          <pre className="ev-command">{receipt.setup}</pre>
+        </Fold>
       )}
+      {receipt.probeFiles?.map((file) => (
+        <ProbeSource key={file} receipt={receipt} file={file} />
+      ))}
       {log === null ? (
         <p className="ev-missing">{failed || !url ? "The log could not be loaded." : "Loading the log..."}</p>
       ) : (

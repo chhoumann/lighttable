@@ -347,6 +347,8 @@ export interface Receipt {
   setup?: string
   /** Snapshots of the local files copied into the export, `receipts/probes/<id>-<name>`, so the receipt reruns without them. */
   probeFiles?: string[]
+  /** Each snapshot's SHA-256, in probeFiles order, so verify catches a probe swapped after the run. Receipts from before 0.4 have none. */
+  probeSha256?: string[]
   exitCode: number
   /** The full SHA it ran at: meta.base or meta.head. */
   sha: string
@@ -853,6 +855,8 @@ export interface ReviewDefinition {
   receipts?: Receipt[]
   /** Log URLs keyed by receipt id. The app fills it from the packet's receipts/ folder. */
   receiptLogs?: Record<string, string>
+  /** Loaders of each probe snapshot's text, keyed by its packet path. The app fills it from the packet's receipts/probes/ folder. */
+  probeSources?: Record<string, () => Promise<string>>
   /** Stripped comparison URLs keyed by projection proof id. The app fills it from the packet's projections/ folder. */
   projectionFiles?: Record<string, string>
   primers?: ConceptPrimerData[]

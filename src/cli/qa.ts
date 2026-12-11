@@ -512,18 +512,23 @@ function combineCanvases(canvases: Record<string, CanvasResult>): CanvasResult {
   }
 }
 
-/** Waits until the evidence drawer shows stored comparison `id` loaded and at rest, since a phone's sheet is still sliding up when it loads, and counts its rule pills. */
-async function projectionShown(tab: Tab, id: string): Promise<number> {
+/** Waits until `selector` stops moving, since a phone's evidence sheet is still sliding up when its content loads. */
+async function atRest(tab: Tab, selector: string, what: string): Promise<void> {
   let top: number | null = null
   await waitFor(
     async () => {
-      const now = await tab.evaluate((i: string) => document.querySelector(`[data-evidence-drawer] [data-projection-evidence="${CSS.escape(i)}"] [data-projection-toggle]`)?.getBoundingClientRect().top ?? null, id)
+      const now = await tab.evaluate((sel: string) => document.querySelector(sel)?.getBoundingClientRect().top ?? null, selector)
       const still = now !== null && now === top
       top = now
       return still
     },
-    { what: `projection ${id} at rest in the evidence drawer` },
+    { what: `${what} at rest` },
   )
+}
+
+/** Waits until the evidence drawer shows stored comparison `id` loaded and at rest, and counts its rule pills. */
+async function projectionShown(tab: Tab, id: string): Promise<number> {
+  await atRest(tab, `[data-evidence-drawer] [data-projection-evidence=${JSON.stringify(id)}] [data-projection-toggle]`, `projection ${id} in the evidence drawer`)
   return tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-rule-status]").length)
 }
 
@@ -552,6 +557,12 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.click(`[data-finding="${executed}"] [data-open-receipt]`)
       await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the run log in the evidence drawer" })
       const marked = await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log mark")))
+      // A run that copied in a probe shows its source too, so contrast and overflow cover it.
+      if (await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source]")))) {
+        await atRest(tab, "[data-evidence-drawer] [data-probe-source] summary", "the probe source toggle")
+        await tab.click("[data-evidence-drawer] [data-probe-source] summary")
+        await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] .ev-log"))), { what: "the probe source in the evidence drawer" })
+      }
       return { receipt, drawerOpen: true, excerptMarked: marked }
     })
   }

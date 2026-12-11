@@ -116,7 +116,7 @@ const COMMANDS: Command[] = [
     name: "prove",
     summary: "Run a command at the pinned base or head and record it as a receipt.",
     details:
-      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. Cite it with proof { kind: \"executed\", receiptId }, or pass --rm <id> to delete it.",
+      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. The command runs the PR's code, so it gets a scrubbed environment without your tokens; name what it needs with --env. Cite it with proof { kind: \"executed\", receiptId }, or pass --rm <id> to delete it.",
     positionals: [{ name: "slug", help: "The packet the receipt belongs to." }],
     flags: [
       DIR_FLAG,
@@ -125,8 +125,14 @@ const COMMANDS: Command[] = [
       { name: "sha", value: "<head|base>", help: "Run at meta.head or meta.base." },
       { name: "excerpt", value: "<text>", help: "The output line(s) the finding shows, several lines allowed (default the last line). Must appear in the output." },
       { name: "label", value: "<text>", help: "What the run shows, in plain words, displayed instead of the command." },
-      { name: "with", value: "<src>[:<dest>]", repeat: true, help: "Copy a local file into the export (at <dest>, default its name) and snapshot it into receipts/probes/. Repeatable." },
+      { name: "with", value: "<src>[:<dest>]", repeat: true, help: "Copy a local file into the export (at <dest>, default its name) and snapshot it into receipts/probes/ with its SHA-256. Repeatable." },
       { name: "setup", value: "<shell command>", help: "Prepare the export first, e.g. install dependencies. Recorded, but kept out of the command and the log." },
+      {
+        name: "env",
+        value: "<name>[=<value>]",
+        repeat: true,
+        help: "Pass one more environment variable to --setup and the command, from this shell or as given. They otherwise see only PATH, HOME, temp dirs, locale, terminal, CI and color switches, and XDG_*. Repeatable.",
+      },
       { name: "rm", value: "<id>", help: "Delete this receipt, its log and its probe snapshots, and run nothing." },
     ],
     rest: { name: "command", help: "The command to run, e.g. -- npm test." },

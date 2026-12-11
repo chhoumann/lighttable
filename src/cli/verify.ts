@@ -43,9 +43,9 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
 
   Without a target repo it checks the review and its structure. The review:
   a plain-words brief with one real example, findings that each rest on a
-  proof and earn their severity, receipts that match their logs, a verdict
-  the findings support, prose that states what is true, a reading path
-  inside its time budget, a walkthrough whose sections, citations, visuals,
+  proof and earn their severity, receipts that match their logs and probe
+  snapshots, a verdict the findings support, prose that states what is
+  true, a reading path inside its time budget, a walkthrough whose sections, citations, visuals,
   tradeoffs, model checks and concept map hold together inside its pacing
   caps (src/cli/walkthrough.ts), and no view, hunk, specimen, screen,
   receipt, primer, extra route or visual that nothing cites

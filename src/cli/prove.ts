@@ -21,10 +21,35 @@ import { requirePackets, reviewsDir, type Packet } from "./reviews"
   --setup prepares the export (say, installs dependencies) before the
   command; it is recorded but kept out of the command and the log.
   --rm deletes a receipt, its log and its snapshots.
+
+  The command and --setup run the PR's code, so they get only the variables
+  a toolchain needs to find itself, its home, a temp dir, the locale and the
+  terminal, never the caller's tokens. --env passes one more on purpose.
 */
 
 const ID = /^[a-z0-9][a-z0-9-]*$/
 const SAFE_ARG = /^[\w@%+=:,./-]+$/
+
+/** What a toolchain needs to run: where binaries, home and temp files are, the locale, the terminal, and CI and color switches. */
+const PASSED_ENV = new Set(["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "USER", "SHELL", "LANG", "LC_ALL", "TERM", "TZ", "NODE_ENV", "CI", "FORCE_COLOR", "NO_COLOR"])
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
+
+/** The environment the command and --setup see: the allowlist, any XDG_ base dir, and each --env, as <name> from this process or <name>=<value>. */
+function scrubbedEnv(source: NodeJS.ProcessEnv, extra: readonly string[]): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {}
+  for (const [name, value] of Object.entries(source)) if (PASSED_ENV.has(name) || name.startsWith("XDG_")) env[name] = value
+  for (const entry of extra) {
+    const eq = entry.indexOf("=")
+    const name = eq === -1 ? entry : entry.slice(0, eq)
+    if (!ENV_NAME.test(name)) throw new UsageError(`--env ${entry}: "${name}" is not a variable name.`)
+    if (eq !== -1) env[name] = entry.slice(eq + 1)
+    else if (source[name] !== undefined) env[name] = source[name]
+    else throw new UsageError(`--env ${name}: this shell does not set ${name}; pass --env ${name}=<value>.`)
+  }
+  return env
+}
+
+const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
 
@@ -39,11 +64,11 @@ function git(repo: string, args: string[]): string | null {
 }
 
 /** Runs argv in cwd, echoing its output as it comes and keeping stdout and stderr interleaved in one log. */
-function runLogged(argv: readonly string[], cwd: string): Promise<{ exitCode: number; log: Buffer; durationMs: number }> {
+function runLogged(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ exitCode: number; log: Buffer; durationMs: number }> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = []
     const started = performance.now()
-    const child = spawn(argv[0]!, argv.slice(1), { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] })
+    const child = spawn(argv[0]!, argv.slice(1), { cwd, env, stdio: ["ignore", "pipe", "pipe"] })
     child.stdout.on("data", (chunk: Buffer) => {
       chunks.push(chunk)
       process.stdout.write(chunk)
@@ -131,6 +156,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
   // Named after where the file lands, so rerunning from a snapshot keeps its name.
   const snapshots = copies.map(({ dest }) => `receipts/probes/${id}-${path.basename(dest)}`)
   if (new Set(snapshots).size !== snapshots.length) throw new UsageError("Two --with files land under one name; give each its own destination name.")
+  const env = scrubbedEnv(process.env, args.all("env"))
   const label = args.get("label")
   const setup = args.get("setup")
   const corePath = path.join(packet!.dir, "data", "review-core.json")
@@ -158,7 +184,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
     }
     if (setup !== undefined) {
       console.log(`Setting up the export: ${setup}`)
-      const prepared = spawnSync("sh", ["-c", setup], { cwd: tree, env: process.env, stdio: "inherit" })
+      const prepared = spawnSync("sh", ["-c", setup], { cwd: tree, env, stdio: "inherit" })
       if (prepared.status !== 0) {
         console.error(`--setup exited ${prepared.status ?? prepared.signal}; no receipt was written.`)
         return 1
@@ -166,7 +192,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
     }
 
     console.log(`Running ${shellJoin(args.rest)} at ${sha.slice(0, 9)} (meta.${side}) ...`)
-    const run = await runLogged(args.rest, tree)
+    const run = await runLogged(args.rest, tree, env)
     const text = run.log.toString("utf8")
     const wanted = args.get("excerpt")
     if (wanted !== undefined && !text.includes(wanted)) throw new UsageError(`The output does not contain --excerpt "${wanted}". Pass text copied from the output above.`)
@@ -176,9 +202,10 @@ export async function prove(args: ParsedArgs): Promise<number> {
     const log = `receipts/${id}.log`
     mkdirSync(path.join(packet!.dir, "receipts", "probes"), { recursive: true })
     writeFileSync(path.join(packet!.dir, log), run.log)
-    copies.forEach(({ src }, i) => {
+    const probeSha256 = copies.map(({ src }, i) => {
       const snapshot = path.join(packet!.dir, snapshots[i]!)
       if (path.resolve(src) !== path.resolve(snapshot)) copyFileSync(src, snapshot)
+      return sha256(readFileSync(snapshot))
     })
     const { receipts, save } = readReceipts(packet!)
     const at = receipts.findIndex((item) => item.id === id)
@@ -192,12 +219,12 @@ export async function prove(args: ParsedArgs): Promise<number> {
       ...(label !== undefined && { label }),
       command: shellJoin(args.rest),
       ...(setup !== undefined && { setup }),
-      ...(snapshots.length > 0 && { probeFiles: snapshots }),
+      ...(snapshots.length > 0 && { probeFiles: snapshots, probeSha256 }),
       exitCode: run.exitCode,
       sha,
       excerpt,
       log,
-      logSha256: createHash("sha256").update(run.log).digest("hex"),
+      logSha256: sha256(run.log),
       durationMs: run.durationMs,
     }
     if (at === -1) receipts.push(receipt)

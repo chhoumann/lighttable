@@ -18,6 +18,9 @@
       "probeFiles": [
         "receipts/probes/reverse-head-reverse.mjs"
       ],
+      "probeSha256": [
+        "a75a091ce641398c95618c1b8067b7f1c2d2aa2ff873210d400848153eaf2bcc"
+      ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
       "excerpt": "je_1011 REV-INV-2026-0891 reversal\n  line 1 credit acct_1010 14250.00\n  line 2 debit acct_1020 14250.00",
@@ -31,6 +34,9 @@
       "command": "node signing-key.mjs",
       "probeFiles": [
         "receipts/probes/signing-key-head-signing-key.mjs"
+      ],
+      "probeSha256": [
+        "3803af46a547369a16f76425db2651fa2bf127eced93cbd7eb47f9e4a5c65e36"
       ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
@@ -46,6 +52,9 @@
       "probeFiles": [
         "receipts/probes/retry-other-client-head-retry-other-client.mjs"
       ],
+      "probeSha256": [
+        "6bb7fb141d687e008db35f7b2cc2562294f03a5ebae531ff50ca1b45a31f3379"
+      ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
       "excerpt": "cli_treasury_01 reversed je_1004 as rev_1012; webhook delivered\ncli_admin_01 retried rev_1012: webhook delivered; deliveries to the owner: 2",
@@ -59,6 +68,9 @@
       "command": "node conflict-audit.mjs",
       "probeFiles": [
         "receipts/probes/conflict-audit-head-conflict-audit.mjs"
+      ],
+      "probeSha256": [
+        "d24f1a22019dbac4d7988b1d835e27ecb85e8e83074a3e809f2a2eb2e4e14469"
       ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
@@ -74,6 +86,9 @@
       "probeFiles": [
         "receipts/probes/replay-head-replay.mjs"
       ],
+      "probeSha256": [
+        "d5cae60b2b28a6f3486f04b2bd992f41ccbfea9345e6b4a3c09e20f6629c06a4"
+      ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
       "excerpt": "first: rev_1012 replayed=false; second: rev_1012 replayed=true; webhooks sent: 1; reversal entries: 1",
@@ -87,6 +102,9 @@
       "command": "node closed-account.mjs",
       "probeFiles": [
         "receipts/probes/closed-account-head-closed-account.mjs"
+      ],
+      "probeSha256": [
+        "ec7c012f22792ada00e32c01b55a1949f11e0dd257c3ea55a35ebbe6d6455202"
       ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
@@ -102,6 +120,9 @@
       "probeFiles": [
         "receipts/probes/stranded-pending-head-stranded-pending.mjs"
       ],
+      "probeSha256": [
+        "57f3517cd831ef06ccfedaa8edfc7cb2139894c790af5b482d89f438f76e1318"
+      ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
       "excerpt": "committed rev_1012 with webhook pending\nthe retry sweep picks up: []",
@@ -115,6 +136,9 @@
       "command": "node console-states.mjs",
       "probeFiles": [
         "receipts/probes/console-states-head-console-states.mjs"
+      ],
+      "probeSha256": [
+        "d89be298a651963d43b38a41324ee5b352860fdbf57049d4b3a1cb281a5a8250"
       ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
@@ -130,6 +154,9 @@
       "probeFiles": [
         "receipts/probes/wire-replay-head-wire-replay.mjs"
       ],
+      "probeSha256": [
+        "490062bd80172767f1c38f1f242939281b60e315d8ce19dace747853116980cf"
+      ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",
       "excerpt": "first: HTTP 201, x-idempotent-replay: absent\n  reversal rev_1012, entry je_1011, outboxEventId evt_1013, webhook delivered\nretry: HTTP 200, x-idempotent-replay: true\n  reversal rev_1012, entry je_1011, outboxEventId null, webhook delivered\nreversal entries posted: 1",
@@ -143,6 +170,9 @@
       "command": "node outbox-row.mjs",
       "probeFiles": [
         "receipts/probes/outbox-row-head-outbox-row.mjs"
+      ],
+      "probeSha256": [
+        "94e75a47f665459daff981da7d556af5dab83d46b772522168bc3c5cf3bbe3f3"
       ],
       "exitCode": 0,
       "sha": "5ead607745f5f81875622f77ef5593122ab12bc2",

@@ -7,6 +7,9 @@
       "probeFiles": [
         "receipts/probes/surface-base-surface.mjs"
       ],
+      "probeSha256": [
+        "6c6ec9689325558b5fb7fe1091548062c7b4a5196d28db934fcdae2faa33c351"
+      ],
       "exitCode": 0,
       "sha": "921bd6616305c7dd315a339c96a2728ab68d6158",
       "excerpt": "POST /v1/entries -> 422 {\"error\":{\"code\":\"UNBALANCED_ENTRY\",\"message\":\"Entry debits (100) do not equal credits (90)\",\"details\":{\"debitTotal\":100,\"creditTotal\":90}}}\nGET /v1/entries/je_9999 -> 404 {\"error\":{\"code\":\"ENTRY_NOT_FOUND\",\"message\":\"entry je_9999 was not found\"}}",
@@ -31,6 +34,9 @@
       "command": "node surface.mjs",
       "probeFiles": [
         "receipts/probes/surface-head-surface.mjs"
+      ],
+      "probeSha256": [
+        "6c6ec9689325558b5fb7fe1091548062c7b4a5196d28db934fcdae2faa33c351"
       ],
       "exitCode": 0,
       "sha": "53270279f17bfafcb93397050b49d51dcfb61e6c",
@@ -57,6 +63,9 @@
       "probeFiles": [
         "receipts/probes/rollback-head-rollback.mjs"
       ],
+      "probeSha256": [
+        "c98eaedf0baa3e97ac02a1ba33660acbaeeb420b4a77a0ed0dd4d87aad3b97f9"
+      ],
       "exitCode": 0,
       "sha": "53270279f17bfafcb93397050b49d51dcfb61e6c",
       "excerpt": "inside the transaction: 1 new entry\ntransaction threw: fail after the write\nafter the rollback: 0 new entries",
@@ -70,6 +79,9 @@
       "command": "node kept-state.mjs",
       "probeFiles": [
         "receipts/probes/kept-state-head-kept-state.mjs"
+      ],
+      "probeSha256": [
+        "f750bdaa74dbea693dbec9d91dd658beda73092875d0a2b447e8da706dd8a91b"
       ],
       "exitCode": 0,
       "sha": "53270279f17bfafcb93397050b49d51dcfb61e6c",

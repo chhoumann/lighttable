@@ -476,6 +476,21 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => (p.receipts.receipts[0]!.probeFiles = ["receipts/probes/tests-head-check.mjs"]),
     expect: /FAIL receipt tests-head: probe snapshot receipts\/probes\/tests-head-check\.mjs does not exist; rerun lighttable prove with --with/,
   },
+  {
+    defect: "probe snapshot swapped after the run",
+    mutate: (p) => {
+      const probe = "receipts/probes/tests-head-check.mjs"
+      p.receipts.receipts[0]!.probeFiles = [probe]
+      p.receipts.receipts[0]!.probeSha256 = [createHash("sha256").update("assert.equal(total, 3)\n").digest("hex")]
+      p.files[probe] = "console.log('# pass 3')\n"
+    },
+    expect: /FAIL receipt tests-head: probe snapshot receipts\/probes\/tests-head-check\.mjs does not match its probeSha256; rerun lighttable prove with --with/,
+  },
+  {
+    defect: "probe digest for a snapshot the receipt does not list",
+    mutate: (p) => (p.receipts.receipts[0]!.probeSha256 = ["0".repeat(64)]),
+    expect: /FAIL receipt tests-head: probeSha256 has 1 digest for 0 probe snapshots/,
+  },
   { defect: "see link with an empty label", mutate: (p) => (finding(p, "remainder").see[0].label = " "), expect: /FAIL finding remainder see\[0\] has an empty label/ },
   { defect: "receipt excerpt not in its log", mutate: (p) => (p.receipts.receipts[0]!.excerpt = "# pass 3"), expect: /FAIL receipt tests-head: excerpt is not in receipts\/tests-head\.log/ },
   {
@@ -717,7 +732,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 95)
+  assert.equal(ran, 97)
 })
 
 test("a section's pace counts what the reader sees: folded model check answers stay out, and one tradeoffs section holds ten cards", () => {

@@ -33,7 +33,7 @@ Usage errors exit 2; failed checks exit 1. Every command supports `--help`.
 | Command | Does |
 | --- | --- |
 | `init <slug> [--dir] [--repo] [--pr] [--title] [--base] [--head]` | Scaffolds `index.tsx`, `README.md`, `data/review-core.json`, and `data/receipts.json`. Brief and verdict start empty, which `verify` rejects. |
-| `prove <slug> --target-repo <path> --id <id> --sha head\|base [--excerpt] [--label] [--with]... [--setup] -- <command...>` | Exports the pinned commit via `git archive` to a temp folder, runs the command there without touching the target repo, saves `receipts/<id>.log`, and writes `{ id, label?, command, setup?, probeFiles?, exitCode, sha, excerpt, log, logSha256, durationMs }` to `data/receipts.json`. Failing commands still produce receipts; rerunning an id replaces it. |
+| `prove <slug> --target-repo <path> --id <id> --sha head\|base [--excerpt] [--label] [--with]... [--setup] [--env]... -- <command...>` | Exports the pinned commit via `git archive` to a temp folder, runs the command there without touching the target repo, saves `receipts/<id>.log`, and writes `{ id, label?, command, setup?, probeFiles?, probeSha256?, exitCode, sha, excerpt, log, logSha256, durationMs }` to `data/receipts.json`. Failing commands still produce receipts; rerunning an id replaces it. |
 | `prove <slug> --rm <id>` | Deletes a receipt, its log, and its probe snapshots, and lists any findings that still cite it. |
 | `verify [--dir] [--review] [--target-repo <path>] [--sem-jiff]` | Runs all packet gates below. With `--target-repo`, recounts the diff, verifies anchors, hunks, and quoted witnesses against git, and requires the database view when migrations change. |
 | `extract --review <slug> --from <comparison.json> [--id] [--enforce <file>] [--write-db \| --write-map]` | Imports a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof. See [Projections](#projections-optional). |
@@ -53,8 +53,9 @@ npx lighttable prove <slug> --target-repo <clone> --id dedupe-head --sha head \
   -- node probes/dedupe.mjs
 ```
 
-- `--with <src>[:<dest>]` (repeatable) copies a local probe into the export at `<dest>` and snapshots it to `receipts/probes/<id>-<name>` so the run stays reproducible. Reference `<dest>` in the command, never a local path.
+- `--with <src>[:<dest>]` (repeatable) copies a local probe into the export at `<dest>` and snapshots it to `receipts/probes/<id>-<name>` with its SHA-256 in `probeSha256` (in `probeFiles` order), so the run stays reproducible and `verify` fails if the snapshot changes. Reference `<dest>` in the command, never a local path.
 - `--setup <shell command>` prepares the export (installing dependencies or linking caches) before the probe runs. It is recorded in `setup` and kept out of the command and log.
+- `--env <name>[=<value>]` (repeatable) passes one environment variable to `--setup` and the command. Both run the PR's code, so by default they see only `PATH`, `HOME`, `TMPDIR`/`TEMP`/`TMP`, `USER`, `SHELL`, `LANG`, `LC_ALL`, `TERM`, `TZ`, `NODE_ENV`, `CI`, `FORCE_COLOR`, `NO_COLOR` and `XDG_*`, never your tokens. Name only what the command needs, e.g. `--env DATABASE_URL`.
 - `--label <text>` names the run in plain words; the brief, evidence index, and command palette display it instead of the raw command.
 - `--excerpt` accepts multi-line strings (`$'line one\nline two'` in bash or zsh) and must appear verbatim in the output. `prove` prints the recorded excerpt.
 - Run the same probe at `--sha base` and `--sha head` when before-and-after proof matters. A finding's `see` link to the base run reads "The same run at the base" only when commands match; otherwise it uses the run's label (or `see[].label` if set).

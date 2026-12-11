@@ -111,7 +111,7 @@ export function buildIndex(r: Report, review: ReviewData): Index {
 
 /* Receipts: P2 */
 
-/** Every receipt names a command that ran at a pinned SHA, and its log is on disk, matches its digest and holds its excerpt. */
+/** Every receipt names a command that ran at a pinned SHA, and its log is on disk, matches its digest and holds its excerpt, and its probe snapshots match theirs. */
 export function checkReceipts(r: Report, review: ReviewData, index: Index): void {
   const meta = review.core.meta ?? {}
   for (const [id, receipt] of index.receipts) {
@@ -134,8 +134,17 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
     const bytes = readFileSync(file)
     r.require(createHash("sha256").update(bytes).digest("hex") === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
     r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
-    for (const probe of list(receipt.probeFiles)) {
-      r.require(typeof probe === "string" && probe.startsWith("receipts/probes/") && existsSync(path.join(review.packetDir, probe)), `${at}: probe snapshot ${probe} does not exist; rerun lighttable prove with --with`)
+    const probes = list(receipt.probeFiles)
+    // Receipts from before 0.4 carry no digests; one that has them must match every snapshot.
+    const digests = receipt.probeSha256 === undefined ? undefined : list(receipt.probeSha256)
+    r.require(digests === undefined || digests.length === probes.length, `${at}: probeSha256 has ${countOf(digests?.length ?? 0, "digest")} for ${countOf(probes.length, "probe snapshot")}`)
+    for (const [i, probe] of probes.entries()) {
+      const snapshot = path.join(review.packetDir, String(probe))
+      if (!(typeof probe === "string" && probe.startsWith("receipts/probes/") && existsSync(snapshot))) {
+        r.fail(`${at}: probe snapshot ${probe} does not exist; rerun lighttable prove with --with`)
+        continue
+      }
+      if (digests !== undefined) r.require(digests[i] === createHash("sha256").update(readFileSync(snapshot)).digest("hex"), `${at}: probe snapshot ${probe} does not match its probeSha256; rerun lighttable prove with --with`)
     }
   }
 }

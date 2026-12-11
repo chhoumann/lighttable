@@ -155,6 +155,25 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.deepEqual(await setupFold(), { open: false, summary: "Show setup command", commandFirst: true, setupShown: false, setupText: LONG_SETUP })
     await tab.click("[data-evidence-drawer] [data-receipt-setup] summary")
     assert.deepEqual(await setupFold(), { open: true, summary: "Hide setup command", commandFirst: true, setupShown: true, setupText: LONG_SETUP })
+    // The probe the run copied in folds under the command by the name the command uses; opening it shows its whole source.
+    const probeFold = () =>
+      tab.evaluate(() => {
+        const fold = document.querySelector<HTMLDetailsElement>('[data-evidence-drawer] [data-probe-source="receipts/probes/kept-state-head-kept-state.mjs"]')
+        const source = fold?.querySelector<HTMLElement>(".ev-log")
+        return { open: fold?.open, summary: fold?.querySelector("summary")?.textContent, sourceShown: Boolean(source?.checkVisibility()), source: source?.textContent }
+      })
+    assert.deepEqual(await probeFold(), { open: false, summary: "Show probe sourcekept-state.mjs", sourceShown: false })
+    await tab.click('[data-evidence-drawer] [data-probe-source] summary')
+    await waitFor(async () => (await probeFold()).source !== undefined, { what: "the kept-state probe source" })
+    const probeSource = readFileSync(path.join(reviews, "acme-ledger-pr57", "receipts", "probes", "kept-state-head-kept-state.mjs"), "utf8")
+    assert.deepEqual(await probeFold(), { open: true, summary: "Hide probe sourcekept-state.mjs", sourceShown: true, source: probeSource })
+    assert.ok(
+      await tab.evaluate(() => {
+        const pre = document.querySelector<HTMLElement>("[data-evidence-drawer] [data-probe-source] .ev-log")!
+        return pre.scrollWidth <= pre.clientWidth
+      }),
+      "the probe source wraps instead of scrolling sideways",
+    )
     // A short setup stays inline above its command.
     await tab.click('[aria-label="All evidence"]')
     await tab.click('[data-evidence-item="tests-head"]')
