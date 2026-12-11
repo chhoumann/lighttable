@@ -38,7 +38,7 @@ Usage errors exit 2; failed checks exit 1. Every command supports `--help`.
 | `verify [--dir] [--review] [--target-repo <path>] [--sem-jiff]` | Runs all packet gates below. With `--target-repo`, recounts the diff, verifies anchors, hunks, and quoted witnesses against git, and requires the database view when migrations change. |
 | `extract --review <slug> --from <comparison.json> [--id] [--enforce <file>] [--write-db \| --write-map]` | Imports a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof. See [Projections](#projections-optional). |
 | `classify --target-repo <path> [--json] [--write]` | Runs `@plannotator/sem-jiff` over `base..head` to tag moved, renamed, extracted, inlined, reformatted, and edited lines. `--write` saves tags to hunks and the file tree. |
-| `dev`, `build`, `preview` | Serves with hot reload, builds a static site (`--review <slug>` for one packet, otherwise a hub), or previews a build over HTTP (never `file://`). |
+| `dev`, `build`, `preview` | Serves with hot reload, builds a static site (`--review <slug>` for one packet, otherwise a hub), or previews a build over HTTP (never `file://`). `dev` alone mounts an [Agentation](https://www.agentation.com/) toolbar: click an element, write a note, and copy the notes with their selectors for the agent fixing the packet. No build includes it. |
 | `qa [--review <slug> \| --all] [--out <dir>]` | Captures every page and state at 1440x900 and 390x844 in light and dark using Chrome (`CHROME_PATH` overrides) and runs the visual gates below. |
 | `skill [--copy <dest>]` | Prints or copies this skill. |
 

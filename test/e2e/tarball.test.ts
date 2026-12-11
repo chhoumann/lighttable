@@ -42,6 +42,7 @@ test("the tarball holds dist, the skill, README, LICENSE and package.json, and n
     "dist/styles.css",
     "dist/app/index.html",
     "dist/app/main.js",
+    "dist/app/dev-annotations.js",
     "dist/types/index.d.ts",
     "dist/fonts/inter-LICENSE.txt",
   ]) {
@@ -114,6 +115,7 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   assert.ok(existsSync(path.join(out, "hub", "index.html")))
   const hubText = builtText(path.join(out, "hub"))
   assert.ok(hubText.includes("acme/api #3") && hubText.includes("Retry failed invoice emails with backoff"), "the hub lacks a packet")
+  assert.ok(!/agentation|dev-annotations/i.test(hubText), "the installed package's build holds the dev-only Agentation toolbar")
 
   const alone = npx(["build", "--review", "acme-api-pr3", "--out", path.join(out, "alone")])
   assert.equal(alone.code, 0, alone.output)

@@ -3,6 +3,7 @@
 
     dist/index.js, dist/chunks/   the public API (src/index.ts)
     dist/app/main.js, index.html  the app shell the CLI serves as Vite's root
+    dist/app/dev-annotations.js   the Agentation toolbar only lighttable dev adds
     dist/styles.css, dist/fonts/  every style the kit needs, fonts included
     dist/types/                   declarations for the public API
     dist/cli.js                   the lighttable command
@@ -52,7 +53,7 @@ await build({
     cssCodeSplit: false,
     copyPublicDir: false,
     rolldownOptions: {
-      input: { index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx") },
+      input: { index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
       preserveEntrySignatures: "strict",
       external: (id) => id === "virtual:lighttable/packets" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
       output: {

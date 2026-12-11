@@ -101,6 +101,20 @@ function fontPreloads(): Plugin {
   }
 }
 
+/**
+ * In `lighttable dev` only, adds dist/app/dev-annotations.js to the page, which mounts the Agentation
+ * toolbar for annotating elements for an agent. `apply: "serve"` keeps the plugin out of build and
+ * preview, and index.html never names the file, so no build can bundle it.
+ */
+function agentationDev(): Plugin {
+  return {
+    name: "lighttable:agentation",
+    apply: "serve",
+    config: () => ({ optimizeDeps: { include: ["agentation"] } }),
+    transformIndexHtml: () => [{ tag: "script", attrs: { type: "module", src: "./dev-annotations.js" }, injectTo: "body" }],
+  }
+}
+
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /** One cache per reviews dir, outside it and outside this package, so neither gains files. */
@@ -119,7 +133,7 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
     logLevel: "warn",
     clearScreen: false,
     // dist/ is prebuilt, and Fast Refresh around the shell's entry would re-run it on every packet edit instead of reloading.
-    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads()],
+    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads(), agentationDev()],
     resolve: {
       alias: [
         { find: /^@chhoumann\/lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },

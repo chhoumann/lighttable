@@ -4,7 +4,7 @@ import { cpSync, existsSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
-import { CLI, FIXTURES, lighttable, tempDir } from "../helpers.ts"
+import { CLI, FIXTURES, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 /*
   The fixture packets, run from this checkout with the reviews dir inside
@@ -64,6 +64,21 @@ test("build makes the hub of every packet, and --review one review that holds no
     assert.ok(assets(path.join(out, "shop")).some((file) => file.startsWith(`${screen}@2x-`) && file.endsWith(".png")), `the shop build lacks ${screen}@2x as a file`)
   }
   assert.ok(!billingText.includes("j1-01-order-page"), "the billing build holds the shop packet's screens")
+  rmSync(out, { recursive: true, force: true })
+})
+
+test("no build holds Agentation, which only dev mounts", () => {
+  // The package ships the dev-only module, so a build that bundled it would carry its code or its name.
+  assert.ok(existsSync(path.join(ROOT, "dist", "app", "dev-annotations.js")), "dist/app/dev-annotations.js is missing")
+  const out = tempDir("build-dev-only")
+  const result = lighttable(["build", "--dir", FIXTURES, "--out", out])
+  assert.equal(result.code, 0, result.output)
+  const walk = (at: string): string[] =>
+    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
+  const files = walk(out)
+  assert.ok(files.length > 10, `the build wrote ${files.length} files`)
+  const leaks = files.filter((file) => /agentation|dev-annotations/i.test(path.relative(out, file)) || /agentation|dev-annotations/i.test(readFileSync(file, "latin1")))
+  assert.deepEqual(leaks, [], "these built files mention Agentation")
   rmSync(out, { recursive: true, force: true })
 })
 

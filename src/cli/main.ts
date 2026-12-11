@@ -43,7 +43,7 @@ const COMMANDS: Command[] = [
   {
     name: "dev",
     summary: "Serve the reviews with hot reload.",
-    details: "Adding or removing a packet updates the hub without a restart.",
+    details: "Adding or removing a packet updates the hub without a restart. An Agentation toolbar lets you click an element and copy a note about it for an agent; no build includes it.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG, PORT_FLAG],
     async run(args) {

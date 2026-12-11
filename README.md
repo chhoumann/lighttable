@@ -105,6 +105,8 @@ npx lighttable preview --out ./pr-42-dist
 
 Add `.lighttable/` to `.gitignore`. Run `npx lighttable dev --review pr-42` while authoring for hot reload.
 
+In `lighttable dev` only, an [Agentation](https://www.agentation.com/) toolbar sits in the bottom-right corner: click any element of the review, write what is wrong with it, and copy the notes, with each element's selector, into your agent's chat. `lighttable build` never includes it.
+
 ## What `verify` and `qa` check
 
 Both commands exit 1 when any gate fails. Rows marked `--target-repo` inspect the reviewed repository read-only, and `verify` fails if `HEAD` or `git status` changes during the run.
