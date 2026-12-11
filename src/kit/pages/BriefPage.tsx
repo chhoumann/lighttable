@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus, WalkthroughSection } from "../../types/review"
+import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus } from "../../types/review"
 import { DataSpecimen } from "../DataSpecimen"
 import { FindingRow, RunName } from "../FindingRow"
 import { inlineCode } from "../inlineCode"
@@ -8,7 +8,7 @@ import { useReview } from "../ReviewContext"
 import { countOf, formatNumber, VERDICT_TONE } from "../Typography"
 import { ScreenLightbox, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
 import { citedPages } from "../viewRefs"
-import { sectionAnchor, Walkthrough } from "../narrative/Walkthrough"
+import { Walkthrough } from "../narrative/Walkthrough"
 import "./brief.css"
 
 /*
@@ -244,30 +244,6 @@ function Areas({ review }: { review: ReviewDefinition }) {
   )
 }
 
-/** The walkthrough's sections and the findings, so a reader can jump past what they know. */
-function Contents({ sections }: { sections: WalkthroughSection[] }) {
-  const { review } = useReview()
-  const jump = (id: string) => document.getElementById(id)?.scrollIntoView({ block: "start" })
-  return (
-    <nav className="br-toc" aria-label="On this page" data-contents="">
-      <ol>
-        {sections.map((section) => (
-          <li key={section.id}>
-            <button type="button" className="br-toc-link" onClick={() => jump(sectionAnchor(section.id))} data-contents-link={section.id}>
-              {section.title}
-            </button>
-          </li>
-        ))}
-        <li>
-          <button type="button" className="br-toc-link" onClick={() => jump("br-findings")} data-contents-link="findings">
-            {countOf(review.findings.length, "finding")}
-          </button>
-        </li>
-      </ol>
-    </nav>
-  )
-}
-
 export function BriefPage() {
   const { review, index, route, href } = useReview()
   const { brief, meta } = review
@@ -304,12 +280,7 @@ export function BriefPage() {
         </div>
       </dl>
       <Example />
-      {walkthrough.length > 0 && (
-        <>
-          <Contents sections={walkthrough} />
-          <Walkthrough sections={walkthrough} />
-        </>
-      )}
+      {walkthrough.length > 0 && <Walkthrough sections={walkthrough} />}
       <Findings openId={route.page === "brief" ? route.findingId : undefined} />
       {review.unchecked && review.unchecked.length > 0 && (
         <p className="br-unchecked" data-unchecked="">

@@ -20,6 +20,12 @@
   top: 0;
   max-height: 100dvh;
   overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.lt-rail-inner:hover {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-strong) transparent;
 }
 
 .lt-rail-head {
@@ -115,6 +121,50 @@
 
 .lt-nav-link[aria-current="page"] svg {
   color: var(--ink);
+}
+
+/* The brief's contents: indented under Brief along a hairline guide, the section in view marked on the guide. */
+
+.lt-toc {
+  display: grid;
+  gap: 1px;
+  margin: 4px 0 10px 17px;
+  padding: 0;
+  border-left: 1px solid var(--line);
+  list-style: none;
+}
+
+.lt-toc-link {
+  position: relative;
+  display: block;
+  padding: 5px 10px 5px 17px;
+  border-radius: 0 var(--radius) var(--radius) 0;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+  text-decoration: none;
+  text-wrap: pretty;
+}
+
+.lt-toc-link:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.lt-toc-link[aria-current] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.lt-toc-link[aria-current]::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  bottom: 5px;
+  left: -1px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--accent);
 }
 
 /* Top bar */

@@ -2,13 +2,14 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, Drawer
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
 import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { FeedbackDrawer } from "./FeedbackDrawer"
+import { sectionAnchor } from "./narrative/Walkthrough"
 import { QuizDrawer } from "./QuizDrawer"
 import { BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage, NotFound, PrimerPage } from "./pages/DefaultPages"
@@ -20,6 +21,94 @@ import "./ReviewShell.css"
 
 const NARROW = "(max-width: 900px)"
 const DEFAULT_EVIDENCE_WIDTH = 46
+const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
+/** The findings list's anchor on the brief (BriefPage). */
+const FINDINGS_ANCHOR = "br-findings"
+
+/** Scrolls the brief to a section, smoothly unless the reader asked for less motion. Each section's scroll-margin clears the top bar. */
+function scrollToAnchor(anchor: string) {
+  document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: window.matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" })
+}
+
+/**
+ * The anchor whose section the reader is in: the last one whose top has
+ * passed a line a quarter of the way down the viewport, or null above the
+ * first. Null when the brief is not showing.
+ */
+function useActiveAnchor(anchors: string[], enabled: boolean): string | null {
+  const [active, setActive] = useState<string | null>(null)
+  const key = anchors.join(" ")
+  useEffect(() => {
+    if (!enabled) {
+      setActive(null)
+      return
+    }
+    let frame = 0
+    const update = () => {
+      frame = 0
+      const line = window.innerHeight * 0.25
+      let current: string | null = null
+      for (const anchor of anchors) {
+        const top = document.getElementById(anchor)?.getBoundingClientRect().top
+        if (top !== undefined && top <= line) current = anchor
+      }
+      setActive(current)
+    }
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(update)
+    }
+    update()
+    window.addEventListener("scroll", schedule, { passive: true })
+    window.addEventListener("resize", schedule)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener("scroll", schedule)
+      window.removeEventListener("resize", schedule)
+    }
+    // anchors is rebuilt each render; key is its content.
+  }, [key, enabled])
+  return active
+}
+
+/** The brief's walkthrough sections and its findings, nested under Brief in the rail, with the one in view marked. */
+function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
+  const { review, route, href } = useReview()
+  const sections = review.walkthrough ?? []
+  const entries = useMemo(
+    () => [
+      ...sections.map((section) => ({ id: section.id, label: section.title, anchor: sectionAnchor(section.id) })),
+      ...(review.findings.length > 0 ? [{ id: "findings", label: "Findings", anchor: FINDINGS_ANCHOR }] : []),
+    ],
+    [sections, review.findings.length],
+  )
+  const active = useActiveAnchor(
+    entries.map((entry) => entry.anchor),
+    route.page === "brief" && sections.length > 0,
+  )
+  if (sections.length === 0) return null
+  const follow = (event: MouseEvent<HTMLAnchorElement>, anchor: string) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
+    event.preventDefault()
+    onJump(anchor)
+  }
+  return (
+    <ol className="lt-toc" aria-label="On this page" data-contents="">
+      {entries.map((entry) => (
+        <li key={entry.id}>
+          <a
+            className="lt-toc-link"
+            href={href({ page: "brief" })}
+            aria-current={active === entry.anchor ? "location" : undefined}
+            onClick={(event) => follow(event, entry.anchor)}
+            data-contents-link={entry.id}
+          >
+            {entry.label}
+          </a>
+        </li>
+      ))}
+    </ol>
+  )
+}
 
 function NavLink({
   to,
@@ -47,8 +136,8 @@ function NavLink({
 
 const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> = { architecture: Network, journeys: Image, primer: BookOpen, extra: FileStack }
 
-/** The brief, then only the pages the brief or a finding cites. */
-function NavRail({ onNavigate }: { onNavigate?: () => void }) {
+/** The brief and its contents, then only the pages the brief or a finding cites. */
+function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anchor: string) => void }) {
   const { review, index } = useReview()
   const pages = useMemo(() => citedPages(review, index), [review, index])
   // One rail entry per page: the architecture page holds every map tab.
@@ -58,6 +147,7 @@ function NavRail({ onNavigate }: { onNavigate?: () => void }) {
       <ul>
         <li>
           <NavLink to={{ page: "brief" }} label="Brief" icon={LayoutDashboard} onNavigate={onNavigate} />
+          <BriefContents onJump={onJump} />
         </li>
       </ul>
       {entries.length > 0 && (
@@ -155,8 +245,12 @@ function RailHeader({ reviews }: { reviews: ReviewDefinition[] | null }) {
   )
 }
 
-function MobileNav({ reviews }: { reviews: ReviewDefinition[] | null }) {
+function MobileNav({ reviews, onJump }: { reviews: ReviewDefinition[] | null; onJump: (anchor: string) => void }) {
   const [open, setOpen] = useState(false)
+  const jump = (anchor: string) => {
+    setOpen(false)
+    onJump(anchor)
+  }
   return (
     <Drawer open={open} onOpenChange={setOpen} side="left">
       <DrawerTrigger className="lt-button lt-menu-button" data-variant="ghost" data-icon-only="" aria-label="Open navigation">
@@ -171,7 +265,7 @@ function MobileNav({ reviews }: { reviews: ReviewDefinition[] | null }) {
             <X aria-hidden="true" />
           </DrawerClose>
         </div>
-        <NavRail onNavigate={() => setOpen(false)} />
+        <NavRail onNavigate={() => setOpen(false)} onJump={jump} />
       </DrawerContent>
     </Drawer>
   )
@@ -180,6 +274,7 @@ function MobileNav({ reviews }: { reviews: ReviewDefinition[] | null }) {
 function TopBar({
   narrow,
   reviews,
+  onJump,
   evidenceOpen,
   onEvidence,
   feedbackOpen,
@@ -189,6 +284,7 @@ function TopBar({
 }: {
   narrow: boolean
   reviews: ReviewDefinition[] | null
+  onJump: (anchor: string) => void
   evidenceOpen: boolean
   onEvidence: () => void
   feedbackOpen: boolean
@@ -203,7 +299,7 @@ function TopBar({
   const head = review.meta.headShort ?? review.meta.head.slice(0, 9)
   return (
     <header className="lt-topbar">
-      {narrow && <MobileNav reviews={reviews} />}
+      {narrow && <MobileNav reviews={reviews} onJump={onJump} />}
       <div className="lt-topbar-title">
         <span className="lt-topbar-pr" title={review.meta.title}>
           {review.meta.title}
@@ -313,11 +409,24 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
   const pageKey = route.page === "primer" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
 
-  // A #/finding/<id> link scrolls to its finding instead (FindingRow).
+  // A contents link from another page opens the brief at its section; a #/finding/<id> link scrolls to its finding instead (FindingRow).
+  const pendingAnchor = useRef<string | null>(null)
   const toFinding = route.page === "brief" && route.findingId !== undefined
   useEffect(() => {
-    if (!toFinding) window.scrollTo(0, 0)
+    const anchor = pendingAnchor.current
+    pendingAnchor.current = null
+    if (anchor) scrollToAnchor(anchor)
+    else if (!toFinding) window.scrollTo(0, 0)
   }, [pageKey, toFinding])
+  const onBrief = route.page === "brief"
+  const jump = useCallback(
+    (anchor: string) => {
+      if (onBrief) return scrollToAnchor(anchor)
+      pendingAnchor.current = anchor
+      navigate({ page: "brief" })
+    },
+    [onBrief, navigate],
+  )
 
   useEffect(() => {
     document.title = `${review.meta.title} · Review`
@@ -339,7 +448,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
           <aside className="lt-rail">
             <div className="lt-rail-inner">
               <RailHeader reviews={reviews} />
-              <NavRail />
+              <NavRail onJump={jump} />
             </div>
           </aside>
         )}
@@ -347,6 +456,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
           <TopBar
             narrow={narrow}
             reviews={reviews}
+            onJump={jump}
             evidenceOpen={evidence !== null}
             onEvidence={() => setEvidence(evidence ? null : { kind: "index" })}
             feedbackOpen={feedbackOpen}
