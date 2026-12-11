@@ -3,7 +3,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
 import { Check, ChevronsUpDown, FileCode2, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
-import type { ReviewDefinition } from "../types/review"
+import type { LoadedReview } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
@@ -175,7 +175,7 @@ function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anc
   )
 }
 
-function ReviewName({ review }: { review: ReviewDefinition }) {
+function ReviewName({ review }: { review: LoadedReview }) {
   return (
     <span className="lt-rail-repo" title={review.meta.repository}>
       {review.meta.repository.split("/").pop()} <span className="lt-rail-number">#{review.meta.pullRequest}</span>
@@ -184,7 +184,7 @@ function ReviewName({ review }: { review: ReviewDefinition }) {
 }
 
 /** Every review in a hub build, as links, so a modifier click opens one beside this one. */
-function ReviewSwitcher({ reviews }: { reviews: ReviewDefinition[] }) {
+function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
   const { review } = useReview()
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
@@ -231,7 +231,7 @@ function ReviewSwitcher({ reviews }: { reviews: ReviewDefinition[] }) {
 }
 
 /** The review's name, or in a hub build the switcher between reviews. */
-function RailHeader({ reviews }: { reviews: ReviewDefinition[] | null }) {
+function RailHeader({ reviews }: { reviews: LoadedReview[] | null }) {
   const { review } = useReview()
   return (
     <div className="lt-rail-head">
@@ -247,7 +247,7 @@ function RailHeader({ reviews }: { reviews: ReviewDefinition[] | null }) {
   )
 }
 
-function MobileNav({ reviews, onJump }: { reviews: ReviewDefinition[] | null; onJump: (anchor: string) => void }) {
+function MobileNav({ reviews, onJump }: { reviews: LoadedReview[] | null; onJump: (anchor: string) => void }) {
   const [open, setOpen] = useState(false)
   const jump = (anchor: string) => {
     setOpen(false)
@@ -285,7 +285,7 @@ function TopBar({
   onQuiz,
 }: {
   narrow: boolean
-  reviews: ReviewDefinition[] | null
+  reviews: LoadedReview[] | null
   onJump: (anchor: string) => void
   evidenceOpen: boolean
   onEvidence: () => void
@@ -381,12 +381,12 @@ function CurrentPage() {
 }
 
 interface ReviewShellProps {
-  review: ReviewDefinition
+  review: LoadedReview
   route: Route
   /** Where this review's routes live, from reviewBase(). */
   base: string
   /** Every review in a hub build, for the switcher. Null in a standalone build. */
-  reviews: ReviewDefinition[] | null
+  reviews: LoadedReview[] | null
 }
 
 /**

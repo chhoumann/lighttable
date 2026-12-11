@@ -8,7 +8,7 @@
 */
 import "./styles/global.css"
 
-export { definePacket, defineReview, fromDataPack, type DataPack, type PacketOptions, type ReviewPacket } from "./kit/packet"
+export { definePacket, defineReview, fromDataPack, type DataPack, type PacketOptions } from "./kit/packet"
 
 export { ArchitectureMap, type ArchitectureMapProps, type ArchitectureMode } from "./kit/ArchitectureMap"
 export { Cite } from "./kit/Cite"

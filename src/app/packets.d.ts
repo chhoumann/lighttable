@@ -1,5 +1,6 @@
 declare module "virtual:lighttable/packets" {
-  import type { DataPack, PacketOptions, ReviewPacket } from "../kit/packet"
+  import type { DataPack, PacketOptions } from "../kit/packet"
+  import type { AuthoredReview } from "../types/review"
 
   /** The packet slug of a standalone build, or null in a hub build. */
   export const standalone: string | null
@@ -11,7 +12,7 @@ declare module "virtual:lighttable/packets" {
    */
   export const packets: {
     id: string
-    module: { review?: ReviewPacket; packet?: PacketOptions } | null
+    module: { review?: AuthoredReview; packet?: PacketOptions } | null
     data: Partial<DataPack>
     screens: Record<string, string>
     logs: Record<string, string>

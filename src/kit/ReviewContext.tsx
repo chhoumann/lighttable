@@ -8,7 +8,7 @@ import type {
   JourneyScreen,
   ProjectionProof,
   Receipt,
-  ReviewDefinition,
+  LoadedReview,
   ReviewerNote,
 } from "../types/review"
 import {
@@ -45,7 +45,7 @@ export interface ReviewIndex {
 }
 
 interface ReviewContextValue {
-  review: ReviewDefinition
+  review: LoadedReview
   index: ReviewIndex
   route: Route
   /** The href of a page in this review. */
@@ -71,7 +71,7 @@ function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<st
   return new Map((items ?? []).map((item) => [item.id, item]))
 }
 
-export function buildIndex(review: ReviewDefinition): ReviewIndex {
+export function buildIndex(review: LoadedReview): ReviewIndex {
   return {
     findings: byId(review.findings),
     receipts: byId(review.receipts),
@@ -84,7 +84,7 @@ export function buildIndex(review: ReviewDefinition): ReviewIndex {
 }
 
 interface ReviewProviderProps {
-  review: ReviewDefinition
+  review: LoadedReview
   route: Route
   href: (route: Route) => string
   navigate: (route: Route, options?: { replace?: boolean }) => void

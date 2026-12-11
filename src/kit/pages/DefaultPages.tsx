@@ -11,7 +11,7 @@ import "./pages.css"
 
 /*
   The pages a finding can lead to: the architecture and change maps and the
-  user journeys. Each renders from the ReviewDefinition alone. The brief is
+  user journeys. Each renders from the LoadedReview alone. The brief is
   in BriefPage.tsx.
 */
 

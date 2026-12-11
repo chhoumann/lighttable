@@ -1,4 +1,4 @@
-import type { ReviewDefinition, ReviewerNote } from "../types/review"
+import type { LoadedReview, ReviewerNote } from "../types/review"
 import { shortSha } from "./code/anchors.ts"
 
 export interface StorageLike {
@@ -179,7 +179,7 @@ function formatNoteHeading(index: number, note: ReviewerNote): string {
 }
 
 /** The notes grouped for reading: one group per finding with notes, in finding order, then the rest. */
-export function groupNotes(findings: ReviewDefinition["findings"], notes: readonly ReviewerNote[]): { id: string; label: string; notes: ReviewerNote[] }[] {
+export function groupNotes(findings: LoadedReview["findings"], notes: readonly ReviewerNote[]): { id: string; label: string; notes: ReviewerNote[] }[] {
   const groups = findings.map((finding) => ({ id: finding.id, label: finding.title, notes: notes.filter((note) => note.findingId === finding.id) }))
   const known = new Set(findings.map((finding) => finding.id))
   groups.push({ id: "", label: "Code and views", notes: notes.filter((note) => !note.findingId || !known.has(note.findingId)) })
@@ -187,7 +187,7 @@ export function groupNotes(findings: ReviewDefinition["findings"], notes: readon
 }
 
 /** Formats reviewer notes into clean, agent-ready Markdown with zero em dashes. */
-export function formatFeedbackMarkdown(review: Pick<ReviewDefinition, "id" | "meta" | "findings">, notes: readonly ReviewerNote[]): string {
+export function formatFeedbackMarkdown(review: Pick<LoadedReview, "id" | "meta" | "findings">, notes: readonly ReviewerNote[]): string {
   const { meta } = review
   const header = [
     `# Review Feedback: ${meta.repository} #${meta.pullRequest} - ${meta.title}`,
@@ -220,7 +220,7 @@ export interface FeedbackExportPayload {
 }
 
 export function buildFeedbackPayload(
-  review: Pick<ReviewDefinition, "id" | "meta" | "findings">,
+  review: Pick<LoadedReview, "id" | "meta" | "findings">,
   notes: readonly ReviewerNote[],
   exportedAt = new Date().toISOString(),
 ): FeedbackExportPayload {

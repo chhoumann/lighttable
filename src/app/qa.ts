@@ -2,10 +2,10 @@ import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
 import { blockKey } from "../kit/narrative/Walkthrough"
 import { architectureTabs } from "../kit/pages/architectureTabs"
 import { reviewBase } from "../kit/router"
-import type { ReviewDefinition, ViewRef } from "../types/review"
+import type { LoadedReview, ViewRef } from "../types/review"
 
 /** The first migration in run order, a changed table, and the first migration whose source the review carries. */
-function databaseTargets(review: ReviewDefinition) {
+function databaseTargets(review: LoadedReview) {
   const schema = review.databaseSchema!
   const migrations = [...schema.migrations].sort((a, b) => a.order - b.order)
   const hunks = new Set(review.hunks?.map((hunk) => hunk.id))
@@ -17,14 +17,14 @@ function databaseTargets(review: ReviewDefinition) {
 }
 
 /** Each walkthrough diagram's key, and the first node it links, which qa clicks. */
-function diagramTargets(review: ReviewDefinition) {
+function diagramTargets(review: LoadedReview) {
   return (review.walkthrough ?? []).flatMap((section) =>
     (section.blocks ?? []).flatMap((block, i) => (block.kind === "diagram" ? [{ id: blockKey(section.id, i), linked: Object.keys(block.nodeLinks ?? {})[0] ?? null }] : [])),
   )
 }
 
 /** The first finding proven each way, to open its proof; an open finding shows the brief with it unfolded. */
-function findingTargets(review: ReviewDefinition) {
+function findingTargets(review: LoadedReview) {
   const first = (kind: string) => review.findings.find((finding) => finding.proof.kind === kind)?.id ?? null
   return { executed: first("executed"), staticWitness: first("static-witness"), projection: first("projection") }
 }
@@ -33,7 +33,7 @@ function findingTargets(review: ReviewDefinition) {
  * What `lighttable qa` reads from `window.lighttable` to reach every review,
  * change map and packet QA state without knowing any review itself.
  */
-export function qaManifest(reviews: ReviewDefinition[], standalone: string | null) {
+export function qaManifest(reviews: LoadedReview[], standalone: string | null) {
   return {
     standalone,
     reviews: reviews.map((review) => {

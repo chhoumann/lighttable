@@ -1,13 +1,13 @@
 import { ArrowRight } from "lucide-react"
 import { useEffect } from "react"
-import type { ReviewDefinition } from "../types/review"
+import type { LoadedReview } from "../types/review"
 import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
 import { countOf, formatNumber, VerdictMark } from "./Typography"
 import "./ReviewHub.css"
 import { shortSha } from "./code/anchors"
 
-function ReviewCard({ review }: { review: ReviewDefinition }) {
+function ReviewCard({ review }: { review: LoadedReview }) {
   const { meta } = review
   const stack = meta.stackContext
   return (
@@ -54,7 +54,7 @@ function ReviewCard({ review }: { review: ReviewDefinition }) {
 }
 
 /** The hub: every review packet this build holds, one card each. */
-export function ReviewHub({ reviews, missing }: { reviews: ReviewDefinition[]; missing?: string }) {
+export function ReviewHub({ reviews, missing }: { reviews: LoadedReview[]; missing?: string }) {
   useEffect(() => {
     document.title = "Reviews"
     window.scrollTo(0, 0)

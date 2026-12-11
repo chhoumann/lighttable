@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { inlineCode } from "../../src/kit/inlineCode.ts"
 import type { ReviewIndex } from "../../src/kit/ReviewContext.tsx"
 import { refTarget } from "../../src/kit/viewRefs.ts"
-import type { Finding, Receipt, ReviewDefinition } from "../../src/types/review.ts"
+import type { Finding, Receipt, LoadedReview } from "../../src/types/review.ts"
 
 /* What the brief shows for a finding's prose and its links to runs. */
 
@@ -36,7 +36,7 @@ const run = (id: string, sha: string, command: string, label?: string): Receipt 
 })
 
 function setup(receipts: Receipt[]) {
-  const review = { meta: { base: BASE, head: HEAD }, receipts, hunks: [], specimens: [] } as unknown as ReviewDefinition
+  const review = { meta: { base: BASE, head: HEAD }, receipts, hunks: [], specimens: [] } as unknown as LoadedReview
   const index = { receipts: new Map(receipts.map((receipt) => [receipt.id, receipt])) } as unknown as ReviewIndex
   const finding = { id: "f", severity: "confirmed", title: "t", claim: "c", proof: { kind: "executed", receiptId: "probe-head" } } as Finding
   return { review, index, finding }

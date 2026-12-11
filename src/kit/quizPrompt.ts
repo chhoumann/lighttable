@@ -1,4 +1,4 @@
-import type { ReviewDefinition, TradeoffKind } from "../types/review"
+import type { LoadedReview, TradeoffKind } from "../types/review"
 import { tokenize } from "./narrative/inline.ts"
 import { shortSha } from "./code/anchors.ts"
 
@@ -29,7 +29,7 @@ const fence = (text: string) => {
   return `${ticks}\n${text}\n${ticks}`
 }
 
-export function buildQuizPrompt(review: ReviewDefinition): string {
+export function buildQuizPrompt(review: LoadedReview): string {
   const { meta, brief } = review
   const pillars = review.conceptMap ?? []
   const sections = new Map((review.walkthrough ?? []).map((section) => [section.id, section.title]))

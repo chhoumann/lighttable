@@ -325,6 +325,13 @@ function cleanPacket() {
 
 type Packet = ReturnType<typeof cleanPacket>
 const finding = (p: Packet, id: string) => (p.core.findings as Record<string, any>[]).find((item) => item.id === id)!
+/** The blocker made a concern, as an author would: what only a blocker states goes with it. */
+const demote = (p: Packet) => {
+  const blocker = finding(p, "lock-orders")
+  blocker.severity = "concern"
+  delete blocker.impact
+  delete blocker.productionEngineerCheck
+}
 const section = (p: Packet, id: string) => p.walkthrough.sections.find((item) => item.id === id)!
 const check = (p: Packet) => section(p, "remainder").checks[0]
 const tradeoff = (p: Packet) => section(p, "tradeoffs").tradeoffs[0]
@@ -537,6 +544,8 @@ const MUTANTS: Mutant[] = [
     defect: "confirmed on a static witness",
     mutate: (p) => (finding(p, "lock-orders").severity = "confirmed"),
     expect: /FAIL finding lock-orders says it holds but nothing ran; prove it with a receipt or CI, or drop it/,
+    // A blocker made confirmed also keeps its impact and recommendation, which a confirmed finding does not carry.
+    failures: 2,
   },
   {
     defect: "blocker without likelihood",
@@ -548,6 +557,16 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => delete finding(p, "lock-orders").productionEngineerCheck,
     expect: /FAIL blocker lock-orders does not earn its severity: state productionEngineerCheck/,
   },
+  {
+    defect: "a confirmed finding that asks for something",
+    mutate: (p) => (finding(p, "tests-pass").recommendation = "fix-now"),
+    expect: /FAIL finding tests-pass is confirmed, so it holds and asks for nothing; delete recommendation, or make it a concern/,
+  },
+  {
+    defect: "a concern that states a blocker's impact",
+    mutate: (p) => (finding(p, "remainder").impact = { whoIsHurt: "Agents", how: "They refund twice.", likelihood: "Rare." }),
+    expect: /FAIL finding remainder is a concern with impact, which only a blocker states; make it a blocker, or delete them/,
+  },
   { defect: "blocker kept as a known limit", mutate: (p) => (finding(p, "lock-orders").recommendation = "known-limit"), expect: /FAIL blocker lock-orders is recommended "known-limit"; a blocker is fixed now, or it is a concern/ },
   {
     defect: "concern without a recommendation",
@@ -558,7 +577,7 @@ const MUTANTS: Mutant[] = [
     defect: "verdict BLOCK with no blocker",
     mutate: (p) => {
       p.core.meta.verdict.status = "BLOCK"
-      finding(p, "lock-orders").severity = "concern"
+      demote(p)
     },
     expect: /FAIL verdict BLOCK needs a blocker finding/,
   },
@@ -566,7 +585,7 @@ const MUTANTS: Mutant[] = [
   {
     defect: "verdict HOLD with nothing to fix",
     mutate: (p) => {
-      finding(p, "lock-orders").severity = "concern"
+      demote(p)
       finding(p, "lock-orders").recommendation = "known-limit"
       finding(p, "remainder").recommendation = "drop"
     },
@@ -797,7 +816,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 106)
+  assert.equal(ran, 108)
 })
 
 test("a packet with no index.tsx is its data alone, and one that loads data itself passes once it imports every file", () => {

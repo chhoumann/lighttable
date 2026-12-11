@@ -15,7 +15,7 @@ import type {
   Proof,
   QaState,
   Receipt,
-  ReviewDefinition,
+  AuthoredReview,
   ReviewMeta,
   SpecimenView,
   StructuralBreakdown,
@@ -73,9 +73,6 @@ import { annotateFileTree, hunkStructure } from "./structural.ts"
 /** A type as a JSON import infers it: closed vocabularies widen to string. */
 type Loose<T> = T extends string ? string : T extends readonly (infer U)[] ? Loose<U>[] : T extends object ? { [K in keyof T]: Loose<T[K]> } : T
 
-/** What a packet's index.tsx exports. The app sets `id` to the packet's folder name. */
-export type ReviewPacket = Omit<ReviewDefinition, "id"> & { id?: string }
-
 /** What a packet's index.tsx adds to the data lighttable loads from data/: what only code can express. */
 export interface PacketOptions {
   /** Interactive components the walkthrough places with { kind: "visual", slot }, by slot id. */
@@ -94,7 +91,7 @@ export function definePacket(options: PacketOptions): PacketOptions {
 }
 
 /** Checks what the type system cannot, then returns the packet unchanged. */
-export function defineReview(review: ReviewPacket): ReviewPacket {
+export function defineReview(review: AuthoredReview): AuthoredReview {
   const slots = new Set(review.visuals?.map((visual) => visual.id))
   for (const section of review.walkthrough ?? []) {
     for (const block of section.blocks ?? []) {
@@ -257,6 +254,7 @@ function parseStructural(structural: Loose<StructuralData>): { summary: Structur
   return { summary: parseStructuralBreakdown(structural.summary, "structural.summary")!, files: new Map(files.map((file) => [file.path, file])) }
 }
 
+/** A finding with its vocabularies parsed. What its severity requires is verify's to check, so the JSON is trusted for it here. */
 function parseFinding(finding: PackCore["findings"][number], i: number): Finding {
   const where = `findings[${i}]`
   return {
@@ -268,7 +266,7 @@ function parseFinding(finding: PackCore["findings"][number], i: number): Finding
       oneOf(VIEW_REF_KINDS, ref.kind, `${where}.see[${j}].kind`)
       return ref as ViewRef
     }),
-  }
+  } as Finding
 }
 
 function parseRefs(refs: LooseRef[] | undefined, where: string): ViewRef[] | undefined {
@@ -322,12 +320,12 @@ function parseProof(proof: LooseAny<Proof>, where: string): Proof {
   return proof as Proof
 }
 
-/** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
-export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
+/** The parts of a LoadedReview a packet's data/*.json files hold, parsed. */
+export function fromDataPack(pack: DataPack): AuthoredReview {
   const { core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough } = pack
   const structural = pack.structural && parseStructural(pack.structural)
   const { verdict, structuralSummary: _summary, ...meta } = core.meta
-  const review: Omit<ReviewDefinition, "id"> = {
+  const review: AuthoredReview = {
     meta: {
       ...meta,
       structuralSummary: structural?.summary,

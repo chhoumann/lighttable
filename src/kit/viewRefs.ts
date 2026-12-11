@@ -1,4 +1,4 @@
-import type { ArchitectureTab, Finding, ReviewDefinition, ViewRef } from "../types/review"
+import type { ArchitectureTab, Finding, LoadedReview, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { narrativeRefs } from "./narrative/inline.ts"
@@ -19,17 +19,17 @@ export const VIEW_LABEL: Record<ArchitectureTab, string> = {
 export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget }
 
 /** How many things the evidence drawer lists: code, runs and data examples. */
-export function evidenceCount(review: Pick<ReviewDefinition, "hunks" | "receipts" | "specimens">): number {
+export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens">): number {
   return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0)
 }
 
 /** The label and destination of one reference from `finding`, or null when it points at nothing this review has. */
-export function refTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex, finding?: Finding): RefTarget | null {
+export function refTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, finding?: Finding): RefTarget | null {
   const target = derivedTarget(ref, review, index, finding)
   return target && ref.label ? { ...target, label: ref.label } : target
 }
 
-function derivedTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewIndex, finding?: Finding): RefTarget | null {
+function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, finding?: Finding): RefTarget | null {
   switch (ref.kind) {
     case "hunk": {
       const hunk = index.hunks.get(ref.id)
@@ -70,7 +70,7 @@ export interface DeeperPage {
 }
 
 /** The pages the brief's example, the walkthrough or a finding cites, once each, in the order they are first cited. */
-export function citedPages(review: ReviewDefinition, index: ReviewIndex): DeeperPage[] {
+export function citedPages(review: LoadedReview, index: ReviewIndex): DeeperPage[] {
   const pages = new Map<string, DeeperPage>()
   const add = (page: DeeperPage) => pages.has(page.key) || pages.set(page.key, page)
   const screens = new Set<string>()

@@ -164,7 +164,7 @@ export function FindingRow({ finding, open, focused, onToggle }: { finding: Find
           <span className="br-tag" data-proof={finding.proof.kind}>
             {PROOF_LABEL[finding.proof.kind]}
           </span>
-          {finding.recommendation && finding.severity !== "confirmed" && (
+          {finding.recommendation && (
             <span className="br-tag" data-recommendation={finding.recommendation}>
               {RECOMMENDATION_LABEL[finding.recommendation]}
             </span>

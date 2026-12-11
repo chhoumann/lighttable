@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { narrativeRefs, parseRef, tokenize } from "../../src/kit/narrative/inline.ts"
 import { defineReview, fromDataPack, type DataPack } from "../../src/kit/packet.ts"
 import { buildQuizPrompt } from "../../src/kit/quizPrompt.ts"
-import type { ReviewDefinition } from "../../src/types/review.ts"
+import type { LoadedReview } from "../../src/types/review.ts"
 import { ROOT } from "../helpers.ts"
 
 /* The walkthrough as the app reads it: rich text, the packet boundary, and the "Quiz me" export. */
@@ -98,7 +98,7 @@ test("defineReview fails a walkthrough visual whose slot the packet does not reg
 })
 
 test("the tutor prompt carries the PR, its pillars, tradeoffs and proven runs, and the Socratic rules", () => {
-  const review = { id: "acme-ledger-pr42", ...fromDataPack(pack()) } as ReviewDefinition
+  const review = { id: "acme-ledger-pr42", ...fromDataPack(pack()) } as LoadedReview
   const prompt = buildQuizPrompt(review)
   assert.match(prompt, /^You are a Socratic tutor\. Your student is reviewing pull request acme\/ledger#42,/)
   for (const pillar of review.conceptMap!) assert.ok(prompt.includes(`**${pillar.name}**`), `the prompt lacks the pillar ${pillar.name}`)

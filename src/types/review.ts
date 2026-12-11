@@ -213,19 +213,22 @@ export type WalkthroughBlock =
 
 export type TradeoffKind = (typeof TRADEOFF_KINDS)[number]
 
-/** A shortcut the PR takes, a nonstandard choice it defends, or an assumption nobody has verified. */
-export interface Tradeoff {
+interface TradeoffBase {
   id: string
-  kind: TradeoffKind
   title: string
   whatWeDid: string
   /** What standard practice does (a shortcut), why this choice is better (nonstandard-better), or what remains unknown (unverified). */
   standardOrWhy: string
   impact: string
-  /** The concrete next check. Required on an unverified assumption. */
-  howToVerify?: string
   evidence?: ViewRef[]
 }
+
+/** A shortcut the PR takes, a nonstandard choice it defends, or an assumption nobody has verified, which names the check that would settle it. */
+export type Tradeoff = TradeoffBase &
+  (
+    | { kind: "unverified"; /** The concrete next check. */ howToVerify: string }
+    | { kind: Exclude<TradeoffKind, "unverified">; /** A check that would confirm it, if there is one. */ howToVerify?: string }
+  )
 
 export type ModelCheckKind = (typeof MODEL_CHECK_KINDS)[number]
 
@@ -346,29 +349,46 @@ export interface FindingImpact {
   likelihood: string
 }
 
-export interface Finding {
+interface FindingBase {
   /** A stable slug; reviewed marks and notes key on it. */
   id: string
-  severity: FindingSeverity
   /** Plain words, no code symbols, at most 90 characters. */
   title: string
   /** What is true, in the present tense. Symbols are fine here. */
   claim: string
   /** What to change. */
   ask?: string
-  /** Required on a blocker. */
-  impact?: FindingImpact
-  /** Required on a blocker: why a careful engineer shipping to production would change the code for this. */
-  productionEngineerCheck?: string
-  /** Required unless the finding is confirmed. */
-  recommendation?: Recommendation
-  /** One line: why that recommendation. */
-  reason?: string
   /** The strongest argument against the finding that the skeptic pass tried, and why it did not hold. */
   disproveNote?: string
   proof: Proof
   see?: ViewRef[]
 }
+
+/**
+ * A finding, by what its severity requires: a blocker states who it hurts and passes the production-engineer check,
+ * and is fixed now; a concern says what to do about it and why; a confirmed finding holds, so it asks for nothing.
+ */
+export type Finding = FindingBase &
+  (
+    | {
+        severity: "blocker"
+        impact: FindingImpact
+        /** Why a careful engineer shipping to production would change the code for this. */
+        productionEngineerCheck: string
+        recommendation: "fix-now"
+        /** One line: why fix it now. */
+        reason: string
+      }
+    | {
+        severity: "concern"
+        recommendation: Recommendation
+        /** One line: why that recommendation. */
+        reason: string
+        impact?: never
+        productionEngineerCheck?: never
+      }
+    | { severity: "confirmed"; recommendation?: never; reason?: never; impact?: never; productionEngineerCheck?: never }
+  )
 
 /** One command run by `lighttable prove` against an export of the pinned base or head. */
 export interface Receipt {
@@ -526,7 +546,7 @@ export interface Journey {
 
 /** The canvas lays screens out itself, in reading order, wrapped to the width it has. */
 export interface JourneyGraph {
-  /** Screenshot URLs keyed by `assetFile` name. The app fills it from the packet's screens/ folder. */
+  /** Screenshot URLs keyed by `assetFile` name. A loaded review's come from the packet's screens/ folder. */
   assets?: Record<string, string>
   journeys: Journey[]
   screens: JourneyScreen[]
@@ -784,18 +804,30 @@ export interface KindStyle {
  * A packet's own interactive state for `lighttable qa` to capture,
  * e.g. a playground after two steps. Runs after the page settles.
  */
+/** A page inside a review, as qa and the router spell it: empty for the brief. */
+export type PacketRoute =
+  | ""
+  | `finding/${string}`
+  | "architecture"
+  | `architecture/${ArchitectureTab}`
+  | `architecture/${ArchitectureTab}/${string}`
+  | "journeys"
+  | `journeys/${string}/${string}`
+
 export interface QaState {
   id: string
-  /** The page inside this review, e.g. `"finding/<id>"` or `"architecture/database"`. Empty for the brief. */
-  route: string
+  /** The page inside this review, e.g. `"finding/<id>"` or `"architecture/database"`. */
+  route: PacketRoute
   steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   /** A selector that must match once the steps ran. */
   expect?: string
 }
 
-export interface ReviewDefinition {
-  /** The packet's folder name in the reviews dir. */
-  id: string
+/**
+ * What a packet says: its data/*.json files as fromDataPack parses them, plus what its index.tsx adds. The fields
+ * lighttable fills from the packet's folder are not here, so a packet cannot set one that loading would overwrite.
+ */
+export interface AuthoredReview {
   meta: ReviewMeta
   ownerContext?: OwnerContext
   brief: Brief
@@ -810,24 +842,33 @@ export interface ReviewDefinition {
   history?: string
   subsystems: SubsystemEntry[]
   receipts?: Receipt[]
-  /** Log URLs keyed by receipt id. The app fills it from the packet's receipts/ folder. */
-  receiptLogs?: Record<string, string>
-  /** Loaders of each probe snapshot's text, keyed by its packet path. The app fills it from the packet's receipts/probes/ folder. */
-  probeSources?: Record<string, () => Promise<string>>
-  /** Stripped comparison URLs keyed by projection proof id. The app fills it from the packet's projections/ folder. */
-  projectionFiles?: Record<string, string>
   architecture?: ArchitectureGraph
   fileTree?: FileTreeNode
   /** Adds the Architecture page's "Database & schema" tab. */
   databaseSchema?: DatabaseSchemaDiff
-  journeys?: JourneyGraph
+  /** The journeys, screens and transitions. Their screenshots come from the packet's screens/ folder. */
+  journeys?: Omit<JourneyGraph, "assets">
   specimens?: DataSpecimenItem[]
   hunks?: CodeHunk[]
   /** Interactive components the walkthrough renders inline, by slot id. */
   visuals?: VisualSlot[]
-  /** Names and colors for this PR's own `kind` strings, over the kit's defaults. */
+  /** Names and colors for this PR's own file tree `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
   /** Optional HTTP endpoint URL to POST exported reviewer feedback JSON to. */
   feedbackEndpoint?: string
   qaStates?: QaState[]
+}
+
+/** A review as the app renders it: what the packet authored, plus what lighttable reads from the packet's folder. */
+export interface LoadedReview extends Omit<AuthoredReview, "journeys"> {
+  /** The packet's folder name in the reviews dir. */
+  id: string
+  /** The journeys, with each screenshot's URL keyed by its `assetFile` name, from the packet's screens/ folder. */
+  journeys?: JourneyGraph
+  /** Log URLs keyed by receipt id, from the packet's receipts/ folder. */
+  receiptLogs: Record<string, string>
+  /** Loaders of each probe snapshot's text, keyed by its packet path, from the packet's receipts/probes/ folder. */
+  probeSources: Record<string, () => Promise<string>>
+  /** Stripped comparison URLs keyed by projection proof id, from the packet's projections/ folder. */
+  projectionFiles: Record<string, string>
 }

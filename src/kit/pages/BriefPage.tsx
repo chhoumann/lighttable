@@ -1,6 +1,6 @@
 import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
 import { useEffect, useMemo, useState, type ReactNode } from "react"
-import type { Finding, FindingSeverity, JourneyScreen, ReviewDefinition, VerdictStatus } from "../../types/review"
+import type { Finding, FindingSeverity, JourneyScreen, LoadedReview, VerdictStatus } from "../../types/review"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { FindingRow, RunName } from "../FindingRow"
 import { inlineCode } from "../inlineCode"
@@ -35,7 +35,7 @@ function verdictLabel(status: VerdictStatus, findings: Finding[]): string {
   return `Fix ${countOf(items, "item")} first`
 }
 
-function MetaStrip({ review }: { review: ReviewDefinition }) {
+function MetaStrip({ review }: { review: LoadedReview }) {
   const { meta } = review
   const stack = meta.stackContext
   return (
@@ -203,7 +203,7 @@ function Fold({ title, children, id }: { title: string; children: ReactNode; id:
   )
 }
 
-function Areas({ review }: { review: ReviewDefinition }) {
+function Areas({ review }: { review: LoadedReview }) {
   return (
     <div className="br-areas-wrap">
       <table className="br-areas" data-areas="">

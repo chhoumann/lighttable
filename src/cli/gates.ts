@@ -205,6 +205,8 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
     } else if (proof.kind === "doc-citation") r.require(HTTPS.test(proof.url ?? "") && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
     if (finding.severity === "confirmed") {
       r.require(proof?.kind !== "static-witness", `${at} says it holds but nothing ran; prove it with a receipt or CI, or drop it`)
+      const asks = ["recommendation", "reason", "impact", "productionEngineerCheck"].filter((key) => finding[key] !== undefined)
+      r.require(asks.length === 0, `${at} is confirmed, so it holds and asks for nothing; delete ${asks.join(", ")}, or make it a concern`)
     } else {
       r.require((RECOMMENDATIONS as readonly string[]).includes(finding.recommendation) && filled(finding.reason), `${at} needs a recommendation (fix-now, known-limit or drop) and a one-line reason`)
     }
@@ -215,6 +217,10 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
       ]
       r.require(missing.length === 0, `blocker ${id} does not earn its severity: state ${missing.join(", ")}`)
       r.require(finding.recommendation === undefined || finding.recommendation === "fix-now", `blocker ${id} is recommended "${finding.recommendation}"; a blocker is fixed now, or it is a concern`)
+    }
+    if (finding.severity === "concern") {
+      const blockerOnly = ["impact", "productionEngineerCheck"].filter((key) => finding[key] !== undefined)
+      r.require(blockerOnly.length === 0, `${at} is a concern with ${blockerOnly.join(" and ")}, which only a blocker states; make it a blocker, or delete them`)
     }
     for (const [i, ref] of list(finding.see).entries()) checkViewRef(r, ref, index, `${at} see[${i}]`)
   }
