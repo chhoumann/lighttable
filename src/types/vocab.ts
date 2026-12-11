@@ -10,7 +10,7 @@ export const RECOMMENDATIONS = ["fix-now", "known-limit", "drop"] as const
 export const PROOF_KINDS = ["executed", "static-witness", "ci-check", "doc-citation", "projection"] as const
 export const CI_CONCLUSIONS = ["success", "failure"] as const
 export const ENFORCE_STATUSES = ["pass", "fail"] as const
-export const VIEW_REF_KINDS = ["hunk", "specimen", "screen", "receipt", "view", "primer", "route", "projection"] as const
+export const VIEW_REF_KINDS = ["hunk", "specimen", "screen", "receipt", "view", "projection"] as const
 export const ARCHITECTURE_TABS = ["system", "ui-flow", "side-effects", "file-tree", "database"] as const
 export const BRIEF_EXAMPLE_KINDS = ["specimen", "screens", "receipts"] as const
 export const CHANGE_STATUSES = ["unchanged", "modified", "added", "removed"] as const
@@ -50,7 +50,3 @@ export const WALKTHROUGH_KINDS = ["first-principles", "what-changed", "tradeoffs
 export const WALKTHROUGH_BLOCK_KINDS = ["prose", "analogy", "callout", "specimen", "payload", "table", "visual"] as const
 export const TRADEOFF_KINDS = ["shortcut", "nonstandard-better", "unverified"] as const
 export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as const
-
-export const CORE_PAGE_IDS = ["brief", "architecture", "journeys"] as const
-/** First segments a review's own routes use, so an extra route id may not take one. */
-export const RESERVED_ROUTE_IDS = [...CORE_PAGE_IDS, "finding", "primer"] as const

@@ -37,7 +37,6 @@ import {
   MODEL_CHECK_KINDS,
   PROOF_KINDS,
   RECOMMENDATIONS,
-  RESERVED_ROUTE_IDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
   SPECIMEN_VIEW_KINDS,
@@ -69,11 +68,6 @@ export type ReviewPacket = Omit<ReviewDefinition, "id"> & { id?: string }
 
 /** Checks what the type system cannot, then returns the packet unchanged. */
 export function defineReview(review: ReviewPacket): ReviewPacket {
-  for (const extra of review.extraRoutes ?? []) {
-    if ((RESERVED_ROUTE_IDS as readonly string[]).includes(extra.id)) {
-      throw new Error(`Review ${review.meta.repository}#${review.meta.pullRequest}: extra route "${extra.id}" takes a name the core pages use.`)
-    }
-  }
   const slots = new Set(review.visuals?.map((visual) => visual.id))
   for (const section of review.walkthrough ?? []) {
     for (const block of section.blocks ?? []) {
@@ -102,7 +96,6 @@ export interface PackCore {
   history?: string
   subsystems: Loose<SubsystemEntry>[]
   hunks?: Loose<CodeHunk>[]
-  primers?: (Omit<Loose<NonNullable<ReviewDefinition["primers"]>[number]>, "example"> & { example: LooseSpecimenView })[]
 }
 
 /** data/implications-risk.json: the change maps. */
@@ -288,7 +281,6 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
     unchecked: core.unchecked,
     history: core.history,
     receipts: pack.receipts?.receipts,
-    primers: core.primers?.map((primer, i) => ({ ...primer, example: parseView(primer.example, `primers[${i}].example`) })),
     subsystems: core.subsystems.map((subsystem, i) => ({
       ...subsystem,
       structuralBreakdown: parseStructuralBreakdown(subsystem.structuralBreakdown, `subsystems[${i}].structuralBreakdown`),

@@ -74,10 +74,10 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   const states = (review: string) => report.interactions.filter((item: Capture) => item.review === review).map((item: Capture) => item.id)
 
   // The full packet cites every kind of view, so the rail and the captures reach each one.
-  for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys", "#/r/acme-shop-pr42/refund-walkthrough", "#/r/acme-shop-pr42/primer/request-ids"]) {
+  for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
+  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
@@ -87,9 +87,9 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   const notes = report.interactions.filter((item: Capture & { result?: { markers?: number } }) => item.review === "acme-library-pr12" && item.id === "code-note")
   assert.ok(notes.length === 4 && notes.every((item: { result?: { markers?: number } }) => item.result?.markers === 6), "the code-note state opens all six note markers")
   // The backend-only packet drops what it has no data for.
-  assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys|primer/.test(route)), "the backend-only packet shows journeys or a primer")
+  assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys/.test(route)), "the backend-only packet shows journeys")
   assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|ui-flow|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
-  for (const state of ["backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
+  for (const state of ["walkthrough-visuals", "backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
 
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
 })
@@ -97,20 +97,18 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
 const WIDE_INDEX = `import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import receipts from "./data/receipts.json"
 import core from "./data/review-core.json"
+import walkthrough from "./data/walkthrough.json"
 
 function Wide() {
-  return (
-    <div className="lt-page">
-      <p className="lt-prose">See keyedItems/createDropRecovery/moveByKeyboard/handleDrop for the path.</p>
-    </div>
-  )
+  return <p className="lt-prose">See keyedItems/createDropRecovery/moveByKeyboard/handleDrop for the path.</p>
 }
 
 export const review = defineReview({
-  ...fromDataPack({ core, receipts }),
-  extraRoutes: [{ id: "wide", label: "Wide", component: Wide }],
+  ...fromDataPack({ core, receipts, walkthrough }),
+  visuals: [{ id: "wide", component: Wide }],
 })
 `
+const WIDE_WALKTHROUGH = { sections: [{ id: "wide", kind: "custom", title: "Wide", blocks: [{ kind: "visual", slot: "wide", caption: "Wide." }] }] }
 
 test("qa fails a phone page that Chrome widens its viewport to fit", async () => {
   const reviews = tempDir("qa-wide")
@@ -118,11 +116,7 @@ test("qa fails a phone page that Chrome widens its viewport to fit", async () =>
   const init = await runAsync(process.execPath, [CLI, "init", "acme-wide-pr1", "--dir", reviews, "--repo", "acme/wide", "--pr", "1", "--base", "1".repeat(40), "--head", "2".repeat(40)])
   assert.equal(init.code, 0, init.output)
   writeFileSync(path.join(reviews, "acme-wide-pr1", "index.tsx"), WIDE_INDEX)
-  // The rail lists an extra route only when a finding cites it.
-  const corePath = path.join(reviews, "acme-wide-pr1", "data", "review-core.json")
-  const core = JSON.parse(readFileSync(corePath, "utf8"))
-  core.findings = [{ id: "wide", severity: "confirmed", title: "Wide", claim: "Wide.", proof: { kind: "ci-check", name: "ci", url: "https://ci.acme.example/1", conclusion: "success", headSha: "2".repeat(40) }, see: [{ kind: "route", id: "wide" }] }]
-  writeFileSync(corePath, JSON.stringify(core))
+  writeFileSync(path.join(reviews, "acme-wide-pr1", "data", "walkthrough.json"), JSON.stringify(WIDE_WALKTHROUGH))
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-wide-pr1", "--out", out])
   assert.equal(qa.code, 1, qa.output.slice(-4000))
@@ -130,12 +124,14 @@ test("qa fails a phone page that Chrome widens its viewport to fit", async () =>
   const failed = report.pages.filter((page: Capture & { overflow: { pass: boolean } }) => !page.overflow.pass)
   assert.deepEqual(
     failed.map((page: Capture) => `${page.config} ${page.route}`),
-    ["mobile-light #/wide", "mobile-dark #/wide"],
+    ["mobile-light #/", "mobile-dark #/"],
   )
   // An unbreakable line makes a phone's layout viewport grow to fit it, so the page is no wider than innerWidth and only the configured 390 px shows the overflow.
   for (const page of failed) assert.ok(page.overflow.scrollWidth > 390 && page.overflow.innerWidth === page.overflow.scrollWidth, JSON.stringify(page.overflow))
-  assert.match(qa.stdout, /FAIL\s+mobile-light .*#\/wide .*overflow: page \d+px wide in a 390px viewport, which Chrome widened to \d+px/)
-  assert.equal(report.summary.overflowFailures, 2)
+  assert.match(qa.stdout, /FAIL\s+mobile-light\s+#\/\s+overflow: page \d+px wide in a 390px viewport, which Chrome widened to \d+px/)
+  // The states captured on the brief overflow with it, and only on a phone.
+  const overflowed = [...report.pages, ...report.interactions].filter((capture: Capture & { overflow: { pass: boolean } }) => !capture.overflow.pass)
+  assert.ok(report.summary.overflowFailures >= 2 && overflowed.every((capture: Capture) => capture.config.startsWith("mobile-")), JSON.stringify(overflowed.map((capture: Capture) => capture.config)))
   rmSync(reviews, { recursive: true, force: true })
 })
 

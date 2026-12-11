@@ -6,7 +6,7 @@
 
   The reading path is what a reviewer reads to decide: the brief, the
   verdict, every finding with its body, and the not-checked line. Deep
-  views (maps, data, primers, labs) are off the path; verify prints their
+  views (maps, data, screens) are off the path; verify prints their
   word count so bloat that moves there stays visible.
 
   The walkthrough is the teaching path, read once to understand the change

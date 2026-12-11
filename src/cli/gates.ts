@@ -9,7 +9,6 @@ import {
   FINDING_SEVERITIES,
   PROOF_KINDS,
   RECOMMENDATIONS,
-  SPECIMEN_VIEW_KINDS,
   VERDICT_STATUSES,
   VIEW_REF_KINDS,
 } from "../types/vocab"
@@ -35,8 +34,6 @@ export interface ReviewData {
   journeys: Data | null
   databaseSchema: Data | null
   walkthrough: Data | null
-  /** Extra route ids, read from index.tsx. */
-  extraRoutes: string[]
   /** Visual slot ids, read from index.tsx. */
   visuals: string[]
 }
@@ -46,7 +43,6 @@ export interface Index {
   specimens: Map<string, Data>
   screens: Map<string, Data>
   receipts: Map<string, Data>
-  primers: Map<string, Data>
   /** The ids a view ref may focus, per architecture tab the packet has. */
   views: Map<string, Set<string>>
   /** The ids of the stored comparisons in projections/. */
@@ -103,7 +99,6 @@ export function buildIndex(r: Report, review: ReviewData): Index {
     specimens: r.index(review.specimens?.specimens, "specimens"),
     screens: r.index(review.journeys?.screens, "journeys.screens"),
     receipts: r.index(review.receipts, "receipts"),
-    primers: r.index(core.primers, "primers"),
     views,
     projections: new Set(storedProjections(review.packetDir)),
   }
@@ -223,7 +218,7 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
       r.require(missing.length === 0, `blocker ${id} does not earn its severity: state ${missing.join(", ")}`)
       r.require(finding.recommendation === undefined || finding.recommendation === "fix-now", `blocker ${id} is recommended "${finding.recommendation}"; a blocker is fixed now, or it is a concern`)
     }
-    for (const [i, ref] of list(finding.see).entries()) checkViewRef(r, ref, index, review.extraRoutes, `${at} see[${i}]`)
+    for (const [i, ref] of list(finding.see).entries()) checkViewRef(r, ref, index, `${at} see[${i}]`)
   }
 
   const status = meta.verdict?.status
@@ -239,7 +234,7 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
   return findings
 }
 
-export function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: string[], at: string): void {
+export function checkViewRef(r: Report, ref: Data, index: Index, at: string): void {
   if (!(VIEW_REF_KINDS as readonly string[]).includes(ref?.kind)) {
     r.fail(`${at}: "${ref?.kind}" is not one of ${VIEW_REF_KINDS.join(", ")}`)
     return
@@ -250,27 +245,11 @@ export function checkViewRef(r: Report, ref: Data, index: Index, extraRoutes: st
   else if (ref.kind === "specimen") exists(index.specimens, "specimen")
   else if (ref.kind === "screen") exists(index.screens, "screen")
   else if (ref.kind === "receipt") exists(index.receipts, "receipt")
-  else if (ref.kind === "primer") exists(index.primers, "primer")
-  else if (ref.kind === "route") exists(new Set(extraRoutes), "extra route")
   else if (ref.kind === "projection") r.require(index.projections.has(ref.id), `${at} points at projection "${ref.id}", but projections/${ref.id}.json does not exist; run lighttable extract`)
   else if (ref.kind === "view") {
     if (!(ARCHITECTURE_TABS as readonly string[]).includes(ref.view)) r.fail(`${at}: view "${ref.view}" is not one of ${ARCHITECTURE_TABS.join(", ")}`)
     else if (!index.views.has(ref.view)) r.fail(`${at} points at the ${ref.view} view, which this packet does not have`)
     else if (ref.id !== undefined) r.require(index.views.get(ref.view)!.has(ref.id), `${at} points at "${ref.id}" in the ${ref.view} view, which does not exist`)
-  }
-}
-
-/* Primers */
-
-/** A primer teaches through named people and real data, or it is not a primer. */
-export function checkPrimers(r: Report, index: Index): void {
-  for (const [id, primer] of index.primers) {
-    const at = `primer ${id}`
-    r.require(filled(primer.title) && filled(primer.intro), `${at} needs a title and an intro`)
-    const actors = list(primer.scenario?.actors)
-    const steps = list(primer.scenario?.steps)
-    r.require(actors.length > 0 && actors.every(filled) && steps.length > 0 && steps.every(filled), `${at} needs a scenario with named actors and steps`)
-    r.oneOf(SPECIMEN_VIEW_KINDS, primer.example?.kind, `${at} example.kind`)
   }
 }
 
@@ -399,7 +378,6 @@ export function checkBudget(r: Report, review: ReviewData, findings: Map<string,
     proseWords(review.implications) +
     proseWords(review.journeys) +
     proseWords(review.databaseSchema) +
-    proseWords(core.primers) +
     proseWords(core.subsystems) +
     proseWords(list(core.hunks).map((hunk) => hunk.annotations)) +
     words(core.history)
@@ -422,9 +400,9 @@ function covers(hunk: Data, anchor: string): boolean {
   return file === wantFile && Number(start) <= Number(wantEnd) && Number(wantStart) <= Number(end)
 }
 
-/** Every view, hunk, specimen, screen, receipt, primer, extra route and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
+/** Every view, hunk, specimen, screen, receipt and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
 export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, Data>): number {
-  const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), primer: new Set<string>(), route: new Set<string>(), view: new Set<string>() }
+  const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>() }
   const example = review.core.brief?.example
   if (example?.kind === "specimen") cited.specimen.add(example.specimenId)
   if (example?.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => cited.screen.add(id))
@@ -453,11 +431,9 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
   for (const id of index.specimens.keys()) if (!cited.specimen.has(id)) uncited(`specimen "${id}"`)
   for (const id of index.screens.keys()) if (!cited.screen.has(id)) uncited(`screen "${id}"`)
   for (const id of index.receipts.keys()) if (!cited.receipt.has(id)) uncited(`receipt "${id}"`)
-  for (const id of index.primers.keys()) if (!cited.primer.has(id)) uncited(`primer "${id}"`)
-  for (const id of review.extraRoutes) if (!cited.route.has(id)) uncited(`extra route "${id}"`)
   for (const id of review.visuals) if (!shown.has(id)) r.fail(`nothing shows visual "${id}"; delete it, or place it in the walkthrough with a visual block`)
   for (const tab of index.views.keys()) if (!cited.view.has(tab)) uncited(TAB_SOURCE[tab]!)
-  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + index.primers.size + review.extraRoutes.length + review.visuals.length + index.views.size
+  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + review.visuals.length + index.views.size
 }
 
 /* Against the target repo: P3 and the stored-data gate */

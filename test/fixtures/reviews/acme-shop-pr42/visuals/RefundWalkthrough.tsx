@@ -1,4 +1,5 @@
-import { Cite, CodeViewer, ErdDiagram, PageHeader, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "@chhoumann/lighttable"
+import { Cite, CodeViewer, ErdDiagram, PanZoomCanvas, PeleDiagram, Prose, Section, type CodeHunk, type DatabaseSchema } from "@chhoumann/lighttable"
+import "./visuals.css"
 
 const SEQUENCE = `sequenceDiagram
   participant Agent
@@ -19,8 +20,7 @@ const LANES = [
 
 export function RefundWalkthrough({ hunk, schema }: { hunk: CodeHunk; schema: DatabaseSchema }) {
   return (
-    <div className="lt-page">
-      <PageHeader eyebrow="acme/shop #42" title="One refund, end to end" lead="The request, the lock it takes, and the rows it writes." />
+    <div className="acme-end-to-end">
       <Section title="The request" aside="Rendered from Mermaid">
         <PeleDiagram source={SEQUENCE} title="A refund request" caption="The API holds the order lock across the provider call." />
       </Section>

@@ -13,7 +13,6 @@ test("the built package exports the public API and nothing else", async () => {
     "Cite",
     "CodeViewer",
     "ComponentStateFlow",
-    "ConceptPrimer",
     "DataSpecimen",
     "DatabaseSchemaDiff",
     "ErdDiagram",

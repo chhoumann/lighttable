@@ -6,16 +6,14 @@ import { ARCHITECTURE_TABS } from "../types/vocab"
   Hash routes, so a built dist/ works from any static host or file server
   with no rewrite rules. In a hub build #/ lists every review, and a review's
   pages live under #/r/<review>/: the brief at its root, finding/<id> (the
-  brief with that finding open), architecture[/<tab>][/<node>],
-  journeys[/<journey>/<screen>], primer/<id> and <extra route id>. A
-  standalone build drops the #/r/<review> prefix, so #/ is its brief.
+  brief with that finding open), architecture[/<tab>][/<node>] and
+  journeys[/<journey>/<screen>]. Any other path is the brief. A standalone
+  build drops the #/r/<review> prefix, so #/ is its brief.
 */
 export type Route =
   | { page: "brief"; findingId?: string }
   | { page: "architecture"; tab?: ArchitectureTab; nodeId?: string }
   | { page: "journeys"; journeyId?: string; screenId?: string }
-  | { page: "primer"; id: string }
-  | { page: "extra"; id: string }
 
 export type AppLocation = { view: "hub" } | { view: "review"; reviewId: string; route: Route }
 
@@ -24,9 +22,6 @@ const ARCH_TABS = new Set<string>(ARCHITECTURE_TABS)
 export function parseRoute(segments: string[]): Route {
   const [head, a, b] = segments
   switch (head) {
-    case undefined:
-    case "brief":
-      return { page: "brief" }
     case "finding":
       return { page: "brief", findingId: a || undefined }
     case "architecture":
@@ -34,10 +29,8 @@ export function parseRoute(segments: string[]): Route {
       return { page: "architecture", tab: "system", nodeId: a || undefined }
     case "journeys":
       return { page: "journeys", journeyId: a || undefined, screenId: b || undefined }
-    case "primer":
-      return a ? { page: "primer", id: a } : { page: "brief" }
     default:
-      return { page: "extra", id: head }
+      return { page: "brief" }
   }
 }
 
@@ -50,10 +43,6 @@ function routeSegments(route: Route): (string | undefined)[] {
       return ["architecture", route.nodeId]
     case "journeys":
       return ["journeys", route.journeyId, route.journeyId ? route.screenId : undefined]
-    case "primer":
-      return ["primer", route.id]
-    case "extra":
-      return [route.id]
   }
 }
 
@@ -83,13 +72,6 @@ export function routeHref(base: string, route: Route): string {
 }
 
 export const HUB_HREF = "#/"
-
-/** Whether two routes render the same page, ignoring in-page selection. */
-export function samePage(a: Route, b: Route): boolean {
-  if (a.page !== b.page) return false
-  if ((a.page === "primer" || a.page === "extra") && (b.page === "primer" || b.page === "extra")) return a.id === b.id
-  return true
-}
 
 export function goTo(href: string, options?: { replace?: boolean }) {
   if (href === window.location.hash || (href === HUB_HREF && window.location.hash === "")) return

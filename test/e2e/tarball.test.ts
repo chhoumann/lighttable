@@ -125,7 +125,7 @@ async function consumerFlow(manager: "npm" | "pnpm") {
 
   assert.deepEqual(configLeftovers(consumer), [])
 
-  // A real browser: the billing playground keeps React state and cites code, which fails unless it shares one React and one lighttable with the shell.
+  // A real browser: the billing visual keeps React state and cites code, which fails unless it shares one React and one lighttable with the shell.
   const qa = await runAsync(manager === "npm" ? "npx" : "pnpm", [...(manager === "npm" ? [] : ["exec"]), "lighttable", "qa", "--review", "acme-billing-pr7", "--out", path.join(out, "qa")], { cwd: consumer })
   assert.equal(qa.code, 0, qa.output)
   const report = JSON.parse(readFileSync(path.join(out, "qa", "report.json"), "utf8"))

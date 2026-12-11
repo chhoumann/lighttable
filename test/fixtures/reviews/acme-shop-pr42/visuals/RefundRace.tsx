@@ -1,6 +1,6 @@
 import { Cite, InteractiveStepper, StatusMark, type StepperStep } from "@chhoumann/lighttable"
 import { useState } from "react"
-import "./playgrounds.css"
+import "./visuals.css"
 
 /*
   Two agents refund the last 20 euros of one order at the same moment. With

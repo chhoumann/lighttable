@@ -184,7 +184,6 @@ function cleanPacket() {
           annotations: [{ line: 3, kind: "contract", text: "The foreign key keeps every refund tied to a real order." }],
         },
       ] as Record<string, unknown>[],
-      primers: [] as Record<string, unknown>[],
     } as Record<string, any>,
     receipts: {
       receipts: [
@@ -397,10 +396,9 @@ const MUTANTS: Mutant[] = [
   { defect: "real email in index.tsx", mutate: (p) => (p.index += `// Ask ${REAL_LOOKING_EMAIL}.\n`), expect: /FAIL index\.tsx:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
   { defect: "credential in a run log", mutate: (p) => setLog(p, `${TEST_LOG}token ${FAKE_TOKEN}\n`), expect: /FAIL receipts\/tests-head\.log:6 looks like a credential/ },
   {
-    defect: "reserved route id",
-    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core, receipts }),", '...fromDataPack({ core, receipts }),\n  extraRoutes: [{ id: "architecture", label: "Architecture", component: () => null }],')),
-    expect: /FAIL extra route "architecture" takes a name the core pages use/,
-    failures: 2,
+    defect: "an extra route, which 0.4 removed",
+    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core, receipts }),", '...fromDataPack({ core, receipts }),\n  extraRoutes: [{ id: "refund-lab", label: "Refund lab", component: () => null }],')),
+    expect: /FAIL index\.tsx passes extraRoutes, which lighttable 0\.4 removed; register each page as a visual in `visuals` and place it with a walkthrough block \{ kind: "visual", slot, caption \}/,
   },
   {
     defect: "changed hunk byte",
@@ -592,17 +590,14 @@ const MUTANTS: Mutant[] = [
   },
   { defect: "map nothing cites", mutate: (p) => (finding(p, "remainder").see = [{ kind: "hunk", id: "refundable-fn" }, { kind: "screen", id: "s1" }]), expect: /FAIL nothing cites data\/architecture-diff\.json/ },
   {
-    defect: "extra route nothing cites",
-    mutate: (p) => (p.index = p.index.replace("...fromDataPack({ core, receipts }),", '...fromDataPack({ core, receipts }),\n  extraRoutes: [{ id: "refund-lab", label: "Refund lab", component: () => null }],')),
-    expect: /FAIL nothing cites extra route "refund-lab"/,
+    defect: "a primer, which 0.4 removed",
+    mutate: (p) => (p.core.primers = [{ id: "refunds-101", title: "Partial refunds", intro: "A refund returns part of a payment." }]),
+    expect: /FAIL review-core\.json holds primers, which lighttable 0\.4 removed; teach each concept in data\/walkthrough\.json with an analogy or callout block/,
   },
   {
-    defect: "primer without a scenario",
-    mutate: (p) => {
-      p.core.primers.push({ id: "refunds-101", title: "Partial refunds", intro: "A refund returns part of a payment.", scenario: { actors: [], steps: [] }, example: { kind: "json", value: { refundedCents: 0 } } })
-      finding(p, "default-rewrite").see = [{ kind: "primer", id: "refunds-101" }]
-    },
-    expect: /FAIL primer refunds-101 needs a scenario with named actors and steps/,
+    defect: "a see ref of a kind 0.4 removed",
+    mutate: (p) => finding(p, "default-rewrite").see = [{ kind: "route", id: "refund-lab" }],
+    expect: /FAIL finding default-rewrite see\[0\]: "route" is not one of hunk, specimen, screen, receipt, view, projection/,
   },
 
   /* The walkthrough: structure, citations, visuals, tradeoffs, model checks, concept map, prose and pacing */
@@ -702,7 +697,7 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
   assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 tradeoff, 1 model check$/m)
-  assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts, primers, extra routes and visuals cited by the brief, the walkthrough or a finding$/m)
+  assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts and visuals cited by the brief, the walkthrough or a finding$/m)
 })
 
 test("the clean packet passes verify against its git repo, which it leaves untouched", () => {

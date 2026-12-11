@@ -3,8 +3,8 @@
   and the pure githubnext/projections importer the CLI runs.
   The shell, hub, router, command palette, evidence drawer and default pages
   stay internal; a packet reaches them through defineReview's options, and
-  its own pages and playgrounds reach the review they render in through
-  useReview, or useOptionalReview when they also render outside one.
+  its own visuals reach the review they render in through useReview, or
+  useOptionalReview when they also render outside one.
 */
 import "./styles/global.css"
 
@@ -14,7 +14,6 @@ export { ArchitectureMap, type ArchitectureMapProps, type ArchitectureMode } fro
 export { Cite } from "./kit/Cite"
 export { CodeViewer, type CodeViewerProps } from "./kit/CodeViewer"
 export { ComponentStateFlow, type ComponentStateFlowProps } from "./kit/ComponentStateFlow"
-export { ConceptPrimer, type ConceptPrimerProps } from "./kit/ConceptPrimer"
 export { DatabaseSchemaDiff, type DatabaseSchemaDiffProps } from "./kit/DatabaseSchemaDiff"
 export { DataSpecimen, type DataSpecimenProps } from "./kit/DataSpecimen"
 export { ErdDiagram, type ErdDiagramProps, type ErdMode } from "./kit/ErdDiagram"

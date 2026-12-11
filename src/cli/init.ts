@@ -48,8 +48,7 @@ import core from "./data/review-core.json"
   finding cites it: \`specimens\` (data-specimens.json), \`journeys\`
   (journey-graph.json, images in screens/), \`architecture\`,
   \`implications\`, or \`databaseSchema\`, which verify requires when the
-  diff changes a migration or schema file. A full-page lab a finding
-  cites goes in \`extraRoutes\`.
+  diff changes a migration or schema file.
 */
 export const review = defineReview({
   ...fromDataPack({ core, receipts }),
@@ -64,13 +63,13 @@ A lighttable review packet.
 
 | File | Holds |
 | --- | --- |
-| \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\` and \`primers\`. |
+| \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
 | \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
 | \`data/walkthrough.json\` | The walkthrough: \`sections\` (with \`tradeoffs\` and model \`checks\`) and the \`conceptMap\`. |
 | \`visuals/*.tsx\` | Interactive diagrams a walkthrough \`visual\` block places, registered in \`index.tsx\`. |
 | \`receipts/<id>.log\` | Each receipt's whole output. |
 
-Every view (maps, data examples, screens, primers, visuals, extra routes) must be cited by the brief, the walkthrough or a finding.
+Every view (maps, data examples, screens, visuals) must be cited by the brief, the walkthrough or a finding.
 
 \`\`\`sh
 npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test

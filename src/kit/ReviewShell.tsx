@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
-import { BookOpen, Check, ChevronsUpDown, FileCode2, FileStack, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
+import { Check, ChevronsUpDown, FileCode2, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import type { ReviewDefinition } from "../types/review"
 import { useMediaQuery } from "./behaviors/useTheme"
@@ -12,9 +12,9 @@ import { FeedbackDrawer } from "./FeedbackDrawer"
 import { sectionAnchor } from "./narrative/Walkthrough"
 import { QuizDrawer } from "./QuizDrawer"
 import { BriefPage } from "./pages/BriefPage"
-import { ArchitecturePage, JourneysPage, NotFound, PrimerPage } from "./pages/DefaultPages"
+import { ArchitecturePage, JourneysPage } from "./pages/DefaultPages"
 import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
-import { goTo, HUB_HREF, reviewBase, routeHref, samePage, type Route } from "./router"
+import { goTo, HUB_HREF, reviewBase, routeHref, type Route } from "./router"
 import { citedPages, evidenceCount, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
@@ -125,7 +125,8 @@ function NavLink({
   onNavigate?: () => void
 }) {
   const { route, href } = useReview()
-  const current = samePage(route, to)
+  // In-page selection, such as an open finding or a map node, stays the same page.
+  const current = route.page === to.page
   return (
     <a className="lt-nav-link" href={href(to)} aria-current={current ? "page" : undefined} onClick={onNavigate}>
       {Icon && <Icon size={15} aria-hidden={true} />}
@@ -135,7 +136,7 @@ function NavLink({
   )
 }
 
-const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> = { architecture: Network, journeys: Image, primer: BookOpen, extra: FileStack }
+const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> = { architecture: Network, journeys: Image }
 
 /** The brief and its contents, then only the pages the brief or a finding cites. */
 function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anchor: string) => void }) {
@@ -161,8 +162,8 @@ function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anc
               <li key={page.key}>
                 <NavLink
                   to={page.kind === "architecture" ? { page: "architecture" } : page.route}
-                  label={page.kind === "architecture" ? "Architecture" : page.kind === "journeys" ? "Screens" : page.label}
-                  icon={page.kind === "extra" ? (review.extraRoutes?.find((extra) => page.route.page === "extra" && extra.id === page.route.id)?.icon ?? FileStack) : DEEPER_ICON[page.kind]}
+                  label={page.kind === "architecture" ? "Architecture" : "Screens"}
+                  icon={DEEPER_ICON[page.kind]}
                   onNavigate={onNavigate}
                 />
               </li>
@@ -368,7 +369,7 @@ function TopBar({
 }
 
 function CurrentPage() {
-  const { review, route } = useReview()
+  const { route } = useReview()
   switch (route.page) {
     case "brief":
       return <BriefPage />
@@ -376,12 +377,6 @@ function CurrentPage() {
       return <ArchitecturePage />
     case "journeys":
       return <JourneysPage />
-    case "primer":
-      return <PrimerPage key={route.id} id={route.id} />
-    case "extra": {
-      const extra = review.extraRoutes?.find((item) => item.id === route.id)
-      return extra ? <extra.component /> : <NotFound />
-    }
   }
 }
 
@@ -397,7 +392,7 @@ interface ReviewShellProps {
 /**
  * The frame every review renders in: navigation rail, top bar, command
  * palette and evidence drawer around the current page. Pages come from the
- * review's data and its `extraRoutes`.
+ * review's data.
  */
 export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) {
   const href = useCallback((to: Route) => routeHref(base, to), [base])
@@ -408,7 +403,6 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const [quizOpen, setQuizOpen] = useState(false)
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
-  const pageKey = route.page === "primer" || route.page === "extra" ? `${route.page}:${route.id}` : route.page
 
   // A contents link from another page opens the brief at its section; a #/finding/<id> link scrolls to its finding instead (FindingRow).
   const pendingAnchor = useRef<string | null>(null)
@@ -418,7 +412,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     pendingAnchor.current = null
     if (anchor) scrollToAnchor(anchor)
     else if (!toFinding) window.scrollTo(0, 0)
-  }, [pageKey, toFinding])
+  }, [route.page, toFinding])
   const onBrief = route.page === "brief"
   const jump = useCallback(
     (anchor: string) => {

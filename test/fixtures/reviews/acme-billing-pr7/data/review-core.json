@@ -38,10 +38,6 @@
       },
       "see": [
         {
-          "kind": "route",
-          "id": "backoff"
-        },
-        {
           "kind": "hunk",
           "id": "retry-loop",
           "line": 13

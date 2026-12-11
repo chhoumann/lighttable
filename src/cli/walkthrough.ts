@@ -157,10 +157,10 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
     }
   }
 
-  for (const { where, ref } of narrativeRefs(doc.sections, doc.conceptMap)) checkViewRef(r, ref, index, review.extraRoutes, where)
+  for (const { where, ref } of narrativeRefs(doc.sections, doc.conceptMap)) checkViewRef(r, ref, index, where)
   const texts = narrativeTexts(doc.sections, doc.conceptMap)
   for (const { where, text } of texts) {
-    for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, primer:<id>, route:<id>, projection:<id> or view:<tab>[/<id>]`)
+    for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id> or view:<tab>[/<id>]`)
     const words = prose(text)
     const boilerplate = BOILERPLATE.exec(words)
     if (boilerplate) r.fail(`${where} is boilerplate ("${boilerplate[0]}"); say the specific thing`)

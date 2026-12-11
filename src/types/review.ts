@@ -26,9 +26,9 @@ import type {
   The review data model. Field names follow a packet's data/*.json files
   (reviews/<slug>/data/), so fromDataPack maps them with no per-review code.
   A review is a brief, a walkthrough that teaches the change, and a list of
-  proven findings. Maps, screens, data examples, primers, visuals and extra
-  pages exist only as views the brief's example, the walkthrough or a
-  finding cites, and `lighttable verify` fails one that nothing cites.
+  proven findings. Maps, screens, data examples and visuals exist only as
+  views the brief's example, the walkthrough or a finding cites, and
+  `lighttable verify` fails one that nothing cites.
 */
 
 /** `"<sha>:<path>:<start>-<end>"`, e.g. `"a1b2c3d4e:src/server/routes.ts:13-54"`. */
@@ -149,7 +149,7 @@ export interface Brief {
   the brief's first screen. Every string in it is rich text: `code` in
   backticks, and `[label](<ref>)` for an inline citation, where <ref> is
   `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`,
-  `primer:<id>`, `route:<id>` or `view:<tab>[/<id>]`.
+  `projection:<id>` or `view:<tab>[/<id>]`.
 */
 
 export type WalkthroughKind = (typeof WALKTHROUGH_KINDS)[number]
@@ -292,8 +292,6 @@ export type ViewRef = (
   | { kind: "screen"; id: string }
   | { kind: "receipt"; id: string }
   | { kind: "view"; view: ArchitectureTab; id?: string }
-  | { kind: "primer"; id: string }
-  | { kind: "route"; id: string }
   /** A stored comparison, `projections/<id>.json`. */
   | { kind: "projection"; id: string }
 ) & {
@@ -353,21 +351,6 @@ export interface Receipt {
   log: string
   logSha256: string
   durationMs: number
-}
-
-/** A short primer for a concept the reader likely lacks, told through named people and real data. Shown on demand only. */
-export interface ConceptPrimerData {
-  id: string
-  title: string
-  intro: string
-  scenario: {
-    /** Named people or systems, e.g. "Dana, a finance clerk". */
-    actors: string[]
-    steps: string[]
-  }
-  /** Real before and after data from the scenario. */
-  example: SpecimenView
-  analogy?: string
 }
 
 /** One row of the file accounting table: every changed file lands in exactly one area. */
@@ -812,21 +795,11 @@ export interface KindStyle {
  */
 export interface QaState {
   id: string
-  /** The page inside this review, e.g. `"finding/<id>"` or an extra route's id. Empty for the brief. */
+  /** The page inside this review, e.g. `"finding/<id>"` or `"architecture/database"`. Empty for the brief. */
   route: string
   steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   /** A selector that must match once the steps ran. */
   expect?: string
-}
-
-/** A PR-specific page, such as a lab, at `#/<id>` (`#/r/<review>/<id>` in a hub). The rail lists it once a finding cites it. */
-export interface ExtraRoute {
-  id: string
-  label: string
-  icon?: ComponentType<{ size?: number }>
-  component: ComponentType
-  /** Words the command palette matches besides the label. */
-  keywords?: string[]
 }
 
 export interface ReviewDefinition {
@@ -852,7 +825,6 @@ export interface ReviewDefinition {
   probeSources?: Record<string, () => Promise<string>>
   /** Stripped comparison URLs keyed by projection proof id. The app fills it from the packet's projections/ folder. */
   projectionFiles?: Record<string, string>
-  primers?: ConceptPrimerData[]
   architecture?: ArchitectureGraph
   uiComponentFlows?: UiComponentFlow[]
   backendSideEffectPaths?: BackendSideEffectPath[]
@@ -862,7 +834,6 @@ export interface ReviewDefinition {
   journeys?: JourneyGraph
   specimens?: DataSpecimenItem[]
   hunks?: CodeHunk[]
-  extraRoutes?: ExtraRoute[]
   /** Interactive components the walkthrough renders inline, by slot id. */
   visuals?: VisualSlot[]
   /** Names and colors for this PR's own `kind` strings, over the kit's defaults. */

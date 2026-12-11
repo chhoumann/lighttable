@@ -2,7 +2,6 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import type { ArchitectureTab } from "../../types/review"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { ComponentStateFlow } from "../ComponentStateFlow"
-import { ConceptPrimer } from "../ConceptPrimer"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { FileTreeDiff } from "../FileTreeDiff"
 import { RequestSideEffects } from "../RequestSideEffects"
@@ -13,9 +12,9 @@ import { architectureTabs } from "./architectureTabs"
 import "./pages.css"
 
 /*
-  The pages a finding can lead to: the architecture and change maps, the
-  user journeys and a concept primer. Each renders from the
-  ReviewDefinition alone. The brief is in BriefPage.tsx.
+  The pages a finding can lead to: the architecture and change maps and the
+  user journeys. Each renders from the ReviewDefinition alone. The brief is
+  in BriefPage.tsx.
 */
 
 export function ArchitecturePage() {
@@ -99,26 +98,3 @@ export function JourneysPage() {
   )
 }
 
-export function PrimerPage({ id }: { id: string }) {
-  const { index } = useReview()
-  const primer = index.primers.get(id)
-  if (!primer) return <NotFound />
-  return (
-    <div className="lt-page">
-      <PageHeader title={primer.title} />
-      <ConceptPrimer {...primer} />
-    </div>
-  )
-}
-
-export function NotFound() {
-  const { navigate } = useReview()
-  return (
-    <div className="lt-page">
-      <PageHeader title="Nothing here" />
-      <button type="button" className="lt-button" onClick={() => navigate({ page: "brief" })}>
-        Back to the brief
-      </button>
-    </div>
-  )
-}

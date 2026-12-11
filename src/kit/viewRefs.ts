@@ -5,8 +5,7 @@ import { narrativeRefs } from "./narrative/inline.ts"
 
 /*
   Where a finding's `see` reference or a walkthrough citation leads: a page
-  (a map, a screen, a primer, a lab) or the evidence drawer (code, data, a
-  run's log). The brief's "Go deeper" links and the rail list only the
+  (a map or a screen) or the evidence drawer (code, data, a run's log). The brief's "Go deeper" links and the rail list only the
   pages the brief, the walkthrough or a finding cites, so nothing shows
   that nothing points at.
 */
@@ -58,14 +57,6 @@ function derivedTarget(ref: ViewRef, review: ReviewDefinition, index: ReviewInde
     }
     case "view":
       return { label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view, nodeId: ref.id } }
-    case "primer": {
-      const primer = index.primers.get(ref.id)
-      return primer ? { label: `Primer: ${primer.title}`, route: { page: "primer", id: ref.id } } : null
-    }
-    case "route": {
-      const extra = review.extraRoutes?.find((item) => item.id === ref.id)
-      return extra ? { label: extra.label, route: { page: "extra", id: ref.id } } : null
-    }
     case "projection": {
       const proof = index.projections.get(ref.id)
       return proof || review.projectionFiles?.[ref.id] ? { label: `Extraction: ${proof?.projectionId ?? ref.id}`, evidence: { kind: "projection", id: ref.id } } : null
@@ -77,7 +68,7 @@ export interface DeeperPage {
   key: string
   label: string
   route: Route
-  kind: "architecture" | "journeys" | "primer" | "extra"
+  kind: "architecture" | "journeys"
 }
 
 /** The pages the brief's example, the walkthrough or a finding cites, once each, in the order they are first cited. */
@@ -92,11 +83,6 @@ export function citedPages(review: ReviewDefinition, index: ReviewIndex): Deeper
     for (const ref of refs) {
       if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })
       else if (ref.kind === "screen") screens.add(ref.id)
-      else if (ref.kind === "primer" && index.primers.has(ref.id)) add({ key: `primer:${ref.id}`, label: index.primers.get(ref.id)!.title, route: { page: "primer", id: ref.id }, kind: "primer" })
-      else if (ref.kind === "route") {
-        const extra = review.extraRoutes?.find((item) => item.id === ref.id)
-        if (extra) add({ key: `route:${ref.id}`, label: extra.label, route: { page: "extra", id: ref.id }, kind: "extra" })
-      }
     }
   }
   const shown = [...screens].filter((id) => index.screens.has(id))

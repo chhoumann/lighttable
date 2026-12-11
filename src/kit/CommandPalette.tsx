@@ -10,14 +10,13 @@ import {
   CommandList,
 } from "@ui-sdk/react/command"
 import { Dialog, DialogBackdrop, DialogContent, DialogShortcut, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { BookOpen, Box, CircleDot, Database, FileCode2, FileStack, FolderTree, GitBranch, Image, LayoutDashboard, ListOrdered, ScrollText, Search, Table2, Workflow } from "lucide-react"
+import { Box, CircleDot, Database, FileCode2, FolderTree, GitBranch, Image, LayoutDashboard, ListOrdered, ScrollText, Search, Table2, Workflow } from "lucide-react"
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { countOf } from "./count"
 import { useReview, type EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { PROOF_LABEL } from "./FindingRow"
-import { citedPages } from "./viewRefs"
 import "./CommandPalette.css"
 
 interface PaletteEntry {
@@ -36,13 +35,12 @@ interface PaletteGroup {
 
 /** Every finding, page, architecture node, table, screen, data example, run and code hunk, one keystroke away. */
 export function CommandPalette() {
-  const { review, index, navigate, openEvidence } = useReview()
+  const { review, navigate, openEvidence } = useReview()
   const [open, setOpen] = useState(false)
 
   const groups = useMemo<PaletteGroup[]>(() => {
     const go = (route: Route) => () => navigate(route)
     const evidence = (target: EvidenceTarget) => () => openEvidence(target)
-    const pages = citedPages(review, index).filter((page) => page.kind === "primer" || page.kind === "extra")
     return [
       {
         label: "Findings",
@@ -57,10 +55,7 @@ export function CommandPalette() {
       },
       {
         label: "Pages",
-        entries: [
-          { value: "page:brief", label: "Brief", icon: LayoutDashboard, keywords: ["verdict", "summary"], run: go({ page: "brief" }) },
-          ...pages.map((page) => ({ value: `page:${page.key}`, label: page.label, icon: page.kind === "primer" ? BookOpen : FileStack, run: go(page.route) })),
-        ],
+        entries: [{ value: "page:brief", label: "Brief", icon: LayoutDashboard, keywords: ["verdict", "summary"], run: go({ page: "brief" }) }],
       },
       {
         label: "Architecture",
@@ -191,7 +186,7 @@ export function CommandPalette() {
         }),
       },
     ].filter((group) => group.entries.length > 0)
-  }, [review, index, navigate, openEvidence])
+  }, [review, navigate, openEvidence])
 
   const byValue = useMemo(() => new Map(groups.flatMap((group) => group.entries.map((entry) => [entry.value, entry]))), [groups])
 

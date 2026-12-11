@@ -1,0 +1,26 @@
+{
+  "sections": [
+    {
+      "id": "one-refund",
+      "kind": "what-changed",
+      "title": "One refund, end to end",
+      "lead": "A refund takes the order lock, asks the provider, and writes its rows in one transaction.",
+      "blocks": [
+        {
+          "kind": "prose",
+          "text": "The API locks the order row in [the refund service](hunk:refund-service#33) before it reads the balance, so two agents cannot both refund the last of it."
+        },
+        {
+          "kind": "visual",
+          "slot": "refund-walkthrough",
+          "caption": "The request, the lock it takes, and the rows it writes."
+        },
+        {
+          "kind": "visual",
+          "slot": "refund-race",
+          "caption": "Two agents refund the last 20 euros of one order at once, with and without the lock."
+        }
+      ]
+    }
+  ]
+}

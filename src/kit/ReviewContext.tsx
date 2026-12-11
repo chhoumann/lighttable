@@ -3,7 +3,6 @@ import type {
   ArchitectureNode,
   CodeAnchor,
   CodeHunk,
-  ConceptPrimerData,
   DataSpecimenItem,
   Finding,
   JourneyScreen,
@@ -37,7 +36,6 @@ export type EvidenceTarget =
 export interface ReviewIndex {
   findings: Map<string, Finding>
   receipts: Map<string, Receipt>
-  primers: Map<string, ConceptPrimerData>
   nodes: Map<string, ArchitectureNode>
   hunks: Map<string, CodeHunk>
   specimens: Map<string, DataSpecimenItem>
@@ -77,7 +75,6 @@ export function buildIndex(review: ReviewDefinition): ReviewIndex {
   return {
     findings: byId(review.findings),
     receipts: byId(review.receipts),
-    primers: byId(review.primers),
     nodes: byId(review.architecture?.nodes),
     hunks: byId(review.hunks),
     specimens: byId(review.specimens),
@@ -211,10 +208,10 @@ export function useOptionalReview(): ReviewContextValue | null {
 }
 
 /**
- * The review a page or playground renders in. `review` is the packet, and
+ * The review a page or visual renders in. `review` is the packet, and
  * `href(route)` links to one of its pages, e.g. `{ page: "brief", findingId }`
- * or `{ page: "extra", id }`, correctly in a hub build (#/r/<slug>/...) and a
- * standalone build (#/...). `navigate(route)` goes there, and
+ * or `{ page: "architecture", tab: "database" }`, correctly in a hub build
+ * (#/r/<slug>/...) and a standalone build (#/...). `navigate(route)` goes there, and
  * `openEvidence(target)` opens the evidence drawer, as `Cite` does.
  */
 export function useReview(): ReviewContextValue {

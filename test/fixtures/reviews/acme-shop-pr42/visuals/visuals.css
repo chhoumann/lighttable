@@ -50,3 +50,9 @@
   border-color: var(--accent);
   background: var(--accent-soft);
 }
+
+.acme-end-to-end {
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+}

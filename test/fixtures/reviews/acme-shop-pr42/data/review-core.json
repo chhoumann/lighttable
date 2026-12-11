@@ -98,14 +98,6 @@
       },
       "see": [
         {
-          "kind": "route",
-          "id": "refund-race"
-        },
-        {
-          "kind": "route",
-          "id": "refund-walkthrough"
-        },
-        {
           "kind": "hunk",
           "id": "refund-service",
           "line": 37
@@ -141,10 +133,6 @@
         "title": "Idempotent requests"
       },
       "see": [
-        {
-          "kind": "primer",
-          "id": "request-ids"
-        },
         {
           "kind": "hunk",
           "id": "use-refund",
@@ -347,42 +335,6 @@
           "text": "Refreshing the order is what moves the refunded total on the page behind the dialog."
         }
       ]
-    }
-  ],
-  "primers": [
-    {
-      "id": "request-ids",
-      "title": "Why a retried refund does not pay out twice",
-      "intro": "A network error can hide whether a refund went through. Sending the same request id lets the provider answer a repeat without moving money again.",
-      "scenario": {
-        "actors": [
-          "Sam, a support agent",
-          "The shop",
-          "The payment provider"
-        ],
-        "steps": [
-          "Sam refunds 20.00 of order 1042. The shop sends the refund with request id r-77.",
-          "The provider pays it, but its answer is lost on the way back.",
-          "Sam clicks Refund again, and the shop sends the same request with r-77.",
-          "The provider sees r-77, returns its first answer and pays nothing more."
-        ]
-      },
-      "example": {
-        "kind": "compare",
-        "beforeLabel": "First click",
-        "afterLabel": "Second click",
-        "before": {
-          "requestId": "r-77",
-          "amount": "20.00",
-          "provider": "paid"
-        },
-        "after": {
-          "requestId": "r-77",
-          "amount": "20.00",
-          "provider": "returned the first answer; paid nothing"
-        }
-      },
-      "analogy": "Like a numbered cheque: the bank cashes cheque 77 once, however often it is presented."
     }
   ]
 }

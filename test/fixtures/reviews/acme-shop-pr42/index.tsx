@@ -1,33 +1,33 @@
 import { defineReview, fromDataPack } from "@chhoumann/lighttable"
-import { Calculator } from "lucide-react"
 import architecture from "./data/architecture-diff.json"
 import databaseSchema from "./data/database-schema.json"
 import specimens from "./data/data-specimens.json"
 import implications from "./data/implications-risk.json"
 import journeys from "./data/journey-graph.json"
 import core from "./data/review-core.json"
-import { RefundRace } from "./playgrounds/RefundRace"
-import { RefundWalkthrough } from "./playgrounds/RefundWalkthrough"
+import walkthrough from "./data/walkthrough.json"
+import { RefundRace } from "./visuals/RefundRace"
+import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
 
 /*
   The full fixture: a fictional PR that adds refunds to a shop. It has every
   change map, a database schema with migrations, a journey over screens drawn
-  by test/fixtures/make-screens.ts, two extra pages and the QA states that
+  by test/fixtures/make-screens.ts, two inline visuals and the QA states that
   capture them.
 */
-const data = fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema })
+const data = fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema, walkthrough })
 const schema = data.databaseSchema!
 const serviceHunk = data.hunks!.find((hunk) => hunk.id === "refund-service")!
 
-function RefundWalkthroughPage() {
+function RefundEndToEnd() {
   return <RefundWalkthrough hunk={serviceHunk} schema={schema} />
 }
 
 export const review = defineReview({
   ...data,
-  extraRoutes: [
-    { id: "refund-race", label: "Refund race", component: RefundRace },
-    { id: "refund-walkthrough", label: "Refund walkthrough", icon: Calculator, component: RefundWalkthroughPage, keywords: ["lock", "sequence"] },
+  visuals: [
+    { id: "refund-walkthrough", component: RefundEndToEnd },
+    { id: "refund-race", component: RefundRace },
   ],
   kinds: {
     "db-lock": { label: "Row lock", tone: "warn" },
@@ -37,14 +37,14 @@ export const review = defineReview({
   qaStates: [
     {
       id: "race-locked-outcome",
-      route: "refund-race",
+      route: "",
       steps: [{ scrollTo: "[data-race-outcome]" }, { click: '[data-stepper] .st-controls button[data-variant="solid"]' }, { click: '[data-stepper] .st-track li:last-child button' }],
       expect: '[data-race-outcome="safe"] .st-track button[aria-current="step"]',
     },
     {
       id: "race-unlocked",
-      route: "refund-race",
-      steps: [{ click: '[data-race-mode="unlocked"]' }, { click: '[data-stepper] .st-track li:nth-child(2) button' }],
+      route: "",
+      steps: [{ scrollTo: "[data-race-outcome]" }, { click: '[data-race-mode="unlocked"]' }, { click: '[data-race-outcome] [data-stepper] .st-track li:nth-child(2) button' }],
       expect: '[data-race-outcome="double"]',
     },
     {

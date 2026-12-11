@@ -7,7 +7,6 @@ import {
   CHANGE_STATUSES,
   ERD_CARDINALITIES,
   MIGRATION_OPERATION_KINDS,
-  RESERVED_ROUTE_IDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
   SPECIMEN_VIEW_KINDS,
@@ -26,7 +25,6 @@ import {
   checkBudget,
   checkCited,
   checkFindings,
-  checkPrimers,
   checkProse,
   checkReceipts,
   checkSchemaShown,
@@ -48,7 +46,7 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   true, a reading path inside its time budget, a walkthrough whose sections, citations, visuals,
   tradeoffs, model checks and concept map hold together inside its pacing
   caps (src/cli/walkthrough.ts), and no view, hunk, specimen, screen,
-  receipt, primer, extra route or visual that nothing cites
+  receipt or visual that nothing cites
   (src/cli/gates.ts). The
   structure: the data/*.json files parse, ids are unique, closed
   vocabularies hold (the same lists the app parses with), every cross
@@ -134,6 +132,7 @@ function checkStructuralBreakdown(r: Report, breakdown: Data, where: string): vo
 
 function checkCore(r: Report, core: Data): void {
   const meta = core.meta ?? {}
+  r.require(core.primers === undefined, "review-core.json holds primers, which lighttable 0.4 removed; teach each concept in data/walkthrough.json with an analogy or callout block where it first appears")
   r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
   r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
   for (const key of ["base", "head"]) {
@@ -461,7 +460,7 @@ function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string
   return scanned
 }
 
-/** The `id: "..."` values in the array literal after `key:` in index.tsx, e.g. `extraRoutes: [{ id: "lab", ... }]`. */
+/** The `id: "..."` values in the array literal after `key:` in index.tsx, e.g. `visuals: [{ id: "lab", ... }]`. */
 function entryIds(source: string, key: string): string[] {
   const at = source.indexOf(`${key}:`)
   const start = at === -1 ? -1 : source.indexOf("[", at)
@@ -475,13 +474,12 @@ function entryIds(source: string, key: string): string[] {
   return [...source.slice(start, end).matchAll(/\bid:\s*"([^"]+)"/g)].map((match) => match[1]!)
 }
 
-/** The entry exports a review, and its extra routes take no core page's name. Returns its extra route and visual ids. */
-function checkEntry(r: Report, packet: Packet): { extraRoutes: string[]; visuals: string[] } {
+/** The entry exports a review. Returns its visual ids. */
+function checkEntry(r: Report, packet: Packet): { visuals: string[] } {
   const source = readFileSync(packet.entry, "utf8")
   r.require(/export const review = defineReview\(/.test(source), `${packet.slug}/index.tsx must export \`review = defineReview(...)\``)
-  const extraRoutes = entryIds(source, "extraRoutes")
-  for (const id of extraRoutes) r.require(!(RESERVED_ROUTE_IDS as readonly string[]).includes(id), `extra route "${id}" takes a name the core pages use`)
-  return { extraRoutes, visuals: entryIds(source, "visuals") }
+  r.require(!/\bextraRoutes\s*:/.test(source), "index.tsx passes extraRoutes, which lighttable 0.4 removed; register each page as a visual in `visuals` and place it with a walkthrough block { kind: \"visual\", slot, caption }")
+  return { visuals: entryIds(source, "visuals") }
 }
 
 /* Provenance against the target repo */
@@ -657,7 +655,6 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkReceipts(r, review, index)
   checkBrief(r, review, index)
   const findings = checkFindings(r, review, index)
-  checkPrimers(r, index)
   const proofs = (kind: string) => [...findings.values()].filter((finding) => finding.proof?.kind === kind).length
   r.pass(
     `brief, verdict and ${countOf(findings.size, "finding")}: ${proofs("executed")} ran, ${proofs("static-witness")} read in code, ${proofs("ci-check")} from CI, ${proofs("doc-citation")} from docs${proofs("projection") ? `, ${proofs("projection")} extracted by Projections` : ""}, ${countOf(index.receipts.size, "receipt")} matching ${index.receipts.size === 1 ? "its log" : "their logs"}`,
@@ -673,7 +670,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   const walk = checkWalkthrough(r, review, index)
   if (walk) r.pass(formatWalkthroughSpend(walk))
   r.pass(
-    `${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt, primer, extra route and visual", "views, hunks, specimens, screens, receipts, primers, extra routes and visuals")} cited by the brief, the walkthrough or a finding`,
+    `${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt and visual", "views, hunks, specimens, screens, receipts and visuals")} cited by the brief, the walkthrough or a finding`,
   )
   const counted = checkCounts(r, core, architecture, implications)
   r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
