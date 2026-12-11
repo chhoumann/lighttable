@@ -410,8 +410,29 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   useEffect(() => {
     const anchor = pendingAnchor.current
     pendingAnchor.current = null
-    if (anchor) scrollToAnchor(anchor)
-    else if (!toFinding) window.scrollTo(0, 0)
+    if (!anchor) {
+      if (!toFinding) window.scrollTo(0, 0)
+      return
+    }
+    scrollToAnchor(anchor)
+    // Lazy diagrams above the target can grow after mount; keep the target pinned until layout settles or the reader interacts.
+    const main = document.getElementById("main")
+    if (!main || typeof ResizeObserver === "undefined") return
+    let lastHeight = main.scrollHeight
+    const stop = () => {
+      observer.disconnect()
+      clearTimeout(timer)
+      for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.removeEventListener(name, stop)
+    }
+    const observer = new ResizeObserver(() => {
+      if (main.scrollHeight === lastHeight) return
+      lastHeight = main.scrollHeight
+      document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: "auto" })
+    })
+    observer.observe(main)
+    for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.addEventListener(name, stop, { passive: true, once: true })
+    const timer = window.setTimeout(stop, 1000)
+    return stop
   }, [route.page, toFinding])
   const onBrief = route.page === "brief"
   const jump = useCallback(
