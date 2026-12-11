@@ -686,7 +686,6 @@ pre {
   font-variant-numeric: tabular-nums;
 }
 
-
 /* Tables */
 
 table {
@@ -1040,8 +1039,9 @@ figcaption {
     margin-top: 48px;
   }
 
-  /* A square crop from the page title rightward keeps each page legible on a phone.
-     The extra height trims the screenshots' bottom 24 rows, as the desktop aspect ratio does. */
+  /* A square crop keeps each page legible on a phone: from the page title rightward, or centered on
+     the reading column for pages that center one. The extra height trims the screenshots' bottom
+     24 rows, as the desktop aspect ratio does. */
   .frame-stage {
     aspect-ratio: 1;
   }
@@ -1049,6 +1049,10 @@ figcaption {
   .frame-panel img {
     height: calc(100% * 900 / 876);
     object-position: 55% 0;
+  }
+
+  .frame-panel:is([data-panel="brief"], [data-panel="walkthrough"], [data-panel="map"]) img {
+    object-position: 76% 0;
   }
 
   .sheet-bar {

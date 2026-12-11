@@ -6,24 +6,24 @@
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)" />
-    <title>lighttable - Short, proven reviews for pull requests</title>
+    <title>lighttable - Proven reviews that explain a pull request before they judge it</title>
     <meta
       name="description"
-      content="lighttable turns a pull request into a one-page brief anyone can decide on in five minutes. Every finding is backed by a command run or code checked in git."
+      content="lighttable turns a pull request into one page that opens on the verdict and a real example, teaches the change from first principles, and backs every finding with a recorded run or a line checked in git."
     />
     <link rel="canonical" href="https://lighttable.bagerbach.com/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="lighttable" />
     <meta property="og:url" content="https://lighttable.bagerbach.com/" />
-    <meta property="og:title" content="lighttable - Short, proven reviews for pull requests" />
+    <meta property="og:title" content="lighttable - Proven reviews that explain a pull request before they judge it" />
     <meta
       property="og:description"
-      content="A one-page brief for any pull request, readable in five minutes. Every finding is backed by a command run at the commit or code checked in git."
+      content="One page per pull request: the verdict and a real before-and-after example first, a walkthrough from first principles next, and findings that each rest on a recorded run or a line checked in git."
     />
     <meta property="og:image" content="https://lighttable.bagerbach.com/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="lighttable brief for a demo pull request: system context, before and after, and a concrete example" />
+    <meta property="og:image:alt" content="lighttable brief for a demo pull request: the verdict Fix 4 items first at the top, then what the system is, before, and after, with the walkthrough sections listed in the sidebar" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="./fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -80,9 +80,9 @@
 
     <main>
       <section class="col hero">
-        <h1>Short, proven reviews for pull&nbsp;requests.</h1>
+        <h1>Proven reviews that explain a pull request before they judge&nbsp;it.</h1>
         <p class="lede">
-          A diff shows which lines changed, not what users see or whether anyone ran the code. lighttable turns a pull request into a one-page brief anyone can read cold and decide on in five minutes.
+          A diff shows which lines changed, not what users see, why the design works this way, or whether anyone ran the code. lighttable has agents turn a pull request into one page that opens on the verdict and a real example, teaches the change from first principles, and proves every finding.
         </p>
         <div class="hero-actions">
           <a class="button" href="./demo/">
@@ -106,7 +106,7 @@
               <img
                 class="shot-light"
                 src="./shots/brief-light.webp"
-                alt="Brief for demo PR #42 showing ledger context, before and after behavior, a reversed journal entry, and the verdict Fix 4 items first"
+                alt="Brief for demo PR #42: the verdict Fix 4 items first at the top, four constraints, what the ledger is, before and after, and the start of a real journal entry before and after reversal, with the walkthrough's five sections nested under Brief in the sidebar"
                 width="2720"
                 height="1800"
                 loading="lazy"
@@ -115,24 +115,28 @@
               <img
                 class="shot-dark"
                 src="./shots/brief-dark.webp"
-                alt="Brief for demo PR #42 showing ledger context, before and after behavior, a reversed journal entry, and the verdict Fix 4 items first"
+                alt="Brief for demo PR #42: the verdict Fix 4 items first at the top, four constraints, what the ledger is, before and after, and the start of a real journal entry before and after reversal, with the walkthrough's five sections nested under Brief in the sidebar"
                 width="2720"
                 height="1800"
                 loading="lazy"
                 fetchpriority="high"
               />
             </div>
-            <div class="frame-panel" id="panel-finding" role="tabpanel" aria-labelledby="tab-finding" aria-describedby="caption-finding" data-panel="finding" hidden>
-              <img class="shot-light" src="./shots/receipt-light.webp" alt="Expanded blocker finding beside the recorded command log that proves it" width="2720" height="1800" loading="lazy" />
-              <img class="shot-dark" src="./shots/receipt-dark.webp" alt="Expanded blocker finding beside the recorded command log that proves it" width="2720" height="1800" loading="lazy" />
+            <div class="frame-panel" id="panel-walkthrough" role="tabpanel" aria-labelledby="tab-walkthrough" aria-describedby="caption-walkthrough" data-panel="walkthrough" hidden>
+              <img class="shot-light" src="./shots/walkthrough-light.webp" alt="A Check your model card in the walkthrough, answered wrong: the chosen answer marked red, the right one green, and an explanation that links the run proving it" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/walkthrough-dark.webp" alt="A Check your model card in the walkthrough, answered wrong: the chosen answer marked red, the right one green, and an explanation that links the run proving it" width="2720" height="1800" loading="lazy" />
+            </div>
+            <div class="frame-panel" id="panel-proof" role="tabpanel" aria-labelledby="tab-proof" aria-describedby="caption-proof" data-panel="proof" hidden>
+              <img class="shot-light" src="./shots/proof-light.webp" alt="An expanded blocker about a hardcoded webhook signing key, with its run docked beside the page: exit code 0 at head, the command, the probe's source, and its output" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/proof-dark.webp" alt="An expanded blocker about a hardcoded webhook signing key, with its run docked beside the page: exit code 0 at head, the command, the probe's source, and its output" width="2720" height="1800" loading="lazy" />
             </div>
             <div class="frame-panel" id="panel-schema" role="tabpanel" aria-labelledby="tab-schema" aria-describedby="caption-schema" data-panel="schema" hidden>
-              <img class="shot-light" src="./shots/database-light.webp" alt="Database tables before and after the change, highlighting a dropped column and a new table above the ordered migrations" width="2720" height="1800" loading="lazy" />
-              <img class="shot-dark" src="./shots/database-dark.webp" alt="Database tables before and after the change, highlighting a dropped column and a new table above the ordered migrations" width="2720" height="1800" loading="lazy" />
+              <img class="shot-light" src="./shots/schema-light.webp" alt="Database schema view marked as extracted from the ledger-schema projection, with tables before and after the change and a dropped column and a new table highlighted" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/schema-dark.webp" alt="Database schema view marked as extracted from the ledger-schema projection, with tables before and after the change and a dropped column and a new table highlighted" width="2720" height="1800" loading="lazy" />
             </div>
             <div class="frame-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" aria-describedby="caption-map" data-panel="map" hidden>
-              <img class="shot-light" src="./shots/architecture-light.webp" alt="Before-and-after architecture map of the refactored ledger service, with components marked added, modified, or unchanged" width="2720" height="1800" loading="lazy" />
-              <img class="shot-dark" src="./shots/architecture-dark.webp" alt="Before-and-after architecture map of the refactored ledger service, with components marked added, modified, or unchanged" width="2720" height="1800" loading="lazy" />
+              <img class="shot-light" src="./shots/map-light.webp" alt="System map of a refactored ledger service in context: four layers with unchanged parts muted and modified and added parts marked, above In context and Changed only toggles" width="2720" height="1800" loading="lazy" />
+              <img class="shot-dark" src="./shots/map-dark.webp" alt="System map of a refactored ledger service in context: four layers with unchanged parts muted and modified and added parts marked, above In context and Changed only toggles" width="2720" height="1800" loading="lazy" />
             </div>
           </div>
         </div>
@@ -142,14 +146,17 @@
             <button type="button" class="tab" role="tab" id="tab-brief" aria-controls="panel-brief" aria-selected="true" data-tab="brief" data-href="./demo/#/r/acme-ledger-pr42/">
               <span class="tab-num">01</span>Brief
             </button>
-            <button type="button" class="tab" role="tab" id="tab-finding" aria-controls="panel-finding" aria-selected="false" tabindex="-1" data-tab="finding" data-href="./demo/#/r/acme-ledger-pr42/finding/signing-key-default">
-              <span class="tab-num">02</span>Finding
+            <button type="button" class="tab" role="tab" id="tab-walkthrough" aria-controls="panel-walkthrough" aria-selected="false" tabindex="-1" data-tab="walkthrough" data-href="./demo/#/r/acme-ledger-pr42/">
+              <span class="tab-num">02</span>Walkthrough
+            </button>
+            <button type="button" class="tab" role="tab" id="tab-proof" aria-controls="panel-proof" aria-selected="false" tabindex="-1" data-tab="proof" data-href="./demo/#/r/acme-ledger-pr42/finding/signing-key-default">
+              <span class="tab-num">03</span>Proof
             </button>
             <button type="button" class="tab" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1" data-tab="schema" data-href="./demo/#/r/acme-ledger-pr42/architecture/database">
-              <span class="tab-num">03</span>Schema
+              <span class="tab-num">04</span>Schema
             </button>
             <button type="button" class="tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="false" tabindex="-1" data-tab="map" data-href="./demo/#/r/acme-ledger-pr57/architecture">
-              <span class="tab-num">04</span>System map
+              <span class="tab-num">05</span>Map
             </button>
             <span class="tab-indicator" aria-hidden="true"></span>
           </div>
@@ -157,10 +164,11 @@
             Open in demo<svg class="arrow arrow-out" aria-hidden="true"><use href="#arrow-out" /></svg>
           </a>
           <div class="captions">
-            <p id="caption-brief" data-caption="brief" data-active>What the system does, what changed for users, one concrete example, and the verdict.</p>
-            <p id="caption-finding" data-caption="finding">Expand a finding to see who is affected, what happens, and the run that proves it, with the full log beside the page.</p>
-            <p id="caption-schema" data-caption="schema">Required by verify when a diff touches migrations: tables before and after, plus each migration and its risk.</p>
-            <p id="caption-map" data-caption="map">Refactors get a before-and-after map of the system, with every part marked added, modified, or unchanged.</p>
+            <p id="caption-brief" data-caption="brief" data-active>The verdict, what the system does, what changed for its users, and one real example, all on the first screen.</p>
+            <p id="caption-walkthrough" data-caption="walkthrough">The walkthrough teaches the change from first principles, then asks you to predict what the code does and shows the run that settles it.</p>
+            <p id="caption-proof" data-caption="proof">Every finding rests on a recorded run, a quoted line, or an extraction. Open one to dock its log, commit, and probe beside the page.</p>
+            <p id="caption-schema" data-caption="schema">Required by verify when a diff touches migrations, and checked here against a schema extracted at base and head.</p>
+            <p id="caption-map" data-caption="map">Refactors get a before-and-after map. Unchanged parts stay as muted context, or hide behind Changed only.</p>
           </div>
         </div>
       </section>
@@ -169,21 +177,39 @@
         <h2 id="rules">Three rules</h2>
         <ol class="rules">
           <li>
-            <strong>Assume the reader has no context.</strong> The brief explains what the system does and what users saw before and after, then shows one concrete example. <code>verify</code> rejects code symbols in the brief, the verdict, and finding titles.
+            <strong>Assume the reader has no context.</strong> The first screen states the verdict, what the system does, what users saw before and after, and one real example. <code>verify</code> rejects code symbols there and in finding titles, and <code>qa</code> fails a brief whose verdict or example starts below the fold.
           </li>
           <li>
-            <strong>Keep it short.</strong> The brief is capped at 115 words (about 30 seconds), and everything a reviewer reads to decide at 1,150 words (about five minutes). <code>verify</code> also rejects any map, code hunk, data sample, screenshot, or lab that no finding cites.
+            <strong>Teach, then decide.</strong> The walkthrough gets up to 15 minutes (3,450 words) to explain the change, paced at 30 seconds a paragraph and 4 minutes a section, or 6 for tradeoffs. The decision path stays at 115 words for the brief and 1,150 for everything a reviewer reads to decide. <code>verify</code> fails any map, hunk, data sample, screen, primer, lab, or visual that the brief, the walkthrough, or a finding doesn&rsquo;t cite.
           </li>
           <li>
-            <strong>Prove every finding.</strong> <code>lighttable prove</code> runs a command in a <code>git&nbsp;archive</code> export of the pinned base or head without touching your checkout. It saves the exit code, the full log, and its <span class="nowrap">SHA-256</span> digest. Unproven findings and logs that don&rsquo;t match their digest fail <code>verify</code>.
+            <strong>Prove every finding.</strong> <code>lighttable prove</code> runs a command in a <code>git&nbsp;archive</code> export of the pinned base or head, so your checkout stays untouched and your tokens stay out of its environment. It records the exit code, the full log, and <span class="nowrap">SHA-256</span> digests of the log and any probe it copied in. <code>verify</code> fails unproven findings, logs or probes that don&rsquo;t match their digests, and quotes that don&rsquo;t match git.
           </li>
         </ol>
+      </section>
+
+      <section class="col section" aria-labelledby="agents">
+        <h2 id="agents">Who writes the review</h2>
+        <p>
+          Agents do. The <code>lighttable</code> skill teaches a coding agent the whole loop, and splits any non-trivial pull request across three roles:
+        </p>
+        <ol class="steps">
+          <li><strong>Auditor.</strong> Pins the range, proves each candidate finding with <code>prove</code>, tries to disprove it, and writes the findings and the verdict.</li>
+          <li><strong>Editorial writer.</strong> Writes the walkthrough from the auditor&rsquo;s runs and hunks: first principles, what changed, tradeoffs, rollout, model checks, and the concept map behind &ldquo;Quiz me&rdquo;.</li>
+          <li><strong>Visual engineer.</strong> Builds the one or two inline visuals the walkthrough needs and the states <code>qa</code> captures.</li>
+        </ol>
+        <p>
+          Once the auditor&rsquo;s runs exist, the writer and the visual engineer work in parallel on separate files. The roles are plain briefs in the skill, so they run in whatever harness your team already uses, such as Claude Code, Codex, T3, or Orca.
+        </p>
+        <p>
+          While you read a draft in <code>lighttable dev</code>, an <a href="https://www.agentation.com/">Agentation</a> toolbar lets you click any element, write what is wrong with it, and copy the notes with their selectors into your agent&rsquo;s chat. <code>lighttable build</code> leaves it out.
+        </p>
       </section>
 
       <section class="col section" aria-labelledby="demo">
         <h2 id="demo">The demo in numbers</h2>
         <p>
-          The demo reviews two pull requests in <code>acme/ledger</code>, a generated fictional repository. Every command run was recorded with <code>lighttable prove</code>.
+          The demo reviews two pull requests in <code>acme/ledger</code>, a generated fictional repository. Every run was recorded with <code>lighttable prove</code>, and every number below comes from <code>lighttable verify</code> and <code>lighttable classify</code>.
         </p>
         <table class="numbers">
           <thead>
@@ -210,19 +236,54 @@
               <td><span class="added">+424</span> <span class="removed">&minus;396</span></td>
             </tr>
             <tr>
-              <th scope="row">Words to read</th>
-              <td>619</td>
-              <td>224</td>
+              <th scope="row">Mechanical and behavioral lines</th>
+              <td>0 and 1,240</td>
+              <td>41 and 820</td>
             </tr>
             <tr>
-              <th scope="row">Reading time</th>
-              <td>2.7 min</td>
-              <td>1.0 min</td>
+              <th scope="row">Decision path</th>
+              <td><span class="nowrap">673 words</span>, <span class="nowrap">2.9 min</span></td>
+              <td><span class="nowrap">240 words</span>, <span class="nowrap">1.0 min</span></td>
             </tr>
             <tr>
-              <th scope="row">Findings with a run</th>
-              <td>9 of 10</td>
-              <td>3 of 4</td>
+              <th scope="row">Walkthrough</th>
+              <td><span class="nowrap">1,262 words</span>, <span class="nowrap">5.5 min</span></td>
+              <td><span class="nowrap">682 words</span>, <span class="nowrap">3.0 min</span></td>
+            </tr>
+            <tr>
+              <th scope="row">Walkthrough sections</th>
+              <td>5</td>
+              <td>4</td>
+            </tr>
+            <tr>
+              <th scope="row">Inline visuals</th>
+              <td>2</td>
+              <td>1</td>
+            </tr>
+            <tr>
+              <th scope="row">Tradeoffs</th>
+              <td>3</td>
+              <td>3</td>
+            </tr>
+            <tr>
+              <th scope="row">Model checks</th>
+              <td>3</td>
+              <td>2</td>
+            </tr>
+            <tr>
+              <th scope="row">&ldquo;Quiz me&rdquo; concepts</th>
+              <td>5</td>
+              <td>4</td>
+            </tr>
+            <tr>
+              <th scope="row">Findings</th>
+              <td>11</td>
+              <td>4</td>
+            </tr>
+            <tr>
+              <th scope="row">Proven by</th>
+              <td><span class="nowrap">9 runs</span>, <span class="nowrap">1 quoted line</span>, <span class="nowrap">1 extraction</span></td>
+              <td><span class="nowrap">3 runs</span>, <span class="nowrap">1 quoted line</span></td>
             </tr>
           </tbody>
         </table>
@@ -232,30 +293,39 @@
         <h2 id="how">How it works</h2>
         <p>A review is a folder of TSX and JSON pinned to a <code>base..head</code> range. One CLI takes it from an empty brief to a static site.</p>
         <ol class="steps">
-          <li><code>init</code> pins the range and scaffolds a brief that <code>verify</code> rejects until you fill it in.</li>
-          <li><code>prove</code> runs a command at base or head and saves its exit code, full log, and digest.</li>
-          <li><code>verify</code> checks proofs, plain wording, and reading budgets. With <code>--target-repo</code>, it also checks every quote and diff count against git without modifying the repository.</li>
-          <li><code>qa</code> screenshots and checks every page in Chrome in light and dark mode at desktop and phone sizes. <code>build</code> outputs a static site.</li>
+          <li><code>init</code> pins the range and scaffolds a brief that <code>verify</code> rejects until it is filled in.</li>
+          <li><code>prove</code> runs a command at base or head in a scrubbed environment, where <code>--env</code> passes one variable through, and saves the exit code, full log, and digests.</li>
+          <li><code>classify</code> runs <code>@plannotator/sem-jiff</code> over the diff to tell moved, renamed, and reformatted lines from edited ones.</li>
+          <li><code>extract</code> imports a <a href="https://github.com/githubnext/projections">githubnext/projections</a> comparison as a proof, and can draw it as the schema or system map. It is optional.</li>
+          <li><code>verify</code> checks proofs, plain wording, reading budgets, walkthrough pacing, and citations. With <code>--target-repo</code>, it also checks every quote, diff count, and extraction against git without modifying the repository.</li>
+          <li><code>dev</code> serves the review with hot reload and the Agentation toolbar.</li>
+          <li><code>qa</code> screenshots and checks every page and interactive state in Chrome in light and dark mode at desktop and phone sizes.</li>
+          <li><code>build</code> outputs a static site, and <code>skill</code> prints or copies the bundled agent skill.</li>
         </ol>
       </section>
 
       <figure class="wide transcript">
         <pre class="code" tabindex="0"><code><span class="prompt">$ </span>npx lighttable prove pr-42 --target-repo . --id signing-key-head --sha head \
-    --with ./signing-key.mjs -- node signing-key.mjs
+    --label "Start the app with no signing key set" --with ./signing-key.mjs -- node signing-key.mjs
 <span class="dim">Running node signing-key.mjs at 5ead60774 (meta.head) ...</span>
 webhook signing key when none is configured: acme-ledger-webhook-demo-hmac-v1
-Receipt signing-key-head: exit 0 in 29 ms at 5ead60774 (meta.head), log receipts/signing-key-head.log, 1 probe snapshot
+Receipt signing-key-head: exit 0 in 42 ms at 5ead60774 (meta.head), log receipts/signing-key-head.log, 1 probe snapshot
+Excerpt (1 line):
+  webhook signing key when none is configured: acme-ledger-webhook-demo-hmac-v1
 
 <span class="prompt">$ </span>npx lighttable verify --review pr-42 --target-repo .
 <span class="dim">pr-42</span>
 <span class="dim">&hellip;</span>
-<span class="pass">PASS</span> brief, verdict and 10 findings: 9 ran, 1 read in code, 0 from CI, 0 from docs, 9 receipts matching their logs
+<span class="pass">PASS</span> brief, verdict and 11 findings: 9 ran, 1 read in code, 0 from CI, 0 from docs, 1 extracted by Projections, 11 receipts matching their logs
+<span class="pass">PASS</span> 1 projection proof and 1 stored comparison in projections/ match their digests, pinned revisions, counts and rules verdict
+<span class="pass">PASS</span> database-schema.json agrees with the tables projection ledger-schema extracted
 <span class="pass">PASS</span> plain prose: no hedge, code symbol, filler, internal code or process tally on the reading path
-<span class="pass">PASS</span> budget: brief 81 of 115 words, reading path 2.7 of 5.0 min (619 of 1150 words), off-path 2,050 words
+<span class="pass">PASS</span> budget: brief 81 of 115 words, reading path 2.9 of 5.0 min (673 of 1150 words), off-path 1,923 words
+<span class="pass">PASS</span> walkthrough: 5 sections, 5.5 of 15.0 min (1262 of 3450 words), 2 inline visuals, 3 tradeoffs, 3 model checks
 <span class="dim">&hellip;</span>
 <span class="pass">PASS</span> 67 unique anchors resolved across 15 blobs, 7 hunks verbatim
 <span class="pass">PASS</span> 1 static-witness quote found verbatim at its anchor
-<span class="pass">PASS</span> target repo HEAD and git status --short unchanged (5ead607745f5f81875622f77ef5593122ab12bc2, 0 status rows)
+<span class="pass">PASS</span> target repo HEAD and git status --short unchanged (921bd6616305c7dd315a339c96a2728ab68d6158, 0 status rows)
 verify pr-42: <span class="pass">PASS</span></code></pre>
         <figcaption>Output from the demo, shortened where marked.</figcaption>
       </figure>
@@ -263,7 +333,7 @@ verify pr-42: <span class="pass">PASS</span></code></pre>
       <section class="col section" aria-labelledby="gates">
         <h2 id="gates">What verify and qa reject</h2>
         <p>
-          Both commands exit 1 if any gate fails. The quotes, diff, and stored data gates read the reviewed repository through <code>--target-repo</code>, and <code>verify</code> fails if anything in that repository changes during the check.
+          Both commands exit 1 if any gate fails. The quotes, diff, stored data, and projections gates read the reviewed repository through <code>--target-repo</code>, and <code>verify</code> fails if anything in that repository changes during the check.
         </p>
         <table class="gates">
           <thead>
@@ -278,13 +348,16 @@ verify pr-42: <span class="pass">PASS</span></code></pre>
             <tr><th scope="row">Quotes</th><td>a quoted line doesn&rsquo;t match its anchor in git</td></tr>
             <tr><th scope="row">Diff</th><td>file or line counts differ from the pinned diff</td></tr>
             <tr><th scope="row">Verdict</th><td>the verdict is approve with a blocker or fix-now item, hold with nothing to fix, or block with no blocker</td></tr>
-            <tr><th scope="row">Plain words</th><td>a file path, <code>name()</code>, <code>snake_case</code>, <code>a.b</code>, or a camelCase identifier appears in the brief, the verdict, or a finding title</td></tr>
+            <tr><th scope="row">Plain words</th><td>a file path, <code>name()</code>, <code>snake_case</code>, <code>a.b</code>, backticks, or a camelCase identifier appears in the brief, the verdict, or a finding title</td></tr>
             <tr><th scope="row">No guessing</th><td>hedges like &ldquo;could&rdquo;, &ldquo;might&rdquo;, or &ldquo;probably&rdquo; appear on the reading path, or words like &ldquo;crash&rdquo;, &ldquo;race&rdquo;, or &ldquo;slow&rdquo; appear on a finding without a run</td></tr>
             <tr><th scope="row">Budgets</th><td>the brief is over 115 words, a finding over 76, a title over 90 characters, or the reading path over 1,150 words</td></tr>
-            <tr><th scope="row">Cited</th><td>any view, hunk, data sample, screenshot, run, primer, or lab goes uncited</td></tr>
-            <tr><th scope="row">Stored data</th><td>the diff touches migrations and no finding cites the database view</td></tr>
+            <tr><th scope="row">Walkthrough</th><td>a block misses a required field, a citation points at nothing, a visual is unregistered, an unverified tradeoff doesn&rsquo;t say how to verify it, a model check lacks a prompt, a reveal, or exactly one right answer, the concept map isn&rsquo;t 3 to 8 distinct pillars, or a paragraph, section, or the whole runs over its time</td></tr>
+            <tr><th scope="row">Cited</th><td>any view, hunk, data sample, screen, run, primer, lab, or visual goes uncited</td></tr>
+            <tr><th scope="row">Stored data</th><td>the diff touches migrations or schema files and no finding cites the database view</td></tr>
+            <tr><th scope="row">Projections</th><td>a stored comparison fails its digest, wasn&rsquo;t extracted at base and head, disagrees with its proof or with the drawn schema or map about what changed, or the verdict is approve while a finding&rsquo;s structural rules fail</td></tr>
             <tr><th scope="row">qa pages</th><td>any page has a console error, failed request, broken image, horizontal overflow, text below WCAG AA contrast, or a clipped or overlapping diagram in light or dark mode at 1440&times;900 or 390&times;844</td></tr>
-            <tr><th scope="row">qa brief</th><td>the verdict ends below the first desktop screen or the first two phone screens</td></tr>
+            <tr><th scope="row">qa brief</th><td>the verdict ends below the first screen, or the example starts below the first desktop screen or the first two phone screens</td></tr>
+            <tr><th scope="row">qa walkthrough</th><td>an inline visual renders at zero size or overflows its frame, a model check doesn&rsquo;t reveal, or the &ldquo;Quiz me&rdquo; drawer doesn&rsquo;t open</td></tr>
           </tbody>
         </table>
       </section>
@@ -292,34 +365,31 @@ verify pr-42: <span class="pass">PASS</span></code></pre>
       <section class="col section" aria-labelledby="typescript">
         <h2 id="typescript">Write a review in TypeScript</h2>
         <p>
-          A review needs no Vite config, <code>index.html</code>, or CSS. Pass your JSON to <code>fromDataPack</code> for the brief, maps, schema view, and evidence drawer. Custom labs are plain React components that talk to the review through <code>useReview()</code>.
+          A review needs no Vite config, <code>index.html</code>, or CSS. <code>fromDataPack</code> builds the brief, walkthrough, maps, schema view, and evidence drawer from JSON. Inline visuals are plain React components that talk to the review through <code>useReview()</code>.
         </p>
       </section>
 
       <figure class="wide listing">
         <figcaption class="listing-name">index.tsx</figcaption>
-        <pre class="code" tabindex="0"><code><span class="kw">import</span> { defineReview, fromDataPack, Section, useReview } <span class="kw">from</span> <span class="str">"@chhoumann/lighttable"</span>
+        <pre class="code" tabindex="0"><code><span class="kw">import</span> { defineReview, fromDataPack, useReview } <span class="kw">from</span> <span class="str">"@chhoumann/lighttable"</span>
 <span class="kw">import</span> databaseSchema <span class="kw">from</span> <span class="str">"./data/database-schema.json"</span>
 <span class="kw">import</span> receipts <span class="kw">from</span> <span class="str">"./data/receipts.json"</span>
 <span class="kw">import</span> core <span class="kw">from</span> <span class="str">"./data/review-core.json"</span>
+<span class="kw">import</span> walkthrough <span class="kw">from</span> <span class="str">"./data/walkthrough.json"</span>
 
 <span class="kw">function</span> <span class="fn">ReplayLab</span>() {
   <span class="kw">const</span> { openEvidence } = <span class="fn">useReview</span>()
-  <span class="kw">return</span> (
-    &lt;<span class="tagname">Section</span> title=<span class="str">"Send the same reversal twice"</span>&gt;
-      &lt;<span class="tagname">button</span> onClick={() =&gt; <span class="fn">openEvidence</span>({ kind: <span class="str">"receipt"</span>, id: <span class="str">"replay-head"</span> })}&gt;Show the run&lt;/<span class="tagname">button</span>&gt;
-    &lt;/<span class="tagname">Section</span>&gt;
-  )
+  <span class="kw">return</span> &lt;<span class="tagname">button</span> onClick={() =&gt; <span class="fn">openEvidence</span>({ kind: <span class="str">"receipt"</span>, id: <span class="str">"replay-head"</span> })}&gt;Send it again&lt;/<span class="tagname">button</span>&gt;
 }
 
 <span class="kw">export const</span> review = <span class="fn">defineReview</span>({
-  ...<span class="fn">fromDataPack</span>({ core, receipts, databaseSchema }),
-  extraRoutes: [{ id: <span class="str">"replay-lab"</span>, label: <span class="str">"Replay lab"</span>, component: ReplayLab }],
+  ...<span class="fn">fromDataPack</span>({ core, receipts, databaseSchema, walkthrough }),
+  visuals: [{ id: <span class="str">"replay-lab"</span>, component: ReplayLab }],
 })</code></pre>
       </figure>
 
       <section class="col section-tail">
-        <p><code>verify</code> rejects this lab until a finding cites it.</p>
+        <p>A walkthrough block <code>{ "kind": "visual", "slot": "replay-lab" }</code> mounts it inline, and <code>verify</code> fails a slot nothing registers or a visual nothing places.</p>
       </section>
 
       <section class="col section" aria-labelledby="start">
