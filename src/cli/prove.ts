@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
+import { git, resolveCommit } from "./git"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
 import { shortSha } from "../kit/code/anchors"
 
@@ -57,11 +58,6 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
 /** The command as a shell would take it back, so a reader can rerun it. */
 export function shellJoin(argv: readonly string[]): string {
   return argv.map((arg) => (SAFE_ARG.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`)).join(" ")
-}
-
-function git(repo: string, args: string[]): string | null {
-  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
-  return result.status === 0 ? result.stdout : null
 }
 
 /** Runs argv in cwd, echoing its output as it comes and keeping stdout and stderr interleaved in one log. */
@@ -167,7 +163,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
 
   const state = () => `${git(repo, ["rev-parse", "HEAD"])}\n${git(repo, ["status", "--short"])}`
   const before = state()
-  const sha = git(repo, ["rev-parse", "--verify", `${pinned}^{commit}`])?.trim()
+  const sha = resolveCommit(repo, pinned)
   if (!sha) throw new UsageError(`${repo} has no commit ${pinned} (meta.${side}).`)
 
   const work = mkdtempSync(path.join(tmpdir(), "lighttable-prove-"))

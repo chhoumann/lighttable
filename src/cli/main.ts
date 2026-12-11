@@ -28,15 +28,17 @@ const COMMANDS: Command[] = [
   {
     name: "init",
     summary: "Scaffold a review packet.",
-    details: "Creates <reviewsDir>/<slug>/ with README.md and empty but valid data/*.json files. lighttable loads data/ itself; add an index.tsx only for visuals. Without --base and --head the SHAs are zeros, which verify rejects.",
+    details:
+      "Creates <reviewsDir>/<slug>/ with README.md and empty but valid data/*.json files. lighttable loads data/ itself; add an index.tsx only for visuals. With --target-repo, the SHAs, file and line counts and a subsystem per top-level folder come from git. Without --base and --head the SHAs are zeros, which verify rejects.",
     positionals: [{ name: "slug", help: "The packet's folder name and id, e.g. acme-api-pr42." }],
     flags: [
       DIR_FLAG,
-      { name: "repo", value: "<owner/repo>", help: "The repository under review." },
+      { name: "target-repo", value: "<path>", help: "A clone of the repository under review. init resolves --base and --head there, pins base to their merge base, and writes the diff's counts and subsystems." },
+      { name: "repo", value: "<owner/repo>", help: "The repository under review (default the GitHub origin of --target-repo)." },
       { name: "pr", value: "<n>", help: "The pull request number." },
       { name: "title", value: "<text>", help: "The review's title (default <owner/repo> #<n>)." },
-      { name: "base", value: "<sha>", help: "The pinned base commit." },
-      { name: "head", value: "<sha>", help: "The pinned head commit." },
+      { name: "base", value: "<ref>", help: "The pinned base commit: a SHA, or with --target-repo any ref, e.g. origin/main." },
+      { name: "head", value: "<ref>", help: "The pinned head commit: a SHA, or with --target-repo any ref, e.g. a PR branch." },
     ],
     run: init,
   },

@@ -1,20 +1,28 @@
-import { spawnSync } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
+import { shortSha } from "../kit/code/anchors"
+import { countOf } from "../kit/count"
+import type { SubsystemEntry } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
+import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "./git"
 import { reviewsDir } from "./reviews"
 
 /*
   Scaffolds <dir>/<slug>/ with README.md, data/review-core.json and
   data/receipts.json; README.md says what goes where. lighttable loads
-  data/ itself, so a packet needs an index.tsx only for visuals. The brief and
-  verdict start empty, which verify rejects until they are written, and
-  without --base and --head the SHAs are zeros, which verify rejects until
-  the real pinned range is filled in.
+  data/ itself, so a packet needs an index.tsx only for visuals. With
+  --target-repo it resolves --base and --head to full SHAs there, moves base
+  to the merge base, and writes the diff's counts and one subsystem per
+  top-level folder, so nobody sums git diff --numstat by hand. The brief,
+  verdict and subsystem summaries start empty, which verify rejects until
+  they are written, and without --base and --head the SHAs are zeros, which
+  verify rejects until the real pinned range is filled in.
 */
 
 const ZERO_SHA = "0".repeat(40)
+/** What init writes with no --repo and no target repo to read it from; verify rejects it. */
+export const REPO_PLACEHOLDER = "owner/repo"
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
 const SHA = /^[0-9a-f]{7,40}$/
 const REPO = /^[\w.-]+\/[\w.-]+$/
@@ -23,9 +31,8 @@ const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
 
 /** The git repository that holds `dir` and whether it ignores `dir`, or null when no repository holds it. */
 function gitHome(dir: string): { root: string; ignored: boolean } | null {
-  const root = spawnSync("git", ["-C", dir, "rev-parse", "--show-toplevel"], { encoding: "utf8" })
-  if (root.status !== 0) return null
-  return { root: root.stdout.trim(), ignored: spawnSync("git", ["-C", dir, "check-ignore", "-q", "."]).status === 0 }
+  const root = git(dir, ["rev-parse", "--show-toplevel"])
+  return root === null ? null : { root: root.trim(), ignored: git(dir, ["check-ignore", "-q", "."]) !== null }
 }
 
 function readme({ slug, repo, pr, dirFlag }: { slug: string; repo: string; pr: number; dirFlag: string }): string {
@@ -52,25 +59,78 @@ npx lighttable qa${dirFlag} --review ${slug}
 `
 }
 
+/** The repository a GitHub origin names, as owner/repo, or null when origin is not on GitHub. */
+function githubRepo(repo: string): string | null {
+  const url = git(repo, ["remote", "get-url", "origin"])?.trim() ?? ""
+  const match = /github\.com[:/]([\w.-]+)\/([\w.-]+?)(?:\.git)?$/.exec(url)
+  return match ? `${match[1]}/${match[2]}` : null
+}
+
+/** One subsystem per top-level folder (files at the root share "."), with its counts and an empty summary for the author to write. */
+function subsystemSkeleton(rows: readonly NumstatRow[]): SubsystemEntry[] {
+  const groups = new Map<string, NumstatRow[]>()
+  for (const row of rows) {
+    const top = row.path.includes("/") ? row.path.slice(0, row.path.indexOf("/")) : "."
+    groups.set(top, [...(groups.get(top) ?? []), row])
+  }
+  return [...groups.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([top, group]) => ({ id: top === "." ? "root" : top.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "root", label: top, summary: "", ...diffCounts(group) }))
+}
+
+interface Pinned {
+  base: string
+  head: string
+  counts: DiffCounts
+  subsystems: SubsystemEntry[]
+  /** The base as given, when it was not the merge base and init pinned the merge base instead. */
+  given?: string
+}
+
+/** Resolves --base and --head in the target repo and counts the PR's diff, from the merge base as GitHub does. */
+function pinRange(repo: string, baseRef: string, headRef: string): Pinned {
+  const resolve = (flag: string, ref: string) => {
+    const sha = resolveCommit(repo, ref)
+    if (!sha) throw new UsageError(`--${flag} ${ref} is not a commit in ${repo}.`)
+    return sha
+  }
+  const given = resolve("base", baseRef)
+  const head = resolve("head", headRef)
+  const base = git(repo, ["merge-base", given, head])?.trim()
+  if (!base) throw new UsageError(`${shortSha(given)} and ${shortSha(head)} share no history in ${repo}, so there is no diff to review.`)
+  const rows = numstat(repo, base, head)
+  if (!rows) throw new UsageError(`git diff ${shortSha(base)}..${shortSha(head)} failed in ${repo}.`)
+  return { base, head, counts: diffCounts(rows), subsystems: subsystemSkeleton(rows), ...(base !== given && { given }) }
+}
+
 export async function init(args: ParsedArgs): Promise<number> {
   const slug = args.positionals[0]!
   if (!SLUG.test(slug)) throw new UsageError(`<slug> must be lowercase letters, digits and dashes, e.g. acme-api-pr42, not "${slug}".`)
   if (slug === "dist") throw new UsageError(`<slug> cannot be "dist": build writes to <reviewsDir>/dist by default and empties it first.`)
-  const repo = args.get("repo") ?? "owner/repo"
+  const target = args.get("target-repo")
+  const targetRepo = target === undefined ? undefined : path.resolve(target)
+  if (targetRepo !== undefined && !git(targetRepo, ["rev-parse", "--git-dir"])) throw new UsageError(`--target-repo ${targetRepo} is not a git repository.`)
+  const repo = args.get("repo") ?? (targetRepo && githubRepo(targetRepo)) ?? (targetRepo ? undefined : REPO_PLACEHOLDER)
+  if (repo === undefined) throw new UsageError(`--repo <owner/repo> is needed: the origin of ${targetRepo} is not a GitHub repository.`)
   if (!REPO.test(repo)) throw new UsageError(`--repo must be owner/repo, not "${repo}".`)
   const prValue = args.get("pr") ?? "1"
   const pr = Number(prValue)
   if (!Number.isInteger(pr) || pr <= 0) throw new UsageError(`--pr must be a pull request number, not "${prValue}".`)
-  for (const key of ["base", "head"]) {
-    const value = args.get(key)
-    if (value !== undefined && !SHA.test(value)) throw new UsageError(`--${key} must be a commit SHA, not "${value}".`)
+  const baseRef = args.get("base")
+  const headRef = args.get("head")
+  if (targetRepo !== undefined && (baseRef === undefined || headRef === undefined)) throw new UsageError("--target-repo needs --base <ref> and --head <ref> to pin.")
+  if (targetRepo === undefined) {
+    for (const [key, value] of [["base", baseRef], ["head", headRef]] as const) {
+      if (value !== undefined && !SHA.test(value)) throw new UsageError(`--${key} must be a commit SHA, not "${value}"; pass --target-repo <path> to name a branch, tag or other ref.`)
+    }
   }
   const dir = reviewsDir(args)
   const packetDir = path.join(dir, slug)
   if (existsSync(packetDir)) throw new UsageError(`${packetDir} already exists.`)
 
-  const base = args.get("base") ?? ZERO_SHA
-  const head = args.get("head") ?? ZERO_SHA
+  const pinned = targetRepo === undefined ? null : pinRange(targetRepo, baseRef!, headRef!)
+  const base = pinned?.base ?? baseRef ?? ZERO_SHA
+  const head = pinned?.head ?? headRef ?? ZERO_SHA
   const dirFlag = args.get("dir") === undefined ? "" : ` --dir ${args.get("dir")}`
   const files: Record<string, string> = {
     "README.md": readme({ slug, repo, pr, dirFlag }),
@@ -81,16 +141,14 @@ export async function init(args: ParsedArgs): Promise<number> {
         title: args.get("title") ?? `${repo} #${pr}`,
         base,
         head,
-        fileCount: 0,
-        additions: 0,
-        deletions: 0,
+        ...(pinned?.counts ?? { fileCount: 0, additions: 0, deletions: 0 }),
         pullRequestUrl: `https://github.com/${repo}/pull/${pr}`,
         verdict: { status: "HOLD", title: "" },
       },
       brief: { context: "", problem: "", change: "", example: { kind: "receipts", baseReceiptId: "", headReceiptId: "" } },
       findings: [],
       unchecked: [],
-      subsystems: [],
+      subsystems: pinned?.subsystems ?? [],
       hunks: [],
     }),
     "data/receipts.json": json({ receipts: [] }),
@@ -105,7 +163,14 @@ export async function init(args: ParsedArgs): Promise<number> {
   }
   const shown = shownPath(packetDir)
   console.log(`Created ${shown}/ (${Object.keys(files).join(", ")}).`)
-  if (args.get("base") === undefined || args.get("head") === undefined) console.log("Fill in meta.base and meta.head in data/review-core.json: verify rejects the zero SHAs.")
+  if (pinned) {
+    const { counts, subsystems, given } = pinned
+    if (given) console.log(`Pinned meta.base to the merge base ${shortSha(base)} (was ${shortSha(given)}): verify counts base..head, which matches the PR's diff only from the merge base.`)
+    console.log(`Pinned ${shortSha(base)}..${shortSha(head)} in ${targetRepo}: ${countOf(counts.fileCount, "file")}, +${counts.additions} / -${counts.deletions}, in ${countOf(subsystems.length, "subsystem")} by top-level folder.`)
+    console.log("Write each subsystem's one-sentence summary in data/review-core.json, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.")
+  } else if (baseRef === undefined || headRef === undefined) {
+    console.log("Fill in meta.base and meta.head in data/review-core.json, or rerun init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.")
+  }
   console.log("Write the brief, the verdict and the findings in data/review-core.json: verify rejects them empty.")
   const home = gitHome(dir)
   if (home && !home.ignored) {

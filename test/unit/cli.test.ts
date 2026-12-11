@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
@@ -18,7 +18,7 @@ test("--help lists every command and <command> --help prints its usage and flags
   for (const command of COMMANDS) assert.match(help.stdout, new RegExp(`^  ${command} `, "m"))
 
   const flags: Record<string, string[]> = {
-    init: ["--dir", "--repo", "--pr", "--title", "--base", "--head"],
+    init: ["--dir", "--target-repo", "--repo", "--pr", "--title", "--base", "--head"],
     dev: ["--dir", "--review", "--port"],
     build: ["--dir", "--review", "--out"],
     preview: ["--out", "--port"],
@@ -109,6 +109,87 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   const dist = lighttable(["init", "dist"], { cwd })
   assert.equal(dist.code, 2)
   assert.match(dist.stderr, /<slug> cannot be "dist"/)
+})
+
+test("init --target-repo pins the PR's range from git: full SHAs, the merge base, and counts and subsystems verify accepts", () => {
+  const repo = tempDir("init-target")
+  const env = { ...process.env, GIT_AUTHOR_NAME: "Acme Bot", GIT_AUTHOR_EMAIL: "bot@acme.example", GIT_COMMITTER_NAME: "Acme Bot", GIT_COMMITTER_EMAIL: "bot@acme.example" }
+  const git = (...args: string[]) => {
+    const result = run("git", ["-C", repo, ...args], { env })
+    assert.equal(result.code, 0, result.output)
+    return result.stdout.trim()
+  }
+  const write = (file: string, text: string) => {
+    mkdirSync(path.dirname(path.join(repo, file)), { recursive: true })
+    writeFileSync(path.join(repo, file), text)
+  }
+  git("init", "-q", "-b", "main")
+  write("package.json", '{ "name": "x", "version": "1.0.0" }\n')
+  write("src/a.ts", "export const a = 1\nexport const b = 2\nexport const c = 3\n")
+  git("add", ".")
+  git("commit", "-q", "-m", "base")
+  const forkPoint = git("rev-parse", "HEAD")
+  git("checkout", "-q", "-b", "feature")
+  write("package.json", '{ "name": "x", "version": "1.1.0" }\n')
+  write("src/a.ts", "export const a = 1\nexport const b = 20\nexport const c = 3\n")
+  write("src/b.ts", "export function twice(n: number) {\n  return n * 2\n}\nexport const four = twice(2)\n")
+  write("docs/x.md", "# X\nTwice a number.\n")
+  git("add", ".")
+  git("commit", "-q", "-m", "feature")
+  const head = git("rev-parse", "HEAD")
+  // main moves on after the fork, so --base main is not where the PR's diff starts.
+  git("checkout", "-q", "main")
+  write("lib/c.ts", "export const c = 3\n")
+  git("add", ".")
+  git("commit", "-q", "-m", "main moves on")
+  const main = git("rev-parse", "HEAD")
+
+  const cwd = tempDir("init-target-packets")
+  const init = lighttable(["init", "acme-x-pr3", "--target-repo", repo, "--base", "main", "--head", "feature", "--repo", "acme/x", "--pr", "3"], { cwd })
+  assert.equal(init.code, 0, init.output)
+  assert.match(init.stdout, new RegExp(`^Pinned meta\\.base to the merge base ${forkPoint.slice(0, 9)} \\(was ${main.slice(0, 9)}\\)`, "m"))
+  assert.match(init.stdout, new RegExp(`^Pinned ${forkPoint.slice(0, 9)}\\.\\.${head.slice(0, 9)} in .+: 4 files, \\+8 / -2, in 3 subsystems by top-level folder\\.$`, "m"))
+  const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-x-pr3/data/review-core.json"), "utf8"))
+  assert.deepEqual([core.meta.base, core.meta.head], [forkPoint, head])
+  // package.json +1 -1, src/a.ts +1 -1, src/b.ts +4, docs/x.md +2: what the files above change, counted by hand.
+  assert.deepEqual([core.meta.fileCount, core.meta.additions, core.meta.deletions], [4, 8, 2])
+  assert.deepEqual(core.subsystems, [
+    { id: "root", label: ".", summary: "", fileCount: 1, additions: 1, deletions: 1 },
+    { id: "docs", label: "docs", summary: "", fileCount: 1, additions: 2, deletions: 0 },
+    { id: "src", label: "src", summary: "", fileCount: 2, additions: 5, deletions: 1 },
+  ])
+
+  // verify recounts the same diff and agrees, and holds the author to writing each subsystem's summary.
+  const verify = lighttable(["verify", "--target-repo", repo], { cwd })
+  assert.equal(verify.code, 1, verify.output)
+  assert.match(verify.stdout, new RegExp(`^PASS pinned diff ${forkPoint.slice(0, 9)}\\.\\.${head.slice(0, 9)} recounted in `, "m"))
+  assert.doesNotMatch(verify.stdout, /pinned diff (?:fileCount|additions|deletions) is/)
+  assert.match(verify.stdout, /^PASS 4 files, \+8 \/ -2 agree across review-core\.json meta, subsystems$/m)
+  assert.match(verify.stdout, /^FAIL subsystems\[0\] needs a label and a one-sentence summary$/m)
+
+  // A GitHub origin names the repository, a ref git cannot resolve is named, and a ref needs a repo to resolve in.
+  git("remote", "add", "origin", "git@github.com:acme/x.git")
+  const fromOrigin = lighttable(["init", "acme-x-pr4", "--target-repo", repo, "--base", forkPoint, "--head", "feature"], { cwd })
+  assert.equal(fromOrigin.code, 0, fromOrigin.output)
+  assert.equal(JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-x-pr4/data/review-core.json"), "utf8")).meta.repository, "acme/x")
+  assert.doesNotMatch(fromOrigin.stdout, /merge base/)
+  const missing = lighttable(["init", "acme-x-pr5", "--target-repo", repo, "--base", "nope", "--head", "feature"], { cwd })
+  assert.equal(missing.code, 2)
+  assert.match(missing.stderr, /--base nope is not a commit in /)
+  const unresolved = lighttable(["init", "acme-x-pr6", "--base", "main", "--head", head], { cwd })
+  assert.equal(unresolved.code, 2)
+  assert.match(unresolved.stderr, /--base must be a commit SHA, not "main"; pass --target-repo <path> to name a branch, tag or other ref\./)
+  git("remote", "remove", "origin")
+  const noRepo = lighttable(["init", "acme-x-pr7", "--target-repo", repo, "--base", "main", "--head", "feature"], { cwd })
+  assert.equal(noRepo.code, 2)
+  assert.match(noRepo.stderr, /--repo <owner\/repo> is needed: the origin of .+ is not a GitHub repository\./)
+})
+
+test("verify rejects the owner/repo placeholder init writes without --repo", () => {
+  const cwd = tempDir("init-placeholder")
+  assert.equal(lighttable(["init", "acme-api-pr1", "--base", "a".repeat(40), "--head", "b".repeat(40)], { cwd }).code, 0)
+  const result = lighttable(["verify"], { cwd })
+  assert.match(result.stdout, /^FAIL meta\.repository is still the owner\/repo placeholder lighttable init wrote; name the repository under review$/m)
 })
 
 test("commands that need a packet name the one that is missing", () => {

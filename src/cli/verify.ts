@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
@@ -17,6 +16,8 @@ import { excerptLines, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError, type ParsedArgs } from "./args"
+import { diffCounts, git, numstat } from "./git"
+import { REPO_PLACEHOLDER } from "./init"
 import { ANCHOR, filled, isCount, list, Report, strings, type Data } from "./check"
 import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
@@ -162,6 +163,7 @@ function checkCore(r: Report, core: Data): void {
   const meta = core.meta ?? {}
   r.require(core.primers === undefined, "review-core.json holds primers, which lighttable 0.4 removed; teach each concept in data/walkthrough.json with an analogy or callout block where it first appears")
   r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
+  r.require(meta.repository !== REPO_PLACEHOLDER, `meta.repository is still the ${REPO_PLACEHOLDER} placeholder lighttable init wrote; name the repository under review`)
   r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
   for (const key of ["base", "head"]) {
     r.require(typeof meta[key] === "string" && /^[0-9a-f]{7,40}$/.test(meta[key]), `meta.${key} must be a commit SHA`)
@@ -499,11 +501,6 @@ function checkEntry(r: Report, packet: Packet, present: ReadonlySet<string>): { 
 
 /* Provenance against the target repo */
 
-function git(repo: string, args: string[]): string | null {
-  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
-  return result.status === 0 ? result.stdout : null
-}
-
 /** Where `have` first differs from git's `expected` lines, numbered from `start`, or null when every line matches. */
 function firstDifference(have: readonly string[], expected: readonly string[], start: number): string | null {
   const shown = (line: string | undefined) => (line === undefined ? "no line" : JSON.stringify(line))
@@ -525,19 +522,16 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   }
 
   const meta = core.meta ?? {}
-  const numstat = git(repo, ["diff", "--numstat", "--find-renames=50%", "--diff-algorithm=myers", meta.base, meta.head])
-  if (numstat === null) r.fail(`git diff ${meta.base}..${meta.head} failed in ${repo}`)
+  const rows = numstat(repo, meta.base, meta.head)
+  if (rows === null) r.fail(`git diff ${meta.base}..${meta.head} failed in ${repo}`)
   else {
-    const rows = numstat
-      .split("\n")
-      .filter(Boolean)
-      .map((row) => row.split("\t"))
-    const counted = { fileCount: rows.length, additions: 0, deletions: 0 }
-    for (const [add, del] of rows) {
-      counted.additions += add === "-" ? 0 : Number(add)
-      counted.deletions += del === "-" ? 0 : Number(del)
+    const counted = diffCounts(rows)
+    const wrong = COUNT_KEYS.filter((key) => counted[key] !== meta[key])
+    if (wrong.length) {
+      r.fail(
+        `pinned diff ${wrong.map((key) => `${key} is ${counted[key]}`).join(", ")}, but review-core.json says ${wrong.map((key) => meta[key]).join(", ")}; lighttable init --target-repo writes these counts, or copy them: fileCount ${counted.fileCount}, additions ${counted.additions}, deletions ${counted.deletions}`,
+      )
     }
-    for (const key of COUNT_KEYS) r.require(counted[key] === meta[key], `pinned diff ${key} is ${counted[key]}, but review-core.json says ${meta[key]}`)
   }
   r.pass(`pinned diff ${shortSha(String(meta.base))}..${shortSha(String(meta.head))} recounted in ${repo}`)
 

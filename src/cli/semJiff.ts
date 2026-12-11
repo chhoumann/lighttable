@@ -1,7 +1,7 @@
 import { languageForPath, reviewSummary, semanticDiffFile, type SemanticDiffOperation } from "@plannotator/sem-jiff"
-import { spawnSync } from "node:child_process"
 import { normalizeTags, summarizeFiles } from "../kit/structural.ts"
 import type { CodeStructuralSpan, StructuralBreakdown, StructuralFile, StructuralTag } from "../types/review"
+import { git } from "./git.ts"
 
 type SemanticDiffOperationType = SemanticDiffOperation["type"]
 
@@ -192,11 +192,6 @@ export async function classifyFileDiff(input: FileDiffInput): Promise<Classified
     spans: dedupeSpans(rawSpans),
     operationCounts,
   }
-}
-
-function git(repo: string, args: string[]): string | null {
-  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
-  return result.status === 0 ? result.stdout : null
 }
 
 /** Runs @plannotator/sem-jiff across a git base..head range without touching the working tree. */
