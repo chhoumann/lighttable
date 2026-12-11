@@ -5,7 +5,7 @@
     "src/cli/main.ts",
     "src/app/main.tsx",
     "src/app/dev-annotations.tsx",
-    "scripts/*.ts",
+    "scripts/*.{ts,mjs}",
     "website/*.mjs",
     "test/**/*.test.ts",
     "test/types/*.ts",
@@ -17,7 +17,7 @@
   ],
   "project": [
     "src/**/*.{ts,tsx}",
-    "scripts/**/*.ts",
+    "scripts/**/*.{ts,mjs}",
     "test/**/*.ts",
     "examples/**/*.{ts,tsx,mjs}",
     "website/*.mjs"
@@ -26,6 +26,7 @@
     "examples/demo/*/receipts/probes/**",
     "examples/fixture/commits/**"
   ],
+  "ignoreBinaries": ["lighttable"],
   "ignoreDependencies": [
     "@fontsource-variable/inter",
     "@fontsource-variable/jetbrains-mono",

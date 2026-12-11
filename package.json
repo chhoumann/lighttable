@@ -7,7 +7,11 @@
   "author": "Christian Bager Bach Houmann",
   "repository": {
     "type": "git",
-    "url": "https://github.com/chhoumann/lighttable.git"
+    "url": "git+https://github.com/chhoumann/lighttable.git"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
   },
   "keywords": [
     "code-review",
@@ -45,8 +49,9 @@
     "check:clean": "node scripts/check-clean.ts",
     "check:dead": "knip --no-progress",
     "test": "npm run build && npm run check:clean && node --test --test-concurrency=1 test/unit/*.test.ts",
-    "test:e2e": "npm run build && node --test --test-concurrency=1 test/e2e/*.test.ts",
-    "prepack": "npm run build"
+    "test:e2e": "npm run build:website && node --test --test-concurrency=1 test/e2e/*.test.ts",
+    "prepack": "npm run build",
+    "check:pack": "node scripts/verify-pack.mjs"
   },
   "dependencies": {
     "@pierre/diffs": "1.7.2",

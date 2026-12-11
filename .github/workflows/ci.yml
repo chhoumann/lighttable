@@ -4,51 +4,150 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 
-permissions:
-  contents: read
+permissions: {}
 
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  check:
+  workflows:
+    name: Workflow security
     runs-on: ubuntu-24.04
-    # The whole job took about 21 minutes on an Apple silicon laptop (e2e about 16); a 4-vCPU runner is up to twice as slow.
-    timeout-minutes: 45
+    permissions:
+      contents: read
     steps:
-      # Each action is pinned to the commit of its newest release that was two weeks old when this was written.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # check:clean scans every commit in `git log --all`.
-          fetch-depth: 0
-      # Installs the pnpm that package.json's packageManager names.
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+          persist-credentials: false
+      - name: Verify Linux release assets and lint workflows
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz -o actionlint.tgz
+          curl -fsSL https://github.com/zizmorcore/zizmor/releases/download/v1.33.1/zizmor-x86_64-unknown-linux-gnu.tar.gz -o zizmor.tgz
+          echo '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  actionlint.tgz' | sha256sum -c
+          echo '3e6a301c7a820a2501915f5a9de8c0486da82bdec7965f068477538a98743d43  zizmor.tgz' | sha256sum -c
+          tar xzf actionlint.tgz actionlint
+          tar xzf zizmor.tgz zizmor
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
+          "$RUNNER_TEMP/zizmor" --offline --pedantic --strict-collection .github/workflows/*.yml
+
+  check:
+    name: Checks on Node ${{ matrix.node }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          # engines says >=22, so CI holds the floor. The tests run .ts files directly, which Node 22 does by default from 22.18.
-          node-version: 22
+          persist-credentials: false
+          # check:clean scans git log --all.
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: ${{ !inputs.release && 'pnpm' || '' }}
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: npm run check:clean
+      - run: npm run check:dead
+      - run: npm run typecheck
+      - run: npm run build
+      - run: npm test | tee "$RUNNER_TEMP/unit.log"
+      - name: Unit results
+        if: always()
+        run: |
+          echo '## Unit tests' >> "$GITHUB_STEP_SUMMARY"
+          if [[ -f "$RUNNER_TEMP/unit.log" ]]; then
+            awk '/^(# |ℹ )(tests|pass|fail|skipped) [0-9]+$/ {print "- " $2 " " $3}' "$RUNNER_TEMP/unit.log" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - run: npm run check:pack -- "$RUNNER_TEMP/lighttable.tgz"
+      - if: inputs.release && matrix.node == 24
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: ${{ runner.temp }}/lighttable.tgz
+          if-no-files-found: error
+          overwrite: true
+
+  browser:
+    name: Browser and consumer QA
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    # The original serial QA took 16 minutes locally and up to twice that on hosted runners.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm run typecheck
-      - run: pnpm run build
-      - run: pnpm run check:dead
-      - run: pnpm run check:clean
-      # npm test would build and scan again; the steps above already did.
-      - run: node --test --test-concurrency=1 test/unit/*.test.ts
-      - name: e2e and Chrome QA
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ runner.temp }}/chrome.zip
+          key: chrome-linux64-159.0.8154.59
+      - name: Verify Chrome for Testing
+        working-directory: ${{ runner.temp }}
+        run: |
+          if [[ ! -f chrome.zip ]]; then
+            curl -fsSL https://storage.googleapis.com/chrome-for-testing-public/159.0.8154.59/linux64/chrome-linux64.zip -o chrome.zip
+          fi
+          echo '90a50ae501264dcba9ebacf3986475a8ca4fc42c455d06e431da85bea4cca423  chrome.zip' | sha256sum -c
+          unzip -q chrome.zip
+          echo "CHROME_PATH=$RUNNER_TEMP/chrome-linux64/chrome" >> "$GITHUB_ENV"
+      # test:e2e starts with npm run build:website, which also rebuilds dist.
+      - name: Website, fixture, demo and installed consumers
         env:
-          # The ubuntu-24.04 image ships Google Chrome here; src/cli/qa.ts finds it on Linux without this too.
-          CHROME_PATH: /usr/bin/google-chrome
-          LIGHTTABLE_QA_OUT: ${{ runner.temp }}/lighttable-qa
-          LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/lighttable-qa-demo
-        run: node --test --test-concurrency=1 test/e2e/*.test.ts
+          # Use the runner's installed sandbox helper on Ubuntu with restricted user namespaces.
+          CHROME_DEVEL_SANDBOX: /opt/google/chrome/chrome-sandbox
+          LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
+          LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/qa/demo
+        run: npm run test:e2e | tee "$RUNNER_TEMP/e2e.log"
+      - name: Browser results
+        env:
+          STATUS: ${{ job.status }}
+        if: always()
+        run: |
+          {
+            echo '## Browser QA'
+            echo "Job status: $STATUS"
+            if [[ -f "$RUNNER_TEMP/e2e.log" ]]; then
+              awk '/^(# |ℹ )(tests|pass|fail|skipped) [0-9]+$/ {print "- " $2 " " $3}
+                   /^(# )?packed chhoumann-lighttable-/ {sub(/^# /,""); print "- " $0}
+                   /^(ok [0-9]+ - |✔ )the built website shows/ {print "- Website landing page, demo hub and PR 42 passed"}
+                   /^(# )?(npm|pnpm): qa [0-9]+\/[0-9]+ captures pass/ {sub(/^# /,""); print "- " $0}' "$RUNNER_TEMP/e2e.log"
+            fi
+            for suite in fixture demo; do
+              report="$RUNNER_TEMP/qa/$suite/report.json"
+              if [[ -f "$report" ]]; then
+                jq -r --arg suite "$suite" '"- \($suite) captures: \(.summary.passed)/\(.summary.screenshots)"' "$report"
+              fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: qa-screenshots
-          path: |
-            ${{ runner.temp }}/lighttable-qa
-            ${{ runner.temp }}/lighttable-qa-demo
+          path: ${{ runner.temp }}/qa
           if-no-files-found: ignore
