@@ -22,7 +22,10 @@ import { shortSha } from "../kit/code/anchors"
   receipts/probes/, so the receipt reruns after the original is gone.
   --setup prepares the export (say, installs dependencies) before the
   command; it is recorded but kept out of the command and the log.
-  --rm deletes a receipt, its log and its snapshots.
+  --rm deletes a receipt, its log and its snapshots. With no command,
+  --excerpt or --label picks a receipt's text again from the log it saved,
+  and an --excerpt the output lacks keeps the run with its last line, so a
+  finished run never runs twice for its text.
 
   The command and --setup run the PR's code, so they get only the variables
   a toolchain needs to find itself, its home, a temp dir, the locale and the
@@ -132,6 +135,33 @@ function parseWith(value: string): { src: string; dest: string } {
   return { src, dest }
 }
 
+const printExcerpt = (excerpt: string) => {
+  const lines = excerpt.split("\n")
+  console.log(`Excerpt (${lines.length === 1 ? "1 line" : `${lines.length} lines`}):\n${lines.map((line) => `  ${line}`).join("\n")}`)
+}
+
+/** Picks a receipt's excerpt or label again from the log it saved, so a run that is done never runs twice for its text. */
+function reselect(packet: Packet, args: ParsedArgs, id: string): number {
+  const running = ["sha", "target-repo", "with", "setup", "env"].filter((flag) => args.has(flag))
+  if (running.length) throw new UsageError(`Without -- <command>, prove runs nothing and only picks --excerpt or --label from receipts/${id}.log; drop ${running.map((flag) => `--${flag}`).join(", ")}.`)
+  const { receipts, save } = readReceipts(packet)
+  const receipt = receipts.find((item) => item.id === id)
+  if (!receipt) throw new UsageError(`${packet.slug} has no receipt "${id}" to pick from; run it first with -- <command>. Receipts there: ${receipts.map((item) => item.id).join(", ") || "none"}.`)
+  const logFile = path.join(packet.dir, receipt.log)
+  if (!existsSync(logFile)) throw new UsageError(`${receipt.log} does not exist, so there is nothing to pick from; rerun the command with -- <command>.`)
+  const excerpt = args.get("excerpt")
+  if (excerpt !== undefined) {
+    if (!readFileSync(logFile, "utf8").includes(excerpt)) throw new UsageError(`${receipt.log} does not contain --excerpt "${excerpt}". Copy the line(s) from that log.`)
+    receipt.excerpt = excerpt
+  }
+  const label = args.get("label")
+  if (label !== undefined) receipt.label = label
+  save()
+  console.log(`Updated receipt ${id} from ${receipt.log}; nothing ran.`)
+  printExcerpt(receipt.excerpt)
+  return 0
+}
+
 export async function prove(args: ParsedArgs): Promise<number> {
   const slug = args.positionals[0]!
   const [packet] = requirePackets(reviewsDir(args), slug)
@@ -140,9 +170,12 @@ export async function prove(args: ParsedArgs): Promise<number> {
     if (args.rest.length) throw new UsageError("--rm removes a receipt and runs nothing; drop the command after --.")
     return remove(packet!, removing)
   }
-  if (args.rest.length === 0) throw new UsageError("lighttable prove needs -- <command...>.")
   const id = args.get("id")
   if (id === undefined || !ID.test(id)) throw new UsageError(`--id must be lowercase letters, digits and dashes, e.g. tests-head, not "${id ?? ""}".`)
+  if (args.rest.length === 0) {
+    if (args.has("excerpt") || args.has("label")) return reselect(packet!, args, id)
+    throw new UsageError("lighttable prove needs -- <command...> to run, or --excerpt or --label to pick from receipt --id's saved log without running it again.")
+  }
   const side = args.get("sha")
   if (side !== "head" && side !== "base") throw new UsageError(`--sha must be head or base, not "${side ?? ""}".`)
   const target = args.get("target-repo")
@@ -192,8 +225,9 @@ export async function prove(args: ParsedArgs): Promise<number> {
     const run = await runLogged(args.rest, tree, env)
     const text = run.log.toString("utf8")
     const wanted = args.get("excerpt")
-    if (wanted !== undefined && !text.includes(wanted)) throw new UsageError(`The output does not contain --excerpt "${wanted}". Pass text copied from the output above.`)
-    const excerpt = wanted ?? text.trimEnd().split("\n").filter((line) => line.trim()).at(-1) ?? ""
+    // A wanted excerpt the output lacks keeps the run, with its last line, for reselect to fix without running it again.
+    const missed = wanted !== undefined && !text.includes(wanted)
+    const excerpt = wanted !== undefined && !missed ? wanted : (text.trimEnd().split("\n").filter((line) => line.trim()).at(-1) ?? "")
     if (!excerpt) throw new UsageError("The command printed nothing, so there is no excerpt to show; run a command whose output shows the claim.")
 
     const log = `receipts/${id}.log`
@@ -232,9 +266,13 @@ export async function prove(args: ParsedArgs): Promise<number> {
       console.error(`The target repo's HEAD or git status changed while the command ran in its export. Check ${repo}.`)
       return 1
     }
-    const lines = excerpt.split("\n")
     console.log(`Receipt ${id}: exit ${run.exitCode} in ${run.durationMs} ms at ${shortSha(sha)} (meta.${side}), log ${log}${snapshots.length ? `, ${countFiles(snapshots.length)}` : ""}`)
-    console.log(`Excerpt (${lines.length === 1 ? "1 line" : `${lines.length} lines`}):\n${lines.map((line) => `  ${line}`).join("\n")}`)
+    printExcerpt(excerpt)
+    if (missed) {
+      const dirFlag = args.get("dir") === undefined ? "" : ` --dir ${shellJoin([args.get("dir")!])}`
+      console.error(`The output does not contain --excerpt "${wanted}". Recorded ${id} with its last line as the excerpt. Pick another without rerunning: lighttable prove ${slug}${dirFlag} --id ${id} --excerpt "<a line from ${log}>"`)
+      return 1
+    }
     return 0
   } finally {
     rmSync(work, { recursive: true, force: true })

@@ -125,8 +125,12 @@ const COMMANDS: Command[] = [
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
       { name: "id", value: "<id>", help: "The receipt's id, e.g. tests-head." },
       { name: "sha", value: "<head|base>", help: "Run at meta.head or meta.base." },
-      { name: "excerpt", value: "<text>", help: "The output line(s) the finding shows, several lines allowed (default the last line). Must appear in the output." },
-      { name: "label", value: "<text>", help: "What the run shows, in plain words, displayed instead of the command." },
+      {
+        name: "excerpt",
+        value: "<text>",
+        help: "The output line(s) the finding shows, several lines allowed (default the last line). Must appear in the output; one that does not keeps the run with its last line and exits 1. Without -- <command>, picks it from receipt --id's saved log and runs nothing.",
+      },
+      { name: "label", value: "<text>", help: "What the run shows, in plain words, displayed instead of the command. Without -- <command>, relabels receipt --id and runs nothing." },
       { name: "with", value: "<src>[:<dest>]", repeat: true, help: "Copy a local file into the export (at <dest>, default its name) and snapshot it into receipts/probes/ with its SHA-256. Repeatable." },
       { name: "setup", value: "<shell command>", help: "Prepare the export first, e.g. install dependencies. Recorded, but kept out of the command and the log." },
       {
@@ -137,7 +141,7 @@ const COMMANDS: Command[] = [
       },
       { name: "rm", value: "<id>", help: "Delete this receipt, its log and its probe snapshots, and run nothing." },
     ],
-    rest: { name: "command", help: "The command to run, e.g. -- npm test." },
+    rest: { name: "command", help: "The command to run, e.g. -- npm test. Leave it out to change only --excerpt or --label." },
     run: prove,
   },
   {

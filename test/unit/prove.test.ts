@@ -91,17 +91,43 @@ test("prove runs at the base, sees only committed files, keeps a failing command
   assert.equal(git(["rev-parse", "HEAD"]), head)
 })
 
-test("prove refuses a call it cannot run, and an excerpt the output does not hold", () => {
+test("prove refuses a call it cannot run", () => {
   const noCommand = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--target-repo", repo, "--id", "x", "--sha", "head"])
   assert.equal(noCommand.code, 2)
-  assert.match(noCommand.stderr, /lighttable prove needs -- <command\.\.\.>/)
+  assert.match(noCommand.stderr, /lighttable prove needs -- <command\.\.\.> to run, or --excerpt or --label to pick from receipt --id's saved log/)
   const badSide = prove("x", "tip" as "head", ["node", "total.mjs"])
   assert.equal(badSide.code, 2)
   assert.match(badSide.stderr, /--sha must be head or base, not "tip"/)
-  const badExcerpt = prove("x", "head", ["node", "total.mjs"], ["--excerpt", "total 9"])
-  assert.equal(badExcerpt.code, 2)
-  assert.match(badExcerpt.stderr, /The output does not contain --excerpt "total 9"/)
   assert.ok(!existsSync(path.join(packetDir(), "receipts", "x.log")))
+})
+
+test("an excerpt the output lacks keeps the finished run, and --excerpt or --label without a command picks from its saved log and runs nothing", () => {
+  const pick = (extra: string[]) => lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--id", "multi-head", ...extra])
+  const missed = prove("multi-head", "head", ["node", "-e", "console.log('total 7'); console.log('done')"], ["--excerpt", "total 9"])
+  assert.equal(missed.code, 1, missed.output)
+  assert.match(missed.stderr, /The output does not contain --excerpt "total 9"\. Recorded multi-head with its last line as the excerpt\. Pick another without rerunning: lighttable prove acme-calc-pr1 --dir \S+ --id multi-head --excerpt "<a line from receipts\/multi-head\.log>"/)
+  const recorded = receipts().find((item) => item.id === "multi-head")!
+  assert.equal(recorded.excerpt, "done")
+  const logFile = path.join(packetDir(), "receipts", "multi-head.log")
+  const log = readFileSync(logFile)
+
+  const picked = pick(["--excerpt", "total 7", "--label", "The head's total"])
+  assert.equal(picked.code, 0, picked.output)
+  assert.match(picked.stdout, /^Updated receipt multi-head from receipts\/multi-head\.log; nothing ran\.\nExcerpt \(1 line\):\n  total 7$/m)
+  const updated = receipts().find((item) => item.id === "multi-head")!
+  assert.deepEqual(updated, { ...recorded, excerpt: "total 7", label: "The head's total" }, "only the excerpt and label change: same run, same duration, same log digest")
+  assert.deepEqual(readFileSync(logFile), log)
+
+  const notInLog = pick(["--excerpt", "total 9"])
+  assert.equal(notInLog.code, 2)
+  assert.match(notInLog.stderr, /receipts\/multi-head\.log does not contain --excerpt "total 9"\. Copy the line\(s\) from that log\./)
+  const runFlags = pick(["--excerpt", "done", "--sha", "head"])
+  assert.equal(runFlags.code, 2)
+  assert.match(runFlags.stderr, /Without -- <command>, prove runs nothing and only picks --excerpt or --label from receipts\/multi-head\.log; drop --sha\./)
+  const unknown = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--id", "nope", "--excerpt", "done"])
+  assert.equal(unknown.code, 2)
+  assert.match(unknown.stderr, /acme-calc-pr1 has no receipt "nope" to pick from; run it first with -- <command>\./)
+  assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "multi-head"]).code, 0)
 })
 
 test("--with copies a probe in and snapshots it, --setup prepares the export outside the command and the log, and --label names the run", () => {
