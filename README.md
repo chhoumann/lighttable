@@ -6,7 +6,7 @@ Proven pull request reviews that explain the change before they judge it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/brief-dark.png">
-  <img alt="The v0.3 brief of a demo review: verdict Fix 4 items first at the top, plain-language summary, a real before-and-after journal entry table, on-this-page contents, the start of the walkthrough, and the Quiz me button in the top bar" src="docs/media/brief-light.png">
+  <img alt="The brief of a demo review: verdict Fix 4 items first at the top, plain-language summary, a real before-and-after journal entry table, the walkthrough's sections nested under Brief in the sidebar, the start of the walkthrough, and the Quiz me button in the top bar" src="docs/media/brief-light.png">
 </picture>
 
 A diff shows which lines changed, not what a user sees, why the design works this way, or whether anyone ran the code.
@@ -39,7 +39,7 @@ Below the first screen, the brief teaches the change in sections authored in `da
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/quiz-dark.png">
-  <img alt="The walkthrough's analogy, devil's advocate model check, and tradeoffs section beside the open Quiz me on this PR drawer listing the concept map and ready-to-paste Socratic tutor prompt" src="docs/media/quiz-light.png">
+  <img alt="The walkthrough's devil's advocate model check and tradeoffs section beside the open Quiz me on this PR drawer listing the concept map and ready-to-paste Socratic tutor prompt" src="docs/media/quiz-light.png">
 </picture>
 
 ## What a review looks like
@@ -64,12 +64,12 @@ These captures come from the bundled demo reviewing two pull requests in `acme/l
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/system-map-dark.png">
-  <img alt="A layered map of a refactored ledger service, with each area marked added, modified, or unchanged" src="docs/media/system-map-light.png">
+  <img alt="A layered map of a refactored ledger service in context, with each area marked added, modified, or unchanged" src="docs/media/system-map-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/file-tree-dark.png">
-  <img alt="The changed file tree with moved and edited tags and the share of mechanical lines" src="docs/media/file-tree-light.png">
+  <img alt="The changed file tree with src expanded, moved and edited tags, and the share of mechanical lines" src="docs/media/file-tree-light.png">
 </picture>
 
 ## Quick start
@@ -200,7 +200,7 @@ Run `lighttable <command> --help` for flags.
 | | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
 | --- | --- | --- |
 | Reading path | 673 words, 2.9 min | 224 words, 1.0 min |
-| Walkthrough | 1,454 words, 5 sections, 2 inline visuals | 847 words, 4 sections, 1 inline visual |
+| Walkthrough | 1,262 words, 5 sections, 2 inline visuals | 682 words, 4 sections, 1 inline visual |
 | Tradeoffs and model checks | 3 and 3 | 3 and 2 |
 | Findings resting on a run | 9 of 11, plus a projection proof | 3 of 4 |
 
