@@ -1,11 +1,13 @@
-import { Cite, StatusMark } from "@chhoumann/lighttable"
+import { Cite, StatusMark, useReview } from "@chhoumann/lighttable"
+import { ScrollText } from "lucide-react"
 import { useMemo, useState } from "react"
 import "./pr42.css"
 
 /*
   Interactive Double-Entry & Idempotency Reversal Lab.
-  Models PR #42's exact logic from src/domain/reversalRules.js and
-  src/services/reversalService.js so a reviewer can probe replay,
+  Models PR #42's logic from src/domain/reversalRules.js and
+  src/services/reversalService.js, its real SHA-256 request fingerprint
+  included, so a reviewer can probe replay,
   parameter fingerprint conflict (and its missing audit log), double-reversal,
   frozen/closed account gating, readonly callers, and trial balance invariance.
 */
@@ -126,19 +128,48 @@ const INITIAL_ENTRIES: EntryRow[] = [
   },
 ]
 
-/** Deterministic 64-bit hex fingerprint matching canonical parameter tuples from computeRequestFingerprint(). */
-function fingerprintHex(clientId: string, entryId: string, reasonCode: string, reasonNote: string): string {
-  const canonical = JSON.stringify({ clientId, entryId, reasonCode, reasonNote: reasonNote.trim() })
-  let h1 = 0xdeadbeef
-  let h2 = 0x41c6ce57
-  for (let i = 0; i < canonical.length; i++) {
-    const ch = canonical.charCodeAt(i)
-    h1 = Math.imul(h1 ^ ch, 2654435761)
-    h2 = Math.imul(h2 ^ ch, 1597334677)
+/** SHA-256's round constants (FIPS 180-4, 4.2.2). */
+const K = [
+  0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+  0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+  0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+  0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+]
+
+/** SHA-256 of a UTF-8 string, as hex. Synchronous, and unlike crypto.subtle it needs no secure context. */
+function sha256Hex(text: string): string {
+  const bytes = new TextEncoder().encode(text)
+  // The message, a 1 bit, zeros, and its length in bits, in whole 64-byte blocks.
+  const words = new Uint32Array(Math.ceil((bytes.length + 9) / 64) * 16)
+  bytes.forEach((byte, i) => (words[i >> 2] = words[i >> 2]! | (byte << (24 - (i % 4) * 8))))
+  words[bytes.length >> 2] = words[bytes.length >> 2]! | (0x80 << (24 - (bytes.length % 4) * 8))
+  words[words.length - 1] = bytes.length * 8
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n))
+  const hash = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+  const w = new Uint32Array(64)
+  for (let block = 0; block < words.length; block += 16) {
+    for (let i = 0; i < 64; i++) {
+      if (i < 16) w[i] = words[block + i]!
+      else {
+        const s0 = rotr(w[i - 15]!, 7) ^ rotr(w[i - 15]!, 18) ^ (w[i - 15]! >>> 3)
+        const s1 = rotr(w[i - 2]!, 17) ^ rotr(w[i - 2]!, 19) ^ (w[i - 2]! >>> 10)
+        w[i] = w[i - 16]! + s0 + w[i - 7]! + s1
+      }
+    }
+    let [a, b, c, d, e, f, g, h] = hash as [number, number, number, number, number, number, number, number]
+    for (let i = 0; i < 64; i++) {
+      const t1 = (h + (rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25)) + ((e & f) ^ (~e & g)) + K[i]! + w[i]!) | 0
+      const t2 = ((rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22)) + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      ;[h, g, f, e, d, c, b, a] = [g, f, e, (d + t1) | 0, c, b, a, (t1 + t2) | 0]
+    }
+    ;[a, b, c, d, e, f, g, h].forEach((value, i) => (hash[i] = (hash[i]! + value) | 0))
   }
-  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909)
-  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909)
-  return `${(h1 >>> 0).toString(16).padStart(8, "0")}${(h2 >>> 0).toString(16).padStart(8, "0")}`
+  return hash.map((value) => (value >>> 0).toString(16).padStart(8, "0")).join("")
+}
+
+/** computeRequestFingerprint() at the head: SHA-256 of the canonical parameters, with the note trimmed as validateReversalInput() leaves it. */
+function fingerprintHex(clientId: string, entryId: string, reasonCode: string, reasonNote: string): string {
+  return sha256Hex(JSON.stringify({ clientId, entryId, reasonCode, reasonNote: reasonNote.trim() }))
 }
 
 function usd(cents: number): string {
@@ -149,10 +180,11 @@ function entryAmount(entry: EntryRow): number {
   return entry.lines.filter((l) => l.direction === "debit").reduce((sum, l) => sum + l.amountCents, 0)
 }
 
-const PRESETS: { id: string; label: string; request: { clientId: ClientId; entryId: string; idempotencyKey: string; reasonCode: ReasonCode; reasonNote: string } }[] = [
-  { id: "commit", label: "1. Reverse je_1004 (201)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
-  { id: "replay", label: "2. Exact retry (200 replay)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
-  { id: "conflict", label: "3. Same key, new reason (409)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "wrong_account", reasonNote: "Altered reason on same key" } },
+/** Each scenario, and the run that recorded its outcome at the head. A scenario without one is modelled from the code. */
+const PRESETS: { id: string; label: string; receiptId?: string; request: { clientId: ClientId; entryId: string; idempotencyKey: string; reasonCode: ReasonCode; reasonNote: string } }[] = [
+  { id: "commit", label: "1. Reverse je_1004 (201)", receiptId: "wire-replay-head", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
+  { id: "replay", label: "2. Exact retry (200 replay)", receiptId: "wire-replay-head", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
+  { id: "conflict", label: "3. Same key, new reason (409)", receiptId: "conflict-audit-head", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "wrong_account", reasonNote: "Altered reason on same key" } },
   { id: "frozen", label: "4. Frozen account je_1005 (422)", request: { clientId: "cli_treasury_01", entryId: "je_1005", idempotencyKey: "idem-rev-je1005-01", reasonCode: "settlement_failed", reasonNote: "Clear frozen holding entry" } },
   { id: "readonly", label: "5. Readonly client (403)", request: { clientId: "cli_auditor_01", entryId: "je_1003", idempotencyKey: "idem-rev-ro-01", reasonCode: "customer_refund", reasonNote: "Readonly check" } },
 ]
@@ -172,7 +204,9 @@ export function IdempotencyLab() {
   const [activePreset, setActivePreset] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<Outcome | null>(null)
 
-  const previewFp = useMemo(() => fingerprintHex(clientId, entryId, reasonCode, reasonNote), [clientId, entryId, reasonCode, reasonNote])
+  const previewFp = useMemo(() => fingerprintHex(clientId, entryId, reasonCode, reasonNote).slice(0, 16), [clientId, entryId, reasonCode, reasonNote])
+  const { openEvidence } = useReview()
+  const recorded = PRESETS.find((preset) => preset.id === activePreset)?.receiptId
 
   const totals = useMemo(() => {
     let debits = 0
@@ -430,6 +464,16 @@ export function IdempotencyLab() {
               HTTP {outcome.httpStatus} {outcome.code}
             </span>
             {outcome.replayed && <span className="pr42-replay-header lt-mono">X-Idempotent-Replay: true</span>}
+            {recorded ? (
+              <button type="button" className="lt-cite pr42-provenance" onClick={() => openEvidence({ kind: "receipt", id: recorded })} data-pr42-provenance="recorded">
+                Recorded
+                <ScrollText aria-hidden="true" />
+              </button>
+            ) : (
+              <span className="pr42-provenance" data-pr42-provenance="modelled">
+                Modelled
+              </span>
+            )}
           </p>
           <p className="pr42-response-msg">{outcome.message}</p>
           <dl className="pr42-effects">

@@ -125,7 +125,7 @@
           "kind": "nonstandard-better",
           "title": "The store stays one flat object",
           "whatWeDid": "Spreads all three repositories into one `store` object, so callers keep calling `store.findEntryById(...)`.",
-          "standardOrWhy": "A repository split usually groups methods by namespace, such as `store.journals.find(...)`. Keeping the flat object leaves every caller untouched, letting the same-bytes runs cover the whole app and keeping this refactor behavior-neutral.",
+          "standardOrWhy": "A repository split usually groups methods by namespace, such as `store.journals.find(...)`. Keeping the flat object leaves every caller untouched, so the same-bytes runs reach the split through the interface every caller uses.",
           "impact": "Function names must stay unique across repositories: in the object spread, a later repository silently overwrites an earlier function with the same name.",
           "evidence": [{ "kind": "hunk", "id": "h57-uow" }]
         },

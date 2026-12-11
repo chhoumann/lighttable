@@ -13,7 +13,7 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57",
     "verdict": {
       "status": "APPROVE",
-      "title": "Every request returns the same response as before, with nothing to fix first."
+      "title": "Three sampled requests return the same bytes as before, and all 15 tests pass at both commits. The open reversals branch is not checked against this split."
     },
     "structuralSummary": {
       "mechanicalLines": 41,
@@ -48,7 +48,7 @@
     {
       "id": "same-answers",
       "severity": "confirmed",
-      "title": "Requests return byte-identical responses before and after the split",
+      "title": "Three sampled requests return byte-identical responses before and after the split",
       "claim": "The probe lists every store method and sends a valid read, an unbalanced entry, and a missing entry. Base and head produce the exact same bytes.",
       "proof": {
         "kind": "executed",

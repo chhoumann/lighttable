@@ -199,7 +199,7 @@ Run `lighttable <command> --help` for flags.
 
 | | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
 | --- | --- | --- |
-| Reading path | 673 words, 2.9 min | 224 words, 1.0 min |
+| Reading path | 673 words, 2.9 min | 240 words, 1.0 min |
 | Walkthrough | 1,262 words, 5 sections, 2 inline visuals | 682 words, 4 sections, 1 inline visual |
 | Tradeoffs and model checks | 3 and 3 | 3 and 2 |
 | Findings resting on a run | 9 of 11, plus a projection proof | 3 of 4 |

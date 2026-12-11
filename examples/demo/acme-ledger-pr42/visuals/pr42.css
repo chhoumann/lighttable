@@ -73,6 +73,18 @@
   font-size: var(--text-xs);
 }
 
+/* Whether a recorded run backs the outcome, or the lab models it from the code. */
+.pr42-provenance {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+button.pr42-provenance {
+  color: var(--accent);
+}
+
 .pr42-response-msg {
   color: var(--ink);
   font-size: var(--text-ui);
