@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { countOf } from "../kit/count"
+import type { FileTreeNode } from "../types/review"
 import { STRUCTURAL_TAGS } from "../types/vocab"
 import { UsageError, type ParsedArgs } from "./args"
 import { requirePackets, reviewsDir, type Packet } from "./reviews"
@@ -31,15 +32,15 @@ export function formatClassificationSummary(slug: string, result: RangeClassific
 /** Writes the classification into the packet and says what it changed: the summary always, tags only where a hunk or file tree takes them. */
 function writePacketClassification(packet: Packet, classification: RangeClassification): string {
   const corePath = path.join(packet.dir, "data", "review-core.json")
-  const impPath = path.join(packet.dir, "data", "implications-risk.json")
+  const treePath = path.join(packet.dir, "data", "file-tree.json")
   const core = JSON.parse(readFileSync(corePath, "utf8")) as Record<string, unknown>
-  const implications = existsSync(impPath) ? (JSON.parse(readFileSync(impPath, "utf8")) as Record<string, unknown>) : null
-  applyClassificationToPacketData(core, implications, classification)
+  const fileTree = existsSync(treePath) ? (JSON.parse(readFileSync(treePath, "utf8")) as FileTreeNode) : null
+  applyClassificationToPacketData(core, fileTree, classification)
   writeFileSync(corePath, JSON.stringify(core, null, 2) + "\n")
-  if (implications) writeFileSync(impPath, JSON.stringify(implications, null, 2) + "\n")
+  if (fileTree) writeFileSync(treePath, JSON.stringify(fileTree, null, 2) + "\n")
   const hunks = Array.isArray(core.hunks) ? (core.hunks as { structuralTags?: unknown }[]) : []
   const tagged = hunks.filter((hunk) => hunk.structuralTags !== undefined).length
-  const tree = Boolean(implications?.refactorFileTree)
+  const tree = Boolean(fileTree)
   if (tagged === 0 && !tree) return `Wrote meta.structuralSummary only into ${packet.slug}/data/review-core.json: the packet has no hunk on a changed file and no file tree to tag.`
   return `Wrote meta.structuralSummary, tags on ${countOf(tagged, "hunk")} of ${hunks.length}${tree ? " and on the file tree" : ""} into ${packet.slug}/data/.`
 }

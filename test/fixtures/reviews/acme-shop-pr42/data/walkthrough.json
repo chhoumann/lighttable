@@ -32,6 +32,29 @@
           "caption": "Two agents refund the last 20 euros of one order at once, with and without the lock."
         }
       ]
+    },
+    {
+      "id": "dialog-and-request",
+      "kind": "what-changed",
+      "title": "What the dialog and the request do",
+      "lead": "The dialog moves through a state for each answer the API gives, and the API takes a fixed path with three ways out.",
+      "blocks": [
+        {
+          "kind": "diagram",
+          "title": "Refund dialog states",
+          "source": "flowchart LR\n  st_route[\"parseRefundParam()\"]\n  st_idle[\"state: idle\"]\n  st_validating[\"state: validating\"]\n  st_submitting[\"state: submitting\"]\n  st_refunded[\"state: refunded\"]\n  st_pending[\"state: pending\"]\n  st_conflict[\"state: conflict\"]\n  st_declined[\"state: declined\"]\n  st_route -->|\"Initial state from the URL\"| st_idle\n  st_idle -->|\"Amount over the refundable total\"| st_validating\n  st_idle -->|\"Submit\"| st_submitting\n  st_submitting -->|\"201 settled\"| st_refunded\n  st_submitting -->|\"201 pending\"| st_pending\n  st_submitting -->|\"409 already refunded\"| st_conflict\n  st_submitting -->|\"402 declined\"| st_declined\n  st_pending -->|\"Settled on refresh\"| st_refunded\n  st_conflict -->|\"Reload and edit\"| st_idle\n  st_declined -->|\"Try again\"| st_idle",
+          "caption": "Each answer from the API moves the dialog to its own state."
+        },
+        {
+          "kind": "diagram",
+          "title": "POST /orders/:id/refunds",
+          "source": "flowchart TD\n  s1[\"1. Checks the amount is positive and the agent may refund\"]\n  s2[\"2. Locks the order row for the transaction\"]\n  s3[\"3. Asks the provider to refund, with the request id as idempotency key\"]\n  s4[\"4. Adds to payments.refunded_cents and inserts the refund row\"]\n  s5[\"5. Commits, then queues the customer's refund email\"]\n  s1 --> s2\n  s2 --> s3\n  s3 --> s4\n  s4 --> s5\n  x1([\"409 with the balance; nothing changes\"])\n  s2 -. \"The amount exceeds the refundable balance\" .-> x1\n  x2([\"422 with the provider's reason; nothing changes\"])\n  s3 -. \"The provider declines\" .-> x2\n  x3([\"504; the money may have moved with no local row\"])\n  s3 -. \"The provider times out\" .-> x3",
+          "nodeLinks": {
+            "s2": "hunk:refund-service#33"
+          },
+          "caption": "Dotted edges are the ways a refund stops before it commits."
+        }
+      ]
     }
   ]
 }

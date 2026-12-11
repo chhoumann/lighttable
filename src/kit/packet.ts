@@ -99,13 +99,6 @@ export interface PackCore {
   hunks?: Loose<CodeHunk>[]
 }
 
-/** data/implications-risk.json: the change maps. */
-export interface PackImplications {
-  uiComponentFlow?: Loose<ReviewDefinition["uiComponentFlows"]>
-  backendSideEffectPaths?: Loose<ReviewDefinition["backendSideEffectPaths"]>
-  refactorFileTree?: Loose<ReviewDefinition["fileTree"]>
-}
-
 /** A SpecimenView as TypeScript infers a mixed-kind JSON array (every branch's fields optional). */
 export interface LooseSpecimenView {
   kind: string
@@ -145,7 +138,8 @@ export interface DataPack {
   /** receipts.json: what `lighttable prove` ran. */
   receipts?: { receipts: Loose<Receipt>[] }
   architecture?: Loose<ArchitectureGraph>
-  implications?: PackImplications
+  /** file-tree.json: the changed files as a tree, for a refactor that moves them. */
+  fileTree?: Loose<FileTreeNode>
   /** data-specimens.json when its specimens are already in DataSpecimenItem shape. */
   specimens?: { specimens: LooseSpecimenItem[] }
   /** journey-graph.json. Its screens' images come from the packet's screens/ folder. */
@@ -207,7 +201,7 @@ function parseStructuralBreakdown(breakdown: Loose<StructuralBreakdown> | undefi
   return { ...breakdown, tagCounts }
 }
 
-function parseFileTree(node: Loose<FileTreeNode>, where = "refactorFileTree"): FileTreeNode {
+function parseFileTree(node: Loose<FileTreeNode>, where = "fileTree"): FileTreeNode {
   return {
     ...node,
     structuralTags: parseStructuralTags(node.structuralTags, `${where}.structuralTags`),
@@ -283,7 +277,7 @@ function parseProof(proof: LooseAny<Proof>, where: string): Proof {
 
 /** The parts of a ReviewDefinition a packet's data/*.json files hold, parsed. */
 export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
-  const { core, architecture, implications, specimens, journeys, databaseSchema, walkthrough } = pack
+  const { core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough } = pack
   const { verdict, structuralSummary, ...meta } = core.meta
   const review: Omit<ReviewDefinition, "id"> = {
     meta: {
@@ -320,11 +314,7 @@ export function fromDataPack(pack: DataPack): Omit<ReviewDefinition, "id"> {
       edges: architecture.edges.map((edge, i) => ({ ...edge, status: oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`) })),
     }
   }
-  if (implications) {
-    review.uiComponentFlows = implications.uiComponentFlow
-    review.backendSideEffectPaths = implications.backendSideEffectPaths
-    review.fileTree = implications.refactorFileTree ? parseFileTree(implications.refactorFileTree) : undefined
-  }
+  if (fileTree) review.fileTree = parseFileTree(fileTree)
   if (specimens) {
     review.specimens = specimens.specimens.map((specimen, i) => ({
       ...specimen,

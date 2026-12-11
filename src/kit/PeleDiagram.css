@@ -51,6 +51,15 @@
   font-size: var(--text-sm);
 }
 
+/* A node that opens something takes the accent, the way an inline citation does. */
+.pd-host .pele-node[role="link"] > :not(text) {
+  stroke: var(--accent);
+}
+
+.pd-host .pele-node[role="link"]:hover > :not(text) {
+  fill: var(--accent-soft);
+}
+
 .pd-host .pele-node[role="link"]:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;

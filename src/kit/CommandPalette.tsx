@@ -10,7 +10,7 @@ import {
   CommandList,
 } from "@ui-sdk/react/command"
 import { Dialog, DialogBackdrop, DialogContent, DialogShortcut, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { Box, CircleDot, Database, FileCode2, FolderTree, GitBranch, Image, LayoutDashboard, ListOrdered, ScrollText, Search, Table2, Workflow } from "lucide-react"
+import { Box, CircleDot, Database, FileCode2, FolderTree, Image, LayoutDashboard, ListOrdered, ScrollText, Search, Table2 } from "lucide-react"
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { countOf } from "./count"
@@ -60,30 +60,6 @@ export function CommandPalette() {
       {
         label: "Architecture",
         entries: [
-          ...(review.uiComponentFlows?.length
-            ? [
-                {
-                  value: "arch:ui-flow",
-                  label: "UI state flow",
-                  detail: countOf(review.uiComponentFlows.length, "component flow"),
-                  keywords: ["ui", "components", "hooks", "props", "state", ...review.uiComponentFlows.map((f) => f.title)],
-                  icon: Workflow,
-                  run: go({ page: "architecture", tab: "ui-flow" }),
-                },
-              ]
-            : []),
-          ...(review.backendSideEffectPaths?.length
-            ? [
-                {
-                  value: "arch:side-effects",
-                  label: "Backend side effects",
-                  detail: countOf(review.backendSideEffectPaths.length, "request path"),
-                  keywords: ["backend", "pipeline", "locks", "writes", "exits", ...review.backendSideEffectPaths.map((p) => p.title)],
-                  icon: GitBranch,
-                  run: go({ page: "architecture", tab: "side-effects" }),
-                },
-              ]
-            : []),
           ...(review.fileTree
             ? [
                 {

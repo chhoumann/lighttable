@@ -183,7 +183,7 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   assert.equal(init.code, 0, init.output)
 
   const corePath = path.join(reviews, "acme-users-pr1", "data", "review-core.json")
-  const impPath = path.join(reviews, "acme-users-pr1", "data", "implications-risk.json")
+  const treePath = path.join(reviews, "acme-users-pr1", "data", "file-tree.json")
   const core = JSON.parse(readFileSync(corePath, "utf8"))
   core.meta.fileCount = 2
   core.meta.additions = 5
@@ -220,40 +220,38 @@ test("lighttable classify and verify --sem-jiff analyze a git repo read-only and
   ]
   writeFileSync(corePath, JSON.stringify(core, null, 2) + "\n")
   writeFileSync(
-    impPath,
+    treePath,
     JSON.stringify(
       {
-        refactorFileTree: {
-          path: ".",
-          kind: "refactor-move",
-          summary: "Root",
-          fileCount: 2,
-          additions: 5,
-          deletions: 5,
-          directCounts: { fileCount: 2, additions: 5, deletions: 5 },
-          children: [
-            {
-              path: "src/users.ts",
-              kind: "refactor-move",
-              summary: "Moved functions",
-              status: "M",
-              fileCount: 1,
-              additions: 4,
-              deletions: 4,
-              children: [],
-            },
-            {
-              path: "docs/notes.txt",
-              kind: "modified-shared",
-              summary: "One note",
-              status: "M",
-              fileCount: 1,
-              additions: 1,
-              deletions: 1,
-              children: [],
-            },
-          ],
-        },
+        path: ".",
+        kind: "refactor-move",
+        summary: "Root",
+        fileCount: 2,
+        additions: 5,
+        deletions: 5,
+        directCounts: { fileCount: 2, additions: 5, deletions: 5 },
+        children: [
+          {
+            path: "src/users.ts",
+            kind: "refactor-move",
+            summary: "Moved functions",
+            status: "M",
+            fileCount: 1,
+            additions: 4,
+            deletions: 4,
+            children: [],
+          },
+          {
+            path: "docs/notes.txt",
+            kind: "modified-shared",
+            summary: "One note",
+            status: "M",
+            fileCount: 1,
+            additions: 1,
+            deletions: 1,
+            children: [],
+          },
+        ],
       },
       null,
       2,

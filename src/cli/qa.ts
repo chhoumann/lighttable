@@ -522,21 +522,6 @@ interface Interaction {
   run: (tab: Tab, viewport: Viewport) => Promise<StateResult>
 }
 
-function combineCanvases(canvases: Record<string, CanvasResult>): CanvasResult {
-  const all = Object.values(canvases)
-  return {
-    edgeLabels: all.reduce((sum, c) => sum + c.edgeLabels, 0),
-    labelOverlaps: all.flatMap((c) => c.labelOverlaps),
-    labelsOnNodes: all.flatMap((c) => c.labelsOnNodes),
-    unmaskedLabels: all.flatMap((c) => c.unmaskedLabels),
-    nodeOverlaps: all.flatMap((c) => c.nodeOverlaps),
-    edgesThroughNodes: all.flatMap((c) => c.edgesThroughNodes),
-    markers: 0,
-    markerOverlaps: [],
-    pass: all.every((c) => c.pass),
-  }
-}
-
 /** Waits until `selector` stops moving, since a phone's evidence sheet is still sliding up when its content loads. */
 async function atRest(tab: Tab, selector: string, what: string): Promise<void> {
   let top: number | null = null
@@ -851,39 +836,6 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         return { drawerOpen: await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))) }
       })
     }
-  }
-  if (tabs.includes("ui-flow")) {
-    add("architecture-ui-flow", "architecture/ui-flow", async (tab) => {
-      await tab.settle()
-      const flowTabs = await tab.evaluate(() => [...document.querySelectorAll("[data-flow-tab]")].map((el) => el.getAttribute("data-flow-tab") ?? ""))
-      const canvases: Record<string, CanvasResult> = {}
-      const fits: FitResult[] = []
-      if (flowTabs.length === 0) {
-        canvases.only = await tab.evaluate(checkCanvas)
-        fits.push(await tab.evaluate(checkCanvasFit, MIN_FILL))
-      }
-      for (const flowId of flowTabs) {
-        await tab.click(`[data-flow-tab="${flowId}"]`)
-        await tab.settle()
-        canvases[flowId] = await tab.evaluate(checkCanvas)
-        fits.push(await tab.evaluate(checkCanvasFit, MIN_FILL))
-      }
-      if (flowTabs[0]) {
-        await tab.click(`[data-flow-tab="${flowTabs[0]}"]`)
-        await tab.settle()
-      }
-      const nodes = await tab.evaluate(() => document.querySelectorAll("[data-component-flow] [data-canvas-node]").length)
-      const fit = { canvases: fits.flatMap((item) => item.canvases), pass: fits.every((item) => item.pass) }
-      return { flows: Math.max(1, flowTabs.length), canvas: combineCanvases(canvases), fit, pass: nodes > 0 }
-    })
-  }
-  if (tabs.includes("side-effects")) {
-    add("architecture-side-effects", "architecture/side-effects", async (tab) => {
-      await tab.settle()
-      const steps = await tab.evaluate(() => document.querySelectorAll(".rse-step").length)
-      const exits = await tab.evaluate(() => document.querySelectorAll(".rse-exit").length)
-      return { steps, exits, pass: steps > 0 }
-    })
   }
   if (tabs.includes("file-tree")) {
     add("architecture-file-tree", "architecture/file-tree", async (tab) => {

@@ -1,10 +1,8 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import type { ArchitectureTab } from "../../types/review"
 import { ArchitectureMap } from "../ArchitectureMap"
-import { ComponentStateFlow } from "../ComponentStateFlow"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { FileTreeDiff } from "../FileTreeDiff"
-import { RequestSideEffects } from "../RequestSideEffects"
 import { useReview } from "../ReviewContext"
 import { PageHeader } from "../Typography"
 import { UserJourneyCanvas } from "../UserJourneyCanvas"
@@ -36,10 +34,6 @@ export function ArchitecturePage() {
             onSelect={(id) => navigate({ page: "architecture", tab: "system", nodeId: id }, { replace: true })}
           />
         ) : null
-      case "ui-flow":
-        return review.uiComponentFlows?.length ? <ComponentStateFlow flows={review.uiComponentFlows} /> : null
-      case "side-effects":
-        return review.backendSideEffectPaths?.length ? <RequestSideEffects paths={review.backendSideEffectPaths} /> : null
       case "file-tree":
         return review.fileTree ? <FileTreeDiff root={review.fileTree} /> : null
       case "database":

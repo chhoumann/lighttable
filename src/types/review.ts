@@ -589,56 +589,7 @@ interface CodeHunkBase {
 /** A hunk is either a verbatim excerpt (`code`) or a unified diff (`diff`, starting at an `@@` header). */
 export type CodeHunk = CodeHunkBase & ({ code: string; diff?: never } | { diff: string; code?: never })
 
-/* Change-type maps: UI component state flows, backend request side-effects, structural file tree */
-
-export interface UiFlowNode {
-  id: string
-  kind: string
-  symbol: string
-  summary: string
-  anchors?: CodeAnchor[]
-}
-
-export interface UiFlowEdge {
-  id: string
-  source: string
-  target: string
-  kind: string
-  label: string
-  anchors?: CodeAnchor[]
-}
-
-export interface UiComponentFlow {
-  id: string
-  title: string
-  entryNodeId: string
-  nodes: UiFlowNode[]
-  edges: UiFlowEdge[]
-}
-
-export interface BackendPathStep {
-  id: string
-  sequence: number
-  kind: string
-  summary: string
-  anchors?: CodeAnchor[]
-}
-
-export interface BackendFailureExit {
-  id: string
-  afterStepId: string
-  condition: string
-  outcome: string
-  anchors?: CodeAnchor[]
-}
-
-export interface BackendSideEffectPath {
-  id: string
-  title: string
-  entrypoint: string
-  steps: BackendPathStep[]
-  failureExits: BackendFailureExit[]
-}
+/* The structural file tree */
 
 export interface FileTreeDirectCounts {
   fileCount: number
@@ -791,7 +742,7 @@ export interface SchemaMigrationStep {
 
 export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number]
 
-/** How the kit names and colors a `kind` string from a flow node or edge, a pipeline step, or a file tree entry. */
+/** How the kit names and colors a file tree entry's `kind` string. */
 export interface KindStyle {
   label: string
   tone?: ToneName
@@ -834,8 +785,6 @@ export interface ReviewDefinition {
   /** Stripped comparison URLs keyed by projection proof id. The app fills it from the packet's projections/ folder. */
   projectionFiles?: Record<string, string>
   architecture?: ArchitectureGraph
-  uiComponentFlows?: UiComponentFlow[]
-  backendSideEffectPaths?: BackendSideEffectPath[]
   fileTree?: FileTreeNode
   /** Adds the Architecture page's "Database & schema" tab. */
   databaseSchema?: DatabaseSchemaDiff

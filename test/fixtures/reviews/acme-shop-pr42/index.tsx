@@ -2,7 +2,7 @@ import { defineReview, fromDataPack } from "@chhoumann/lighttable"
 import architecture from "./data/architecture-diff.json"
 import databaseSchema from "./data/database-schema.json"
 import specimens from "./data/data-specimens.json"
-import implications from "./data/implications-risk.json"
+import fileTree from "./data/file-tree.json"
 import journeys from "./data/journey-graph.json"
 import core from "./data/review-core.json"
 import walkthrough from "./data/walkthrough.json"
@@ -12,10 +12,10 @@ import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
 /*
   The full fixture: a fictional PR that adds refunds to a shop. It has every
   change map, a database schema with migrations, a journey over screens drawn
-  by test/fixtures/make-screens.ts, two inline visuals and the QA states that
-  capture them.
+  by test/fixtures/make-screens.ts, walkthrough diagrams, two inline visuals
+  and the QA states that capture them.
 */
-const data = fromDataPack({ core, architecture, implications, specimens, journeys, databaseSchema, walkthrough })
+const data = fromDataPack({ core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough })
 const schema = data.databaseSchema!
 const serviceHunk = data.hunks!.find((hunk) => hunk.id === "refund-service")!
 

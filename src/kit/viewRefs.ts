@@ -12,8 +12,6 @@ import { narrativeRefs } from "./narrative/inline.ts"
 
 export const VIEW_LABEL: Record<ArchitectureTab, string> = {
   system: "Architecture map",
-  "ui-flow": "UI state flow",
-  "side-effects": "Request side effects",
   "file-tree": "File tree",
   database: "Database schema",
 }

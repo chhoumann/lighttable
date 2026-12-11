@@ -104,11 +104,6 @@
         },
         {
           "kind": "view",
-          "view": "side-effects",
-          "id": "post-refund"
-        },
-        {
-          "kind": "view",
           "view": "system"
         },
         {
@@ -137,11 +132,6 @@
           "kind": "hunk",
           "id": "use-refund",
           "line": 10
-        },
-        {
-          "kind": "view",
-          "view": "ui-flow",
-          "id": "refund-dialog"
         },
         {
           "kind": "screen",

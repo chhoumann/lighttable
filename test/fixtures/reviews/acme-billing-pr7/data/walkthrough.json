@@ -10,6 +10,15 @@
           "kind": "visual",
           "slot": "backoff",
           "caption": "Fail the provider a few times and watch when the invoice goes out, or when it is set aside."
+        },
+        {
+          "kind": "diagram",
+          "title": "Invoice email job",
+          "source": "flowchart TD\n  s1[\"1. Sends the email with the job id as idempotency key\"]\n  s2[\"2. Waits 1, 2, 4 or 8 minutes after a retryable failure\"]\n  s3[\"3. After five failures, writes the job to dead_letters\"]\n  s1 --> s2\n  s2 --> s3\n  x1([\"No retry; the job is dead-lettered at once\"])\n  s1 -. \"The provider answers 4xx\" .-> x1",
+          "nodeLinks": {
+            "s1": "hunk:retry-loop#13"
+          },
+          "caption": "A 4xx answer skips the waits and sets the job aside at once."
         }
       ]
     }

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import { fileTreeCounts } from "../../src/kit/fileTreeCounts.ts"
 import type { FileTreeNode } from "../../src/types/review.ts"
-import shop from "../fixtures/reviews/acme-shop-pr42/data/implications-risk.json" with { type: "json" }
+import shop from "../fixtures/reviews/acme-shop-pr42/data/file-tree.json" with { type: "json" }
 
 /*
   FileTreeDiff's filter chips count what a reviewer checks against the PR:
@@ -42,7 +42,7 @@ test("a tree of directories alone counts its directories", () => {
 })
 
 test("the shop fixture's All count is its PR's file count", () => {
-  const tree = shop.refactorFileTree as FileTreeNode
+  const tree = shop as FileTreeNode
   const counts = fileTreeCounts(tree)
   assert.equal(counts.all, tree.fileCount)
   assert.equal([...counts.byKind.values()].reduce((sum, count) => sum + count, 0), tree.fileCount)

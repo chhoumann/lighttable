@@ -166,7 +166,7 @@ const COMMANDS: Command[] = [
       REVIEW_FLAG,
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
       { name: "json", help: "Print structured JSON output." },
-      { name: "write", help: "Write structural metadata into data/review-core.json and data/implications-risk.json." },
+      { name: "write", help: "Write structural metadata into data/review-core.json and data/file-tree.json." },
     ],
     run: classify,
   },

@@ -602,6 +602,11 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL review-core\.json holds primers, which lighttable 0\.4 removed; teach each concept in data\/walkthrough\.json with an analogy or callout block/,
   },
   {
+    defect: "an implications-risk.json, which 0.4 removed",
+    mutate: (p) => (p.files["data/implications-risk.json"] = JSON.stringify({ uiComponentFlow: [] })),
+    expect: /FAIL data\/implications-risk\.json is a file lighttable 0\.4 removed; move refactorFileTree into data\/file-tree\.json, and draw each UI flow or request path as a walkthrough block \{ kind: "diagram", source, nodeLinks \}/,
+  },
+  {
     defect: "a see ref of a kind 0.4 removed",
     mutate: (p) => finding(p, "default-rewrite").see = [{ kind: "route", id: "refund-lab" }],
     expect: /FAIL finding default-rewrite see\[0\]: "route" is not one of hunk, specimen, screen, receipt, view, projection/,
@@ -754,7 +759,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 101)
+  assert.equal(ran, 102)
 })
 
 test("a hunk that only a diagram node links counts as cited", () => {

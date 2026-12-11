@@ -1,7 +1,6 @@
 import { Cite, defineReview, fromDataPack, Prose, useReview } from "@chhoumann/lighttable"
 import { useState } from "react"
 import specimens from "./data/data-specimens.json"
-import implications from "./data/implications-risk.json"
 import core from "./data/review-core.json"
 import walkthrough from "./data/walkthrough.json"
 
@@ -72,7 +71,7 @@ function BackoffPlayground() {
 }
 
 export const review = defineReview({
-  ...fromDataPack({ core, implications, specimens, walkthrough }),
+  ...fromDataPack({ core, specimens, walkthrough }),
   visuals: [{ id: "backoff", component: BackoffPlayground }],
   qaStates: [
     { id: "backoff-exhausted", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' },

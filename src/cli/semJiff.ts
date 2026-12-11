@@ -341,12 +341,8 @@ function annotateFileTreeNode(node: FileTreeNode, byPath: ReadonlyMap<string, Cl
   return { files: scoped }
 }
 
-/** Applies a RangeClassification onto parsed review-core.json and implications-risk.json objects in memory. */
-export function applyClassificationToPacketData(
-  core: Record<string, unknown>,
-  implications: Record<string, unknown> | null,
-  classification: RangeClassification,
-): void {
+/** Applies a RangeClassification onto parsed review-core.json and file-tree.json objects in memory. */
+export function applyClassificationToPacketData(core: Record<string, unknown>, fileTree: FileTreeNode | null, classification: RangeClassification): void {
   const meta = (core.meta ?? {}) as Record<string, unknown>
   meta.structuralSummary = classification.summary
   const byPath = new Map(classification.files.map((file) => [file.path, file]))
@@ -378,7 +374,5 @@ export function applyClassificationToPacketData(
     }
   }
 
-  if (implications && implications.refactorFileTree && typeof implications.refactorFileTree === "object") {
-    annotateFileTreeNode(implications.refactorFileTree as FileTreeNode, byPath)
-  }
+  if (fileTree) annotateFileTreeNode(fileTree, byPath)
 }

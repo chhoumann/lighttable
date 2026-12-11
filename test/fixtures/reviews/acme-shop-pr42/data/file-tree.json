@@ -1,0 +1,354 @@
+{
+  "path": ".",
+  "kind": "modified-shared",
+  "summary": "Every file the PR changes.",
+  "fileCount": 12,
+  "additions": 590,
+  "deletions": 21,
+  "directCounts": {
+    "fileCount": 0,
+    "additions": 0,
+    "deletions": 0
+  },
+  "children": [
+    {
+      "path": "db",
+      "kind": "new-feature",
+      "summary": "Database migrations.",
+      "fileCount": 3,
+      "additions": 48,
+      "deletions": 0,
+      "directCounts": {
+        "fileCount": 0,
+        "additions": 0,
+        "deletions": 0
+      },
+      "children": [
+        {
+          "path": "db/migrations",
+          "kind": "new-feature",
+          "summary": "Three forward migrations, run in order.",
+          "fileCount": 3,
+          "additions": 48,
+          "deletions": 0,
+          "directCounts": {
+            "fileCount": 3,
+            "additions": 48,
+            "deletions": 0
+          },
+          "children": [
+            {
+              "path": "db/migrations/0042_create_refunds.sql",
+              "kind": "new-feature",
+              "summary": "Creates refunds with a foreign key to orders.",
+              "fileCount": 1,
+              "additions": 28,
+              "deletions": 0,
+              "status": "A",
+              "children": []
+            },
+            {
+              "path": "db/migrations/0043_payments_refunded_cents.sql",
+              "kind": "new-feature",
+              "summary": "Adds payments.refunded_cents and backfills it.",
+              "fileCount": 1,
+              "additions": 14,
+              "deletions": 0,
+              "status": "A",
+              "children": []
+            },
+            {
+              "path": "db/migrations/0044_refunds_order_index.sql",
+              "kind": "new-feature",
+              "summary": "Indexes refunds by order and creation time.",
+              "fileCount": 1,
+              "additions": 6,
+              "deletions": 0,
+              "status": "A",
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "packages",
+      "kind": "refactor-move",
+      "summary": "Shared packages.",
+      "fileCount": 2,
+      "additions": 14,
+      "deletions": 11,
+      "directCounts": {
+        "fileCount": 0,
+        "additions": 0,
+        "deletions": 0
+      },
+      "children": [
+        {
+          "path": "packages/payments",
+          "kind": "refactor-move",
+          "summary": "The payment provider client.",
+          "fileCount": 2,
+          "additions": 14,
+          "deletions": 11,
+          "directCounts": {
+            "fileCount": 0,
+            "additions": 0,
+            "deletions": 0
+          },
+          "children": [
+            {
+              "path": "packages/payments/src",
+              "kind": "refactor-move",
+              "summary": "Client sources.",
+              "fileCount": 2,
+              "additions": 14,
+              "deletions": 11,
+              "directCounts": {
+                "fileCount": 2,
+                "additions": 14,
+                "deletions": 11
+              },
+              "children": [
+                {
+                  "path": "packages/payments/src/client.ts",
+                  "kind": "refactor-move",
+                  "summary": "The gateway module, renamed and given refund().",
+                  "fileCount": 1,
+                  "additions": 12,
+                  "deletions": 9,
+                  "status": "R092",
+                  "structuralTags": [
+                    "moved",
+                    "edited"
+                  ],
+                  "children": [],
+                  "oldPath": "packages/payments/src/gateway.ts"
+                },
+                {
+                  "path": "packages/payments/src/index.ts",
+                  "kind": "refactor-move",
+                  "summary": "Re-exports the renamed client.",
+                  "fileCount": 1,
+                  "additions": 2,
+                  "deletions": 2,
+                  "status": "M",
+                  "structuralTags": [
+                    "moved",
+                    "renamed"
+                  ],
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "services",
+      "kind": "modified-shared",
+      "summary": "The API service.",
+      "fileCount": 4,
+      "additions": 350,
+      "deletions": 6,
+      "directCounts": {
+        "fileCount": 0,
+        "additions": 0,
+        "deletions": 0
+      },
+      "children": [
+        {
+          "path": "services/api",
+          "kind": "modified-shared",
+          "summary": "The API service.",
+          "fileCount": 4,
+          "additions": 350,
+          "deletions": 6,
+          "directCounts": {
+            "fileCount": 0,
+            "additions": 0,
+            "deletions": 0
+          },
+          "children": [
+            {
+              "path": "services/api/src",
+              "kind": "modified-shared",
+              "summary": "Route handlers and repositories.",
+              "fileCount": 3,
+              "additions": 254,
+              "deletions": 6,
+              "directCounts": {
+                "fileCount": 0,
+                "additions": 0,
+                "deletions": 0
+              },
+              "children": [
+                {
+                  "path": "services/api/src/orders",
+                  "kind": "modified-shared",
+                  "summary": "Order persistence.",
+                  "fileCount": 1,
+                  "additions": 24,
+                  "deletions": 6,
+                  "directCounts": {
+                    "fileCount": 1,
+                    "additions": 24,
+                    "deletions": 6
+                  },
+                  "children": [
+                    {
+                      "path": "services/api/src/orders/order-repository.ts",
+                      "kind": "modified-shared",
+                      "summary": "Adds lockForRefund and the refundable balance.",
+                      "fileCount": 1,
+                      "additions": 24,
+                      "deletions": 6,
+                      "status": "M",
+                      "children": []
+                    }
+                  ]
+                },
+                {
+                  "path": "services/api/src/refunds",
+                  "kind": "modified-shared",
+                  "summary": "The new refunds module.",
+                  "fileCount": 2,
+                  "additions": 230,
+                  "deletions": 0,
+                  "directCounts": {
+                    "fileCount": 2,
+                    "additions": 230,
+                    "deletions": 0
+                  },
+                  "children": [
+                    {
+                      "path": "services/api/src/refunds/routes.ts",
+                      "kind": "new-feature",
+                      "summary": "POST /orders/:id/refunds and GET /refunds/:id.",
+                      "fileCount": 1,
+                      "additions": 88,
+                      "deletions": 0,
+                      "status": "A",
+                      "children": []
+                    },
+                    {
+                      "path": "services/api/src/refunds/refund-service.ts",
+                      "kind": "new-feature",
+                      "summary": "Locks the order, asks the provider, records the refund.",
+                      "fileCount": 1,
+                      "additions": 142,
+                      "deletions": 0,
+                      "status": "A",
+                      "children": []
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "path": "services/api/test",
+              "kind": "modified-shared",
+              "summary": "API tests.",
+              "fileCount": 1,
+              "additions": 96,
+              "deletions": 0,
+              "directCounts": {
+                "fileCount": 1,
+                "additions": 96,
+                "deletions": 0
+              },
+              "children": [
+                {
+                  "path": "services/api/test/refunds.test.ts",
+                  "kind": "tests",
+                  "summary": "Partial, full, over-limit and declined refunds.",
+                  "fileCount": 1,
+                  "additions": 96,
+                  "deletions": 0,
+                  "status": "A",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "path": "web",
+      "kind": "new-feature",
+      "summary": "The storefront and support console.",
+      "fileCount": 3,
+      "additions": 178,
+      "deletions": 4,
+      "directCounts": {
+        "fileCount": 0,
+        "additions": 0,
+        "deletions": 0
+      },
+      "children": [
+        {
+          "path": "web/src",
+          "kind": "new-feature",
+          "summary": "React sources.",
+          "fileCount": 3,
+          "additions": 178,
+          "deletions": 4,
+          "directCounts": {
+            "fileCount": 0,
+            "additions": 0,
+            "deletions": 0
+          },
+          "children": [
+            {
+              "path": "web/src/orders",
+              "kind": "new-feature",
+              "summary": "Order pages.",
+              "fileCount": 3,
+              "additions": 178,
+              "deletions": 4,
+              "directCounts": {
+                "fileCount": 3,
+                "additions": 178,
+                "deletions": 4
+              },
+              "children": [
+                {
+                  "path": "web/src/orders/RefundDialog.tsx",
+                  "kind": "new-feature",
+                  "summary": "The amount and reason form, with its pending and error states.",
+                  "fileCount": 1,
+                  "additions": 118,
+                  "deletions": 0,
+                  "status": "A",
+                  "children": []
+                },
+                {
+                  "path": "web/src/orders/OrderPage.tsx",
+                  "kind": "modified-shared",
+                  "summary": "Shows the Refund button to support agents.",
+                  "fileCount": 1,
+                  "additions": 19,
+                  "deletions": 4,
+                  "status": "M",
+                  "children": []
+                },
+                {
+                  "path": "web/src/orders/useRefund.ts",
+                  "kind": "new-feature",
+                  "summary": "Sends the refund and refreshes the order.",
+                  "fileCount": 1,
+                  "additions": 41,
+                  "deletions": 0,
+                  "status": "A",
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

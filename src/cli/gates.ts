@@ -30,7 +30,7 @@ export interface ReviewData {
   receipts: Data[]
   architecture: Data | null
   specimens: Data | null
-  implications: Data | null
+  fileTree: Data | null
   journeys: Data | null
   databaseSchema: Data | null
   walkthrough: Data | null
@@ -72,9 +72,7 @@ const SYMBOLS = [
 const CAMEL = /\b[a-z]+[A-Z][A-Za-z0-9]*\b/g
 const TAB_SOURCE: Record<string, string> = {
   system: "data/architecture-diff.json",
-  "ui-flow": "data/implications-risk.json uiComponentFlow",
-  "side-effects": "data/implications-risk.json backendSideEffectPaths",
-  "file-tree": "data/implications-risk.json refactorFileTree",
+  "file-tree": "data/file-tree.json",
   database: "data/database-schema.json",
 }
 /** Diff paths that change stored data, so the packet must show the schema. */
@@ -87,12 +85,10 @@ export function storedProjections(packetDir: string): string[] {
 }
 
 export function buildIndex(r: Report, review: ReviewData): Index {
-  const { core, architecture, implications, databaseSchema } = review
+  const { core, architecture, fileTree, databaseSchema } = review
   const views = new Map<string, Set<string>>()
   if (list(architecture?.nodes).length) views.set("system", new Set(list(architecture.nodes).map((node) => node.id)))
-  if (list(implications?.uiComponentFlow).length) views.set("ui-flow", new Set(list(implications.uiComponentFlow).map((flow) => flow.id)))
-  if (list(implications?.backendSideEffectPaths).length) views.set("side-effects", new Set(list(implications.backendSideEffectPaths).map((item) => item.id)))
-  if (implications?.refactorFileTree) views.set("file-tree", new Set())
+  if (fileTree) views.set("file-tree", new Set())
   if (databaseSchema) views.set("database", new Set([...list(databaseSchema.tables), ...list(databaseSchema.relations), ...list(databaseSchema.migrations)].map((item) => item.id)))
   return {
     hunks: r.index(core.hunks, "hunks"),
@@ -329,9 +325,9 @@ const IMPACT = ["whoIsHurt", "how", "likelihood"] as const
 const NOT_PROSE = new Set([
   "id", "anchor", "anchors", "code", "diff", "language", "kind", "status", "tone", "layer", "source", "target", "path", "paths", "oldPath", "url",
   "assetFile", "asset2xFile", "assetSha256", "asset2xSha256", "type", "beforeType", "name", "columns", "view", "example", "beforeRow", "afterRow",
-  "references", "fromTable", "fromColumn", "toTable", "toColumn", "entryNodeId", "afterStepId", "journeyId", "structuralTags", "structuralSpans",
-  "structuralBreakdown", "tag", "symbol", "route", "lockLevel", "lockRisk", "cardinality", "door", "constraintName", "defaultValue", "onDeleteBefore",
-  "onDeleteAfter", "timing", "position", "layout", "totals", "directCounts", "provenance", "engine", "group", "entrypoint",
+  "references", "fromTable", "fromColumn", "toTable", "toColumn", "journeyId", "structuralTags", "structuralSpans",
+  "structuralBreakdown", "tag", "route", "lockLevel", "lockRisk", "cardinality", "door", "constraintName", "defaultValue", "onDeleteBefore",
+  "onDeleteAfter", "timing", "position", "layout", "totals", "directCounts", "provenance", "engine", "group",
 ])
 
 function proseWords(value: unknown, key = ""): number {
@@ -375,7 +371,7 @@ export function checkBudget(r: Report, review: ReviewData, findings: Map<string,
   const offPathWords =
     proseWords(review.architecture) +
     proseWords(review.specimens) +
-    proseWords(review.implications) +
+    proseWords(review.fileTree) +
     proseWords(review.journeys) +
     proseWords(review.databaseSchema) +
     proseWords(core.subsystems) +

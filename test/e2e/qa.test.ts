@@ -60,7 +60,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
-  assert.equal(summary.diagramsChecked, 4, "the shop's diagram is drawn and checked in all four viewports")
+  assert.equal(summary.diagramsChecked, 16, "the shop's three diagrams and the billing one are drawn and checked in all four viewports")
   assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the verdict fold in all four viewports")
   assert.deepEqual(summary.reviews, ["acme-billing-pr7", "acme-library-pr12", "acme-shop-pr42"])
 
@@ -79,7 +79,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-ui-flow", "architecture-side-effects", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
+  for (const state of ["architecture-database", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
@@ -90,7 +90,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   assert.ok(notes.length === 4 && notes.every((item: { result?: { markers?: number } }) => item.result?.markers === 6), "the code-note state opens all six note markers")
   // The backend-only packet drops what it has no data for.
   assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys/.test(route)), "the backend-only packet shows journeys")
-  assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|ui-flow|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
+  assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
   for (const state of ["walkthrough-visuals", "backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
 
   // Its linked node opened the code it cites, in every viewport.

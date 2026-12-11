@@ -51,7 +51,7 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   structure: the data/*.json files parse, ids are unique, closed
   vocabularies hold (the same lists the app parses with), every cross
   reference resolves, file counts agree across review-core.json,
-  architecture-diff.json and the refactor file tree, screenshots exist and
+  architecture-diff.json and file-tree.json, screenshots exist and
   match their digests, code notes stay sparse, and no text in the packet
   holds a credential, a real email address outside receipts/ (run logs
   and probe snapshots), or an em dash outside verbatim source or output.
@@ -67,7 +67,7 @@ import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
   target repo's HEAD or `git status --short` moved.
 */
 
-const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "implications-risk.json", "journey-graph.json", "database-schema.json", "walkthrough.json"] as const
+const DATA_FILES = ["review-core.json", "receipts.json", "architecture-diff.json", "data-specimens.json", "file-tree.json", "journey-graph.json", "database-schema.json", "walkthrough.json"] as const
 const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 /** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
 const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
@@ -198,21 +198,8 @@ function checkSpecimens(r: Report, specimens: Data): void {
   }
 }
 
-function checkImplications(r: Report, implications: Data): void {
-  for (const [i, flow] of list(implications.uiComponentFlow).entries()) {
-    const nodes = r.index(flow.nodes, `uiComponentFlow[${i}].nodes`)
-    r.refs([flow.entryNodeId], nodes, `uiComponentFlow[${i}].entryNodeId`)
-    for (const [j, edge] of list(flow.edges).entries()) r.refs([edge.source, edge.target], nodes, `uiComponentFlow[${i}].edges[${j}]`)
-  }
-  for (const [i, pipeline] of list(implications.backendSideEffectPaths).entries()) {
-    const steps = r.index(pipeline.steps, `backendSideEffectPaths[${i}].steps`)
-    for (const [j, exit] of list(pipeline.failureExits).entries()) r.refs([exit.afterStepId], steps, `backendSideEffectPaths[${i}].failureExits[${j}].afterStepId`)
-  }
-  if (implications.refactorFileTree) checkFileTree(r, implications.refactorFileTree)
-}
-
 /** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
-function checkFileTree(r: Report, node: Data, at = "refactorFileTree"): void {
+function checkFileTree(r: Report, node: Data, at = "file-tree.json"): void {
   for (const key of COUNT_KEYS) r.require(isCount(node[key]), `${at}.${key} must be a count`)
   checkStructuralTags(r, node.structuralTags, `${at}.structuralTags`)
   checkStructuralBreakdown(r, node.structuralBreakdown, `${at}.structuralBreakdown`)
@@ -365,7 +352,7 @@ function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
 }
 
 /** Counts that must agree wherever the packet states them. */
-function checkCounts(r: Report, core: Data, architecture: Data, implications: Data): string[] {
+function checkCounts(r: Report, core: Data, architecture: Data, fileTree: Data): string[] {
   const meta = core.meta ?? {}
   const sources: [string, Data][] = []
   const subsystems = list(core.subsystems)
@@ -373,7 +360,7 @@ function checkCounts(r: Report, core: Data, architecture: Data, implications: Da
     sources.push(["subsystems", Object.fromEntries(COUNT_KEYS.map((key) => [key, subsystems.reduce((sum, s) => sum + (s[key] ?? 0), 0)]))])
   }
   if (architecture?.totals) sources.push(["architecture-diff.json totals", architecture.totals])
-  if (implications?.refactorFileTree) sources.push(["refactorFileTree", implications.refactorFileTree])
+  if (fileTree) sources.push(["file-tree.json", fileTree])
   for (const [name, counts] of sources) {
     for (const key of COUNT_KEYS) r.require(counts[key] === meta[key], `${name} ${key} is ${counts[key]}, but review-core.json meta says ${meta[key]}`)
   }
@@ -615,12 +602,16 @@ function readJson(r: Report, file: string, name: string): Data {
 async function verifyPacket(packet: Packet, targetRepo: string | undefined, runSemJiff: boolean): Promise<number> {
   const r = new Report()
   const dataDir = path.join(packet.dir, "data")
+  r.require(
+    !existsSync(path.join(dataDir, "implications-risk.json")),
+    "data/implications-risk.json is a file lighttable 0.4 removed; move refactorFileTree into data/file-tree.json, and draw each UI flow or request path as a walkthrough block { kind: \"diagram\", source, nodeLinks }",
+  )
   const present = DATA_FILES.filter((name) => existsSync(path.join(dataDir, name)))
   if (!present.includes("review-core.json")) {
     console.log(`FAIL ${packet.slug}/data/review-core.json is missing`)
     return 1
   }
-  const [core, receipts, architecture, specimens, implications, journeys, databaseSchema, walkthrough] = DATA_FILES.map((name) =>
+  const [core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough] = DATA_FILES.map((name) =>
     present.includes(name) ? readJson(r, path.join(dataDir, name), `${packet.slug}/data/${name}`) : null,
   )
   if (!core) {
@@ -628,7 +619,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     return r.failures.length
   }
 
-  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, implications, journeys, databaseSchema, walkthrough, ...checkEntry(r, packet) }
+  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, ...checkEntry(r, packet) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -643,7 +634,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   checkCore(r, core)
   if (architecture) checkArchitecture(r, architecture, ids)
   if (specimens) checkSpecimens(r, specimens)
-  if (implications) checkImplications(r, implications)
+  if (fileTree) checkFileTree(r, fileTree)
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
     `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,
@@ -672,7 +663,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(
     `${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt and visual", "views, hunks, specimens, screens, receipts and visuals")} cited by the brief, the walkthrough or a finding`,
   )
-  const counted = checkCounts(r, core, architecture, implications)
+  const counted = checkCounts(r, core, architecture, fileTree)
   r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across review-core.json meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
   const verbatim = new Set<string>(
@@ -682,7 +673,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   )
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, [core, architecture, specimens, implications, journeys, databaseSchema, walkthrough].filter(Boolean), runSemJiff)
+  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, [core, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough].filter(Boolean), runSemJiff)
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length
 }

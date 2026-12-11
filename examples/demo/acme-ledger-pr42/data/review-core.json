@@ -121,11 +121,6 @@
       },
       "see": [
         {
-          "kind": "view",
-          "view": "side-effects",
-          "id": "path-reverse-entry"
-        },
-        {
           "kind": "hunk",
           "id": "store-tx-reversals",
           "line": 291
@@ -214,10 +209,6 @@
         {
           "kind": "screen",
           "id": "s-succeeded"
-        },
-        {
-          "kind": "view",
-          "view": "ui-flow"
         }
       ]
     },
