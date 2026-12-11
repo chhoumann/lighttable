@@ -97,6 +97,19 @@
       "lead": "Everything that must stay consistent commits in one transaction. The audit row and client webhook run only after that commit.",
       "blocks": [
         {
+          "kind": "diagram",
+          "title": "Reversal request and commit boundary",
+          "source": "flowchart TD\n  req[\"POST /reverse\"] --> tx[\"Atomic DB transaction\"]\n  tx -->|Same key| rep[\"200 replay\"]\n  tx -->|Conflict or closed| rej[\"409 / 422 rollback\"]\n  tx -->|Commit| post[\"Post-commit audit + webhook\"]\n  post -->|2xx| del[\"delivered\"]\n  post -->|504 or error| def[\"deferred (sweep)\"]\n  post -.->|Crash mid-send| str[\"pending (unretried)\"]",
+          "nodeLinks": {
+            "tx": "hunk:reversal-tx#42",
+            "rep": "receipt:wire-replay-head",
+            "rej": "receipt:closed-account-head",
+            "post": "hunk:reversal-post-commit#165",
+            "str": "hunk:store-tx-reversals#291"
+          },
+          "caption": "Click any outlined node to open its code or proving run in the evidence drawer. The dotted arrow marks the post-commit crash gap."
+        },
+        {
           "kind": "table",
           "columns": ["Write", "When", "What it records"],
           "rows": [
@@ -112,6 +125,19 @@
         {
           "kind": "prose",
           "text": "Validation runs before any write. An entry that is already reversed, or is itself a reversal, is rejected. So is any entry touching a closed or frozen account: [the closed-account run](receipt:closed-account-head) returns `ACCOUNT_CLOSED` and leaves `je_1004` posted."
+        },
+        {
+          "kind": "diagram",
+          "title": "Console UX flow: before and after PR #42",
+          "source": "flowchart TD\n  b0[\"Before: read-only notice\"] --> b1[\"Clerk types opposite lines\"]\n  a0[\"After: Post Reversal\"] --> sub[\"Submitting\"]\n  sub -->|201 / 200| ok[\"Succeeded\"]\n  sub -->|504| def[\"Deferred (Retry)\"]\n  sub -->|409 / 422| err[\"Conflict or guard\"]\n  def -->|Retry| ok",
+          "nodeLinks": {
+            "b0": "screen:s-base",
+            "sub": "receipt:console-states-head",
+            "ok": "screen:s-succeeded",
+            "def": "screen:s-deferred",
+            "err": "screen:s-conflict"
+          },
+          "caption": "Before PR #42, clerks posted opposite lines by hand. Now the panel steps through each outcome; click any outlined node to open its screen or state run."
         },
         {
           "kind": "callout",

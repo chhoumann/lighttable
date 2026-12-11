@@ -2,8 +2,8 @@ import { definePacket } from "@chhoumann/lighttable"
 import { RollbackLab } from "./visuals/RollbackLab"
 
 /*
-  Pure backend structural refactor: no database schema changes, no UI
-  screens, no UI flows and no new request paths, so those views drop out.
+  Pure backend structural refactor: no database schema changes and no UI
+  screens, so those views drop out.
   The brief's example is the same probe run at base and head, the
   walkthrough teaches the one subtle part (how rollback swaps the state),
   and the structural tags, reviewed marks and inline feedback carry the rest.
