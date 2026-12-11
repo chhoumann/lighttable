@@ -24,6 +24,31 @@ interface SimFrame {
   cite?: { hunk: string; line: number; label: string }
 }
 
+const TONE_STATUS = { neutral: "unchanged", good: "added", warn: "modified", bad: "removed" } as const
+
+/** One store's state at a step: its name and status, what it holds, and why. */
+function Store({ name, tone, status, facts, note }: { name: string; tone: CardTone; status: string; facts: [string, string][]; note: string }) {
+  return (
+    <div className="pr42-store" data-tone={tone}>
+      <div className="pr42-store-name">
+        <span className="lt-mono">{name}</span>
+        <StatusMark status={TONE_STATUS[tone]}>{status}</StatusMark>
+      </div>
+      <div className="pr42-store-body">
+        <dl className="pr42-store-facts">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd className="lt-mono">{value}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="pr42-store-note">{note}</p>
+      </div>
+    </div>
+  )
+}
+
 const MODES: { id: FaultMode; label: string }[] = [
   { id: "delivered", label: "HTTP 200 happy path" },
   { id: "deferred", label: "HTTP 504, then manual retry" },
@@ -164,17 +189,9 @@ export function CommitWebhookSimulator() {
 
   return (
     <div className="pr42-lab" data-pr42-sim-mode={mode}>
-      <div className="pr42-sim-modes" role="group" aria-label="Webhook fault scenario">
+      <div className="lt-segmented" role="group" aria-label="Webhook fault scenario">
         {MODES.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            className="lt-button"
-            data-variant={mode === item.id ? "solid" : undefined}
-            aria-pressed={mode === item.id}
-            data-pr42-sim-btn={item.id}
-            onClick={() => setMode(item.id)}
-          >
+          <button key={item.id} type="button" aria-pressed={mode === item.id} data-pr42-sim-btn={item.id} onClick={() => setMode(item.id)}>
             {item.label}
           </button>
         ))}
@@ -201,80 +218,38 @@ export function CommitWebhookSimulator() {
           const receiver = active?.receiver ?? { tone: "neutral" as CardTone, deliveries: "0", lastHttp: "idle", note: "hooks.acme.example listening." }
 
           return (
-            <div className="pr42-sim-grid" data-pr42-sim-step={`${mode}-${index}`}>
-              <div className="pr42-sim-card" data-highlight={ledger.tone}>
-                <div className="pr42-sim-card-head">
-                  <span className="pr42-sim-card-title">Ledger DB</span>
-                  <StatusMark status={ledger.tone === "good" ? "added" : ledger.tone === "warn" ? "modified" : ledger.tone === "bad" ? "removed" : "unchanged"}>
-                    {ledger.webhookStatus}
-                  </StatusMark>
-                </div>
-                <dl className="pr42-sim-kv">
-                  <div>
-                    <dt>Entry</dt>
-                    <dd>{ledger.entryState}</dd>
-                  </div>
-                  <div>
-                    <dt>webhook_status</dt>
-                    <dd>{ledger.webhookStatus}</dd>
-                  </div>
-                </dl>
-                <p className="pr42-sim-note">{ledger.note}</p>
-              </div>
-
-              <div className="pr42-sim-card" data-highlight={outbox.tone}>
-                <div className="pr42-sim-card-head">
-                  <span className="pr42-sim-card-title">outbox_events</span>
-                  <StatusMark status={outbox.tone === "good" ? "added" : outbox.tone === "warn" ? "modified" : "unchanged"}>{outbox.status}</StatusMark>
-                </div>
-                <dl className="pr42-sim-kv">
-                  <div>
-                    <dt>Event</dt>
-                    <dd>{outbox.row}</dd>
-                  </div>
-                  <div>
-                    <dt>Status</dt>
-                    <dd>{outbox.status}</dd>
-                  </div>
-                </dl>
-                <p className="pr42-sim-note">{outbox.note}</p>
-              </div>
-
-              <div className="pr42-sim-card" data-highlight={audit.tone}>
-                <div className="pr42-sim-card-head">
-                  <span className="pr42-sim-card-title">audit_logs</span>
-                  <StatusMark status={audit.tone === "good" ? "added" : audit.tone === "warn" ? "modified" : audit.tone === "bad" ? "removed" : "unchanged"}>
-                    {audit.tone === "bad" ? "missing" : audit.tone === "neutral" ? "baseline" : "recorded"}
-                  </StatusMark>
-                </div>
-                <dl className="pr42-sim-kv">
-                  <div>
-                    <dt>Actions</dt>
-                    <dd>{audit.rows}</dd>
-                  </div>
-                </dl>
-                <p className="pr42-sim-note">{audit.note}</p>
-              </div>
-
-              <div className="pr42-sim-card" data-highlight={receiver.tone}>
-                <div className="pr42-sim-card-head">
-                  <span className="pr42-sim-card-title">Webhook Receiver</span>
-                  <StatusMark status={receiver.tone === "good" ? "added" : receiver.tone === "warn" ? "modified" : receiver.tone === "bad" ? "removed" : "unchanged"}>
-                    {receiver.lastHttp}
-                  </StatusMark>
-                </div>
-                <dl className="pr42-sim-kv">
-                  <div>
-                    <dt>Deliveries</dt>
-                    <dd>{receiver.deliveries}</dd>
-                  </div>
-                  <div>
-                    <dt>Last HTTP</dt>
-                    <dd>{receiver.lastHttp}</dd>
-                  </div>
-                </dl>
-                <p className="pr42-sim-note">{receiver.note}</p>
-              </div>
+            <div className="pr42-stores" data-pr42-sim-step={`${mode}-${index}`}>
+              <Store
+                name="Ledger DB"
+                tone={ledger.tone}
+                status={ledger.webhookStatus}
+                facts={[
+                  ["Entry", ledger.entryState],
+                  ["webhook_status", ledger.webhookStatus],
+                ]}
+                note={ledger.note}
+              />
+              <Store
+                name="outbox_events"
+                tone={outbox.tone}
+                status={outbox.status}
+                facts={[
+                  ["Event", outbox.row],
+                  ["Status", outbox.status],
+                ]}
+                note={outbox.note}
+              />
+              <Store name="audit_logs" tone={audit.tone} status={audit.tone === "bad" ? "missing" : audit.tone === "neutral" ? "baseline" : "recorded"} facts={[["Actions", audit.rows]]} note={audit.note} />
+              <Store
+                name="Webhook receiver"
+                tone={receiver.tone}
+                status={receiver.lastHttp}
+                facts={[
+                  ["Deliveries", receiver.deliveries],
+                  ["Last HTTP", receiver.lastHttp],
+                ]}
+                note={receiver.note}
+              />
             </div>
           )
         }}

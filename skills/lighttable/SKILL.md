@@ -177,12 +177,23 @@ Routes: `#/` (brief), `#/finding/<id>` (brief with finding expanded), `#/archite
 Hub builds prefix routes with `#/r/<slug>`.
 Inside a visual or lab, `useReview()` provides `review`, `href(route)`, `navigate(route)`, `openEvidence(target)`, reviewed state (`isFindingReviewed`, `toggleFindingReviewed`), and notes. A component that also renders outside a review uses `useOptionalReview()`, which returns null there.
 
+## Visual craft rules
+
+Every inline visual renders inside the brief's one reading column, in the frame the walkthrough draws for it. Build it to read at a glance:
+
+- **One frame.** The walkthrough draws the only border around a visual, with 24px of padding, and an `InteractiveStepper` inside it drops its own. Draw no outer border, and no cards inside cards.
+- **Space and hairlines, not boxes.** Separate zones with 20-28px of space and `1px solid var(--line)` rules. Mark the one thing in focus with a soft tint (`--accent-soft`, `--added-soft`), not another bordered box.
+- **No side bars.** Never use a thick left border or a colored stripe for status. Say it with a status pill or `StatusMark`'s dot and a plain word.
+- **Rows, not narrow columns.** Never squeeze text into three or four tall columns. List parallel things as rows (name and status on the left, details on the right) or use two zones at most; both stack on a phone.
+- **Clear controls.** Switch modes with plain `aria-pressed` buttons inside `<div className="lt-segmented">`, which draws the kit's segmented control. Keep `lt-button` for actions.
+- **Data as data.** Show JSON, requests and responses as `specimen` or `payload` blocks. They render with `@pierre/diffs` in both themes and scroll long values instead of breaking them mid-word.
+- **The kit's tokens.** Style everything under a packet-prefixed class with `--ink`, `--surface`, `--line`, `--accent`, `--added`, `--removed` and `--modified`, so light and dark both pass `qa`'s contrast gate. Use no em dashes in labels or copy.
+
 ## Kit exports
 
 `ArchitectureMap`, `ComponentStateFlow`, `RequestSideEffects`, `FileTreeDiff`, `DatabaseSchemaDiff`, `ErdDiagram`, `MigrationTimeline`, `UserJourneyCanvas`, `DataSpecimen`, `ConceptPrimer`, `CodeViewer`, `Cite`, `InteractiveStepper`, `PeleDiagram`, `PanZoomCanvas`, `PageHeader`, `Section`, `Prose`, `StatusMark`, `useReview`, `useOptionalReview`, `defineReview`, `fromDataPack`.
 The Projections importer is pure and exported too: `parseComparison`, `stripComparison`, `changeCounts`, `changeRows`, `fieldDiff`, `parseEnforce`, `mapDatabaseComparisonToErd`, `mapArchitectureComparisonToGraph`, and `mapApiComparisonToTable`.
 Props live in `dist/types/index.d.ts`.
-Style visuals with the kit's CSS variables (`--ink`, `--surface`, `--line`, `--accent`, `--added`, `--removed`, `--modified`) under a packet-prefixed class so light and dark themes both work.
 
 ## What `qa` checks
 

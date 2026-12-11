@@ -82,14 +82,14 @@ export function RollbackLab() {
   const [reader, setReader] = useState<Reader>("asks")
   return (
     <div className="pr57-lab" data-pr57-rollback={reader}>
-      <div className="pr57-modes" role="group" aria-label="How the repository reaches the state">
+      <div className="lt-segmented" role="group" aria-label="How the repository reaches the state">
         {(
           [
             ["asks", "Asks ctx on every call"],
             ["kept", "Kept the first object"],
           ] as const
         ).map(([id, label]) => (
-          <button key={id} type="button" className="lt-button" data-variant={reader === id ? "solid" : undefined} aria-pressed={reader === id} data-pr57-reader={id} onClick={() => setReader(id)}>
+          <button key={id} type="button" aria-pressed={reader === id} data-pr57-reader={id} onClick={() => setReader(id)}>
             {label}
           </button>
         ))}

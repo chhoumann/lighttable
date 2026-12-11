@@ -426,6 +426,44 @@ p {
   color: var(--ink);
 }
 
+/* Plain aria-pressed buttons drawn as the segmented control above, for a packet visual that switches a mode or scenario. */
+.lt-segmented {
+  justify-self: start;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.lt-segmented > button {
+  min-height: 28px;
+  padding: 4px 11px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lt-segmented > button:hover {
+  color: var(--ink);
+}
+
+.lt-segmented > button[aria-pressed="true"] {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line-strong), 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
 [data-slot="tabs-list"] {
   display: flex;
   flex-wrap: wrap;

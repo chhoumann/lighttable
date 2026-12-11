@@ -149,6 +149,14 @@ function entryAmount(entry: EntryRow): number {
   return entry.lines.filter((l) => l.direction === "debit").reduce((sum, l) => sum + l.amountCents, 0)
 }
 
+const PRESETS: { id: string; label: string; request: { clientId: ClientId; entryId: string; idempotencyKey: string; reasonCode: ReasonCode; reasonNote: string } }[] = [
+  { id: "commit", label: "1. Reverse je_1004 (201)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
+  { id: "replay", label: "2. Exact retry (200 replay)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "duplicate_posting", reasonNote: "Duplicate batch capture #891" } },
+  { id: "conflict", label: "3. Same key, new reason (409)", request: { clientId: "cli_treasury_01", entryId: "je_1004", idempotencyKey: "idem-rev-je1004-01", reasonCode: "wrong_account", reasonNote: "Altered reason on same key" } },
+  { id: "frozen", label: "4. Frozen account je_1005 (422)", request: { clientId: "cli_treasury_01", entryId: "je_1005", idempotencyKey: "idem-rev-je1005-01", reasonCode: "settlement_failed", reasonNote: "Clear frozen holding entry" } },
+  { id: "readonly", label: "5. Readonly client (403)", request: { clientId: "cli_auditor_01", entryId: "je_1003", idempotencyKey: "idem-rev-ro-01", reasonCode: "customer_refund", reasonNote: "Readonly check" } },
+]
+
 export function IdempotencyLab() {
   const [entries, setEntries] = useState<EntryRow[]>(INITIAL_ENTRIES)
   const [reversals, setReversals] = useState<ReversalRow[]>([])
@@ -402,294 +410,210 @@ export function IdempotencyLab() {
             reversalService.js
           </Cite>
         </h3>
-        <button type="button" className="lt-button" onClick={resetAll} data-pr42-lab-reset="">
+        <button type="button" className="lt-button" data-variant="ghost" onClick={resetAll} data-pr42-lab-reset="">
           Reset ledger
         </button>
       </div>
 
-      <div className="pr42-presets" role="group" aria-label="Quick scenarios">
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={activePreset === "commit" ? "solid" : undefined}
-          aria-pressed={activePreset === "commit"}
-          data-pr42-preset="commit"
-          onClick={() =>
-            submitRequest({
-              preset: "commit",
-              clientId: "cli_treasury_01",
-              entryId: "je_1004",
-              idempotencyKey: "idem-rev-je1004-01",
-              reasonCode: "duplicate_posting",
-              reasonNote: "Duplicate batch capture #891",
-            })
-          }
-        >
-          1. Reverse je_1004 (201)
-        </button>
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={activePreset === "replay" ? "solid" : undefined}
-          aria-pressed={activePreset === "replay"}
-          data-pr42-preset="replay"
-          onClick={() =>
-            submitRequest({
-              preset: "replay",
-              clientId: "cli_treasury_01",
-              entryId: "je_1004",
-              idempotencyKey: "idem-rev-je1004-01",
-              reasonCode: "duplicate_posting",
-              reasonNote: "Duplicate batch capture #891",
-            })
-          }
-        >
-          2. Exact retry (200 replay)
-        </button>
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={activePreset === "conflict" ? "solid" : undefined}
-          aria-pressed={activePreset === "conflict"}
-          data-pr42-preset="conflict"
-          onClick={() =>
-            submitRequest({
-              preset: "conflict",
-              clientId: "cli_treasury_01",
-              entryId: "je_1004",
-              idempotencyKey: "idem-rev-je1004-01",
-              reasonCode: "wrong_account",
-              reasonNote: "Altered reason on same key",
-            })
-          }
-        >
-          3. Same key, new reason (409)
-        </button>
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={activePreset === "frozen" ? "solid" : undefined}
-          aria-pressed={activePreset === "frozen"}
-          data-pr42-preset="frozen"
-          onClick={() =>
-            submitRequest({
-              preset: "frozen",
-              clientId: "cli_treasury_01",
-              entryId: "je_1005",
-              idempotencyKey: "idem-rev-je1005-01",
-              reasonCode: "settlement_failed",
-              reasonNote: "Clear frozen holding entry",
-            })
-          }
-        >
-          4. Frozen account je_1005 (422)
-        </button>
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={activePreset === "readonly" ? "solid" : undefined}
-          aria-pressed={activePreset === "readonly"}
-          data-pr42-preset="readonly"
-          onClick={() =>
-            submitRequest({
-              preset: "readonly",
-              clientId: "cli_auditor_01",
-              entryId: "je_1003",
-              idempotencyKey: "idem-rev-ro-01",
-              reasonCode: "customer_refund",
-              reasonNote: "Readonly check",
-            })
-          }
-        >
-          5. Readonly client (403)
-        </button>
+      <div className="lt-segmented" role="group" aria-label="Quick scenarios">
+        {PRESETS.map((preset) => (
+          <button key={preset.id} type="button" aria-pressed={activePreset === preset.id} data-pr42-preset={preset.id} onClick={() => submitRequest({ preset: preset.id, ...preset.request })}>
+            {preset.label}
+          </button>
+        ))}
       </div>
 
-      <div className="pr42-kpi-bar">
-        <div className="pr42-kpi">
-          <span className="pr42-kpi-label">Operating Cash (1010)</span>
-          <span className="pr42-kpi-val" data-pr42-cash="">
-            {usd(totals.cash)}
-          </span>
-        </div>
-        <div className="pr42-kpi">
-          <span className="pr42-kpi-label">Trial Balance Delta</span>
-          <span className="pr42-kpi-val" data-tone="good">
-            {usd(totals.delta)}
-          </span>
-        </div>
-        <div className="pr42-kpi">
-          <span className="pr42-kpi-label">Total Debits = Credits</span>
-          <span className="pr42-kpi-val">{usd(totals.debits)}</span>
-        </div>
-        <div className="pr42-kpi">
-          <span className="pr42-kpi-label">Reversals / Audit Rows</span>
-          <span className="pr42-kpi-val">
-            {reversals.length} / {audits.length}
-          </span>
-        </div>
-      </div>
-
-      {outcome && (
+      {outcome ? (
         <div className="pr42-response" data-tone={outcome.tone} data-pr42-lab-outcome={`${outcome.httpStatus}-${outcome.code}`}>
-          <div className="pr42-response-head">
-            <span className="pr42-http-code">
+          <p className="pr42-response-head">
+            <span className="pr42-http-code" data-tone={outcome.tone}>
               HTTP {outcome.httpStatus} {outcome.code}
             </span>
-            {outcome.replayed && <span className="lt-mono">X-Idempotent-Replay: true</span>}
-          </div>
+            {outcome.replayed && <span className="pr42-replay-header lt-mono">X-Idempotent-Replay: true</span>}
+          </p>
           <p className="pr42-response-msg">{outcome.message}</p>
-          <div className="pr42-effects">
-            <span>
-              <strong>Ledger:</strong> {outcome.ledgerWrite}
-            </span>
-            <span>
-              <strong>Outbox:</strong> {outcome.outboxWrite}
-            </span>
-            <span>
-              <strong>Audit:</strong> {outcome.auditWrite}
-            </span>
-            <span>
-              <strong>Webhook:</strong> {outcome.webhookAction}
-            </span>
-          </div>
+          <dl className="pr42-effects">
+            <div>
+              <dt>Ledger</dt>
+              <dd>{outcome.ledgerWrite}</dd>
+            </div>
+            <div>
+              <dt>Outbox</dt>
+              <dd>{outcome.outboxWrite}</dd>
+            </div>
+            <div>
+              <dt>Audit</dt>
+              <dd>{outcome.auditWrite}</dd>
+            </div>
+            <div>
+              <dt>Webhook</dt>
+              <dd>{outcome.webhookAction}</dd>
+            </div>
+          </dl>
           {outcome.blindSpot && (
             <p className="pr42-response-msg">
-              <strong>Review finding:</strong> {outcome.blindSpot}{" "}
+              <StatusMark status="removed">Review finding</StatusMark> {outcome.blindSpot}{" "}
               <Cite hunk="reversal-tx" line={127}>
                 Inspect catch block
               </Cite>
             </p>
           )}
         </div>
+      ) : (
+        <p className="pr42-hint">Pick a scenario, or write your own request below. The ledger, outbox and audit tables update as each request lands.</p>
       )}
 
-      <div className="pr42-composer">
-        <div className="pr42-field">
-          <label htmlFor="pr42-client">X-Client-Id</label>
-          <select id="pr42-client" value={clientId} onChange={(e) => setClientId(e.target.value as ClientId)}>
-            {(Object.keys(CLIENTS) as ClientId[]).map((id) => (
-              <option key={id} value={id}>
-                {CLIENTS[id].label}
-              </option>
-            ))}
-          </select>
+      <dl className="pr42-stats">
+        <div>
+          <dt>Operating Cash (1010)</dt>
+          <dd data-pr42-cash="">{usd(totals.cash)}</dd>
         </div>
-        <div className="pr42-field">
-          <label htmlFor="pr42-entry">Target entry</label>
-          <select id="pr42-entry" value={entryId} onChange={(e) => setEntryId(e.target.value)}>
-            {entries.map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.id} ({entry.reference} - {entry.lifecycleState})
-              </option>
-            ))}
-          </select>
+        <div>
+          <dt>Trial balance delta</dt>
+          <dd data-tone="good">{usd(totals.delta)}</dd>
         </div>
-        <div className="pr42-field">
-          <label htmlFor="pr42-key">Idempotency-Key</label>
-          <input id="pr42-key" className="pr42-mono-in" type="text" value={idempotencyKey} onChange={(e) => setIdempotencyKey(e.target.value)} />
+        <div>
+          <dt>Debits = credits</dt>
+          <dd>{usd(totals.debits)}</dd>
         </div>
-        <div className="pr42-field">
-          <label htmlFor="pr42-reason">reasonCode</label>
-          <select id="pr42-reason" value={reasonCode} onChange={(e) => setReasonCode(e.target.value as ReasonCode)}>
-            {REASONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+        <div>
+          <dt>Reversals / audit rows</dt>
+          <dd>
+            {reversals.length} / {audits.length}
+          </dd>
         </div>
-        <div className="pr42-field">
-          <label htmlFor="pr42-note">reasonNote</label>
-          <input id="pr42-note" type="text" value={reasonNote} onChange={(e) => setReasonNote(e.target.value)} />
-        </div>
-        <div className="pr42-field">
-          <label htmlFor="pr42-acct1050">Acct 1050 status (je_1005)</label>
-          <select id="pr42-acct1050" value={acct1050Status} onChange={(e) => setAcct1050Status(e.target.value as AccountStatus)}>
-            <option value="frozen">frozen (422 ACCOUNT_FROZEN)</option>
-            <option value="closed">closed (422 ACCOUNT_CLOSED)</option>
-            <option value="active">active (unfrozen - allows reversal)</option>
-          </select>
-        </div>
-      </div>
+      </dl>
 
-      <div className="pr42-fp-bar">
-        <span>
-          Request fingerprint prefix: <span className="pr42-fp-hash">{previewFp}</span>
-        </span>
-        <button type="button" className="lt-button" data-variant="solid" onClick={() => submitRequest()} data-pr42-lab-send="">
-          Send POST /v1/entries/{entryId}/reverse
-        </button>
-      </div>
-
-      <div className="pr42-split">
-        <div className="pr42-panel">
-          <div className="pr42-panel-title">journal_entries ({entries.length})</div>
-          <table className="pr42-table">
-            <thead>
-              <tr>
-                <th>ID</th>
-                <th>Reference</th>
-                <th>Lifecycle</th>
-                <th className="pr42-num">Amount</th>
-              </tr>
-            </thead>
-            <tbody>
-              {entries.map((entry) => (
-                <tr key={entry.id}>
-                  <td className="lt-mono">{entry.id}</td>
-                  <td className="lt-mono">{entry.reference}</td>
-                  <td>
-                    <StatusMark status={entry.lifecycleState === "reversal" ? "added" : entry.lifecycleState === "reversed" ? "modified" : "unchanged"}>
-                      {entry.lifecycleState}
-                    </StatusMark>
-                  </td>
-                  <td className="pr42-num">{usd(entryAmount(entry))}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        <div className="pr42-panel">
-          <div className="pr42-panel-title">
-            journal_reversals ({reversals.length}) &amp; audit_logs ({audits.length})
-          </div>
-          {reversals.length === 0 && audits.length === 0 ? (
-            <p className="pr42-sim-note">No reversals or audit rows yet. Run scenario 1 to reverse je_1004, then try 2 (replay) and 3 (conflict).</p>
-          ) : (
+      <div className="pr42-tables">
+        <div className="pr42-table-block">
+          <p className="pr42-table-title">journal_entries ({entries.length})</p>
+          <div className="pr42-table-scroll">
             <table className="pr42-table">
               <thead>
                 <tr>
-                  <th>Table</th>
-                  <th>ID / Action</th>
-                  <th>Key / Target</th>
+                  <th>ID</th>
+                  <th>Reference</th>
+                  <th>Lifecycle</th>
+                  <th className="pr42-num">Amount</th>
                 </tr>
               </thead>
               <tbody>
-                {reversals.map((rev) => (
-                  <tr key={rev.id}>
-                    <td className="lt-mono">reversals</td>
-                    <td className="lt-mono">
-                      {rev.id} ({rev.webhookStatus})
+                {entries.map((entry) => (
+                  <tr key={entry.id}>
+                    <td className="lt-mono">{entry.id}</td>
+                    <td className="lt-mono">{entry.reference}</td>
+                    <td>
+                      <StatusMark status={entry.lifecycleState === "reversal" ? "added" : entry.lifecycleState === "reversed" ? "modified" : "unchanged"}>{entry.lifecycleState}</StatusMark>
                     </td>
-                    <td className="lt-mono">
-                      {rev.clientId}::{rev.idempotencyKey}
-                    </td>
-                  </tr>
-                ))}
-                {audits.map((aud) => (
-                  <tr key={aud.id}>
-                    <td className="lt-mono">audit</td>
-                    <td className="lt-mono">{aud.action}</td>
-                    <td className="lt-mono">
-                      {aud.resourceType}:{aud.resourceId}
-                    </td>
+                    <td className="pr42-num">{usd(entryAmount(entry))}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <div className="pr42-table-block">
+          <p className="pr42-table-title">
+            journal_reversals ({reversals.length}) and audit_logs ({audits.length})
+          </p>
+          {reversals.length === 0 && audits.length === 0 ? (
+            <p className="pr42-hint">No reversals or audit rows yet. Run scenario 1 to reverse je_1004, then try 2 (replay) and 3 (conflict).</p>
+          ) : (
+            <div className="pr42-table-scroll">
+              <table className="pr42-table">
+                <thead>
+                  <tr>
+                    <th>Table</th>
+                    <th>ID or action</th>
+                    <th>Key or target</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reversals.map((rev) => (
+                    <tr key={rev.id}>
+                      <td className="lt-mono">reversals</td>
+                      <td className="lt-mono">
+                        {rev.id} ({rev.webhookStatus})
+                      </td>
+                      <td className="lt-mono">
+                        {rev.clientId}::{rev.idempotencyKey}
+                      </td>
+                    </tr>
+                  ))}
+                  {audits.map((aud) => (
+                    <tr key={aud.id}>
+                      <td className="lt-mono">audit</td>
+                      <td className="lt-mono">{aud.action}</td>
+                      <td className="lt-mono">
+                        {aud.resourceType}:{aud.resourceId}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
+        </div>
+      </div>
+
+      <div className="pr42-composer">
+        <p className="pr42-table-title">Write your own request</p>
+        <div className="pr42-fields">
+          <div className="pr42-field">
+            <label htmlFor="pr42-client">X-Client-Id</label>
+            <select id="pr42-client" value={clientId} onChange={(e) => setClientId(e.target.value as ClientId)}>
+              {(Object.keys(CLIENTS) as ClientId[]).map((id) => (
+                <option key={id} value={id}>
+                  {CLIENTS[id].label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="pr42-field">
+            <label htmlFor="pr42-entry">Target entry</label>
+            <select id="pr42-entry" value={entryId} onChange={(e) => setEntryId(e.target.value)}>
+              {entries.map((entry) => (
+                <option key={entry.id} value={entry.id}>
+                  {entry.id} ({entry.reference} - {entry.lifecycleState})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="pr42-field">
+            <label htmlFor="pr42-key">Idempotency-Key</label>
+            <input id="pr42-key" className="pr42-mono-in" type="text" value={idempotencyKey} onChange={(e) => setIdempotencyKey(e.target.value)} />
+          </div>
+          <div className="pr42-field">
+            <label htmlFor="pr42-reason">reasonCode</label>
+            <select id="pr42-reason" value={reasonCode} onChange={(e) => setReasonCode(e.target.value as ReasonCode)}>
+              {REASONS.map((r) => (
+                <option key={r} value={r}>
+                  {r}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="pr42-field">
+            <label htmlFor="pr42-note">reasonNote</label>
+            <input id="pr42-note" type="text" value={reasonNote} onChange={(e) => setReasonNote(e.target.value)} />
+          </div>
+          <div className="pr42-field">
+            <label htmlFor="pr42-acct1050">Acct 1050 status (je_1005)</label>
+            <select id="pr42-acct1050" value={acct1050Status} onChange={(e) => setAcct1050Status(e.target.value as AccountStatus)}>
+              <option value="frozen">frozen (422 ACCOUNT_FROZEN)</option>
+              <option value="closed">closed (422 ACCOUNT_CLOSED)</option>
+              <option value="active">active (unfrozen - allows reversal)</option>
+            </select>
+          </div>
+        </div>
+        <div className="pr42-send">
+          <span className="pr42-fp">
+            Fingerprint prefix <span className="lt-mono">{previewFp}</span>
+          </span>
+          <button type="button" className="lt-button" data-variant="solid" onClick={() => submitRequest()} data-pr42-lab-send="">
+            Send POST /v1/entries/{entryId}/reverse
+          </button>
         </div>
       </div>
     </section>

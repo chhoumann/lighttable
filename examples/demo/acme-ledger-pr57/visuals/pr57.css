@@ -1,40 +1,33 @@
+/* Drawn inside the walkthrough's one visual frame: two zones side by side, the one the repository reads tinted, no boxes. */
 .pr57-lab {
   display: grid;
-  gap: 12px;
+  gap: 24px;
   min-width: 0;
-}
-
-.pr57-modes {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .pr57-stage {
   display: grid;
-  gap: 12px;
+  gap: 16px;
 }
 
 .pr57-boxes {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 .pr57-box {
   display: grid;
   align-content: start;
-  gap: 4px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
+  padding: 16px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
 }
 
 .pr57-box[data-repo] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
+  background: var(--accent-soft);
 }
 
 .pr57-box-title {
@@ -72,8 +65,8 @@
 }
 
 .pr57-result {
-  padding: 8px 12px;
-  border-radius: var(--radius);
+  padding: 10px 14px;
+  border-radius: var(--radius-lg);
   font-size: var(--text-sm);
   font-weight: 500;
 }
