@@ -44,7 +44,7 @@ A lighttable review packet.
 | --- | --- |
 | \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
 | \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
-| \`data/walkthrough.json\` | The walkthrough: \`sections\` (with \`tradeoffs\` and model \`checks\`) and the \`conceptMap\`. |
+| \`data/walkthrough.json\` | The walkthrough: \`sections\` (including Pele \`diagram\` blocks, \`tradeoffs\`, and model \`checks\`) and the \`conceptMap\`. |
 | \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\`, \`kinds\` or a \`feedbackEndpoint\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
 | \`receipts/<id>.log\` | Each receipt's whole output. |

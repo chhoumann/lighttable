@@ -223,7 +223,7 @@ test("skill prints the bundled SKILL.md and copies the skill folder", () => {
   const dest = tempDir("skills")
   const copied = lighttable(["skill", "--copy", dest])
   assert.equal(copied.code, 0, copied.output)
-  assert.deepEqual(readdirSync(path.join(dest, "lighttable")).sort(), ["SKILL.md", "WORKFLOW.md"])
+  assert.deepEqual(readdirSync(path.join(dest, "lighttable")).sort(), ["SKILL.md"])
   const again = lighttable(["skill", "--copy", dest])
   assert.equal(again.code, 2)
   assert.match(again.stderr, /already exists/)

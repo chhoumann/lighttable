@@ -36,7 +36,6 @@ test("the tarball holds dist, the skill, README, LICENSE and package.json, and n
     "README.md",
     "LICENSE",
     "skills/lighttable/SKILL.md",
-    "skills/lighttable/WORKFLOW.md",
     "dist/cli.js",
     "dist/index.js",
     "dist/styles.css",

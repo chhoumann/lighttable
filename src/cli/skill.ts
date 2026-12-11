@@ -4,7 +4,7 @@ import path from "node:path"
 import { UsageError, type ParsedArgs } from "./args"
 import { PACKAGE_ROOT } from "./app"
 
-/** The agent skill this package ships: skills/lighttable/ with SKILL.md and WORKFLOW.md. */
+/** The agent skill this package ships: skills/lighttable/SKILL.md. */
 const SKILL_DIR = path.join(PACKAGE_ROOT, "skills", "lighttable")
 
 export async function skill(args: ParsedArgs): Promise<number> {
