@@ -110,7 +110,7 @@ test("extract --write-db maps tables into database-schema.json and keeps what it
   assert.deepEqual([cascade.toTable, cascade.status, cascade.onDeleteBefore, cascade.onDeleteAfter], ["entries", "modified", "CASCADE", "RESTRICT"])
 })
 
-test("extract --write-map maps an architecture comparison into architecture-diff.json, with the fan-out folded", () => {
+test("extract --write-map maps an architecture comparison into architecture-diff.json, with the fan-out folded and the unchanged neighbors kept", () => {
   const { reviews, dir } = initPacket()
   const result = lighttable(["extract", "--dir", reviews, "--review", "acme-ledger-pr42", "--from", fixture("services.comparison.json"), "--write-map"])
   assert.equal(result.code, 0, result.output)
@@ -121,6 +121,7 @@ test("extract --write-map maps an architecture comparison into architecture-diff
     [
       ["Fax bridge", "removed"],
       ["Gateway", "modified"],
+      ["Quotes", "unchanged"],
       ["12 routes added", "added"],
     ],
   )

@@ -131,16 +131,19 @@ test("architecture/v0 maps to the system map, folding a fan-out of more than eig
     [
       ["Fax bridge", "service", "removed"],
       ["Gateway", "service", "modified"],
+      ["Quotes", "service", "unchanged"],
       ["12 routes added", "route", "added"],
     ],
   )
   const gateway = graph.nodes.find((node) => node.label === "Gateway")!
   assert.deepEqual([gateway.beforeSummary, gateway.afterSummary, gateway.subtitle], ["replicas: 2", "replicas: 3", "main.ts:1"])
   const routes = graph.nodes.find((node) => node.layer === "route")!
+  const quotes = graph.nodes.find((node) => node.label === "Quotes")!
   assert.deepEqual(
     graph.edges.map((edge) => [edge.source, edge.target, edge.label, edge.status]),
     [
       [gateway.id, graph.nodes[0]!.id, "calls", "removed"],
+      [gateway.id, quotes.id, "calls", "unchanged"],
       [gateway.id, routes.id, "serves", "added"],
     ],
   )
@@ -158,6 +161,18 @@ test("architecture/v0 maps to the system map, folding a fan-out of more than eig
   const unfolded = mapArchitectureComparisonToGraph(strip(doc))
   assert.equal(unfolded.nodes.filter((node) => node.layer === "route").length, FOLD_LEAVES_OVER)
   assert.ok(unfolded.nodes.every((node) => !/^\d+ route/.test(node.label)))
+})
+
+test("a map's strip keeps the unchanged system one hop around the change, and no further", () => {
+  const stripped = strip(load("services.comparison.json"))
+  for (const side of ["before", "after"] as const) {
+    assert.ok(ids(stripped, side).has("service:quotes"), `${side}: the modified gateway's callee is its context`)
+    assert.ok(ids(stripped, side).has("calls:gateway->quotes"), `${side}: so is the call between them`)
+    assert.ok(!ids(stripped, side).has("service:ledger"), `${side}: the callee's own callee is a second hop`)
+    assert.ok(!ids(stripped, side).has("calls:quotes->ledger"), `${side}: and so is its call`)
+  }
+  // The gateway lost nothing it points at to the strip, so a map can draw its whole neighborhood.
+  assert.deepEqual(stripped.lighttable!.hidden.after["service:gateway"], undefined)
 })
 
 test("a mapped node's subtitle is its file name and line, which fits a map card, while its anchor keeps the repo path", () => {

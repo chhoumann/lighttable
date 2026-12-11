@@ -31,6 +31,13 @@
   gap: 10px 20px;
 }
 
+.am-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  min-width: 0;
+}
+
 .am-key {
   display: flex;
   flex-wrap: wrap;
@@ -105,13 +112,20 @@
   border-color: var(--removed-mark);
 }
 
+/* The system around the change: quiet surface, hairline edge, regular weight, so the added and modified nodes lead. */
 .am-node[data-status="unchanged"] {
+  border-color: var(--line);
   background: var(--bg-subtle);
   box-shadow: none;
 }
 
 .am-node[data-status="unchanged"] .am-node-label {
   color: var(--ink-2);
+  font-weight: 500;
+}
+
+.am-node[data-status="unchanged"] .am-node-foot {
+  border-top-color: transparent;
 }
 
 .am-node:hover {

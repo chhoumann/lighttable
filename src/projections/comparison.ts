@@ -3,7 +3,8 @@
   A `projections.comparison` v0 document holds two whole extractions (before
   and after) and a change list keyed by item id. lighttable never runs
   Projections: it parses a saved document, strips it to the changed items and
-  the context Projections names for them, and stores that. Everything here is
+  the context Projections names for them (for a system map, also the
+  unchanged system one hop around them), and stores that. Everything here is
   pure and browser-safe, so the CLI, verify, the mappers and the evidence
   drawer all read one parsed shape.
 */
@@ -380,16 +381,42 @@ export function referencedIds(doc: ComparisonDocument): Record<Side, Set<string>
   return ids
 }
 
+/** Schemas lighttable draws as a system map; their strip keeps the unchanged system around the change. */
+const MAP_SCHEMAS = new Set(["architecture/v0", "graph/v0"])
+
+/**
+ * What a strip keeps: every item a change or its context names and, for a
+ * system map, each entity one relationship away from those and every
+ * relationship between kept entities. That is the system around the change
+ * (its callers, callees and container) without a second hop, which would be
+ * context of context; the map then folds a fan-out of alike leaves.
+ */
+function keptIds(doc: ComparisonDocument): Record<Side, Set<string>> {
+  const keep = referencedIds(doc)
+  if (!MAP_SCHEMAS.has(schemaOf(doc))) return keep
+  for (const side of ["before", "after"] as const) {
+    const { entities, relationships } = doc[side].extraction
+    const named = new Set(entities.filter((entity) => keep[side].has(entity.id)).map((entity) => entity.id))
+    for (const relationship of relationships) {
+      if (named.has(relationship.from!)) keep[side].add(relationship.to!)
+      if (named.has(relationship.to!)) keep[side].add(relationship.from!)
+    }
+    for (const relationship of relationships) if (keep[side].has(relationship.from!) && keep[side].has(relationship.to!)) keep[side].add(relationship.id)
+  }
+  return keep
+}
+
 /**
  * The document cut down to what its changes name: the steps, changes and
  * comparator metadata whole, and from each extraction only the items a
  * change or its context references. Each kept entity records how many of
  * the items it points at were dropped, so a view can say "30 unchanged
  * columns" without carrying them. Projections' own context already holds a
- * changed item's container and a changed relationship's endpoints.
+ * changed item's container and a changed relationship's endpoints; a system
+ * map also keeps the unchanged system one hop around them (keptIds).
  */
 export function stripComparison(doc: ComparisonDocument, source: StrippedFacts["source"]): ComparisonDocument {
-  const keep = referencedIds(doc)
+  const keep = keptIds(doc)
   const hidden: StrippedFacts["hidden"] = { before: {}, after: {} }
   const side = (name: Side): ExtractionDocument => {
     const { extraction } = doc[name]

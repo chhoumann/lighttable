@@ -24,6 +24,12 @@ export const review = defineReview({
       expect: '[data-pr57-result="kept"][data-tone="bad"]',
     },
     {
+      id: "map-changed-only",
+      route: "architecture",
+      steps: [{ click: '[data-scope-option="changed"]' }],
+      expect: '[data-architecture-map][data-scope="changed"]:not(:has(.am-node[data-status="unchanged"]))',
+    },
+    {
       id: "structural-filter-chips",
       route: "architecture/file-tree",
       steps: [{ click: '[data-struct-filter="behavioral"]' }, { scrollTo: "[data-structural-panel]" }],

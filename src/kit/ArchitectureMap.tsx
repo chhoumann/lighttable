@@ -19,6 +19,13 @@ const MODES: { value: ArchitectureMode; label: string }[] = [
   { value: "before", label: "Before PR" },
 ]
 
+export type ArchitectureScope = "context" | "changed"
+
+const SCOPES: { value: ArchitectureScope; label: string }[] = [
+  { value: "context", label: "In context" },
+  { value: "changed", label: "Changed only" },
+]
+
 /** Which statuses exist in each picture of the system. */
 const VISIBLE: Record<ArchitectureMode, ReadonlySet<ChangeStatus>> = {
   diff: new Set(["unchanged", "modified", "added", "removed"]),
@@ -275,6 +282,10 @@ function Inspector({
 
 export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff" }: ArchitectureMapProps) {
   const [mode, setMode] = useState<ArchitectureMode>(defaultMode)
+  // Unchanged nodes are the system around the change; the reader can drop them to see the change alone.
+  const hasContext = graph.nodes.some((node) => node.status === "unchanged") && graph.nodes.some((node) => node.status !== "unchanged")
+  const [scope, setScope] = useState<ArchitectureScope>("context")
+  const shown = (status: ChangeStatus) => VISIBLE[mode].has(status) && (scope === "context" || !hasContext || status !== "unchanged")
   const [ownSelection, setOwnSelection] = useState<string | undefined>()
   const selected = onSelect ? selectedId : ownSelection
   const select = (id: string | undefined) => (onSelect ? onSelect(id) : setOwnSelection(id))
@@ -284,16 +295,14 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
 
   const [fitWidth, setFitWidth] = useState(Infinity)
   const layout = useMemo(() => layoutGraph(graph, fitWidth), [graph, fitWidth])
-  const visibleNodes = graph.nodes.filter((node) => VISIBLE[mode].has(node.status))
+  const visibleNodes = graph.nodes.filter((node) => shown(node.status))
   const visibleIds = new Set(visibleNodes.map((node) => node.id))
-  const visibleEdges = graph.edges.filter(
-    (edge) => VISIBLE[mode].has(edge.status) && visibleIds.has(edge.source) && visibleIds.has(edge.target),
-  )
+  const visibleEdges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && visibleIds.has(edge.source) && visibleIds.has(edge.target))
   const routes = useMemo(() => {
     const boxes = new Map([...layout.boxes].filter(([id]) => visibleIds.has(id)))
     return new Map(routeEdges(boxes, visibleEdges, measureLabel, 148).map((route) => [route.id, route]))
-    // visibleIds and visibleEdges derive from graph and mode.
-  }, [layout, graph, mode, fontsReady])
+    // visibleIds and visibleEdges derive from graph, mode and scope.
+  }, [layout, graph, mode, scope, fontsReady])
 
   // Nodes keep their place in every view; a layer with no node in this view is not in this picture, and the camera frames the ones that are.
   const bands = layout.bands.filter((band) => visibleNodes.some((node) => node.layer === band.id))
@@ -308,6 +317,11 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const connected = (edge: ArchitectureEdge) => selected === edge.id || selected === edge.source || selected === edge.target
   const hasSelection = selected !== undefined && (graph.nodes.some((node) => node.id === selected) || graph.edges.some((edge) => edge.id === selected))
   const edgeTone = (edge: ArchitectureEdge) => (mode === "diff" ? edge.status : "neutral")
+  const changeScope = (next: ArchitectureScope) => {
+    setScope(next)
+    const item = graph.nodes.find((node) => node.id === selected) ?? graph.edges.find((edge) => edge.id === selected)
+    if (next === "changed" && item?.status === "unchanged") select(undefined)
+  }
 
   useEffect(() => {
     const box = selected ? layout.boxes.get(selected) : undefined
@@ -315,19 +329,31 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   }, [selected, layout])
 
   return (
-    <div className="am" data-architecture-map="" data-mode={mode}>
+    <div className="am" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined}>
       <div className="am-bar">
-        <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as ArchitectureMode)} aria-label="Architecture view">
-          <SegmentedControlIndicator />
-          {MODES.map((item) => (
-            <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
-              {item.label}
-            </SegmentedControlItem>
-          ))}
-        </SegmentedControl>
+        <div className="am-controls">
+          <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as ArchitectureMode)} aria-label="Architecture view">
+            <SegmentedControlIndicator />
+            {MODES.map((item) => (
+              <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
+                {item.label}
+              </SegmentedControlItem>
+            ))}
+          </SegmentedControl>
+          {hasContext && (
+            <SegmentedControl value={scope} onValueChange={(value) => value && changeScope(value as ArchitectureScope)} aria-label="Map scope">
+              <SegmentedControlIndicator />
+              {SCOPES.map((item) => (
+                <SegmentedControlItem key={item.value} value={item.value} data-scope-option={item.value}>
+                  {item.label}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          )}
+        </div>
         {mode === "diff" && (
           <ul className="am-key" aria-label="Legend">
-            {(["added", "modified", "unchanged"] as const).map((status) => (
+            {(["added", "modified", "unchanged"] as const).filter((status) => shown(status)).map((status) => (
               <li key={status}>
                 <StatusMark status={status} />
               </li>
@@ -344,7 +370,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
       </div>
 
       <div className="lt-canvas-stage">
-        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={mode} className="am-canvas" autoHeight={{ min: 420, max: 900 }} onFitWidth={setFitWidth}>
+        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: 420, max: 900 }} onFitWidth={setFitWidth}>
           {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
           ))}

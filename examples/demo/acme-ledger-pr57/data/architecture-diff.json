@@ -1,6 +1,10 @@
 {
   "layers": [
     {
+      "id": "callers",
+      "label": "Callers"
+    },
+    {
       "id": "entry",
       "label": "Entrypoint & Transport"
     },
@@ -14,6 +18,18 @@
     }
   ],
   "nodes": [
+    {
+      "id": "n-clients",
+      "label": "Treasury clients",
+      "subtitle": "cli_treasury_01, cli_admin_01, cli_auditor_01",
+      "layer": "callers",
+      "status": "unchanged",
+      "beforeSummary": "Post and read journal entries over HTTP, identified by X-Client-Id.",
+      "afterSummary": "Unchanged; the routes, status codes and response bodies they see match at base and head.",
+      "anchors": [
+        "53270279f:src/storage/seed.js:4-27"
+      ]
+    },
     {
       "id": "n-server",
       "label": "Server Entrypoint",
@@ -59,14 +75,14 @@
     },
     {
       "id": "n-audit",
-      "label": "Audit Log & Web/DB",
-      "subtitle": "src/audit/, db/, web/",
+      "label": "Audit Log",
+      "subtitle": "src/audit/auditLog.js",
       "layer": "domain",
       "status": "unchanged",
-      "beforeSummary": "Audit facade, SQL migrations 001-003, and static console.",
-      "afterSummary": "Zero lines changed in db/, web/, src/audit/, src/storage/seed.js, or src/storage/migrations.js.",
+      "beforeSummary": "Records audit rows through the store's appendAuditLog.",
+      "afterSummary": "Unchanged; it writes through the same appendAuditLog on the new store facade.",
       "anchors": [
-        "53270279f:src/audit/auditLog.js:1-22"
+        "53270279f:src/audit/auditLog.js:6-8"
       ]
     },
     {
@@ -135,6 +151,13 @@
   ],
   "edges": [
     {
+      "id": "e57-clients-server",
+      "source": "n-clients",
+      "target": "n-server",
+      "label": "HTTP requests",
+      "status": "unchanged"
+    },
+    {
       "id": "e57-server-app",
       "source": "n-server",
       "target": "n-app",
@@ -187,6 +210,20 @@
       "label": "Shared ctx.getState()",
       "status": "added",
       "afterNote": "Repositories always fetch current state via ctx.getState() so snapshot rollback restores every repo cleanly."
+    },
+    {
+      "id": "e57-app-audit",
+      "source": "n-app",
+      "target": "n-audit",
+      "label": "createAuditLog()",
+      "status": "unchanged"
+    },
+    {
+      "id": "e57-audit-uow",
+      "source": "n-audit",
+      "target": "n-uow",
+      "label": "appendAuditLog",
+      "status": "unchanged"
     }
   ],
   "totals": {

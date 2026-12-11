@@ -21,7 +21,8 @@ import {
   lighttable already draws. Each is pure: the same document maps to the same
   structure, so `lighttable extract --write-db` and `lighttable verify` agree
   on what was extracted. Each maps only what the document holds, which after
-  stripping is what changed plus the context Projections named for it.
+  stripping is what changed plus the context Projections named for it, and
+  for a system map the unchanged system one hop around it.
 */
 
 /** A kept item, from the side that still has it: after, or before for a removal. */
@@ -319,9 +320,10 @@ function anchorFor(item: Item, commit: string | undefined): string | undefined {
  * node's subtitle is its `file:line` evidence by file name alone, which fits
  * a map card, and it carries a code anchor with the whole repo path when its
  * side was extracted from a commit. A modified node lists what
- * changed as its before and after summaries. When one node gains or loses
- * more than FOLD_LEAVES_OVER leaves of one kind and status, they fold into
- * one node that counts them.
+ * changed as its before and after summaries. The unchanged neighbors the
+ * strip kept map as unchanged nodes, the context ArchitectureMap mutes. When
+ * one node gains, loses or neighbors more than FOLD_LEAVES_OVER leaves of one
+ * kind and status, they fold into one node that counts them.
  */
 export function mapArchitectureComparisonToGraph(doc: ComparisonDocument): ArchitectureGraph {
   const kept = keptItems(doc)
