@@ -1,3 +1,4 @@
+import { Info, Lightbulb } from "lucide-react"
 import { useState } from "react"
 import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { DataSpecimen } from "../DataSpecimen"
@@ -41,7 +42,10 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
     case "callout":
       return (
         <aside className="wt-aside" data-block={block.kind}>
-          <p className="wt-aside-label">{block.title ?? "In everyday terms"}</p>
+          <p className="wt-aside-label">
+            {block.kind === "analogy" ? <Lightbulb aria-hidden="true" /> : <Info aria-hidden="true" />}
+            {block.title ?? "In everyday terms"}
+          </p>
           <p className="wt-aside-text">
             <RichText text={block.text} />
           </p>

@@ -128,8 +128,7 @@
   gap: 7px;
   margin-bottom: 12px;
   padding: 13px 16px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--step-mark, var(--line-strong));
+  border: 1px solid color-mix(in srgb, var(--step-mark, var(--line)) 45%, var(--line));
   border-radius: var(--radius-lg);
   background: var(--surface);
   min-width: 0;
@@ -187,9 +186,8 @@
   display: grid;
   gap: 5px;
   padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--removed-mark);
-  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--removed-mark) 45%, var(--line));
+  border-radius: var(--radius-lg);
   background: var(--bg-subtle);
   min-width: 0;
 }

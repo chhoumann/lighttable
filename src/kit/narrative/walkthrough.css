@@ -1,18 +1,25 @@
-/* The walkthrough: prose at reading measure; data, tables and visuals at the page's width. */
+/* The walkthrough: every block at the brief's column width; figures get more air than paragraphs. */
 
 .wt {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 40px;
+  gap: 88px;
   min-width: 0;
 }
 
 .wt-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+  gap: 22px;
   min-width: 0;
-  scroll-margin-top: calc(var(--topbar-height) + 16px);
+  scroll-margin-top: calc(var(--topbar-height) + 28px);
+}
+
+.wt-section > .wt-figure,
+.wt-section > .wt-aside,
+.wt-section > .wt-check,
+.wt-section > .wt-tradeoffs {
+  margin-block: 14px;
 }
 
 .wt-title {
@@ -24,8 +31,11 @@
   text-wrap: balance;
 }
 
+.wt-title + .wt-lead {
+  margin-top: -8px;
+}
+
 .wt-lead {
-  max-width: var(--measure);
   color: var(--ink-2);
   font-size: var(--text-lead);
   line-height: 1.55;
@@ -33,7 +43,6 @@
 }
 
 .wt-p {
-  max-width: var(--measure);
   color: var(--ink);
   font-size: var(--text-body);
   line-height: 1.7;
@@ -51,24 +60,34 @@
   overflow-wrap: anywhere;
 }
 
+/* Analogies and callouts: a quiet surface with a hairline edge and a small mark beside the label. */
 .wt-aside {
   display: grid;
-  gap: 4px;
-  max-width: var(--measure);
-  padding: 12px 16px;
-  border-left: 3px solid var(--line-strong);
-  border-radius: 0 var(--radius) var(--radius) 0;
+  gap: 8px;
+  padding: 20px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
   background: var(--bg-subtle);
 }
 
-.wt-aside[data-block="analogy"] {
-  border-left-color: var(--accent);
-}
-
 .wt-aside-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 600;
+}
+
+.wt-aside-label svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--ink-3);
+}
+
+.wt-aside[data-block="analogy"] .wt-aside-label svg {
+  color: var(--accent);
 }
 
 .wt-aside-text {
@@ -81,13 +100,12 @@
 .wt-figure {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
   margin: 0;
 }
 
 .wt-caption {
-  max-width: var(--measure);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
@@ -96,7 +114,7 @@
 .wt-table-scroll {
   overflow-x: auto;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
 }
 
 .wt-table {
@@ -108,7 +126,7 @@
 
 .wt-table th,
 .wt-table td {
-  padding: 8px 12px;
+  padding: 10px 14px;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -135,8 +153,20 @@
   color: var(--ink-2);
 }
 
+/* The one frame an inline visual gets. A visual draws no frame of its own, and a stepper inside it drops its own. */
 .wt-visual-frame {
   min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.wt-visual-frame .st {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
 }
 
 /* Tradeoffs */
@@ -144,30 +174,20 @@
 .wt-tradeoffs {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 16px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .wt-tradeoff {
-  --tradeoff-mark: var(--accent);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 14px 16px;
+  gap: 14px;
+  padding: 20px 24px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--tradeoff-mark);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
-}
-
-.wt-tradeoff[data-tradeoff-kind="shortcut"] {
-  --tradeoff-mark: var(--modified-mark);
-}
-
-.wt-tradeoff[data-tradeoff-kind="unverified"] {
-  --tradeoff-mark: var(--removed-mark);
 }
 
 .wt-tradeoff-head {
@@ -209,8 +229,7 @@
 .wt-facts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
-  max-width: calc(var(--measure) + 132px);
+  gap: 8px;
   margin: 0;
 }
 
@@ -237,11 +256,10 @@
 .wt-check {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  max-width: calc(var(--measure) + 132px);
-  padding: 14px 16px;
+  gap: 12px;
+  padding: 20px 24px;
   border: 1px dashed var(--line-strong);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--bg-subtle);
 }
 
@@ -283,11 +301,11 @@
 .wt-choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
 }
 
 .wt-choice {
-  padding: 8px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius);
   background: var(--surface);
@@ -347,7 +365,17 @@
 
 @media (max-width: 640px) {
   .wt {
-    gap: 32px;
+    gap: 64px;
+  }
+
+  .wt-aside,
+  .wt-tradeoff,
+  .wt-check {
+    padding: 16px 18px;
+  }
+
+  .wt-visual-frame {
+    padding: 16px;
   }
 
   .wt-title {

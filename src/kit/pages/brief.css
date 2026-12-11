@@ -1,8 +1,31 @@
-/* The brief: one column, prose at reading measure, the example and the findings a little wider. */
+/*
+  The brief: one centered reading column. Every block, from the verdict to
+  the last finding, shares the column's two edges, so nothing jumps wider or
+  narrower down the page. Space, not boxes, separates the groups: tight
+  inside a group, generous between groups, widest between sections.
+*/
 
 .lt-page.br {
-  gap: 24px;
-  max-width: 960px;
+  --br-group: 44px;
+  --br-break: 88px;
+  gap: 0;
+  width: 100%;
+  max-width: calc(var(--column) + 96px);
+  margin-inline: auto;
+  padding-top: 48px;
+}
+
+.lt-page.br > * + * {
+  margin-top: var(--br-group);
+}
+
+.lt-page.br > .br-decision {
+  margin-top: 20px;
+}
+
+.lt-page.br > .wt,
+.lt-page.br > .br-findings {
+  margin-top: var(--br-break);
 }
 
 .br-meta {
@@ -17,25 +40,25 @@
 .br-decision {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 16px;
 }
 
 .br-owner {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
 .br-owner li {
-  padding: 1px 8px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  padding: 3px 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
   color: var(--ink-2);
   font-size: var(--text-xs);
-  line-height: 20px;
+  line-height: 18px;
 }
 
 /* What this is, before, after */
@@ -43,15 +66,14 @@
 .br-story {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  max-width: calc(var(--measure) + 132px);
+  gap: 22px;
   margin: 0;
 }
 
 .br-story > div {
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
-  gap: 4px 20px;
+  gap: 6px 24px;
 }
 
 .br-story dt {
@@ -65,7 +87,7 @@
   margin: 0;
   color: var(--ink);
   font-size: var(--text-body);
-  line-height: 1.6;
+  line-height: 1.65;
   text-wrap: pretty;
 }
 
@@ -74,14 +96,14 @@
 .br-example {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  gap: 12px;
   min-width: 0;
 }
 
 .br-pair {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
+  gap: 16px;
 }
 
 .br-side {
@@ -93,12 +115,12 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-content: start;
-  gap: 8px;
+  gap: 10px;
   min-width: 0;
   margin: 0;
-  padding: 12px 14px;
+  padding: 16px 18px;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -120,7 +142,7 @@
 .br-shot {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
   margin: 0;
 }
@@ -130,7 +152,7 @@
   overflow: hidden;
   padding: 0;
   border: 1px solid var(--line);
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   cursor: zoom-in;
 }
@@ -146,16 +168,16 @@
   font-size: var(--text-sm);
 }
 
-/* The verdict */
+/* The verdict: a status dot and the decision in words, on a quiet surface. */
 
 .br-verdict {
+  --verdict-mark: var(--accent);
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  padding: 14px 18px;
+  gap: 8px;
+  padding: 22px 24px 24px;
   border: 1px solid var(--line);
-  border-left: 3px solid var(--verdict-mark, var(--accent));
-  border-radius: var(--radius);
+  border-radius: var(--radius-lg);
   background: var(--surface);
 }
 
@@ -172,66 +194,48 @@
 }
 
 .br-verdict-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
   color: var(--ink);
-  font-size: var(--text-lead);
+  font-size: 20px;
   font-weight: 600;
-  letter-spacing: -0.012em;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+
+.br-verdict-label::before {
+  content: "";
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--verdict-mark);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--verdict-mark) 20%, transparent);
 }
 
 .br-verdict-title {
-  max-width: calc(var(--measure) + 132px);
+  padding-left: 22px;
   color: var(--ink-2);
   font-size: var(--text-ui);
-  line-height: 1.6;
-}
-
-/* On this page */
-
-.br-toc ol {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.br-toc-link {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--ink-2);
-  font: inherit;
-  font-size: var(--text-sm);
-  line-height: 20px;
-  cursor: pointer;
-}
-
-.br-toc-link:hover {
-  border-color: var(--line-strong);
-  color: var(--ink);
+  line-height: 1.65;
+  text-wrap: pretty;
 }
 
 /* Findings */
 
 .br-findings {
-  scroll-margin-top: calc(var(--topbar-height) + 16px);
-}
-
-.br-findings {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
+  gap: 36px;
   min-width: 0;
+  scroll-margin-top: calc(var(--topbar-height) + 24px);
 }
 
 .br-group {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
+  gap: 10px;
 }
 
 .br-group-head {
@@ -289,7 +293,7 @@
   display: flex;
   align-items: flex-start;
   gap: 8px 12px;
-  padding: 10px 0;
+  padding: 14px 0;
 }
 
 .br-finding-toggle {
@@ -381,9 +385,8 @@
 .br-finding-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  max-width: calc(var(--measure) + 132px);
-  padding: 0 0 16px 24px;
+  gap: 14px;
+  padding: 0 0 22px 24px;
 }
 
 .br-claim {
@@ -396,7 +399,7 @@
 .br-facts {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 6px;
+  gap: 8px;
   margin: 0;
 }
 
@@ -436,7 +439,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
-  padding: 10px 12px;
+  padding: 12px 14px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--code-bg);
@@ -501,9 +504,8 @@
 
 .br-quote {
   margin: 0;
-  padding-left: 10px;
-  border-left: 2px solid var(--line-strong);
   color: var(--ink-2);
+  font-style: italic;
   font-size: var(--text-sm);
   line-height: 1.55;
 }
@@ -535,7 +537,6 @@
 
 .br-unchecked,
 .br-deeper {
-  max-width: calc(var(--measure) + 132px);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -584,7 +585,7 @@
 
 .br-fold-toggle {
   width: 100%;
-  padding: 12px 0;
+  padding: 14px 0;
   color: var(--ink-2);
   font-size: var(--text-ui);
   font-weight: 500;
@@ -595,7 +596,6 @@
 }
 
 .br-history {
-  max-width: var(--measure);
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.6;
@@ -649,6 +649,20 @@
 }
 
 @media (max-width: 720px) {
+  .lt-page.br {
+    --br-group: 36px;
+    --br-break: 64px;
+    padding-top: 28px;
+  }
+
+  .br-verdict {
+    padding: 18px 18px 20px;
+  }
+
+  .br-verdict-title {
+    padding-left: 0;
+  }
+
   .br-story > div,
   .br-facts > div {
     grid-template-columns: minmax(0, 1fr);

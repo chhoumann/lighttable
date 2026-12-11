@@ -70,6 +70,8 @@
   --text-h1: 30px;
 
   --measure: 66ch;
+  /* The brief's one reading column: 75ch of 16px Inter, so prose, tables, data, visuals and checks share both edges. */
+  --column: 760px;
   --radius-sm: 4px;
   --radius: 6px;
   --radius-lg: 10px;
