@@ -14,9 +14,7 @@ import "./DataSpecimen.css"
   before-and-after pair (stacked when the specimen is too narrow for two
   columns), and long values that scroll rather than break mid-word. The
   frame, labels and HTTP lines around it are the kit's own.
-*/
 
-/*
   Its colors are the kit's code tokens, which hold 4.5:1 on the code
   background in both themes and follow the theme toggle by themselves; the
   stock Pierre themes fall under that on this background. The theme keys
@@ -40,34 +38,16 @@ registerCustomCSSVariableTheme(THEME, {
   "token-deleted": "var(--removed)",
 })
 
-interface JsonLine {
-  path: string
-  depth: number
-  key?: string
-  /** A scalar value, or the bracket that opens or closes a container. */
-  value: { kind: "scalar"; json: string; type: "string" | "number" | "boolean" | "null" } | { kind: "open" | "close"; bracket: string }
-  comma: boolean
-}
-
 function childPath(path: string, key: string | number): string {
   return typeof key === "number" ? `${path}[${key}]` : path ? `${path}.${key}` : key
 }
 
-function jsonLines(value: Json, path = "", depth = 0, key?: string, comma = false): JsonLine[] {
-  if (value !== null && typeof value === "object") {
-    const entries: [string | number, Json][] = Array.isArray(value) ? value.map((item, index) => [index, item]) : Object.entries(value)
-    const [open, close] = Array.isArray(value) ? ["[", "]"] : ["{", "}"]
-    if (entries.length === 0) return [{ path, depth, key, value: { kind: "scalar", json: open + close, type: "null" }, comma }]
-    return [
-      { path, depth, key, value: { kind: "open", bracket: open }, comma: false },
-      ...entries.flatMap(([childKey, child], index) =>
-        jsonLines(child, childPath(path, childKey), depth + 1, typeof childKey === "string" ? childKey : undefined, index < entries.length - 1),
-      ),
-      { path, depth, value: { kind: "close", bracket: close }, comma },
-    ]
-  }
-  const type = value === null ? "null" : typeof value === "string" ? "string" : typeof value === "number" ? "number" : "boolean"
-  return [{ path, depth, key, value: { kind: "scalar", json: JSON.stringify(value), type }, comma }]
+/** The path each line of `JSON.stringify(value, null, 2)` prints; a container's opening and closing lines carry its own path. */
+function linePaths(value: Json, path = ""): string[] {
+  if (value === null || typeof value !== "object") return [path]
+  const entries: [string | number, Json][] = Array.isArray(value) ? value.map((item, index) => [index, item]) : Object.entries(value)
+  if (entries.length === 0) return [path]
+  return [path, ...entries.flatMap(([key, child]) => linePaths(child, childPath(path, key))), path]
 }
 
 function matchesPath(linePath: string, wanted: string): boolean {
@@ -91,11 +71,10 @@ function within(path: string | null, part: string, parts: readonly string[]): st
   return named === part ? path.slice(part.length + 1) : null
 }
 
-/** Lines 1-based in `JSON.stringify(value, null, 2)`, which prints one line per jsonLines entry, that sit at or under `path`. */
+/** The first and last line, 1-based, of `JSON.stringify(value, null, 2)` at or under `path`. */
 function lineRange(value: Json, path: string | null): { start: number; end: number } | null {
   if (path == null) return null
-  const lines = jsonLines(value)
-  const hits = lines.flatMap((line, index) => (matchesPath(line.path, path) ? [index + 1] : []))
+  const hits = linePaths(value).flatMap((line, index) => (matchesPath(line, path) ? [index + 1] : []))
   return hits.length ? { start: hits[0]!, end: hits[hits.length - 1]! } : null
 }
 
