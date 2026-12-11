@@ -67,6 +67,19 @@ test("build makes the hub of every packet, and --review one review that holds no
   rmSync(out, { recursive: true, force: true })
 })
 
+test("a build carries Shiki's JSON grammar and JavaScript engine, and none of the grammars, themes or engines it never loads", () => {
+  const out = tempDir("build-shiki")
+  const result = lighttable(["build", "--dir", FIXTURES, "--out", out])
+  assert.equal(result.code, 0, result.output)
+  const chunks = assets(out).filter((file) => file.endsWith(".js"))
+  const named = (name: string) => chunks.filter((file) => file.startsWith(`${name}-`))
+  for (const kept of ["json", "engine-javascript"]) assert.equal(named(kept).length, 1, `the build lacks Shiki's ${kept} chunk`)
+  // A sample of what @pierre/diffs would otherwise pull in: other grammars, stock themes, its Highlights backend, the WASM engine.
+  const dropped = ["typescript", "python", "cpp", "emacs-lisp", "github-dark", "andromeeda", "highlights", "wasm"].flatMap(named)
+  assert.deepEqual(dropped, [], "the build ships highlighter chunks no review loads")
+  rmSync(out, { recursive: true, force: true })
+})
+
 test("no build holds Agentation, which only dev mounts", () => {
   // The package ships the dev-only module, so a build that bundled it would carry its code or its name.
   assert.ok(existsSync(path.join(ROOT, "dist", "app", "dev-annotations.js")), "dist/app/dev-annotations.js is missing")

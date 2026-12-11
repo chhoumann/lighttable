@@ -119,6 +119,44 @@ function agentationDev(): Plugin {
   }
 }
 
+/**
+ * DataSpecimen highlights only JSON, in its own CSS-variables theme, on Shiki's default JavaScript engine. @pierre/diffs
+ * reaches Shiki's catalog of every grammar, two catalogs of stock themes, its Highlights backend and Shiki's WASM engine
+ * through dynamic imports, so a build shipped ~400 chunks no review can load. In a build, the grammar catalog holds JSON
+ * alone, the theme catalogs are empty, and the unused backend and engine fail if loaded. Pierre names a language or
+ * theme it cannot find, which is the cue to add it here.
+ */
+function trimHighlighter(): Plugin {
+  const LANGS = "\0lighttable:shiki-langs"
+  const NO_THEMES = "\0lighttable:no-themes"
+  const UNUSED = "\0lighttable:unused-highlighter"
+  let json = ""
+  return {
+    name: "lighttable:trim-highlighter",
+    apply: "build",
+    enforce: "pre",
+    async resolveId(source, importer) {
+      if (!importer?.split(path.sep).join("/").includes("/@pierre/diffs/")) return undefined
+      if (source === "shiki/langs") {
+        const catalog = await this.resolve(source, importer)
+        const grammar = catalog && (await this.resolve("@shikijs/langs/json", catalog.id))
+        if (!grammar) throw new Error("Could not resolve Shiki's JSON grammar from @pierre/diffs.")
+        json = grammar.id
+        return LANGS
+      }
+      if (source === "@pierre/theming/themes" || source === "@pierre/highlights/themes/loader") return NO_THEMES
+      if (source === "./backends/highlights.js" || source === "shiki/wasm") return UNUSED
+      return undefined
+    },
+    load(id) {
+      if (id === LANGS) return `export const bundledLanguages = { json: () => import(${JSON.stringify(json)}) }`
+      if (id === NO_THEMES) return "export const themes = { getTheme: () => undefined }"
+      if (id === UNUSED) return 'throw new Error("This build carries Shiki\'s JavaScript engine only.")'
+      return undefined
+    },
+  }
+}
+
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
 /** One cache per reviews dir, outside it and outside this package, so neither gains files. */
@@ -137,7 +175,7 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
     logLevel: "warn",
     clearScreen: false,
     // dist/ is prebuilt, and Fast Refresh around the shell's entry would re-run it on every packet edit instead of reloading.
-    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads(), agentationDev()],
+    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads(), agentationDev(), trimHighlighter()],
     resolve: {
       alias: [
         { find: /^@chhoumann\/lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
