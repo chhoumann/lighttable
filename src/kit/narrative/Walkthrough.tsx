@@ -1,5 +1,5 @@
-import { Info, Lightbulb } from "lucide-react"
-import { useState } from "react"
+import { Check, Eye, EyeOff, Info, Lightbulb, X } from "lucide-react"
+import { useId, useState } from "react"
 import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { useReview } from "../ReviewContext"
@@ -171,47 +171,70 @@ function TradeoffCard({ tradeoff }: { tradeoff: Tradeoff }) {
   )
 }
 
-/** A skippable card: pick an answer or reveal it, then read what the code does and why. */
+/**
+ * A skippable card: pick an answer or reveal it, then read what the code does
+ * and why. Picking reveals; hiding keeps the pick, so a reader can try again.
+ */
 function ModelCheckCard({ check }: { check: ModelCheck }) {
   const [picked, setPicked] = useState<string | null>(null)
-  const [revealed, setRevealed] = useState(false)
+  const [shown, setShown] = useState(false)
+  const answerId = useId()
   const choice = check.choices?.find((item) => item.id === picked)
-  const shown = revealed || choice !== undefined
+  const pick = (id: string) => {
+    setPicked(id)
+    setShown(true)
+  }
   return (
     <aside className="wt-check" data-model-check={check.id} data-check-kind={check.kind} data-check-revealed={shown ? "" : undefined} aria-label={`Check your model: ${check.title ?? CHECK_LABEL[check.kind]}`}>
-      <p className="wt-check-kicker">
-        <span>Check your model</span>
-        <span className="wt-check-tag">{CHECK_LABEL[check.kind]}</span>
-      </p>
-      {check.title && <p className="wt-check-title">{check.title}</p>}
-      <p className="wt-check-prompt">
-        <RichText text={check.prompt} />
-      </p>
-      {check.choices && (
-        <div className="wt-choices" role="group" aria-label="Your answer">
-          {check.choices.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              className="wt-choice"
-              aria-pressed={picked === item.id}
-              data-check-choice={item.id}
-              data-answer={shown && item.correct ? "" : undefined}
-              onClick={() => setPicked(item.id)}
-            >
-              <RichText text={item.label} />
-            </button>
-          ))}
-        </div>
-      )}
-      {shown ? (
-        <div className="wt-check-answer" data-check-result={choice ? (choice.correct ? "match" : "miss") : "revealed"}>
-          {choice && (
+      <div className="wt-check-body">
+        <p className="wt-check-kicker">
+          <span>Check your model</span>
+          <span className="wt-check-tag">{CHECK_LABEL[check.kind]}</span>
+        </p>
+        {check.title && <p className="wt-check-title">{check.title}</p>}
+        <p className="wt-check-prompt">
+          <RichText text={check.prompt} />
+        </p>
+        {check.choices && (
+          <div className="wt-choices" role="group" aria-label="Your answer">
+            {check.choices.map((item, i) => {
+              const mark = !shown ? undefined : item.correct ? "correct" : picked === item.id ? "wrong" : undefined
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="wt-choice"
+                  aria-pressed={picked === item.id}
+                  data-check-choice={item.id}
+                  data-answer={shown && item.correct ? "" : undefined}
+                  data-mark={mark}
+                  onClick={() => pick(item.id)}
+                >
+                  <span className="wt-choice-key" aria-hidden="true">
+                    {mark === "correct" ? <Check /> : mark === "wrong" ? <X /> : String.fromCharCode(65 + i)}
+                  </span>
+                  <span className="wt-choice-text">
+                    <RichText text={item.label} />
+                    {mark && <span className="lt-visually-hidden">{mark === "correct" ? " (the answer)" : " (not the answer)"}</span>}
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+      {shown && (
+        <div className="wt-check-answer" id={answerId} data-check-result={choice ? (choice.correct ? "match" : "miss") : "revealed"}>
+          {choice ? (
             <p className="wt-check-verdict">
-              <span className="wt-check-mark" data-tone={choice.correct ? "good" : "warn"}>
+              <span className="wt-check-mark" data-tone={choice.correct ? "good" : "bad"}>
                 {choice.correct ? "Matches the code." : "Not quite."}
               </span>{" "}
               {choice.feedback && <RichText text={choice.feedback} />}
+            </p>
+          ) : (
+            <p className="wt-check-verdict">
+              <span className="wt-check-mark">Answer</span>
             </p>
           )}
           <p className="wt-check-reveal">
@@ -219,11 +242,13 @@ function ModelCheckCard({ check }: { check: ModelCheck }) {
           </p>
           {check.evidence && <RefLinks refs={check.evidence} label="Evidence" />}
         </div>
-      ) : (
-        <button type="button" className="lt-link-button wt-check-reveal-button" onClick={() => setRevealed(true)} data-check-reveal="">
-          Reveal answer
-        </button>
       )}
+      <div className="wt-check-foot">
+        <button type="button" className="lt-button" aria-expanded={shown} aria-controls={shown ? answerId : undefined} onClick={() => setShown(!shown)} data-check-reveal="">
+          {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
+          {shown ? "Hide answer" : "Reveal answer"}
+        </button>
+      </div>
     </aside>
   )
 }

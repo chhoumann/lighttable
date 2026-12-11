@@ -120,6 +120,21 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.equal(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] [data-check-result]')?.getAttribute("data-check-result")), "miss")
     assert.match(String(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] .wt-check-verdict')?.textContent)), /^Not quite\. The rollback swapped in a copy/)
     assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-model-check="kept-object"] [data-check-choice="one"][data-answer]'))))
+    // Hiding the answer keeps the pick, so the reader can try again; revealing it again brings the marks back.
+    const checkState = () =>
+      tab.evaluate(() => {
+        const card = document.querySelector('[data-model-check="kept-object"]')!
+        return {
+          answer: Boolean(card.querySelector("[data-check-result]")),
+          marks: card.querySelectorAll("[data-mark]").length,
+          picked: card.querySelector('[aria-pressed="true"]')?.getAttribute("data-check-choice"),
+          toggle: card.querySelector("[data-check-reveal]")?.textContent,
+        }
+      })
+    await tab.click('[data-model-check="kept-object"] [data-check-reveal]')
+    assert.deepEqual(await checkState(), { answer: false, marks: 0, picked: "zero", toggle: "Reveal answer" })
+    await tab.click('[data-model-check="kept-object"] [data-check-reveal]')
+    assert.deepEqual(await checkState(), { answer: true, marks: 2, picked: "zero", toggle: "Hide answer" })
     // Its evidence link opens the run in the evidence drawer.
     await tab.click('[data-model-check="kept-object"] [data-see="receipt:kept-state-head"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the kept-state run in the evidence drawer" })
