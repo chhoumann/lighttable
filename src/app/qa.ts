@@ -42,7 +42,7 @@ export function qaManifest(reviews: LoadedReview[], standalone: string | null) {
         id: review.id,
         base: reviewBase(review.id, standalone !== null),
         architectureTabs: architectureTabs(review).map((tab) => tab.id),
-        journey: firstJourney ? { journeyId: firstJourney.id, screenId: firstJourney.screenIds[0] } : null,
+        journey: firstJourney ? { journeyId: firstJourney.id, screenId: firstJourney.screenIds[0]! } : null,
         hasEvidence: (review.hunks?.length ?? 0) > 0 || (review.specimens?.length ?? 0) > 0,
         annotatedHunk: review.hunks?.find((hunk) => hunk.annotations?.length)?.id ?? null,
         searchText: (review.findings[0]?.title ?? review.meta.title).split(" ")[0]?.toLowerCase() ?? "",
@@ -61,3 +61,5 @@ export function qaManifest(reviews: LoadedReview[], standalone: string | null) {
     }),
   }
 }
+
+export type QaManifest = ReturnType<typeof qaManifest>

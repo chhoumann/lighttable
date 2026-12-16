@@ -86,6 +86,13 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const state of ["code-note", "architecture-before", "architecture-database-before", "architecture-database-table", "architecture-node", "brief-finding-static"]) {
     assert.ok(states("acme-library-pr12").includes(state), `the sparse packet lacks state ${state}`)
   }
+  const nodes = report.interactions.filter((item: Capture) => item.id === "architecture-node")
+  assert.deepEqual([...new Set(nodes.map((item: Capture) => item.config))].sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
+  for (const node of nodes) {
+    assert.equal(node.result.inspector, "node")
+    assert.ok(node.contrast?.checked > 0, `${node.review} ${node.config} checks contrast with the node inspector open`)
+    assert.equal(node.contrast.violationCount, 0)
+  }
   const notes = report.interactions.filter((item: Capture & { result?: { markers?: number } }) => item.review === "acme-library-pr12" && item.id === "code-note")
   assert.ok(notes.length === 4 && notes.every((item: { result?: { markers?: number } }) => item.result?.markers === 6), "the code-note state opens all six note markers")
   // The backend-only packet drops what it has no data for.

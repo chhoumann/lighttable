@@ -800,10 +800,6 @@ export interface KindStyle {
   tone?: ToneName
 }
 
-/**
- * A packet's own interactive state for `lighttable qa` to capture,
- * e.g. a playground after two steps. Runs after the page settles.
- */
 /** A page inside a review, as qa and the router spell it: empty for the brief. */
 export type PacketRoute =
   | ""
@@ -814,6 +810,10 @@ export type PacketRoute =
   | "journeys"
   | `journeys/${string}/${string}`
 
+/**
+ * A packet's own interactive state for `lighttable qa` to capture,
+ * e.g. a playground after two steps. Runs after the page settles.
+ */
 export interface QaState {
   id: string
   /** The page inside this review, e.g. `"finding/<id>"` or `"architecture/database"`. */
