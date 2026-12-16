@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { startChrome } from "../src/cli/chrome.ts"
 import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
@@ -23,7 +23,6 @@ const DEMO = path.join(WEBSITE_DIR, "dist", "demo")
 const SRC = path.join(WEBSITE_DIR, "src")
 const DESKTOP_VIEWPORT = { width: 1360, height: 900 }
 const MOBILE_VIEWPORT = { width: 480, height: 640 }
-const CHROME = process.env.CHROME_PATH ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 
 /** Scrolls the page so `selector` sits `offset` CSS px below the top of the viewport. */
 const scrollTo = (tab, selector, offset) =>
@@ -122,8 +121,7 @@ function serve(root) {
 
 async function launchChrome() {
   const profile = await mkdtemp(path.join(tmpdir(), "lighttable-capture-"))
-  const args = ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", "--force-color-profile=srgb", "about:blank"]
-  const chrome = spawn(CHROME, args, { stdio: "ignore" })
+  const chrome = startChrome(profile)
   const [port, wsPath] = await waitFor(async () => (await readFile(path.join(profile, "DevToolsActivePort"), "utf8")).trim().split("\n"), { what: "Chrome's DevTools port" })
   const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${wsPath}`)
   return {

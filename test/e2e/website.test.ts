@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
 import { mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
+import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { ROOT, tempDir } from "../helpers.ts"
 
@@ -12,9 +12,11 @@ test("the built website shows the packaged version and opens the demo hub and PR
   t.after(() => site.close())
   const base = site.resolvedUrls!.local[0]!
   const profile = tempDir("website")
-  const binary = process.env.CHROME_PATH ?? (process.platform === "darwin" ? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" : "/usr/bin/google-chrome")
-  const chrome = spawn(binary, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "about:blank"], { stdio: "ignore" })
+  const chrome = startChrome(profile)
   t.after(() => { chrome.kill() })
+  for (const flag of ["--use-mock-keychain", "--mute-audio", "--password-store=basic"]) {
+    assert.ok(chrome.spawnargs.includes(flag), `disposable Chrome missing ${flag}`)
+  }
   const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
   const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
   t.after(() => cdp.close())

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync } from "node:fs"
+import { mkdirSync, readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
+import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
 import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
 
@@ -15,12 +16,6 @@ import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 const DEMO = path.join(ROOT, "examples", "demo")
 const SECTION = "notices"
-
-function chromePath(): string {
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
-  if (process.platform === "darwin") return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((file) => existsSync(file)) ?? "/usr/bin/google-chrome"
-}
 
 function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -61,7 +56,7 @@ test("a contents link in the rail opens the brief at its section from another pa
   const base = `http://localhost:${port}/`
   const profile = path.join(out, "..", `${path.basename(out)}-chrome`)
   mkdirSync(profile)
-  const chrome: ChildProcess = spawn(chromePath(), ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--hide-scrollbars", "about:blank"], { stdio: "ignore" })
+  const chrome: ChildProcess = startChrome(profile)
   let cdp: Cdp | null = null
   try {
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "lighttable preview" })
