@@ -1,19 +1,14 @@
 import assert from "node:assert/strict"
-import { spawn, type ChildProcess } from "node:child_process"
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import type { ChildProcess } from "node:child_process"
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
+import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { lighttable, ROOT } from "../helpers.ts"
-
-function chromePath(): string {
-  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
-  if (process.platform === "darwin") return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-  return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((f) => existsSync(f)) ?? "/usr/bin/google-chrome"
-}
 
 async function stopProcess(child: ChildProcess | null) {
   if (!child || child.exitCode !== null) return
@@ -81,11 +76,7 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     const port = (server1.httpServer.address() as { port: number }).port
     const baseUrl = `http://127.0.0.1:${port}/?feedbackEndpoint=${encodeURIComponent(endpointUrl)}`
 
-    browser = spawn(
-      chromePath(),
-      ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-first-run", "--no-default-browser-check", "about:blank"],
-      { stdio: ["ignore", "ignore", "ignore"] },
-    )
+    browser = startChrome(profile)
     const activePort = await waitFor(
       async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"),
       { what: "Chrome DevTools port" },

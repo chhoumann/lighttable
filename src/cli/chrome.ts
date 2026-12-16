@@ -1,0 +1,28 @@
+import { spawn } from "node:child_process"
+import { existsSync } from "node:fs"
+import path from "node:path"
+
+export function chromePath(): string {
+  if (process.env.CHROME_PATH) return process.env.CHROME_PATH
+  if (process.platform === "darwin") return "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+  if (process.platform === "win32") return path.join(process.env.PROGRAMFILES ?? "C:\\Program Files", "Google", "Chrome", "Application", "chrome.exe")
+  return ["/usr/bin/google-chrome", "/usr/bin/google-chrome-stable", "/usr/bin/chromium", "/usr/bin/chromium-browser"].find((file) => existsSync(file)) ?? "/usr/bin/google-chrome"
+}
+
+/** Test profiles must stay silent and independent of the host keychain, even with an empty HOME. */
+export function startChrome(profile: string, binary = chromePath()) {
+  return spawn(binary, [
+    "--headless=new",
+    "--mute-audio",
+    "--use-mock-keychain",
+    "--password-store=basic",
+    "--remote-debugging-port=0",
+    `--user-data-dir=${profile}`,
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    "--hide-scrollbars",
+    "--force-color-profile=srgb",
+    "about:blank",
+  ], { stdio: "ignore" })
+}
