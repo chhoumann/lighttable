@@ -377,6 +377,9 @@ function CurrentPage() {
       return <ArchitecturePage />
     case "journeys":
       return <JourneysPage />
+    default:
+      route satisfies never
+      return null
   }
 }
 
@@ -482,7 +485,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const openFeedback = useCallback(() => setFeedbackOpen(true), [])
 
   return (
-    <ReviewProvider review={review} route={route} href={href} navigate={navigate} openEvidence={changeEvidence} onOpenFeedback={openFeedback}>
+    <ReviewProvider review={review} route={route} href={href} navigate={navigate} showSection={jump} openEvidence={changeEvidence} onOpenFeedback={openFeedback}>
       <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
         {!narrow && (
           <aside className="lt-rail">

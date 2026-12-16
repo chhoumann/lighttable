@@ -3,6 +3,7 @@ import { File, FileDiff, type FileDiffOptions, type FileOptions } from "@pierre/
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Check, Copy, FileCode2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
+import { useCopy } from "./behaviors/useCopy"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
 import { useTheme, type Theme } from "./behaviors/useTheme"
 import { FeedbackNotePin } from "./FeedbackNotePin"
@@ -284,6 +285,9 @@ function ViewBody({ view, highlight }: { view: SpecimenView; highlight: string |
       return <TableBlock table={view.table} columns={view.columns} rows={view.rows} />
     case "json":
       return <JsonCode value={view.value} label={view.label} highlight={highlight} />
+    default:
+      view satisfies never
+      return null
   }
 }
 
@@ -314,22 +318,13 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
   const review = useOptionalReview()
   const [scenarioId, setScenarioId] = useState(specimen.scenarios[0]?.id ?? "")
   const [highlight, setHighlight] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   const scenario = specimen.scenarios.find((item) => item.id === scenarioId) ?? specimen.scenarios[0]
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1400)
-    return () => clearTimeout(timer)
-  }, [copied])
 
   if (!scenario) return null
   const anchors = specimen.anchors ?? []
 
-  const copy = async () => {
-    await navigator.clipboard.writeText(JSON.stringify(scenario.view, null, 2))
-    setCopied(true)
-  }
+  const copyData = () => copy(JSON.stringify(scenario.view, null, 2))
 
   const toolbar = (
     <div className="ds-tools">
@@ -353,7 +348,7 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
           anchor: anchors[0],
         }}
       />
-      <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copy} aria-label={copied ? "Copied" : "Copy data"}>
+      <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copyData} aria-label={copied ? "Copied" : "Copy data"}>
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>
     </div>

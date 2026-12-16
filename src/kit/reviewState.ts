@@ -1,6 +1,19 @@
 import type { LoadedReview, ReviewerNote } from "../types/review"
 import { shortSha } from "./code/anchors.ts"
 
+export function resolveFeedbackEndpoint(configured: string | undefined, location: Pick<Location, "search" | "origin">): string | null {
+  if (configured?.trim()) return configured.trim()
+  const param = new URLSearchParams(location.search).get("feedbackEndpoint")
+  if (!param) return null
+  try {
+    const url = new URL(param)
+    if (url.protocol !== "http:" && url.protocol !== "https:") return null
+    return url.origin === location.origin || ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 export interface StorageLike {
   getItem(key: string): string | null
   setItem(key: string, value: string): void

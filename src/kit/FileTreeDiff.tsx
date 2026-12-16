@@ -78,6 +78,7 @@ function displaySegment(path: string, parentPath?: string): string {
 
 function TreeRow({
   item,
+  kinds,
   depth,
   parentPath,
   expanded,
@@ -86,6 +87,7 @@ function TreeRow({
   onToggle,
 }: {
   item: FilteredNode
+  kinds?: Record<string, KindStyle>
   depth: number
   parentPath?: string
   expanded: Set<string>
@@ -97,7 +99,7 @@ function TreeRow({
   const isLeaf = isLeafFile(node)
   const hasChildren = children.length > 0
   const isOpen = hasChildren && (forceExpand || expanded.has(node.path))
-  const kindInfo = kindStyle(node.kind, DEFAULT_KINDS, useOptionalReview()?.review.kinds)
+  const kindInfo = kindStyle(node.kind, DEFAULT_KINDS, kinds)
   const churn = node.additions + node.deletions
   const addPct = churn > 0 ? Math.max(2, Math.round((node.additions / Math.max(maxChurn, 1)) * 100)) : 0
   const delPct = churn > 0 ? Math.round((node.deletions / Math.max(maxChurn, 1)) * 100) : 0
@@ -178,6 +180,7 @@ function TreeRow({
             <TreeRow
               key={child.node.path}
               item={child}
+              kinds={kinds}
               depth={depth + 1}
               parentPath={node.path}
               expanded={expanded}
@@ -345,6 +348,7 @@ export function FileTreeDiff({ root }: FileTreeDiffProps) {
         <ul className="ftd-tree" role="tree" aria-label="Changed directories">
           <TreeRow
             item={filtered}
+            kinds={kinds}
             depth={0}
             expanded={expanded}
             forceExpand={isFiltering}

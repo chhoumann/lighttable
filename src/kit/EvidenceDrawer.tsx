@@ -2,7 +2,7 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from 
 import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
 import { useEffect, useRef, useState, type ReactNode } from "react"
 import type { CodeAnchor, Receipt } from "../types/review"
-import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, shortSha } from "./code/anchors"
+import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
 import { countsText, ProjectionEvidence } from "./ProjectionEvidence"
@@ -100,7 +100,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
     }
   }, [url])
   const at = log?.indexOf(receipt.excerpt) ?? -1
-  const side = receipt.sha.startsWith(review.meta.base) ? "base" : "head"
+  const side = matchesCommit(receipt.sha, review.meta.base) ? "base" : "head"
   const foldSetup = receipt.setup !== undefined && (receipt.setup.length > SETUP_INLINE_CHARS || receipt.setup.includes("\n"))
   return (
     <div className="ev-receipt" data-receipt-log={receipt.id}>
@@ -261,6 +261,9 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
       if (!proof && !review.projectionFiles?.[target.id]) return <p className="ev-missing">No projection "{target.id}" in this review.</p>
       return <ProjectionEvidence id={target.id} proof={proof} />
     }
+    default:
+      target satisfies never
+      return null
   }
 }
 

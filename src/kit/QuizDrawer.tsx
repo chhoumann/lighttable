@@ -1,6 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { Check, Copy, Download, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo } from "react"
+import { useCopy } from "./behaviors/useCopy"
 import { sectionAnchor } from "./narrative/Walkthrough"
 import { RichText } from "./narrative/RichText"
 import { buildQuizPrompt } from "./quizPrompt"
@@ -15,23 +16,12 @@ import { shortSha } from "./code/anchors"
 */
 
 export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOpenChange: (open: boolean) => void; narrow: boolean }) {
-  const { review, route, navigate } = useReview()
-  const [copied, setCopied] = useState(false)
+  const { review, showSection } = useReview()
+  const { copied, copy } = useCopy()
   const prompt = useMemo(() => buildQuizPrompt(review), [review])
   const pillars = review.conceptMap ?? []
   const sections = new Set(review.walkthrough?.map((section) => section.id))
   const headShort = shortSha(review.meta.head)
-
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1800)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  const copy = async () => {
-    await navigator.clipboard.writeText(prompt)
-    setCopied(true)
-  }
 
   const download = () => {
     const url = URL.createObjectURL(new Blob([prompt], { type: "text/markdown;charset=utf-8" }))
@@ -46,8 +36,7 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
 
   const toSection = (id: string) => {
     onOpenChange(false)
-    if (route.page !== "brief") navigate({ page: "brief" })
-    requestAnimationFrame(() => document.getElementById(sectionAnchor(id))?.scrollIntoView({ block: "start" }))
+    showSection(sectionAnchor(id))
   }
 
   return (
@@ -64,7 +53,7 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
           </DrawerClose>
         </header>
         <div className="fbd-toolbar">
-          <button type="button" className="lt-button" data-variant="solid" data-quiz-copy="" onClick={copy}>
+          <button type="button" className="lt-button" data-variant="solid" data-quiz-copy="" onClick={() => copy(prompt)}>
             {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             <span>{copied ? "Copied prompt" : "Copy tutor prompt"}</span>
           </button>

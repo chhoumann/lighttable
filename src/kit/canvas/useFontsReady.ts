@@ -1,15 +1,17 @@
-import { useEffect, useState } from "react"
+import { useSyncExternalStore } from "react"
 
-/** Becomes true once web fonts load, so text measured for layout uses the real font. */
+const listeners = new Set<() => void>()
+const ready = () => document.fonts.status === "loaded"
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange)
+  if (listeners.size === 1 && !ready()) {
+    document.fonts.ready.then(() => listeners.forEach((notify) => notify()))
+  }
+  return () => listeners.delete(onChange)
+}
+
+/** Once fonts load, all canvases can measure text with the real font. */
 export function useFontsReady(): boolean {
-  const [ready, setReady] = useState(() => document.fonts.status === "loaded")
-  useEffect(() => {
-    if (ready) return
-    let live = true
-    document.fonts.ready.then(() => live && setReady(true))
-    return () => {
-      live = false
-    }
-  }, [ready])
-  return ready
+  return useSyncExternalStore(subscribe, ready)
 }

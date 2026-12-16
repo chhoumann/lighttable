@@ -1,6 +1,7 @@
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger, createPopoverController } from "@ui-sdk/react/popover"
 import { Check, Copy, ExternalLink, FileCode2 } from "lucide-react"
 import { useEffect, useMemo, useRef, useState } from "react"
+import { useCopy } from "./behaviors/useCopy"
 import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } from "../types/review"
 import { githubBlobUrl, parseAnchor, shortSha } from "./code/anchors"
 import { buildRows, rowIndexForLine } from "./code/rows"
@@ -67,7 +68,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
   const [lineNotePopover] = useState(() => createPopoverController<NoteTargetSpec>())
   const [hovered, setHovered] = useState<number | null>(null)
   const [opened, setOpened] = useState<number | null>(null)
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   const rowEls = useRef<(HTMLDivElement | null)[]>([])
   const active = hovered ?? opened
 
@@ -79,17 +80,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
     if (scrollToFocus && firstFocus !== -1) rowEls.current[firstFocus]?.scrollIntoView({ block: "center" })
   }, [scrollToFocus, firstFocus])
 
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1400)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  const copy = async () => {
-    const text = hunk.diff ?? rows.map((row) => row.text).join("\n")
-    await navigator.clipboard.writeText(text)
-    setCopied(true)
-  }
+  const copyCode = () => copy(hunk.diff ?? rows.map((row) => row.text).join("\n"))
 
   const openNote = (note: Note) => {
     const row = rowEls.current[note.row]
@@ -116,7 +107,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
             {shortSha(anchor.sha)}
           </span>
           <span className="cv-actions">
-            <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copy} aria-label={copied ? "Copied" : "Copy code"}>
+            <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copyCode} aria-label={copied ? "Copied" : "Copy code"}>
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
             </button>
             {repository && (

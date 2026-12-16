@@ -78,6 +78,13 @@ test("a contents link in the rail opens the brief at its section from another pa
     await sleep(300)
     assert.equal(await tab.evaluate(() => document.querySelector('[data-contents-link][aria-current="location"]')), null)
 
+    await tab.load(`${base}#/architecture`)
+    await tab.click("[data-quiz-button]")
+    await tab.click(`[data-quiz-drawer] [data-quiz-section="${SECTION}"]`)
+    const quiz = await settledSection(tab)
+    assert.equal(quiz.hash, "#/")
+    assert.ok(quiz.top !== null && quiz.top >= 56 && quiz.top <= 120, `the quiz link lands under the top bar, at ${quiz.top}px`)
+
     const phone: Viewport = { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" }
     const mobile = await Tab.open(cdp)
     await mobile.configure(phone)

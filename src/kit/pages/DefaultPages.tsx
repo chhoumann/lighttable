@@ -44,6 +44,9 @@ export function ArchitecturePage() {
             onFocusChange={(id) => navigate({ page: "architecture", tab: "database", nodeId: id }, { replace: true })}
           />
         ) : null
+      default:
+        tab satisfies never
+        return null
     }
   }
 

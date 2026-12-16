@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
 import type {
   ArchitectureNode,
   CodeAnchor,
@@ -51,6 +51,7 @@ interface ReviewContextValue {
   /** The href of a page in this review. */
   href: (route: Route) => string
   navigate: (route: Route, options?: { replace?: boolean }) => void
+  showSection: (anchor: string) => void
   openEvidence: (target: EvidenceTarget) => void
   /** Multi-sitting reviewed marks on findings, scoped to review.id + review.meta.head. */
   reviewedCount: number
@@ -88,6 +89,7 @@ interface ReviewProviderProps {
   route: Route
   href: (route: Route) => string
   navigate: (route: Route, options?: { replace?: boolean }) => void
+  showSection: (anchor: string) => void
   openEvidence: (target: EvidenceTarget) => void
   onOpenFeedback?: () => void
   children: ReactNode
@@ -98,6 +100,7 @@ export function ReviewProvider({
   route,
   href,
   navigate,
+  showSection,
   openEvidence,
   onOpenFeedback,
   children,
@@ -108,11 +111,6 @@ export function ReviewProvider({
 
   const [reviewed, setReviewed] = useState<ReviewedState>(() => loadReviewedState(reviewId, headSha))
   const [notes, setNotes] = useState<ReviewerNote[]>(() => loadReviewerNotes(reviewId, headSha))
-
-  useEffect(() => {
-    setReviewed(loadReviewedState(reviewId, headSha))
-    setNotes(loadReviewerNotes(reviewId, headSha))
-  }, [reviewId, headSha])
 
   const reviewedFindings = useMemo(() => new Set(reviewed.findings.filter((id) => index.findings.has(id))), [reviewed.findings, index])
   const reviewedCount = reviewedFindings.size
@@ -170,6 +168,7 @@ export function ReviewProvider({
       route,
       href,
       navigate,
+      showSection,
       openEvidence,
       reviewedCount,
       isFindingReviewed,
@@ -187,6 +186,7 @@ export function ReviewProvider({
       route,
       href,
       navigate,
+      showSection,
       openEvidence,
       reviewedCount,
       isFindingReviewed,
