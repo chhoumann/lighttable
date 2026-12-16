@@ -9,12 +9,16 @@ import {
   FINDING_SEVERITIES,
   PROOF_KINDS,
   RECOMMENDATIONS,
+  SPECIMEN_VIEW_KINDS,
+  TABLE_ROW_CHANGES,
   VERDICT_STATUSES,
   VIEW_REF_KINDS,
 } from "../types/vocab"
+import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
+import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
-import { ANCHOR, filled, list, type Data, type Report } from "./check"
+import { filled, list, type Data, type Report } from "./check"
 
 /*
   The gates that make a packet a review instead of a form: a plain-words
@@ -51,7 +55,6 @@ export interface Index {
   projections: Set<string>
 }
 
-const SHA40 = /^[0-9a-f]{40}$/
 const HTTPS = /^https:\/\/\S+$/
 /** Words that turn a finding into a guess. */
 const HEDGE = /\b(could|might|may|potentially|possibly|presumably|probably|perhaps|likely|appears? to|seems? to|in theory|should work)\b/i
@@ -72,10 +75,10 @@ const SYMBOLS = [
   /(?:^|\s)\/[\w:.-]+\/[\w/:.-]*/,
 ]
 const CAMEL = /\b[a-z]+[A-Z][A-Za-z0-9]*\b/g
-const TAB_SOURCE: Record<string, string> = {
-  system: "data/architecture-diff.json",
-  "file-tree": "data/file-tree.json",
-  database: "data/database-schema.json",
+const TAB_FILES: Record<string, string> = {
+  system: PACKET_DATA_FILES.architecture,
+  "file-tree": PACKET_DATA_FILES.fileTree,
+  database: PACKET_DATA_FILES.databaseSchema,
 }
 /** Diff paths that change stored data, so the packet must show the schema. */
 const SCHEMA_PATH = /(?:^|\/)migrations?\/|\.sql$|(?:^|\/)schema\.prisma$|(?:^|\/)drizzle\//
@@ -102,6 +105,13 @@ export function buildIndex(r: Report, review: ReviewData): Index {
   }
 }
 
+export function checkSpecimenView(r: Report, view: Data, where: string): void {
+  r.oneOf(SPECIMEN_VIEW_KINDS, view?.kind, `${where}.kind`)
+  if (view?.kind === "table") {
+    for (const [i, row] of list(view.rows).entries()) r.oneOf(TABLE_ROW_CHANGES, row?.change, `${where}.rows[${i}].change`)
+  }
+}
+
 /* Receipts: P2 */
 
 /** Every receipt names a command that ran at a pinned SHA, and its log is on disk, matches its digest and holds its excerpt, and its probe snapshots match theirs. */
@@ -112,8 +122,8 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
     r.require(filled(receipt.command), `${at} names no command`)
     r.require(Number.isInteger(receipt.exitCode), `${at} has no integer exitCode`)
     r.require(Number.isInteger(receipt.durationMs) && receipt.durationMs >= 0, `${at} has no durationMs`)
-    const sha = String(receipt.sha ?? "")
-    r.require(SHA40.test(sha) && (sha.startsWith(meta.head) || sha.startsWith(meta.base)), `${at} ran at "${sha}", which is neither meta.base nor meta.head`)
+    const sha = receipt.sha ?? ""
+    r.require(sha.length === 40 && (matchesCommit(sha, meta.head) || matchesCommit(sha, meta.base)), `${at} ran at "${sha}", which is neither meta.base nor meta.head`)
     const log = `receipts/${id}.log`
     if (receipt.log !== log) {
       r.fail(`${at}: log must be ${log}`)
@@ -170,7 +180,7 @@ export function checkBrief(r: Report, review: ReviewData, index: Index): void {
     points(example.headReceiptId, index.receipts)
     const ranAt = (id: string, sha: string, side: string) => {
       const receipt = index.receipts.get(id)
-      if (receipt) r.require(String(receipt.sha).startsWith(sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
+      if (receipt) r.require(matchesCommit(receipt.sha, sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
     }
     ranAt(example.baseReceiptId, meta?.base, "base")
     ranAt(example.headReceiptId, meta?.head, "head")
@@ -197,11 +207,11 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
     r.require(filled(finding.claim), `${at} has no claim`)
     const proof = finding.proof
     if (!proof || !(PROOF_KINDS as readonly string[]).includes(proof.kind)) r.fail(`${at} has no proof`)
-    else if (proof.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which receipts.json does not have`)
-    else if (proof.kind === "static-witness") r.require(ANCHOR.test(proof.anchor ?? "") && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
+    else if (proof.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which ${PACKET_DATA_FILES.receipts} does not have`)
+    else if (proof.kind === "static-witness") r.require(tryParseAnchor(proof.anchor) && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
     else if (proof.kind === "ci-check") {
       r.require(filled(proof.name) && HTTPS.test(proof.url ?? "") && (CI_CONCLUSIONS as readonly string[]).includes(proof.conclusion), `${at}: a CI check needs a name, an https url and a conclusion of success or failure`)
-      r.require(typeof proof.headSha === "string" && proof.headSha.length >= 7 && String(meta.head).startsWith(proof.headSha), `${at}: CI ran at ${proof.headSha}, not the pinned head`)
+      r.require(matchesCommit(proof.headSha, meta.head), `${at}: CI ran at ${proof.headSha}, not the pinned head`)
     } else if (proof.kind === "doc-citation") r.require(HTTPS.test(proof.url ?? "") && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
     if (finding.severity === "confirmed") {
       r.require(proof?.kind !== "static-witness", `${at} says it holds but nothing ran; prove it with a receipt or CI, or drop it`)
@@ -408,16 +418,6 @@ export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): str
 
 /* Citations: B6 */
 
-/** Whether `anchor` falls inside `hunk`'s lines of the same file. */
-function covers(hunk: Data, anchor: string): boolean {
-  const have = ANCHOR.exec(hunk.anchor ?? "")
-  const want = ANCHOR.exec(anchor)
-  if (!have || !want) return false
-  const [, , file, start, end = start] = have
-  const [, , wantFile, wantStart, wantEnd = wantStart] = want
-  return file === wantFile && Number(start) <= Number(wantEnd) && Number(wantStart) <= Number(end)
-}
-
 /** Every view, hunk, specimen, screen, receipt and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
 export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, Data>): number {
   const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>() }
@@ -432,7 +432,15 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
   for (const finding of findings.values()) {
     const proof = finding.proof
     if (proof?.kind === "executed") cited.receipt.add(proof.receiptId)
-    if (proof?.kind === "static-witness") for (const [id, hunk] of index.hunks) if (covers(hunk, proof.anchor)) cited.hunk.add(id)
+    if (proof?.kind === "static-witness") {
+      const anchor = tryParseAnchor(proof.anchor)
+      if (anchor) {
+        for (const [id, hunk] of index.hunks) {
+          const parsed = tryParseAnchor(hunk.anchor)
+          if (parsed && anchorOverlaps(parsed, anchor)) cited.hunk.add(id)
+        }
+      }
+    }
     list(finding.see).forEach(cite)
   }
   const walkthrough = review.walkthrough
@@ -450,7 +458,7 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
   for (const id of index.screens.keys()) if (!cited.screen.has(id)) uncited(`screen "${id}"`)
   for (const id of index.receipts.keys()) if (!cited.receipt.has(id)) uncited(`receipt "${id}"`)
   for (const id of review.visuals) if (!shown.has(id)) r.fail(`nothing shows visual "${id}"; delete it, or place it in the walkthrough with a visual block`)
-  for (const tab of index.views.keys()) if (!cited.view.has(tab)) uncited(TAB_SOURCE[tab]!)
+  for (const tab of index.views.keys()) if (!cited.view.has(tab)) uncited(`data/${TAB_FILES[tab]}`)
   return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + review.visuals.length + index.views.size
 }
 
@@ -458,7 +466,7 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
 
 export function staticWitnesses(core: Data): { id: string; anchor: string; quote: string }[] {
   return list(core.findings)
-    .filter((finding) => finding?.proof?.kind === "static-witness" && ANCHOR.test(finding.proof.anchor ?? "") && filled(finding.proof.quote))
+    .filter((finding) => finding?.proof?.kind === "static-witness" && tryParseAnchor(finding.proof.anchor) && filled(finding.proof.quote))
     .map((finding) => ({ id: finding.id, anchor: finding.proof.anchor, quote: finding.proof.quote }))
 }
 
@@ -467,5 +475,5 @@ export function checkSchemaShown(r: Report, index: Index, findings: Map<string, 
   const schemaFile = changedPaths.find((file) => SCHEMA_PATH.test(file))
   if (!schemaFile) return
   const cited = [...findings.values()].some((finding) => list(finding.see).some((ref) => ref?.kind === "view" && ref.view === "database"))
-  r.require(index.views.has("database") && cited, `the diff changes ${schemaFile}, so data/database-schema.json must exist and a finding must cite the database view`)
+  r.require(index.views.has("database") && cited, `the diff changes ${schemaFile}, so data/${PACKET_DATA_FILES.databaseSchema} must exist and a finding must cite the database view`)
 }

@@ -1,6 +1,6 @@
 import type { CodeHunk, FileTreeNode, StructuralBreakdown, StructuralFile, StructuralTag, ToneName } from "../types/review"
 import { STRUCTURAL_TAGS } from "../types/vocab.ts"
-import { parseAnchor } from "./code/anchors.ts"
+import { tryParseAnchor } from "./code/anchors.ts"
 
 export interface StructuralTagMeta {
   label: string
@@ -74,7 +74,9 @@ export function summarizeFiles(files: readonly Pick<StructuralFile, "mechanicalL
 
 /** A hunk's structure: its file's spans clamped to the hunk's lines, tagged by those spans, or by the file when none overlaps. */
 export function hunkStructure(anchor: string, files: ReadonlyMap<string, StructuralFile>): Pick<CodeHunk, "structuralTags" | "structuralSpans"> {
-  const { path, start, end } = parseAnchor(anchor)
+  const parsed = tryParseAnchor(anchor)
+  if (!parsed) return {}
+  const { path, start, end } = parsed
   const file = files.get(path)
   if (!file) return {}
   const spans = file.spans

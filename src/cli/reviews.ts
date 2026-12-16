@@ -1,5 +1,8 @@
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+import { isCommitSha } from "../kit/code/anchors"
+import { PACKET_DATA_FILES } from "../kit/packet"
+import { isPlaceholderSha } from "./init"
 import { UsageError, type FlagSpec, type ParsedArgs } from "./args"
 
 /*
@@ -21,7 +24,21 @@ export interface Packet {
   entry: string | null
 }
 
-const CORE = path.join("data", "review-core.json")
+export function dataFile(packet: Packet, key: keyof typeof PACKET_DATA_FILES): string {
+  return path.join(packet.dir, "data", PACKET_DATA_FILES[key])
+}
+
+export function pinnedRange(packet: Packet): { base: string; head: string } {
+  const file = dataFile(packet, "core")
+  if (!existsSync(file)) throw new UsageError(`${packet.slug}/data/${PACKET_DATA_FILES.core} is missing.`)
+  const meta = JSON.parse(readFileSync(file, "utf8"))?.meta
+  const pin = (side: "base" | "head") => {
+    const sha = meta?.[side]
+    if (!isCommitSha(sha) || isPlaceholderSha(sha)) throw new UsageError(`${packet.slug} has no real meta.${side} SHA.`)
+    return sha
+  }
+  return { base: pin("base"), head: pin("head") }
+}
 
 /** An index.tsx that exports a whole `review` loads its data itself; one that exports a `packet` lets lighttable load data/. */
 export const EXPLICIT_ENTRY = /\bexport\s+const\s+review\s*=/
@@ -38,10 +55,9 @@ export function discoverPackets(dir: string): Packet[] {
     .map((item) => {
       const folder = path.join(dir, item.name)
       const entry = path.join(folder, "index.tsx")
-      return { slug: item.name, dir: folder, entry: existsSync(entry) ? entry : null, core: existsSync(path.join(folder, CORE)) }
+      return { slug: item.name, dir: folder, entry: existsSync(entry) ? entry : null }
     })
-    .filter((packet) => packet.entry !== null || packet.core)
-    .map(({ slug, dir: folder, entry }) => ({ slug, dir: folder, entry }))
+    .filter((packet) => packet.entry !== null || existsSync(dataFile(packet, "core")))
     .sort((a, b) => a.slug.localeCompare(b.slug))
 }
 
@@ -52,7 +68,7 @@ export function selectPackets(dir: string, only: string | undefined): Packet[] {
   const packet = packets.find((item) => item.slug === only)
   if (!packet) {
     const known = packets.map((item) => item.slug).join(", ") || "none"
-    throw new UsageError(`No packet "${only}" in ${dir}: ${path.join(dir, only, CORE)} does not exist. Packets there: ${known}.`)
+    throw new UsageError(`No packet "${only}" in ${dir}: ${path.join(dir, only, "data", PACKET_DATA_FILES.core)} does not exist. Packets there: ${known}.`)
   }
   return [packet]
 }

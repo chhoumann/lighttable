@@ -389,7 +389,29 @@ interface Mutant {
 const FAKE_TOKEN = ["gh", "p_", "Z9".repeat(18)].join("")
 const REAL_LOOKING_EMAIL = ["dana", "@", "acme-mail", ".io"].join("")
 
+const invalidTable = { kind: "table", columns: ["total"], rows: [{ change: "added", cells: { total: 5 } }] }
+
 const MUTANTS: Mutant[] = [
+  {
+    defect: "a null core skips loading the packet",
+    mutate: (p) => (p.files["data/review-core.json"] = "null"),
+    expect: /FAIL review-core\.json must hold an object/,
+  },
+  {
+    defect: "unknown table change in a specimen",
+    mutate: (p) => (p.specimens.specimens[0]!.scenarios = [{ id: "two-refunds", label: "Two refunds", view: invalidTable }]),
+    expect: /FAIL specimens\[0\]\.scenarios\[0\]\.view\.rows\[0\]\.change: "added" is not one of/,
+  },
+  {
+    defect: "unknown table change in a walkthrough payload",
+    mutate: (p) => section(p, "remainder").blocks.push({ kind: "payload", title: "Refunds", view: invalidTable }),
+    expect: /FAIL walkthrough section remainder blocks\[\d+\]\.view\.rows\[0\]\.change: "added" is not one of/,
+  },
+  {
+    defect: "missing subsystems would crash the loader",
+    mutate: (p) => Reflect.deleteProperty(p.core, "subsystems"),
+    expect: /FAIL the app cannot load this packet: .*map/,
+  },
   { defect: "em dash", mutate: (p) => (p.core.subsystems[0]!.label = `Orders ${EM_DASH} refunds`), expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/ },
   {
     defect: "em dash in a code note",
@@ -782,11 +804,27 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.equal(result.code, 0, result.output)
   assert.match(result.stdout, /verify acme-shop-pr9: PASS/)
   assert.doesNotMatch(result.stdout, /^FAIL/m)
+  assert.match(result.stdout, /^PASS the app loads data\/ as lighttable dev, build and qa will$/m)
   assert.match(result.stdout, /^PASS brief, verdict and 5 findings: 1 ran, 2 read in code, 1 from CI, 1 from docs, 1 receipt matching its log$/m)
   assert.match(result.stdout, /^PASS budget: brief \d+ of 115 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
   assert.match(result.stdout, /^PASS walkthrough: 2 sections, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 1 tradeoff, 1 model check$/m)
   assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
   assert.match(result.stdout, /^PASS 8 views, hunks, specimens, screens, receipts and visuals cited by the brief, the walkthrough or a finding$/m)
+})
+
+test("a full CI SHA matches an abbreviated packet head", () => {
+  const packet = cleanPacket()
+  packet.structural.head = packet.core.meta.head = head.slice(0, 12)
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+})
+
+test("an empty base does not match an unrelated receipt SHA", () => {
+  const packet = cleanPacket()
+  packet.structural.base = packet.core.meta.base = ""
+  packet.receipts.receipts[0]!.sha = base
+  const result = verify(packet, { targetRepo: false })
+  assert.match(result.stdout, /FAIL receipt tests-head ran at .*which is neither meta.base nor meta.head/)
 })
 
 test("the clean packet passes verify against its git repo, which it leaves untouched", () => {
@@ -816,7 +854,7 @@ test("each single-defect mutant fails verify with one failure that names its def
     ran++
   }
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 108)
+  assert.equal(ran, 112)
 })
 
 test("a packet with no index.tsx is its data alone, and one that loads data itself passes once it imports every file", () => {

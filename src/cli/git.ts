@@ -16,6 +16,19 @@ export function resolveCommit(repo: string, ref: string): string | null {
   return git(repo, ["rev-parse", "--verify", "--end-of-options", `${ref}^{commit}`])?.trim() ?? null
 }
 
+interface RepoState {
+  head: string | undefined
+  status: string | null
+}
+
+export function snapshotRepoState(repo: string): RepoState {
+  return { head: git(repo, ["rev-parse", "HEAD"])?.trim(), status: git(repo, ["status", "--short"]) }
+}
+
+export function sameRepoState(a: RepoState, b: RepoState): boolean {
+  return a.head === b.head && a.status === b.status
+}
+
 export interface NumstatRow {
   path: string
   additions: number
@@ -28,20 +41,53 @@ export interface DiffCounts {
   deletions: number
 }
 
-/** The changed files of base..head as verify recounts them: renames at 50% similarity, the Myers diff, a binary file's lines as 0. */
-export function numstat(repo: string, base: string, head: string): NumstatRow[] | null {
-  const out = git(repo, ["diff", "--numstat", "-z", "--find-renames=50%", "--diff-algorithm=myers", base, head])
+export interface DiffFile extends NumstatRow {
+  status: string
+  oldPath: string | null
+  binary: boolean
+}
+
+const DIFF_OPTIONS = ["-z", "--find-renames=50%", "--diff-algorithm=myers"]
+
+function readNumstat(repo: string, base: string, head: string) {
+  const out = git(repo, ["diff", "--numstat", ...DIFF_OPTIONS, base, head])
   if (out === null) return null
   // With -z a row is "<add>\t<del>\t<path>\0", or "<add>\t<del>\t\0<old>\0<new>\0" for a rename.
   const fields = out.split("\0")
-  const rows: NumstatRow[] = []
+  const rows: (NumstatRow & { binary: boolean })[] = []
   for (let i = 0; i < fields.length - 1; i++) {
-    const [add = "-", del = "-", path = ""] = fields[i]!.split("\t")
-    const renamed = path === ""
-    rows.push({ path: renamed ? fields[i + 2]! : path, additions: add === "-" ? 0 : Number(add), deletions: del === "-" ? 0 : Number(del) })
-    if (renamed) i += 2
+    const [add, del, ...rest] = fields[i]!.split("\t")
+    let path = rest.join("\t") // A path may itself contain tabs.
+    if (!path) {
+      i += 2
+      path = fields[i]!
+    }
+    const binary = add === "-" || del === "-"
+    rows.push({ path, binary, additions: binary ? 0 : Number(add), deletions: binary ? 0 : Number(del) })
   }
   return rows
+}
+
+/** The changed files of base..head, counting a binary file's lines as zero. */
+export function numstat(repo: string, base: string, head: string): NumstatRow[] | null {
+  return readNumstat(repo, base, head)
+}
+
+export function diffFiles(repo: string, base: string, head: string): DiffFile[] | null {
+  const out = git(repo, ["diff", "--name-status", ...DIFF_OPTIONS, base, head])
+  const rows = readNumstat(repo, base, head)
+  if (out === null || rows === null) return null
+  const fields = out.split("\0")
+  const files: DiffFile[] = []
+  let i = 0
+  for (const row of rows) {
+    const status = fields[i++]!
+    const first = fields[i++]!
+    const path = /^[RC]/.test(status) ? fields[i++] : first
+    if (path !== row.path) return null
+    files.push({ ...row, status, oldPath: status === "A" ? null : first })
+  }
+  return files
 }
 
 export function diffCounts(rows: readonly NumstatRow[]): DiffCounts {

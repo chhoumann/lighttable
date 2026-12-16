@@ -40,7 +40,7 @@ const COMMANDS: Command[] = [
       { name: "base", value: "<ref>", help: "The pinned base commit: a SHA, or with --target-repo any ref, e.g. origin/main." },
       { name: "head", value: "<ref>", help: "The pinned head commit: a SHA, or with --target-repo any ref, e.g. a PR branch." },
     ],
-    run: init,
+    run: (args) => init(args, reviewsDir(args)),
   },
   {
     name: "dev",
