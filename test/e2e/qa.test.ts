@@ -47,6 +47,7 @@ interface Capture {
   route?: string
   id?: string
   screenshot: string
+  problems: string[]
   pass: boolean
 }
 
@@ -66,8 +67,14 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
 
   const captures: Capture[] = [...report.pages, ...report.interactions]
   assert.equal(captures.length, summary.screenshots)
-  assert.deepEqual([...new Set(captures.map((capture) => capture.config))].sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
+  const configs = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
+  for (const group of [report.pages, report.interactions] as Capture[][]) {
+    const order = group.map((item) => item.config).filter((config, i) => config !== group[i - 1]?.config)
+    assert.deepEqual(order, configs)
+  }
+  assert.equal(new Set(captures.map((capture) => capture.screenshot)).size, captures.length)
   for (const capture of captures) {
+    assert.deepEqual(capture.problems, [], "a passing capture must have an empty list of problems")
     assert.ok(existsSync(capture.screenshot), `${capture.screenshot} is missing`)
     assert.deepEqual([...readFileSync(capture.screenshot).subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47], `${capture.screenshot} is not a PNG`)
   }
@@ -129,6 +136,12 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
   assert.equal(report.summary.diagramsChecked, 4)
   assert.equal(report.summary.diagramsBroken, 4)
+  const broken = report.interactions.filter((capture: Capture) => capture.id === "walkthrough-diagrams")
+  assert.deepEqual(broken.map((capture: Capture) => capture.config), ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"])
+  for (const capture of broken) {
+    assert.equal(capture.pass, false)
+    assert.ok(capture.problems.includes("diagram flow-0 shows a render error"))
+  }
   rmSync(reviews, { recursive: true, force: true })
 })
 

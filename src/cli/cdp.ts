@@ -7,10 +7,15 @@ import { writeFile } from "node:fs/promises"
 
 export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
+class Disconnected extends Error {}
+
 export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 100, what }: { timeout?: number; interval?: number; what: string }): Promise<T> {
   const deadline = Date.now() + timeout
   for (;;) {
-    const value = await check().catch(() => undefined)
+    const value = await check().catch((error) => {
+      // A navigation can replace an execution context. A lost socket never recovers.
+      if (error instanceof Disconnected) throw error
+    })
     if (value) return value
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
     await sleep(interval)
@@ -22,21 +27,33 @@ type Message = { id?: number; method?: string; params?: any; result?: any; error
 
 export class Cdp {
   #ws: WebSocket
+  #closed?: Disconnected
   #id = 0
   #pending = new Map<number, { resolve: (value: any) => void; reject: (error: Error) => void; method: string }>()
   #listeners = new Set<(message: Message) => void>()
 
   private constructor(ws: WebSocket) {
     this.#ws = ws
+    ws.addEventListener("close", () => this.#disconnect())
+    ws.addEventListener("error", () => this.#disconnect())
+    ws.addEventListener("message", (event) => this.#onMessage(JSON.parse(String(event.data))))
+  }
+
+  #disconnect() {
+    this.#closed ??= new Disconnected("CDP WebSocket closed")
+    for (const { reject } of this.#pending.values()) reject(this.#closed)
+    this.#pending.clear()
+    this.#listeners.clear()
   }
 
   static async connect(url: string): Promise<Cdp> {
     const cdp = new Cdp(new WebSocket(url))
     await new Promise((resolve, reject) => {
       cdp.#ws.addEventListener("open", resolve, { once: true })
-      cdp.#ws.addEventListener("error", () => reject(new Error(`Could not connect to ${url}`)), { once: true })
+      const failed = () => reject(new Error(`Could not connect to ${url}`))
+      cdp.#ws.addEventListener("error", failed, { once: true })
+      cdp.#ws.addEventListener("close", failed, { once: true })
     })
-    cdp.#ws.addEventListener("message", (event) => cdp.#onMessage(JSON.parse(String(event.data))))
     return cdp
   }
 
@@ -52,9 +69,13 @@ export class Cdp {
   }
 
   send(method: string, params: object = {}, sessionId?: string): Promise<any> {
+    if (this.#ws.readyState !== WebSocket.OPEN) this.#disconnect()
+    if (this.#closed) return Promise.reject(this.#closed)
     const id = ++this.#id
-    this.#ws.send(JSON.stringify({ id, method, params, sessionId }))
-    return new Promise((resolve, reject) => this.#pending.set(id, { resolve, reject, method }))
+    return new Promise((resolve, reject) => {
+      this.#ws.send(JSON.stringify({ id, method, params, sessionId }))
+      this.#pending.set(id, { resolve, reject, method })
+    })
   }
 
   on(listener: (message: Message) => void): () => void {
@@ -62,7 +83,17 @@ export class Cdp {
     return () => this.#listeners.delete(listener)
   }
 
+  async withBrowserContext<T>(run: (browserContextId: string) => Promise<T>): Promise<T> {
+    const { browserContextId } = await this.send("Target.createBrowserContext")
+    try {
+      return await run(browserContextId)
+    } finally {
+      await this.send("Target.disposeBrowserContext", { browserContextId })
+    }
+  }
+
   close() {
+    this.#disconnect()
     this.#ws.close()
   }
 }
@@ -89,6 +120,7 @@ export class Tab {
   problems: Problems = { consoleErrors: [], exceptions: [], failedRequests: [] }
   loaded = false
   #requests = new Map<string, string>()
+  #unsubscribe: () => void
 
   readonly cdp: Cdp
   readonly sessionId: string
@@ -98,7 +130,7 @@ export class Tab {
     this.cdp = cdp
     this.sessionId = sessionId
     this.targetId = targetId
-    cdp.on((message) => {
+    this.#unsubscribe = cdp.on((message) => {
       if (message.sessionId !== sessionId) return
       const { method, params } = message
       if (method === "Runtime.consoleAPICalled" && params.type === "error") {
@@ -107,8 +139,9 @@ export class Tab {
         this.problems.exceptions.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
       } else if (method === "Log.entryAdded" && params.entry.level === "error") {
         this.problems.consoleErrors.push(`${params.entry.source}: ${params.entry.text} ${params.entry.url ?? ""}`.trim())
-      } else if (method === "Network.loadingFailed" && !params.canceled) {
-        this.problems.failedRequests.push(`${params.errorText} ${this.#requests.get(params.requestId) ?? params.requestId}`)
+      } else if (method === "Network.loadingFailed" || method === "Network.loadingFinished") {
+        if (method === "Network.loadingFailed" && !params.canceled) this.problems.failedRequests.push(`${params.errorText} ${this.#requests.get(params.requestId) ?? params.requestId}`)
+        this.#requests.delete(params.requestId)
       } else if (method === "Network.requestWillBeSent") {
         this.#requests.set(params.requestId, params.request.url)
       } else if (method === "Network.responseReceived" && params.response.status >= 400) {
@@ -119,16 +152,26 @@ export class Tab {
     })
   }
 
-  static async open(cdp: Cdp): Promise<Tab> {
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank" })
+  static async open(cdp: Cdp, browserContextId?: string): Promise<Tab> {
+    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId })
     const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true })
     const tab = new Tab(cdp, sessionId, targetId)
-    await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"].map((method) => tab.send(method)))
-    return tab
+    try {
+      await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"].map((method) => tab.send(method)))
+      return tab
+    } catch (error) {
+      await tab.close()
+      throw error
+    }
   }
 
   send(method: string, params?: object): Promise<any> {
     return this.cdp.send(method, params, this.sessionId)
+  }
+
+  async close() {
+    this.#unsubscribe()
+    await this.cdp.send("Target.closeTarget", { targetId: this.targetId })
   }
 
   takeProblems(): Problems {
@@ -137,7 +180,6 @@ export class Tab {
     return problems
   }
 
-  /** Runs `fn` in the page. It may use only its arguments, since it travels as source. */
   async evaluate<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): Promise<Awaited<R>> {
     const expression = `(${fn})(...${JSON.stringify(args)})`
     const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })
@@ -151,12 +193,14 @@ export class Tab {
   }
 
   async load(url: string) {
-    this.loaded = false
-    await this.send("Page.navigate", { url: "about:blank" })
-    await sleep(30)
-    this.loaded = false
-    await this.send("Page.navigate", { url })
-    await waitFor(async () => this.loaded, { what: `load of ${url}` })
+    // Force a new document even for hash-only changes. Wait for the blank
+    // document so its delayed load event cannot stand in for the app's.
+    for (const destination of ["about:blank", url]) {
+      this.loaded = false
+      const { errorText } = await this.send("Page.navigate", { url: destination })
+      if (errorText) throw new Error(`Navigation to ${destination} failed: ${errorText}`)
+      await waitFor(async () => this.loaded, { what: `load of ${destination}` })
+    }
     await this.settle()
   }
 
@@ -176,6 +220,8 @@ export class Tab {
           Boolean(
             document.fonts.status === "loaded" &&
               document.querySelector(".lt-shell, [data-review-hub]") &&
+              // The journey view mounts its contents only after ResizeObserver reports a width.
+              !document.querySelector("[data-journey-canvas]:empty") &&
               [...document.images].every((image) => image.complete) &&
               ![...document.querySelectorAll("[data-pele-diagram] .pd-host")].some((host) => !host.querySelector("svg") && !host.parentElement?.querySelector(".pd-error")),
           ),
@@ -191,8 +237,8 @@ export class Tab {
       const { cssContentSize, cssLayoutViewport } = await this.send("Page.getLayoutMetrics")
       const height = Math.min(Math.ceil(cssContentSize.height), MAX_CAPTURE_HEIGHT)
       truncated = cssContentSize.height > MAX_CAPTURE_HEIGHT
-      if (height > cssLayoutViewport.clientHeight * 2) {
-        // Warm offscreen compositor tiles before full-page rasterization so tall pages never drop white tiles.
+      if (height > cssLayoutViewport.clientHeight) {
+        // Paint every offscreen tile, including the last partial viewport, before full-page rasterization.
         await this.evaluate(
           async (maxY: number, step: number) => {
             for (let y = step; y < maxY; y += step) {
@@ -203,7 +249,7 @@ export class Tab {
             await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
           },
           height,
-          Math.max(600, cssLayoutViewport.clientHeight),
+          cssLayoutViewport.clientHeight,
         )
       }
       clip = { x: 0, y: 0, width: cssLayoutViewport.clientWidth, height, scale: 1 }
