@@ -1,60 +1,9 @@
-import type {
-  ArchitectureGraph,
-  Brief,
-  BriefExample,
-  CodeHunk,
-  ConceptPillar,
-  DatabaseSchemaDiff,
-  DataSpecimenItem,
-  FileTreeNode,
-  Finding,
-  JourneyGraph,
-  KindStyle,
-  ModelCheck,
-  OwnerContext,
-  Proof,
-  QaState,
-  Receipt,
-  AuthoredReview,
-  ReviewMeta,
-  SpecimenView,
-  StructuralBreakdown,
-  StructuralData,
-  StructuralFile,
-  StructuralTag,
-  SubsystemEntry,
-  Tradeoff,
-  ViewRef,
-  VisualSlot,
-  WalkthroughBlock,
-  WalkthroughSection,
-} from "../types/review"
-import {
-  ANNOTATION_KINDS,
-  BRIEF_EXAMPLE_KINDS,
-  CHANGE_STATUSES,
-  CI_CONCLUSIONS,
-  ENFORCE_STATUSES,
-  ERD_CARDINALITIES,
-  FINDING_SEVERITIES,
-  MIGRATION_OPERATION_KINDS,
-  MODEL_CHECK_KINDS,
-  PROOF_KINDS,
-  RECOMMENDATIONS,
-  RISK_RATINGS,
-  ROLLBACK_DOORS,
-  SPECIMEN_VIEW_KINDS,
-  STRUCTURAL_TAGS,
-  TABLE_ROW_CHANGES,
-  TRADEOFF_KINDS,
-  TRANSITION_KINDS,
-  VERDICT_STATUSES,
-  VIEW_REF_KINDS,
-  WALKTHROUGH_BLOCK_KINDS,
-  WALKTHROUGH_KINDS,
-} from "../types/vocab.ts"
-import { parseRef } from "./narrative/inline.ts"
+import type { AuthoredReview, DataPack, FileTreeNode, KindStyle, QaState, VisualSlot } from "../types/ui"
+import { completeFinding, completeReceipt, parsePacket, type PacketData } from "../schema/packet.ts"
+import type { Issue } from "../schema/runtime.ts"
 import { annotateFileTree, hunkStructure } from "./structural.ts"
+
+export type { DataPack } from "../types/ui"
 
 /*
   The packet boundary. A review packet is a folder <reviews dir>/<slug>/ whose
@@ -69,9 +18,6 @@ import { annotateFileTree, hunkStructure } from "./structural.ts"
   defineReview also fails a walkthrough visual whose slot the packet does not
   register, since the brief could not render it.
 */
-
-/** A type as a JSON import infers it: closed vocabularies widen to string. */
-type Loose<T> = T extends string ? string : T extends readonly (infer U)[] ? Loose<U>[] : T extends object ? { [K in keyof T]: Loose<T[K]> } : T
 
 /** What a packet's index.tsx adds to the data lighttable loads from data/: what only code can express. */
 export interface PacketOptions {
@@ -103,78 +49,6 @@ export function defineReview(review: AuthoredReview): AuthoredReview {
   return review
 }
 
-function oneOf<const T extends readonly string[]>(allowed: T, value: string, where: string): T[number] {
-  if (!allowed.includes(value)) throw new Error(`${where}: "${value}" is not one of ${allowed.join(", ")}.`)
-  return value
-}
-
-/** A tagged union as TypeScript infers a mixed-kind JSON array: a string kind and every branch's fields optional. */
-type LooseAny<T> = { kind: string } & { [K in T extends unknown ? Exclude<keyof T, "kind"> : never]?: unknown }
-
-export interface PackCore {
-  meta: Loose<ReviewMeta>
-  ownerContext?: OwnerContext
-  brief: Omit<Brief, "example"> & { example: LooseAny<BriefExample> }
-  findings: (Omit<Loose<Finding>, "proof" | "see"> & { proof: LooseAny<Proof>; see?: LooseAny<ViewRef>[] })[]
-  unchecked?: string[]
-  history?: string
-  subsystems: Loose<SubsystemEntry>[]
-  hunks?: Loose<CodeHunk>[]
-}
-
-/** A SpecimenView as TypeScript infers a mixed-kind JSON array (every branch's fields optional). */
-export interface LooseSpecimenView {
-  kind: string
-  before?: unknown
-  after?: unknown
-  beforeLabel?: string
-  afterLabel?: string
-  request?: unknown
-  response?: unknown
-  table?: string
-  columns?: string[]
-  rows?: { change: string; cells: Record<string, unknown>; changedColumns?: string[] }[]
-  value?: unknown
-  label?: string
-}
-
-export type LooseSpecimenItem = Omit<Loose<DataSpecimenItem>, "scenarios"> & {
-  scenarios: (Omit<Loose<DataSpecimenItem["scenarios"][number]>, "view"> & { view: LooseSpecimenView })[]
-}
-
-type LooseRef = LooseAny<ViewRef>
-
-/** data/walkthrough.json as TypeScript infers it: kinds widen to string, and every block kind's fields are optional. */
-export interface PackWalkthrough {
-  sections: (Omit<WalkthroughSection, "kind" | "blocks" | "checks" | "tradeoffs"> & {
-    kind: string
-    blocks?: { kind: string; view?: LooseSpecimenView; [field: string]: unknown }[]
-    checks?: (Omit<ModelCheck, "kind" | "evidence"> & { kind: string; evidence?: LooseRef[] })[]
-    tradeoffs?: (Omit<Tradeoff, "kind" | "evidence"> & { kind: string; evidence?: LooseRef[] })[]
-  })[]
-  conceptMap?: ConceptPillar[]
-}
-
-/** A packet's data/ folder. Only review-core.json is required. */
-export interface DataPack {
-  core: PackCore
-  /** receipts.json: what `lighttable prove` ran. */
-  receipts?: { receipts: Loose<Receipt>[] }
-  architecture?: Loose<ArchitectureGraph>
-  /** file-tree.json: the changed files as a tree, for a refactor that moves them. */
-  fileTree?: Loose<FileTreeNode>
-  /** data-specimens.json when its specimens are already in DataSpecimenItem shape. */
-  specimens?: { specimens: LooseSpecimenItem[] }
-  /** journey-graph.json. Its screens' images come from the packet's screens/ folder. */
-  journeys?: Loose<Omit<JourneyGraph, "assets">>
-  /** database-schema.json, for a PR that changes a database. */
-  databaseSchema?: Loose<DatabaseSchemaDiff>
-  /** walkthrough.json: the walkthrough sections and the concept map. */
-  walkthrough?: PackWalkthrough
-  /** structural.json: what `lighttable classify --write` derived from the pinned range. */
-  structural?: Loose<StructuralData>
-}
-
 /** Each DataPack part and the file under data/ that holds it. The CLI loads, watches and verifies exactly these. */
 export const PACKET_DATA_FILES = {
   core: "review-core.json",
@@ -188,189 +62,41 @@ export const PACKET_DATA_FILES = {
   structural: "structural.json",
 } as const satisfies Record<keyof DataPack, string>
 
-function parseView(view: LooseSpecimenView, where: string): SpecimenView {
-  const kind = oneOf(SPECIMEN_VIEW_KINDS, view.kind, `${where}.kind`)
-  if (kind === "table" && Array.isArray(view.rows)) {
-    return { ...view, kind, rows: view.rows.map((row, i) => ({ ...row, change: oneOf(TABLE_ROW_CHANGES, row.change, `${where}.rows[${i}].change`) })) } as SpecimenView
-  }
-  return { ...view, kind } as SpecimenView
-}
-
-/** A packet's data/database-schema.json, with its closed vocabularies parsed. */
-export function parseDatabaseSchema(schema: Loose<DatabaseSchemaDiff>): DatabaseSchemaDiff {
-  const status = (value: string, where: string) => oneOf(CHANGE_STATUSES, value, `databaseSchema.${where}.status`)
-  return {
-    ...schema,
-    tables: schema.tables.map((table, i) => ({
-      ...table,
-      status: status(table.status, `tables[${i}]`),
-      columns: table.columns.map((column, j) => ({ ...column, status: status(column.status, `tables[${i}].columns[${j}]`) })),
-      indexes: table.indexes?.map((index, j) => ({ ...index, status: status(index.status, `tables[${i}].indexes[${j}]`) })),
-      triggers: table.triggers?.map((trigger, j) => ({ ...trigger, status: status(trigger.status, `tables[${i}].triggers[${j}]`) })),
-    })),
-    relations: schema.relations.map((relation, i) => ({
-      ...relation,
-      status: status(relation.status, `relations[${i}]`),
-      cardinality: oneOf(ERD_CARDINALITIES, relation.cardinality, `databaseSchema.relations[${i}].cardinality`),
-    })),
-    migrations: schema.migrations.map((migration, i) => ({
-      ...migration,
-      operations: migration.operations.map((operation, j) => ({
-        ...operation,
-        kind: oneOf(MIGRATION_OPERATION_KINDS, operation.kind, `databaseSchema.migrations[${i}].operations[${j}].kind`),
-      })),
-      lockRisk: oneOf(RISK_RATINGS, migration.lockRisk, `databaseSchema.migrations[${i}].lockRisk`),
-      rollback: { ...migration.rollback, door: oneOf(ROLLBACK_DOORS, migration.rollback.door, `databaseSchema.migrations[${i}].rollback.door`) },
-    })),
-  }
-}
-
-function parseStructuralTags(tags: readonly string[] | undefined, where: string): StructuralTag[] | undefined {
-  return tags?.map((tag, i) => oneOf(STRUCTURAL_TAGS, tag, `${where}[${i}]`))
-}
-
-function parseStructuralBreakdown(breakdown: Loose<StructuralBreakdown> | undefined, where: string): StructuralBreakdown | undefined {
-  if (!breakdown) return undefined
-  const tagCounts: Partial<Record<StructuralTag, number>> | undefined = breakdown.tagCounts
-    ? Object.fromEntries(
-        Object.entries(breakdown.tagCounts).map(([key, count]) => [oneOf(STRUCTURAL_TAGS, key, `${where}.tagCounts.${key}`), count]),
-      )
-    : undefined
-  return { ...breakdown, tagCounts }
-}
-
-/** The authored file tree. Its structure comes from structural.json, never from the tree itself. */
-function authoredTree({ structuralTags: _tags, structuralBreakdown: _breakdown, semJiffSupported: _supported, ...node }: Loose<FileTreeNode>): FileTreeNode {
+/** A packet cannot supply structure directly. Only the pinned classification contributes tags. */
+function authoredTree({ structuralTags: _tags, structuralBreakdown: _breakdown, semJiffSupported: _supported, ...node }: FileTreeNode): FileTreeNode {
   return { ...node, children: node.children.map(authoredTree) }
 }
 
-/** structural.json's files by path, with their closed vocabularies parsed. */
-function parseStructural(structural: Loose<StructuralData>): { summary: StructuralBreakdown; files: Map<string, StructuralFile> } {
-  const files = structural.files.map((file, i): StructuralFile => ({
-    ...file,
-    tags: parseStructuralTags(file.tags, `structural.files[${i}].tags`) ?? [],
-    spans: file.spans.map((span, j) => ({ ...span, tag: oneOf(STRUCTURAL_TAGS, span.tag, `structural.files[${i}].spans[${j}].tag`) })),
-  }))
-  return { summary: parseStructuralBreakdown(structural.summary, "structural.summary")!, files: new Map(files.map((file) => [file.path, file])) }
-}
-
-/** A finding with its vocabularies parsed. What its severity requires is verify's to check, so the JSON is trusted for it here. */
-function parseFinding(finding: PackCore["findings"][number], i: number): Finding {
-  const where = `findings[${i}]`
-  return {
-    ...finding,
-    severity: oneOf(FINDING_SEVERITIES, finding.severity, `${where}.severity`),
-    recommendation: finding.recommendation === undefined ? undefined : oneOf(RECOMMENDATIONS, finding.recommendation, `${where}.recommendation`),
-    proof: parseProof(finding.proof, `${where}.proof`),
-    see: finding.see?.map((ref, j) => {
-      oneOf(VIEW_REF_KINDS, ref.kind, `${where}.see[${j}].kind`)
-      return ref as ViewRef
-    }),
-  } as Finding
-}
-
-function parseRefs(refs: LooseRef[] | undefined, where: string): ViewRef[] | undefined {
-  return refs?.map((ref, i) => {
-    oneOf(VIEW_REF_KINDS, ref.kind, `${where}[${i}].kind`)
-    return ref as ViewRef
-  })
-}
-
-/** A diagram's `nodeLinks`, each value a ref string as inline citations write it. */
-function parseNodeLinks(links: unknown, where: string): Record<string, ViewRef> {
-  if (!links || typeof links !== "object" || Array.isArray(links)) throw new Error(`${where} must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }.`)
-  return Object.fromEntries(
-    Object.entries(links).map(([id, raw]) => {
-      const ref = typeof raw === "string" ? parseRef(raw) : null
-      if (!ref) throw new Error(`${where}.${id}: ${JSON.stringify(raw)} is not a ref.`)
-      return [id, ref]
-    }),
-  )
-}
-
-function parseSection(section: PackWalkthrough["sections"][number], i: number): WalkthroughSection {
-  const where = `walkthrough.sections[${i}]`
-  return {
-    ...section,
-    kind: oneOf(WALKTHROUGH_KINDS, section.kind, `${where}.kind`),
-    blocks: section.blocks?.map((block, j) => {
-      const at = `${where}.blocks[${j}]`
-      const kind = oneOf(WALKTHROUGH_BLOCK_KINDS, block.kind, `${at}.kind`)
-      if (kind === "payload" && block.view) return { ...block, kind, view: parseView(block.view, `${at}.view`) } as WalkthroughBlock
-      if (kind === "diagram" && block.nodeLinks !== undefined) return { ...block, kind, nodeLinks: parseNodeLinks(block.nodeLinks, `${at}.nodeLinks`) } as WalkthroughBlock
-      return { ...block, kind } as WalkthroughBlock
-    }),
-    checks: section.checks?.map((check, j) => ({
-      ...check,
-      kind: oneOf(MODEL_CHECK_KINDS, check.kind, `${where}.checks[${j}].kind`),
-      evidence: parseRefs(check.evidence, `${where}.checks[${j}].evidence`),
-    })),
-    tradeoffs: section.tradeoffs?.map((tradeoff, j) => ({
-      ...tradeoff,
-      kind: oneOf(TRADEOFF_KINDS, tradeoff.kind, `${where}.tradeoffs[${j}].kind`),
-      evidence: parseRefs(tradeoff.evidence, `${where}.tradeoffs[${j}].evidence`),
-    })),
-  } as WalkthroughSection
-}
-
-function parseProof(proof: LooseAny<Proof>, where: string): Proof {
-  const kind = oneOf(PROOF_KINDS, proof.kind, `${where}.kind`)
-  if (kind === "ci-check") oneOf(CI_CONCLUSIONS, String(proof.conclusion), `${where}.conclusion`)
-  if (kind === "projection" && proof.enforce !== undefined) oneOf(ENFORCE_STATUSES, String((proof.enforce as { status?: unknown }).status), `${where}.enforce.status`)
-  return proof as Proof
-}
-
-/** The parts of a LoadedReview a packet's data/*.json files hold, parsed. */
-export function fromDataPack(pack: DataPack): AuthoredReview {
-  const { core, architecture, fileTree, specimens, journeys, databaseSchema, walkthrough } = pack
-  const structural = pack.structural && parseStructural(pack.structural)
-  const { verdict, structuralSummary: _summary, ...meta } = core.meta
+export function assembleReview(pack: PacketData, issue: Issue): AuthoredReview {
+  const { core, structural, fileTree, walkthrough } = pack
+  const files = structural && new Map(structural.files.map((file) => [file.path, file]))
   const review: AuthoredReview = {
-    meta: {
-      ...meta,
-      structuralSummary: structural?.summary,
-      verdict: { status: oneOf(VERDICT_STATUSES, verdict.status, "meta.verdict.status"), title: verdict.title },
-    },
-    ownerContext: core.ownerContext,
-    brief: { ...core.brief, example: { ...core.brief.example, kind: oneOf(BRIEF_EXAMPLE_KINDS, core.brief.example.kind, "brief.example.kind") } as BriefExample },
-    findings: core.findings.map(parseFinding),
-    unchecked: core.unchecked,
-    history: core.history,
-    receipts: pack.receipts?.receipts,
-    subsystems: core.subsystems.map((subsystem, i) => ({
-      ...subsystem,
-      structuralBreakdown: parseStructuralBreakdown(subsystem.structuralBreakdown, `subsystems[${i}].structuralBreakdown`),
+    ...core,
+    meta: { ...core.meta, structuralSummary: structural?.summary },
+    findings: core.findings.filter((finding, i) => completeFinding(finding, i, issue)),
+    receipts: pack.receipts?.receipts.filter((receipt, i) => completeReceipt(receipt, i, issue)),
+    hunks: core.hunks?.map(({ structuralTags: _tags, structuralSpans: _spans, ...hunk }) => ({
+      ...hunk, ...(files && hunkStructure(hunk.anchor, files)),
     })),
-    hunks: core.hunks?.map(({ structuralTags: _tags, structuralSpans: _spans, ...hunk }, i) => ({
-      ...hunk,
-      annotations: hunk.annotations?.map((note, j) => ({ ...note, kind: oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`) })),
-      ...(structural && hunkStructure(hunk.anchor, structural.files)),
-    })) as CodeHunk[] | undefined,
   }
-  if (architecture) {
-    review.architecture = {
-      ...architecture,
-      nodes: architecture.nodes.map((node, i) => ({ ...node, status: oneOf(CHANGE_STATUSES, node.status, `architecture.nodes[${i}].status`) })),
-      edges: architecture.edges.map((edge, i) => ({ ...edge, status: oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`) })),
-    }
-  }
-  if (fileTree) review.fileTree = structural ? annotateFileTree(authoredTree(fileTree), structural.files) : authoredTree(fileTree)
-  if (specimens) {
-    review.specimens = specimens.specimens.map((specimen, i) => ({
-      ...specimen,
-      scenarios: specimen.scenarios.map((scenario, j) => ({ ...scenario, view: parseView(scenario.view, `specimens[${i}].scenarios[${j}].view`) })),
-    })) as DataSpecimenItem[]
-  }
-  if (journeys) {
-    review.journeys = {
-      ...(journeys as Omit<JourneyGraph, "assets">),
-      transitions: journeys.transitions.map((transition, i) => ({ ...transition, kind: oneOf(TRANSITION_KINDS, transition.kind, `journeys.transitions[${i}].kind`) })),
-    }
-  }
-  if (databaseSchema) review.databaseSchema = parseDatabaseSchema(databaseSchema)
+  if (pack.architecture) review.architecture = pack.architecture
+  if (pack.databaseSchema) review.databaseSchema = pack.databaseSchema
+  if (fileTree) review.fileTree = files ? annotateFileTree(authoredTree(fileTree), files) : authoredTree(fileTree)
+  if (pack.specimens) review.specimens = pack.specimens.specimens
+  if (pack.journeys) review.journeys = pack.journeys
   if (walkthrough) {
-    review.walkthrough = walkthrough.sections.map(parseSection)
+    review.walkthrough = walkthrough.sections
     review.conceptMap = walkthrough.conceptMap
   }
   return review
+}
+
+function reject(message: string): never {
+  throw new Error(message)
+}
+
+export function fromDataPack(pack: DataPack): AuthoredReview {
+  const data = parsePacket(pack, reject)
+  if (!data) return reject("Invalid packet")
+  return assembleReview(data, reject)
 }

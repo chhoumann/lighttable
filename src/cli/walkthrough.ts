@@ -1,10 +1,10 @@
 import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
-import { MODEL_CHECK_KINDS, TRADEOFF_KINDS, WALKTHROUGH_BLOCK_KINDS, WALKTHROUGH_KINDS } from "../types/vocab"
+import type { ModelCheck, Tradeoff, WalkthroughBlock } from "../types/review"
 import { countOf } from "../kit/count"
-import { narrativeRefs, narrativeTexts, parseRef, plainText, tokenize } from "../kit/narrative/inline"
-import { filled, list, type Data, type Report } from "./check"
+import { narrativeRefs, narrativeTexts, plainText, tokenize } from "../kit/narrative/inline"
+import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkSpecimenView, checkViewRef, CODE, TALLY, tally, type Index, type ReviewData } from "./gates"
+import { checkViewRef, CODE, TALLY, tally, type Index, type ReviewData } from "./gates"
 
 /*
   The walkthrough gates (data/walkthrough.json). Its sections are well
@@ -42,8 +42,7 @@ const prose = (text: string) =>
     .map((token) => (token.kind === "text" ? token.text : token.label))
     .join(" ")
 
-function checkBlock(r: Report, block: Data, where: string, index: Index, visuals: ReadonlySet<string>): void {
-  r.oneOf(WALKTHROUGH_BLOCK_KINDS, block?.kind, `${where}.kind`)
+function checkBlock(r: Report, block: WalkthroughBlock, where: string, index: Index, visuals: ReadonlySet<string>): void {
   switch (block?.kind) {
     case "prose":
       r.require(filled(block.text), `${where} has no text`)
@@ -64,15 +63,14 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
     }
     case "payload":
       r.require(filled(block.title), `${where} needs a title`)
-      checkSpecimenView(r, block.view, `${where}.view`)
       break
     case "table": {
       const columns = list(block.columns)
       const rows = list(block.rows)
       // The first column may go unnamed: it labels the rows.
-      r.require(columns.length >= 2 && columns.every((column) => typeof column === "string") && columns.slice(1).every(filled), `${where} needs at least two columns, each named but the first`)
+      r.require(columns.length >= 2 && columns.slice(1).every(filled), `${where} needs at least two columns, each named but the first`)
       r.require(rows.length > 0, `${where} has no rows`)
-      for (const [i, row] of rows.entries()) r.require(Array.isArray(row) && row.length === columns.length && row.every((cell) => typeof cell === "string"), `${where}.rows[${i}] needs one text cell per column (${columns.length})`)
+      for (const [i, row] of rows.entries()) r.require(row.length === columns.length, `${where}.rows[${i}] needs one text cell per column (${columns.length})`)
       break
     }
     case "diagram": {
@@ -83,13 +81,8 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
       const drawn = diagramNodeIds(block.source)
       if (!(drawn instanceof Set)) r.fail(`${where}.source: pele cannot draw it (${drawn.code}): ${drawn.message}`)
       if (block.nodeLinks === undefined) break
-      if (!block.nodeLinks || typeof block.nodeLinks !== "object" || Array.isArray(block.nodeLinks)) {
-        r.fail(`${where}.nodeLinks must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }`)
-        break
-      }
-      for (const [id, raw] of Object.entries(block.nodeLinks)) {
+      for (const id of Object.keys(block.nodeLinks)) {
         if (drawn instanceof Set) r.require(drawn.has(id), `${where}.nodeLinks names node "${id}", which the diagram does not draw; it draws ${[...drawn].join(", ")}`)
-        r.require(typeof raw === "string" && parseRef(raw) !== null, `${where}.nodeLinks.${id} is ${JSON.stringify(raw)}, which is not a ref; write ${REF_GRAMMAR}`)
       }
       break
     }
@@ -101,15 +94,12 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
   }
 }
 
-function checkTradeoff(r: Report, tradeoff: Data, where: string): void {
-  r.oneOf(TRADEOFF_KINDS, tradeoff?.kind, `${where}.kind`)
-  const missing = ["title", "whatWeDid", "standardOrWhy", "impact"].filter((key) => !filled(tradeoff?.[key]))
+function checkTradeoff(r: Report, tradeoff: Tradeoff, where: string): void {
+  const missing = (["title", "whatWeDid", "standardOrWhy", "impact"] as const).filter((key) => !filled(tradeoff?.[key]))
   r.require(missing.length === 0, `${where} needs ${missing.join(", ")}`)
-  if (tradeoff?.kind === "unverified") r.require(filled(tradeoff.howToVerify), `${where} is unverified, so it needs howToVerify: the concrete check that would settle it`)
 }
 
-function checkModelCheck(r: Report, check: Data, where: string): void {
-  r.oneOf(MODEL_CHECK_KINDS, check?.kind, `${where}.kind`)
+function checkModelCheck(r: Report, check: ModelCheck, where: string): void {
   r.require(filled(check?.prompt), `${where} has no prompt`)
   r.require(filled(check?.reveal), `${where} has no reveal`)
   if (check?.choices === undefined) return
@@ -137,13 +127,11 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
 
   for (const [i, section] of sectionsList.entries()) {
     const at = `walkthrough section ${section?.id ?? `[${i}]`}`
-    r.oneOf(WALKTHROUGH_KINDS, section?.kind, `${at} kind`)
     r.require(filled(section?.title), `${at} has no title`)
     r.require(section?.lead === undefined || filled(section.lead), `${at} has an empty lead`)
     const blocks = list(section?.blocks)
     const tradeoffs = list(section?.tradeoffs)
     if (section?.kind === "tradeoffs") r.require(tradeoffs.length > 0, `${at} is a tradeoffs section with no tradeoffs`)
-    else r.require(section?.tradeoffs === undefined, `${at} holds tradeoffs, which only a tradeoffs section may`)
     r.require(blocks.length > 0 || tradeoffs.length > 0, `${at} has no blocks`)
     for (const [j, block] of blocks.entries()) {
       checkBlock(r, block, `${at} blocks[${j}]`, index, visuals)

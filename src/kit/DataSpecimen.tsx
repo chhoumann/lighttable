@@ -2,12 +2,12 @@ import { parseDiffFromFile, preloadHighlighter, registerCustomCSSVariableTheme }
 import { File, FileDiff, type FileDiffOptions, type FileOptions } from "@pierre/diffs/react"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Check, Copy, FileCode2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
+import { useEffect, useInsertionEffect, useMemo, useRef, useState, type CSSProperties, type RefObject } from "react"
 import { useCopy } from "./behaviors/useCopy"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
 import { useTheme, type Theme } from "./behaviors/useTheme"
 import { FeedbackNotePin } from "./FeedbackNotePin"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalNav } from "./ReviewContext"
 import "./DataSpecimen.css"
 
 /*
@@ -23,31 +23,27 @@ import "./DataSpecimen.css"
   values token-string-expression, numbers and literals token-constant.
 */
 const THEME = "lighttable"
-registerCustomCSSVariableTheme(THEME, {
-  foreground: "var(--ink)",
-  background: "var(--code-bg)",
-  "token-keyword": "var(--code-attr)",
-  "token-string": "var(--code-string)",
-  "token-string-expression": "var(--code-string)",
-  "token-constant": "var(--code-number)",
-  "token-punctuation": "var(--code-meta)",
-  "token-comment": "var(--code-comment)",
-  "token-function": "var(--code-title)",
-  "token-parameter": "var(--code-type)",
-  "token-link": "var(--accent)",
-  "token-inserted": "var(--added)",
-  "token-deleted": "var(--removed)",
-})
-
-/*
-  Pierre leaves a block empty until its highlighter has loaded, then fills
-  it, which would push everything below down a few frames after the page
-  draws. Loading starts with the kit, so a specimen mounted later (the brief
-  opened from another page) draws whole at once, and every block reserves
-  the rows it will show (--ds-rows in DataSpecimen.css), so the first draw
-  does not shift either.
-*/
-void preloadHighlighter({ themes: [THEME], langs: ["json"] })
+let registered = false
+function prepareHighlighter() {
+  if (typeof document === "undefined" || registered) return
+  registered = true
+  registerCustomCSSVariableTheme(THEME, {
+    foreground: "var(--ink)",
+    background: "var(--code-bg)",
+    "token-keyword": "var(--code-attr)",
+    "token-string": "var(--code-string)",
+    "token-string-expression": "var(--code-string)",
+    "token-constant": "var(--code-number)",
+    "token-punctuation": "var(--code-meta)",
+    "token-comment": "var(--code-comment)",
+    "token-function": "var(--code-title)",
+    "token-parameter": "var(--code-type)",
+    "token-link": "var(--accent)",
+    "token-inserted": "var(--added)",
+    "token-deleted": "var(--removed)",
+  })
+  void preloadHighlighter({ themes: [THEME], langs: ["json"] })
+}
 
 const rows = (count: number) => ({ "--ds-rows": count }) as CSSProperties
 
@@ -315,7 +311,8 @@ export interface DataSpecimenProps {
 }
 
 export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps) {
-  const review = useOptionalReview()
+  useInsertionEffect(prepareHighlighter, [])
+  const review = useOptionalNav()
   const [scenarioId, setScenarioId] = useState(specimen.scenarios[0]?.id ?? "")
   const [highlight, setHighlight] = useState<string | null>(null)
   const { copied, copy } = useCopy()
@@ -332,7 +329,7 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
         <button
           type="button"
           className="lt-link-button"
-          onClick={() => review.openEvidence({ kind: "anchors", title: specimen.title, anchors })}
+          onClick={(event) => review.openEvidence({ kind: "anchors", title: specimen.title, anchors }, event.currentTarget)}
         >
           <FileCode2 aria-hidden="true" />
           View in code

@@ -25,22 +25,6 @@ export { useOptionalReview, useReview } from "./kit/ReviewContext"
 export { PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
 export { UserJourneyCanvas, type JourneyMode, type UserJourneyCanvasProps } from "./kit/UserJourneyCanvas"
 
-export {
-  changeCounts,
-  changeRows,
-  fieldDiff,
-  parseComparison,
-  ProjectionsFormatError,
-  stripComparison,
-  type ChangeCounts,
-  type ChangeRow,
-  type ComparisonDocument,
-  type EnforceResult,
-  type FieldChange,
-} from "./projections/comparison"
-export { parseEnforce } from "./projections/enforce"
-export { mapApiComparisonToTable, mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd, type ApiChangeRow, type ApiCompatibilityTable } from "./projections/mappers"
+export * from "./projections"
 
-export type * from "./types/review"
-/** The database-schema.json shape. The data model calls it DatabaseSchemaDiff, a name the component above takes. */
-export type { DatabaseSchemaDiff as DatabaseSchema } from "./types/review"
+export type * from "./types/ui"

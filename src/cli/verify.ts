@@ -1,23 +1,16 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import {
-  ANNOTATION_KINDS,
-  CHANGE_STATUSES,
-  ERD_CARDINALITIES,
-  MIGRATION_OPERATION_KINDS,
-  RISK_RATINGS,
-  ROLLBACK_DOORS,
-  STRUCTURAL_TAGS,
-  TRANSITION_KINDS,
-} from "../types/vocab"
+import type { ArchitectureGraph, ArchitectureNode, CodeHunk, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
+import { parsePacket, type PacketData, type PacketFinding } from "../schema/packet"
+import { isObject } from "../schema/runtime"
 import { excerptLines, isCommitSha, parseAnchor, shortSha, tryParseAnchor, type ParsedAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
-import { fromDataPack, PACKET_DATA_FILES, type DataPack } from "../kit/packet"
+import { assembleReview, PACKET_DATA_FILES, type DataPack } from "../kit/packet"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffCounts, git, numstat, sameRepoState, snapshotRepoState } from "./git"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
-import { filled, isCount, list, Report, strings, type Data } from "./check"
+import { filled, list, Report, strings } from "./check"
 import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
 import {
@@ -30,7 +23,6 @@ import {
   checkProse,
   checkReceipts,
   checkSchemaShown,
-  checkSpecimenView,
   formatSpend,
   staticWitnesses,
   type ReviewData,
@@ -94,40 +86,9 @@ function walkFiles(dir: string): string[] {
   })
 }
 
-interface Ids {
-  subsystems: Map<string, Data>
-  hunks: Map<string, Data>
-  nodes: Map<string, Data>
-  specimens: Map<string, Data>
-  screens: Map<string, Data>
-}
-
-function checkStructuralTags(r: Report, tags: unknown, where: string): void {
-  if (tags === undefined) return
-  r.require(Array.isArray(tags), `${where} must be an array`)
-  for (const [i, tag] of list(tags).entries()) r.oneOf(STRUCTURAL_TAGS, tag, `${where}[${i}]`)
-}
-
-function checkStructuralBreakdown(r: Report, breakdown: Data, where: string): void {
-  if (breakdown === undefined) return
-  r.require(Boolean(breakdown && typeof breakdown === "object" && !Array.isArray(breakdown)), `${where} must be an object`)
-  if (!breakdown || typeof breakdown !== "object" || Array.isArray(breakdown)) return
-  for (const key of ["mechanicalLines", "behavioralLines"]) r.require(isCount(breakdown[key]), `${where}.${key} must be a count`)
-  if (breakdown.mechanicalRatio !== undefined) {
-    r.require(typeof breakdown.mechanicalRatio === "number" && breakdown.mechanicalRatio >= 0 && breakdown.mechanicalRatio <= 1, `${where}.mechanicalRatio must be within 0..1`)
-  }
-  for (const key of ["supportedFiles", "unsupportedFiles"]) {
-    if (breakdown[key] !== undefined) r.require(isCount(breakdown[key]), `${where}.${key} must be a count`)
-  }
-  if (breakdown.tagCounts !== undefined) {
-    r.require(Boolean(breakdown.tagCounts && typeof breakdown.tagCounts === "object" && !Array.isArray(breakdown.tagCounts)), `${where}.tagCounts must be an object`)
-    if (breakdown.tagCounts && typeof breakdown.tagCounts === "object" && !Array.isArray(breakdown.tagCounts)) {
-      for (const [tag, count] of Object.entries(breakdown.tagCounts)) {
-        r.oneOf(STRUCTURAL_TAGS, tag, `${where}.tagCounts.${tag}`)
-        r.require(isCount(count), `${where}.tagCounts.${tag} must be a count`)
-      }
-    }
-  }
+interface Ids extends Pick<Index, "hunks" | "screens" | "specimens"> {
+  subsystems: Map<string, SubsystemEntry>
+  nodes: Map<string, ArchitectureNode>
 }
 
 /** A field lighttable derives from data/structural.json, which an authored file must not hold. */
@@ -136,20 +97,16 @@ function derived(r: Report, value: unknown, where: string, file: string): void {
 }
 
 /** data/structural.json classifies the pinned range, with the closed vocabularies and line ranges the loader reads. */
-function checkStructural(r: Report, structural: Data, meta: Data): number {
+function checkStructural(r: Report, structural: StructuralData, meta: ReviewMeta): number {
   const at = `data/${PACKET_DATA_FILES.structural}`
   if (structural.base !== meta.base || structural.head !== meta.head) {
     r.fail(`${at} classifies ${shortSha(String(structural.base))}..${shortSha(String(structural.head))}, but meta pins ${shortSha(String(meta.base))}..${shortSha(String(meta.head))}; rerun lighttable classify --write`)
   }
-  checkStructuralBreakdown(r, structural.summary ?? null, `${at} summary`)
   const files = list(structural.files)
-  r.require(Array.isArray(structural.files), `${at} files must be an array; rerun lighttable classify --write`)
   for (const [i, file] of files.entries()) {
     const where = `${at} files[${i}]`
     r.require(filled(file?.path), `${where} has no path`)
-    checkStructuralTags(r, file?.tags ?? null, `${where}.tags`)
     for (const [j, span] of list(file?.spans).entries()) {
-      r.oneOf(STRUCTURAL_TAGS, span?.tag, `${where}.spans[${j}].tag`)
       const end = span?.endLine ?? span?.startLine
       r.require(Number.isInteger(span?.startLine) && span.startLine >= 1 && Number.isInteger(end) && end >= span.startLine, `${where}.spans[${j}] must have a valid startLine..endLine`)
     }
@@ -159,17 +116,15 @@ function checkStructural(r: Report, structural: Data, meta: Data): number {
 
 /* Structure */
 
-function checkCore(r: Report, core: Data): void {
-  const meta = core.meta ?? {}
-  r.require(core.primers === undefined, `${PACKET_DATA_FILES.core} holds primers, which lighttable 0.4 removed; teach each concept in data/${PACKET_DATA_FILES.walkthrough} with an analogy or callout block where it first appears`)
+function checkCore(r: Report, core: PacketData["core"]): void {
+  const meta = core.meta
   r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
   r.require(meta.repository !== REPO_PLACEHOLDER, `meta.repository is still the ${REPO_PLACEHOLDER} placeholder lighttable init wrote; name the repository under review`)
   r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
-  for (const key of ["base", "head"]) {
+  for (const key of ["base", "head"] as const) {
     r.require(isCommitSha(meta[key]), `meta.${key} must be a commit SHA`)
     r.require(!isPlaceholderSha(meta[key]), `meta.${key} is still the zero placeholder lighttable init wrote`)
   }
-  for (const key of COUNT_KEYS) r.require(isCount(meta[key]), `meta.${key} must be a count`)
   derived(r, meta.structuralSummary, "meta.structuralSummary", PACKET_DATA_FILES.core)
   if (meta.stackContext) {
     const stack = meta.stackContext
@@ -179,43 +134,27 @@ function checkCore(r: Report, core: Data): void {
   }
   for (const [i, subsystem] of list(core.subsystems).entries()) {
     r.require(filled(subsystem.label) && filled(subsystem.summary), `subsystems[${i}] needs a label and a one-sentence summary`)
-    for (const key of COUNT_KEYS) r.require(isCount(subsystem[key]), `subsystems[${i}].${key} must be a count`)
-    if (subsystem.skim !== undefined) r.require(typeof subsystem.skim === "boolean", `subsystems[${i}].skim must be a boolean`)
-    checkStructuralBreakdown(r, subsystem.structuralBreakdown, `subsystems[${i}].structuralBreakdown`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
     r.require(tryParseAnchor(hunk.anchor), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
-    r.require((typeof hunk.code === "string") !== (typeof hunk.diff === "string"), `hunks[${i}] needs exactly one of code or diff`)
-    for (const [j, note] of list(hunk.annotations).entries()) r.oneOf(ANNOTATION_KINDS, note.kind, `hunks[${i}].annotations[${j}].kind`)
-    for (const key of ["structuralTags", "structuralSpans"]) derived(r, hunk[key], `hunks[${i}].${key}`, PACKET_DATA_FILES.core)
+    for (const key of ["structuralTags", "structuralSpans"] as const) derived(r, hunk[key], `hunks[${i}].${key}`, PACKET_DATA_FILES.core)
   }
 }
 
-function checkArchitecture(r: Report, architecture: Data, ids: Ids): void {
+function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids): void {
   const layers = r.index(architecture.layers, "architecture.layers")
   for (const [i, node] of list(architecture.nodes).entries()) {
-    r.oneOf(CHANGE_STATUSES, node.status, `architecture.nodes[${i}].status`)
     r.refs([node.layer], layers, `architecture.nodes[${i}].layer`)
   }
   for (const [i, edge] of list(architecture.edges).entries()) {
-    r.oneOf(CHANGE_STATUSES, edge.status, `architecture.edges[${i}].status`)
     r.refs([edge.source, edge.target], ids.nodes, `architecture.edges[${i}]`)
     if (edge.specimenId) r.refs([edge.specimenId], ids.specimens, `architecture.edges[${i}].specimenId`)
   }
 }
 
-function checkSpecimens(r: Report, specimens: Data): void {
-  for (const [i, specimen] of list(specimens.specimens).entries()) {
-    for (const [j, scenario] of list(specimen.scenarios).entries()) {
-      checkSpecimenView(r, scenario?.view, `specimens[${i}].scenarios[${j}].view`)
-    }
-  }
-}
-
 /** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
-function checkFileTree(r: Report, node: Data, at = "root"): void {
-  for (const key of COUNT_KEYS) r.require(isCount(node[key]), `${PACKET_DATA_FILES.fileTree} ${at}.${key} must be a count`)
-  for (const key of ["structuralTags", "structuralBreakdown", "semJiffSupported"]) derived(r, node[key], `${at}.${key}`, PACKET_DATA_FILES.fileTree)
+function checkFileTree(r: Report, node: FileTreeNode, at = "root"): void {
+  for (const key of ["structuralTags", "structuralBreakdown", "semJiffSupported"] as const) derived(r, node[key], `${at}.${key}`, PACKET_DATA_FILES.fileTree)
   const children = list(node.children)
   if (children.length && node.directCounts) {
     const leafChildren = children.filter((child) => typeof child.status === "string")
@@ -234,11 +173,10 @@ function checkFileTree(r: Report, node: Data, at = "root"): void {
   children.forEach((child, i) => checkFileTree(r, child, `${at}.children[${i}]`))
 }
 
-function checkJourneys(r: Report, journeys: Data, ids: Ids, packetDir: string): number {
+function checkJourneys(r: Report, journeys: JourneyGraph, ids: Ids, packetDir: string): number {
   const endpoints = r.index(journeys.endpoints, "journeys.endpoints")
   for (const [i, journey] of list(journeys.journeys).entries()) r.refs(journey.screenIds, ids.screens, `journeys[${i}].screenIds`)
   for (const [i, transition] of list(journeys.transitions).entries()) {
-    r.oneOf(TRANSITION_KINDS, transition.kind, `journeys.transitions[${i}].kind`)
     r.refs([transition.source], ids.screens, `journeys.transitions[${i}].source`)
     r.require(ids.screens.has(transition.target) || endpoints.has(transition.target), `journeys.transitions[${i}].target "${transition.target}" is neither a screen nor an endpoint`)
   }
@@ -262,7 +200,7 @@ function checkJourneys(r: Report, journeys: Data, ids: Ids, packetDir: string): 
 }
 
 /** Tables, foreign keys and migrations: every reference resolves, and the same fact stated from both sides agrees. */
-function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
+function checkDatabaseSchema(r: Report, schema: DatabaseSchemaDiff, ids: Ids) {
   const at = (where: string) => `${PACKET_DATA_FILES.databaseSchema} ${where}`
   r.require(typeof schema.engine === "string" && schema.engine.trim().length > 0, at("needs an engine"))
   r.require(typeof schema.summary === "string" && schema.summary.trim().length > 0, at("needs a summary"))
@@ -273,25 +211,21 @@ function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
   for (const [id] of relations) r.require(!tables.has(id), at(`id "${id}" names both a table and a relation`))
   for (const [id] of migrations) r.require(!tables.has(id) && !relations.has(id), at(`id "${id}" names a migration and a table or relation`))
   const columns = new Map([...tables].map(([id, table]) => [id, new Set(list(table.columns).map((column) => column.name))]))
-  const hunk = (value: unknown, where: string) => value === undefined || r.require(ids.hunks.has(value as string), at(`${where}.hunkId points at "${value}", which no hunk has`))
-  const anchors = (values: unknown, where: string) => list(values).forEach((anchor, i) => r.require(tryParseAnchor(anchor), at(`${where}.anchors[${i}] must be <sha>:<path>:<start>-<end>`)))
+  const hunk = (value: string | undefined, where: string) => value === undefined || r.require(ids.hunks.has(value), at(`${where}.hunkId points at "${value}", which no hunk has`))
+  const anchors = (values: string[] | undefined, where: string) => list(values).forEach((anchor, i) => r.require(tryParseAnchor(anchor), at(`${where}.anchors[${i}] must be <sha>:<path>:<start>-<end>`)))
 
   for (const [i, table] of list(schema.tables).entries()) {
     const where = `tables[${i}] (${table.id})`
-    r.oneOf(CHANGE_STATUSES, table.status, at(`${where}.status`))
     const names = list(table.columns).map((column) => column.name)
     r.require(names.length > 0, at(`${where} has no columns`))
     r.require(new Set(names).size === names.length, at(`${where} lists a column twice`))
     for (const [j, column] of list(table.columns).entries()) {
-      r.oneOf(CHANGE_STATUSES, column.status, at(`${where}.columns[${j}].status`))
       r.require(typeof column.type === "string" && column.type.length > 0, at(`${where}.columns[${j}] needs a type`))
     }
     for (const [j, idx] of list(table.indexes).entries()) {
-      r.oneOf(CHANGE_STATUSES, idx.status, at(`${where}.indexes[${j}].status`))
       for (const name of list(idx.columns)) r.require(columns.get(table.id)?.has(name), at(`${where}.indexes[${j}] covers "${name}", which the table has no column for`))
     }
     for (const [j, trigger] of list(table.triggers).entries()) {
-      r.oneOf(CHANGE_STATUSES, trigger.status, at(`${where}.triggers[${j}].status`))
       anchors(trigger.anchors, `${where}.triggers[${j}]`)
     }
     r.refs(table.touchedByMigrations, migrations, at(`${where}.touchedByMigrations`))
@@ -301,12 +235,10 @@ function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
 
   for (const [i, relation] of list(schema.relations).entries()) {
     const where = `relations[${i}] (${relation.id})`
-    r.oneOf(CHANGE_STATUSES, relation.status, at(`${where}.status`))
-    r.oneOf(ERD_CARDINALITIES, relation.cardinality, at(`${where}.cardinality`))
     for (const [table, column] of [
       [relation.fromTable, relation.fromColumn],
       [relation.toTable, relation.toColumn],
-    ]) {
+    ] as const) {
       if (!tables.has(table)) r.fail(at(`${where} points at table "${table}", which does not exist`))
       else {
         const parts = String(column ?? "")
@@ -328,15 +260,12 @@ function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
   for (const [i, migration] of list(schema.migrations).entries()) {
     const where = `migrations[${i}] (${migration.id})`
     r.require(typeof migration.path === "string" && migration.path.length > 0, at(`${where} needs the migration file's path`))
-    r.oneOf(RISK_RATINGS, migration.lockRisk, at(`${where}.lockRisk`))
-    r.oneOf(ROLLBACK_DOORS, migration.rollback?.door, at(`${where}.rollback.door`))
-    for (const [j, operation] of list(migration.operations).entries()) r.oneOf(MIGRATION_OPERATION_KINDS, operation.kind, at(`${where}.operations[${j}].kind`))
     r.refs(migration.touchedTables, tables, at(`${where}.touchedTables`))
     r.refs(migration.touchedRelations, relations, at(`${where}.touchedRelations`))
     hunk(migration.hunkId, where)
     anchors(migration.anchors, where)
     for (const id of list(migration.touchedTables)) {
-      r.require(!tables.has(id) || list(tables.get(id).touchedByMigrations).includes(migration.id), at(`${where} touches table ${id}, but that table's touchedByMigrations leaves it out`))
+      r.require(!tables.has(id) || list(tables.get(id)?.touchedByMigrations).includes(migration.id), at(`${where} touches table ${id}, but that table's touchedByMigrations leaves it out`))
     }
     for (const id of list(migration.touchedRelations)) {
       const relation = relations.get(id)
@@ -364,9 +293,9 @@ function checkDatabaseSchema(r: Report, schema: Data, ids: Ids) {
 }
 
 /** Counts that must agree wherever the packet states them. */
-function checkCounts(r: Report, core: Data, architecture: Data, fileTree: Data): string[] {
-  const meta = core.meta ?? {}
-  const sources: [string, Data][] = []
+function checkCounts(r: Report, core: PacketData["core"], architecture?: ArchitectureGraph, fileTree?: FileTreeNode): string[] {
+  const meta = core.meta
+  const sources: [string, Partial<Pick<ReviewMeta, (typeof COUNT_KEYS)[number]>>][] = []
   const subsystems = list(core.subsystems)
   if (subsystems.length) {
     sources.push(["subsystems", Object.fromEntries(COUNT_KEYS.map((key) => [key, subsystems.reduce((sum, s) => sum + (s[key] ?? 0), 0)]))])
@@ -380,7 +309,7 @@ function checkCounts(r: Report, core: Data, architecture: Data, fileTree: Data):
 }
 
 /** Sparse, specific notes: inside the excerpt, not one per line, never a restatement of the line. */
-function checkAnnotations(r: Report, hunks: Data[]): number {
+function checkAnnotations(r: Report, hunks: CodeHunk[]): number {
   let notes = 0
   for (const hunk of hunks) {
     const match = tryParseAnchor(hunk.anchor)
@@ -393,7 +322,7 @@ function checkAnnotations(r: Report, hunks: Data[]): number {
     const noted = [...new Set(annotations.map((note) => note.line))].sort((a, b) => a - b)
     let run = 1
     for (let i = 1; i < noted.length; i++) {
-      run = noted[i] === noted[i - 1] + 1 ? run + 1 : 1
+      run = noted[i] === noted[i - 1]! + 1 ? run + 1 : 1
       if (run > MAX_NOTE_RUN) {
         r.fail(`hunk ${hunk.id}: notes on ${run} consecutive lines around line ${noted[i]}`)
         break
@@ -509,7 +438,7 @@ function firstDifference(have: readonly string[], expected: readonly string[], s
 }
 
 /** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
-async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, findings: Map<string, Data>, data: Data[], runSemJiff: boolean): Promise<void> {
+async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, findings: Map<string, PacketFinding>, source: Partial<Record<keyof DataPack, unknown>>, runSemJiff: boolean): Promise<void> {
   const { core } = review
   const before = snapshotRepoState(repo)
   if (!before.head) {
@@ -518,7 +447,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     return
   }
 
-  const meta = core.meta ?? {}
+  const meta = core.meta
   const rows = numstat(repo, meta.base, meta.head)
   if (rows === null) r.fail(`git diff ${meta.base}..${meta.head} failed in ${repo}`)
   else {
@@ -549,7 +478,8 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   }
 
   const anchors = new Map<string, ParsedAnchor>()
-  for (const json of data) {
+  // Include anchors in packet-specific fields that the renderer does not use.
+  for (const json of [source.core, source.architecture, source.specimens, source.fileTree, source.journeys, source.databaseSchema, source.walkthrough]) {
     for (const [, value] of strings(json)) {
       const anchor = tryParseAnchor(value)
       if (anchor) anchors.set(value, anchor)
@@ -596,7 +526,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   if (runSemJiff && typeof meta.base === "string" && typeof meta.head === "string") {
     try {
       const classified = await classifyGitRange(repo, meta.base, meta.head)
-      const stored = review.structural
+      const stored = source.structural
       if (stored) r.require(JSON.stringify(stored) === JSON.stringify(structuralData(classified)), `data/${PACKET_DATA_FILES.structural} differs from what sem-jiff finds in the pinned range now; rerun lighttable classify --write`)
       const pct = Math.round((classified.summary.mechanicalRatio ?? 0) * 100)
       r.pass(
@@ -613,13 +543,36 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   r.pass(`target repo HEAD and git status --short unchanged (${after.head}, ${countOf((after.status ?? "").split("\n").filter(Boolean).length, "status row")})`)
 }
 
-function readJson(r: Report, file: string, name: string): Data {
+function readJson(r: Report, file: string, name: string): unknown {
   try {
     return JSON.parse(readFileSync(file, "utf8"))
   } catch (error) {
     r.fail(`${name} does not parse: ${(error as Error).message}`)
-    return null
+    return undefined
   }
+}
+
+/** The loader uses JSON paths. CLI diagnostics name authored items by id. */
+function schemaMessage(message: string, pack: Partial<Record<keyof DataPack, unknown>>): string {
+  if (message === "core must be an object") return "review-core.json must hold an object"
+  if (message === "brief must be an object") return "brief is missing; write brief.context, brief.problem, brief.change and brief.example"
+  if (message === "subsystems must be an array") return "the app cannot load this packet: subsystems must be an array to map the changed files"
+  const item = (parent: unknown, key: string, i: string): Record<string, unknown> => {
+    const list = isObject(parent) && parent[key]
+    const value = Array.isArray(list) && list[Number(i)]
+    return isObject(value) ? value : {}
+  }
+  return message
+    .replace(/^structural\./, "data/structural.json ")
+    .replace(/^findings\[(\d+)\]\.see\[(\d+)\]\.kind/, (_, i, j) => `finding ${item(pack.core, "findings", i).id} see[${j}]`)
+    .replace(/^walkthrough\.sections\[(\d+)\](?:\.(checks|tradeoffs)\[(\d+)\])?/, (_, i, list, j) => {
+      const section = item(pack.walkthrough, "sections", i)
+      const where = `walkthrough section ${section.id ?? i}`
+      return list ? `${where} ${list.slice(0, -1)} ${item(section, list, j).id ?? j}` : where
+    })
+    .replace(/^(walkthrough section [^. ]+)\.(kind|blocks)/, "$1 $2")
+    .replace(/\.(prompt|reveal) must be a string$/, " has no $1")
+    .replace(/(\.nodeLinks\..+): (.*) is not a ref\.$/, "$1 is $2, which is not a ref; write hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id> or view:<tab>[/<id>]")
 }
 
 /** Verifies one packet, printing a line per check group and its failures last. Returns the failure count. */
@@ -631,7 +584,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     `data/implications-risk.json is a file lighttable 0.4 removed; move refactorFileTree into data/${PACKET_DATA_FILES.fileTree}, and draw each UI flow or request path as a walkthrough block { kind: "diagram", source, nodeLinks }`,
   )
   const present = new Set<string>()
-  const pack: Partial<Record<keyof DataPack, Data>> = {}
+  const pack: Partial<Record<keyof DataPack, unknown>> = {}
   for (const key of Object.keys(PACKET_DATA_FILES) as (keyof DataPack)[]) {
     const file = dataFile(packet, key)
     if (!existsSync(file)) continue
@@ -643,14 +596,18 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     console.log(`FAIL ${packet.slug}/data/${PACKET_DATA_FILES.core} is missing`)
     return 1
   }
-  const { core, receipts, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural } = pack
-  if (!core) {
-    if (r.failures.length === 0) r.fail(`${PACKET_DATA_FILES.core} must hold an object`)
+  r.require(!isObject(pack.core) || !("primers" in pack.core), `${PACKET_DATA_FILES.core} holds primers, which lighttable 0.4 removed; teach each concept in data/${PACKET_DATA_FILES.walkthrough} with an analogy or callout block where it first appears`)
+  const data = parsePacket(pack, (message) => {
+    // Invalid JSON already has its own file and syntax diagnostic.
+    if (pack.core !== undefined || !message.startsWith("core ")) r.fail(schemaMessage(message, pack))
+  })
+  if (!data || Object.values(pack).includes(undefined)) {
     for (const message of r.failures) console.log(`FAIL ${message}`)
     return r.failures.length
   }
-
-  const review: ReviewData = { packetDir: packet.dir, core, receipts: list(receipts?.receipts), architecture, specimens, fileTree, journeys, databaseSchema, walkthrough, structural, ...checkEntry(r, packet, present) }
+  assembleReview(data, (message) => r.fail(message.replace(/^(findings|receipts)\[\d+\]: /, "")))
+  const { core, architecture, fileTree, journeys, databaseSchema, structural } = data
+  const review: ReviewData = { ...data, packetDir: packet.dir, ...checkEntry(r, packet, present) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -663,9 +620,8 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(`${countOf(present.size, "data file")} (${[...present].join(", ")})${packet.entry ? "" : ", loaded with no index.tsx"}`)
 
   checkCore(r, core)
-  if (structural) r.pass(`structural diff: data/${PACKET_DATA_FILES.structural} classifies the pinned range, ${countOf(checkStructural(r, structural, core.meta ?? {}), "file")}`)
+  if (structural) r.pass(`structural diff: data/${PACKET_DATA_FILES.structural} classifies the pinned range, ${countOf(checkStructural(r, structural, core.meta), "file")}`)
   if (architecture) checkArchitecture(r, architecture, ids)
-  if (specimens) checkSpecimens(r, specimens)
   if (fileTree) checkFileTree(r, fileTree)
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
@@ -699,21 +655,14 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
   const verbatim = new Set<string>(
-    [...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]), ...list(core.findings).map((finding) => finding?.proof?.quote), ...[...index.receipts.values()].map((receipt) => receipt.excerpt)].filter(
+    [...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]), ...list(core.findings).map((finding) => finding.proof && "quote" in finding.proof ? finding.proof.quote : undefined), ...[...index.receipts.values()].map((receipt) => receipt.excerpt)].filter(
       (text) => typeof text === "string",
     ),
   )
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, [core, architecture, specimens, fileTree, journeys, databaseSchema, walkthrough].filter(Boolean), runSemJiff)
-  if (r.failures.length === 0) {
-    try {
-      fromDataPack(pack as DataPack)
-      r.pass("the app loads data/ as lighttable dev, build and qa will")
-    } catch (error) {
-      r.fail(`the app cannot load this packet: ${(error as Error).message}`)
-    }
-  }
+  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, pack, runSemJiff)
+  if (r.failures.length === 0) r.pass("the app loads data/ as lighttable dev, build and qa will")
 
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length

@@ -2,10 +2,9 @@ import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from 
 import { Check, Copy, Download, X } from "lucide-react"
 import { useMemo } from "react"
 import { useCopy } from "./behaviors/useCopy"
-import { sectionAnchor } from "./narrative/Walkthrough"
 import { RichText } from "./narrative/RichText"
 import { buildQuizPrompt } from "./quizPrompt"
-import { useReview } from "./ReviewContext"
+import { usePacket, useNav } from "./ReviewContext"
 import "./FeedbackDrawer.css"
 import "./QuizDrawer.css"
 import { shortSha } from "./code/anchors"
@@ -16,7 +15,8 @@ import { shortSha } from "./code/anchors"
 */
 
 export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOpenChange: (open: boolean) => void; narrow: boolean }) {
-  const { review, showSection } = useReview()
+  const { review } = usePacket()
+  const { go } = useNav()
   const { copied, copy } = useCopy()
   const prompt = useMemo(() => buildQuizPrompt(review), [review])
   const pillars = review.conceptMap ?? []
@@ -36,7 +36,7 @@ export function QuizDrawer({ open, onOpenChange, narrow }: { open: boolean; onOp
 
   const toSection = (id: string) => {
     onOpenChange(false)
-    showSection(sectionAnchor(id))
+    go({ section: id })
   }
 
   return (

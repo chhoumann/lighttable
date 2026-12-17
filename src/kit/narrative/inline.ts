@@ -1,4 +1,4 @@
-import type { ArchitectureTab, ViewRef } from "../../types/review"
+import type { ArchitectureTab, ViewRef, WalkthroughSection } from "../../types/review"
 import { ARCHITECTURE_TABS } from "../../types/vocab.ts"
 
 /*
@@ -66,9 +66,9 @@ export interface NarrativeText {
 }
 
 /** One ref the walkthrough cites, inline or in an `evidence` list, with where it sits. */
-export interface NarrativeRef {
+interface NarrativeRef<T = unknown> {
   where: string
-  ref: unknown
+  ref: T
 }
 
 type Loose = Record<string, unknown>
@@ -112,6 +112,8 @@ export function narrativeTexts(sections: unknown, conceptMap?: unknown): Narrati
  * diagrams' nodes open. A diagram's nodeLinks are ref strings in walkthrough.json and parsed refs once loaded; a string
  * that is not a ref is left for verify to name.
  */
+export function narrativeRefs(sections: WalkthroughSection[] | undefined, conceptMap?: unknown): NarrativeRef<ViewRef>[]
+export function narrativeRefs(sections: unknown, conceptMap?: unknown): NarrativeRef[]
 export function narrativeRefs(sections: unknown, conceptMap?: unknown): NarrativeRef[] {
   const out: NarrativeRef[] = []
   for (const text of narrativeTexts(sections, conceptMap)) {

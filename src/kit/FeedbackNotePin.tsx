@@ -2,7 +2,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { MessageSquarePlus, MessageSquareText, Trash2 } from "lucide-react"
 import { useEffect, useState } from "react"
 import type { CodeAnchor, ReviewerNoteKind } from "../types/review"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalNotes } from "./ReviewContext"
 import "./FeedbackNotePin.css"
 
 const QUICK_STARTERS = [
@@ -103,7 +103,7 @@ export interface FeedbackNotePinProps {
 
 /** Subtle, unobtrusive note-pinning button and floating composer for cards, sections and inspectors. */
 export function FeedbackNotePin({ target, iconOnly = false, buttonLabel = "Add note" }: FeedbackNotePinProps) {
-  const reviewCtx = useOptionalReview()
+  const reviewCtx = useOptionalNotes()
   const [open, setOpen] = useState(false)
   if (!reviewCtx) return null
 

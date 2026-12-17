@@ -1,7 +1,11 @@
+import { execFileSync } from "node:child_process"
+import { readFileSync } from "node:fs"
 import assert from "node:assert/strict"
 import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
+import type { AuthoredReview, DataPack } from "@chhoumann/lighttable/types"
+import core from "../fixtures/reviews/acme-billing-pr7/data/review-core.json" with { type: "json" }
 import { ROOT } from "../helpers.ts"
 
 /* What `import ... from "@chhoumann/lighttable"` offers at runtime: the documented public API, and nothing internal. */
@@ -41,4 +45,21 @@ test("the built package exports the public API and nothing else", async () => {
     "useOptionalReview",
     "useReview",
   ])
+})
+
+test("the projections entry runs in Node without UI or stylesheet imports", () => {
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import * as projections from "@chhoumann/lighttable/projections"
+    console.log(Object.keys(projections).sort().join(" "))
+  `], { cwd: ROOT, encoding: "utf8" })
+  assert.equal(output.trim(), "ProjectionsFormatError changeCounts changeRows fieldDiff mapApiComparisonToTable mapArchitectureComparisonToGraph mapDatabaseComparisonToErd parseComparison parseEnforce stripComparison")
+  assert.doesNotMatch(readFileSync(path.join(ROOT, "dist/projections.js"), "utf8"), /react|\.css|highlight\.js|@pierre|\bdocument\b|\bwindow\b/i)
+})
+
+test("the data types accept a JSON import and the root loader's result", async () => {
+  const { fromDataPack } = await import("@chhoumann/lighttable")
+  const pack: DataPack = { core }
+  const review: AuthoredReview = fromDataPack(pack)
+  assert.equal(review.meta.repository, "acme/billing")
+  assert.equal(review.meta.pullRequest, 7)
 })

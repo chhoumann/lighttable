@@ -1,6 +1,6 @@
 import { packets, standalone } from "virtual:lighttable/packets"
 import { defineReview, fromDataPack, type DataPack } from "../kit/packet"
-import type { LoadedReview } from "../types/review"
+import type { LoadedReview } from "../types/ui"
 
 /*
   The review packets this build holds: every packet folder in the reviews

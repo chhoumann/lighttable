@@ -38,6 +38,13 @@
       "types": "./dist/types/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./projections": {
+      "types": "./dist/types/projections.d.ts",
+      "import": "./dist/projections.js"
+    },
+    "./types": {
+      "types": "./dist/types/types.d.ts"
+    },
     "./styles.css": "./dist/styles.css",
     "./skill": "./skills/lighttable/SKILL.md",
     "./package.json": "./package.json"

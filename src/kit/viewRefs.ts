@@ -19,6 +19,15 @@ export const VIEW_LABEL: Record<ArchitectureTab, string> = {
 
 export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget }
 
+export type GoTarget = Route | { section: string } | { finding: string } | ViewRef | { evidence: EvidenceTarget }
+
+export function resolveTarget(target: GoTarget, resolve: (ref: ViewRef) => RefTarget | null) {
+  if ("page" in target) return { route: target }
+  if ("finding" in target) return { route: { page: "brief", findingId: target.finding } satisfies Route }
+  if ("section" in target || "evidence" in target) return target
+  return resolve(target)
+}
+
 /** How many things the evidence drawer lists: code, runs and data examples. */
 export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens">): number {
   return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0)
@@ -77,7 +86,7 @@ export function citedPages(review: LoadedReview, index: ReviewIndex): DeeperPage
   const screens = new Set<string>()
   const example = review.brief.example
   if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => screens.add(id))
-  const walkthroughRefs = narrativeRefs(review.walkthrough, review.conceptMap).map((item) => item.ref as ViewRef)
+  const walkthroughRefs = narrativeRefs(review.walkthrough, review.conceptMap).map((item) => item.ref)
   for (const refs of [walkthroughRefs, ...review.findings.map((finding) => finding.see ?? [])]) {
     for (const ref of refs) {
       if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })

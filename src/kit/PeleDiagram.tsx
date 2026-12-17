@@ -8,7 +8,7 @@ export interface PeleDiagramProps {
   title?: string
   caption?: string
   /** Called with a node's Mermaid id when it is clicked, or focused and Enter or Space is pressed. */
-  onNodeClick?: (id: string) => void
+  onNodeClick?: (id: string, anchor: Element) => void
   /** The node ids onNodeClick serves. Only they act as links; without it, every node does. */
   linked?: readonly string[]
 }
@@ -49,11 +49,11 @@ export function PeleDiagram({ source, title, caption, onNodeClick, linked }: Pel
           node.setAttribute("tabindex", "0")
           node.setAttribute("role", "link")
           node.setAttribute("aria-label", node.textContent?.trim() || id)
-          node.addEventListener("click", () => clicks.current?.(id))
+          node.addEventListener("click", () => clicks.current?.(id, node))
           node.addEventListener("keydown", (event) => {
             if (event.key !== "Enter" && event.key !== " ") return
             event.preventDefault()
-            clicks.current?.(id)
+            clicks.current?.(id, node)
           })
         }
       },

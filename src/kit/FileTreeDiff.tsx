@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import type { FileTreeNode, KindStyle, StructuralTag } from "../types/review"
 import { STRUCTURAL_TAGS } from "../types/vocab"
 import { fileTreeCounts, isLeafFile, type FileTreeCounts } from "./fileTreeCounts"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalPacket } from "./ReviewContext"
 import { formatMechanicalPercent, hasTreeStructuralData, isPurelyMechanical, STRUCTURAL_TAG_META } from "./structural"
 import { countOf, formatCount, formatNumber, kindStyle, Tone } from "./Typography"
 import "./FileTreeDiff.css"
@@ -201,7 +201,7 @@ export interface FileTreeDiffProps {
 
 /** Searchable, filterable hierarchical directory diff tree for refactor and structural scope. */
 export function FileTreeDiff({ root }: FileTreeDiffProps) {
-  const reviewCtx = useOptionalReview()
+  const reviewCtx = useOptionalPacket()
   const kinds = reviewCtx?.review.kinds
   const [query, setQuery] = useState("")
   const [kind, setKind] = useState<string>(ALL)

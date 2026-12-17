@@ -32,6 +32,25 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
   for (const receipt of receiptsJson.receipts) receipt.setup = { "kept-state-head": LONG_SETUP, "tests-head": "npm ci" }[receipt.id as string]
   writeFileSync(receiptsPath, JSON.stringify(receiptsJson, null, 2) + "\n")
 
+  const walkthroughPath = path.join(reviews, "acme-ledger-pr57", "data", "walkthrough.json")
+  writeFileSync(walkthroughPath, readFileSync(walkthroughPath, "utf8").replace("(hunk:h57-uow)", "(hunk:h57-uow#22)"))
+
+  // A plain visual should stay put while a child using the public hooks receives each update.
+  const entry = path.join(reviews, "acme-ledger-pr57", "index.tsx")
+  writeFileSync(entry, readFileSync(entry, "utf8")
+    .replace("import { definePacket }", "import { definePacket, useReview, useOptionalReview }")
+    .replace("component: RollbackLab", "component: MeasuredLab") + `
+    let renders = 0
+    function ReviewCounts() {
+      const review = useReview()
+      const optional = useOptionalReview()
+      return <span hidden data-counts={review.reviewedCount + "/" + optional.notes.length} />
+    }
+    function MeasuredLab() {
+      return <><span hidden data-renders={++renders} /><ReviewCounts /><RollbackLab /></>
+    }
+  `)
+
   // Configure feedbackEndpoint via HTTP receiver.
   let postedBody: Record<string, unknown> | null = null
   const receiver = createServer((req, res) => {
@@ -227,15 +246,41 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
 
     // 3. Mark a finding reviewed on the brief.
     await tab.load(baseUrl + "#/")
+    const visualState = () => tab.evaluate(() => ({
+      renders: document.querySelector("[data-renders]")?.getAttribute("data-renders"),
+      counts: document.querySelector("[data-counts]")?.getAttribute("data-counts"),
+    }))
+    const beforeMark = await visualState()
+    assert.equal(beforeMark.counts, "0/0")
     await tab.click('[data-reviewed-toggle="status-codes-in-core"]')
+    assert.deepEqual(await visualState(), { ...beforeMark, counts: "1/0" }, "marking a finding updates public hooks without rerendering the walkthrough visual")
     assert.equal(await tab.evaluate(() => document.querySelector('[data-reviewed-toggle="status-codes-in-core"]')?.getAttribute("aria-pressed")), "true")
     assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "1 of 4 findings reviewed")
+
+    // Closing a deep link should clear the route while leaving the reader at the finding.
+    await tab.load(baseUrl + "#/finding/rollback-holds")
+    await tab.click('[data-finding-toggle="rollback-holds"]')
+    await tab.settle()
+    assert.ok(await tab.evaluate(() => {
+      const row = document.querySelector('[data-finding="rollback-holds"]')
+      if (!row || location.hash !== "#/") return false
+      const rect = row.getBoundingClientRect()
+      return !row.hasAttribute("data-open") && rect.top < innerHeight && rect.bottom > 0
+    }), "closing the routed finding keeps the collapsed row in view")
 
     // 4. Open a finding by its route, follow its code link into the drawer, and measure CodeViewer rows around a line note (0px shift).
     await tab.load(baseUrl + "#/finding/rollback-holds")
     assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-finding="rollback-holds"][data-open]'))), "the routed finding opens in place")
     await tab.click('[data-see="hunk:h57-uow"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-evidence-drawer] [data-line-pin="22"]'))), { what: "hunk line 22" })
+    await tab.settle()
+    // Following a second citation in this hunk should move focus without replacing the viewer.
+    await tab.evaluate(() => {
+      document.querySelector("[data-evidence-drawer] [data-code-viewer]")!.setAttribute("data-original-viewer", "")
+      document.querySelector<HTMLElement>('[data-ref="hunk:h57-uow"]')!.click()
+    })
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-focus] [data-line-pin="22"]'))), { what: "the second citation to focus line 22" })
+    assert.ok(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-code-viewer]")?.hasAttribute("data-original-viewer")), "jumping to a line in the same hunk keeps the mounted CodeViewer")
     await tab.settle()
     const rowsBefore = await tab.evaluate(() =>
       [...document.querySelectorAll("[data-evidence-drawer] [data-code-row]")].map((row) => {
@@ -255,7 +300,9 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await tab.click("[data-note-input]")
     await tab.send("Input.insertText", { text: "Initial line 22 note." })
     await sleep(120)
+    const beforeSave = await visualState()
     await tab.click("[data-note-save]")
+    assert.deepEqual(await visualState(), { ...beforeSave, counts: "1/1" }, "saving a note updates public hooks without rerendering the walkthrough visual")
     const rowsAfterSave = await tab.evaluate(() =>
       [...document.querySelectorAll("[data-evidence-drawer] [data-code-row]")].map((row) => {
         const r = row.getBoundingClientRect()
