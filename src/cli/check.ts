@@ -8,8 +8,6 @@ import { countOf } from "../kit/count"
 /** Packet JSON is unchecked input. The checks are where it gets checked, so they walk it as `any`. */
 export type Data = any
 
-export const ANCHOR = /^([0-9a-f]{7,40}):([^:\n]+):([1-9]\d*)(?:-([1-9]\d*))?$/
-
 /** Collects one packet's failures and prints each check group's line as it finishes. */
 export class Report {
   failures: string[] = []

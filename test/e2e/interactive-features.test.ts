@@ -205,6 +205,12 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.match(prompt, /Ask exactly one question at a time/)
     assert.match(prompt, /`resume from:`/)
     assert.match(prompt, /Unverified assumption: \*\*The reversals work still fits on top\*\*/)
+    await tab.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", { value: undefined })
+    })
+    await tab.click("[data-quiz-copy]")
+    assert.deepEqual(tab.takeProblems().exceptions, [], "a page without clipboard access can still use the quiz")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-quiz-copy]")?.textContent), "Copy tutor prompt")
     await tab.key("Escape", "Escape", 27)
 
     // 2. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
@@ -274,6 +280,11 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await tab.click("[data-feedback-button]")
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-drawer] [data-feedback-edit]"))), { what: "feedback drawer item" })
     await tab.click("[data-feedback-drawer] [data-feedback-edit]")
+    await tab.click("[data-feedback-edit-input]")
+    await tab.send("Input.insertText", { text: "Discard this." })
+    await tab.click('.fbd-edit-actions [data-variant="ghost"]')
+    await tab.click("[data-feedback-drawer] [data-feedback-edit]")
+    assert.equal(await tab.evaluate(() => document.querySelector<HTMLTextAreaElement>("[data-feedback-edit-input]")!.value), "Initial line 22 note.", "Cancel discards unsaved edits")
     await tab.evaluate(() => {
       const el = document.querySelector<HTMLTextAreaElement>("[data-feedback-edit-input]")!
       el.select()
@@ -281,6 +292,7 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await tab.send("Input.insertText", { text: "Updated line 22 note for agent." })
     await sleep(100)
     await tab.click("[data-feedback-edit-save]")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-post]")?.getAttribute("title")), endpointUrl)
     await tab.click("[data-feedback-post]")
     await waitFor(async () => postedBody !== null, { what: "feedbackEndpoint POST" })
     assert.equal((postedBody as { noteCount?: number } | null)?.noteCount, 1)

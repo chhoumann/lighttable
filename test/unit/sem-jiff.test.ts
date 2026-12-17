@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
@@ -139,7 +139,7 @@ test("classifyFileDiff falls back cleanly when a language is unsupported by sem-
   assert.equal(pureMoveDoc.behavioralLines, 0)
 })
 
-test("classify --write writes data/structural.json alone, the review loads its structure, and verify holds it to the pinned range", async () => {
+function gitFixture() {
   const repo = tempDir("sem-jiff-git")
   const env = {
     ...process.env,
@@ -154,6 +154,43 @@ test("classify --write writes data/structural.json alone, the review loads its s
     return res.stdout.trim()
   }
   git(["init", "-q", "-b", "main"])
+  return { repo, git }
+}
+
+test("a renamed binary stays a move with zero lines to read or skim", async () => {
+  const { repo, git } = gitFixture()
+  mkdirSync(path.join(repo, "assets"))
+  const image = path.join(repo, "assets/a.png")
+  writeFileSync(image, Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"))
+  git(["add", "."])
+  git(["commit", "-qm", "image"])
+  renameSync(image, path.join(repo, "assets/b.png"))
+  git(["add", "-A"])
+  git(["commit", "-qm", "rename"])
+  const { files } = await classifyGitRange(repo, "HEAD^", "HEAD")
+  assert.equal(files[0]!.path, "assets/b.png")
+  assert.equal(files[0]!.oldPath, "assets/a.png")
+  assert.deepEqual(files[0]!.tags, ["moved"])
+  assert.equal(files[0]!.mechanicalLines, 0, "a binary move has no text lines")
+  assert.equal(files[0]!.behavioralLines, 0)
+})
+
+test("a UTF-8 path reaches the TypeScript classifier unquoted", async () => {
+  const { repo, git } = gitFixture()
+  git(["config", "core.quotePath", "true"])
+  git(["commit", "--allow-empty", "-qm", "empty"])
+  mkdirSync(path.join(repo, "src"))
+  writeFileSync(path.join(repo, "src/café.ts"), "export const total = 1\n")
+  git(["add", "."])
+  git(["commit", "-qm", "source"])
+  const { files } = await classifyGitRange(repo, "HEAD^", "HEAD")
+  assert.equal(files[0]!.path, "src/café.ts")
+  assert.equal(files[0]!.language, "typescript")
+  assert.equal(files[0]!.behavioralLines, 1)
+})
+
+test("classify --write writes data/structural.json alone, the review loads its structure, and verify holds it to the pinned range", async () => {
+  const { repo, git } = gitFixture()
   mkdirSync(path.join(repo, "src"), { recursive: true })
   mkdirSync(path.join(repo, "docs"), { recursive: true })
   writeFileSync(

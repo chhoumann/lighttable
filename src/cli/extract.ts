@@ -6,7 +6,7 @@ import { parseEnforce } from "../projections/enforce"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd, mapperFor } from "../projections/mappers"
 import type { ArchitectureGraph, DatabaseSchemaDiff, ProjectionProof } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
-import { reviewsDir, selectPackets } from "./reviews"
+import { dataFile, reviewsDir, selectPackets } from "./reviews"
 
 /*
   `lighttable extract` imports what githubnext/projections extracted. It
@@ -121,16 +121,15 @@ export async function extract(args: ParsedArgs): Promise<number> {
   const proof: ProjectionProof = { kind: "projection", id, file, sha256: sha256(text), ...facts }
 
   const written: string[] = []
-  const dataDir = path.join(packet!.dir, "data")
   if (args.has("write-db")) {
-    const target = path.join(dataDir, "database-schema.json")
+    const target = dataFile(packet!, "databaseSchema")
     writeJsonFile(target, mergeDatabase(readJsonFile<DatabaseSchemaDiff>(target), { ...mapDatabaseComparisonToErd(stripped), sourceProjection: id }))
-    written.push("data/database-schema.json")
+    written.push(`data/${path.basename(target)}`)
   }
   if (args.has("write-map")) {
-    const target = path.join(dataDir, "architecture-diff.json")
+    const target = dataFile(packet!, "architecture")
     writeJsonFile(target, mergeArchitecture(readJsonFile<ArchitectureGraph>(target), { ...mapArchitectureComparisonToGraph(stripped), sourceProjection: id }))
-    written.push("data/architecture-diff.json")
+    written.push(`data/${path.basename(target)}`)
   }
 
   const total = stripped.comparison.changes.filter((change) => change.status !== "unchanged").length

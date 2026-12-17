@@ -5,6 +5,7 @@ import { createServer } from "node:net"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
+import type { QaManifest } from "../app/qa"
 import { chromePath, startChrome } from "./chrome"
 import { UsageError, type ParsedArgs } from "./args"
 import { countOf } from "../kit/count"
@@ -461,35 +462,8 @@ const settleFrames = () => new Promise((resolve) => requestAnimationFrame(() => 
 
 /* Interactive states. Each returns extra checks; the loop captures the viewport after it. */
 
-/** What src/app/qa.ts publishes for one review. */
-interface ManifestReview {
-  id: string
-  base: string
-  architectureTabs: string[]
-  journey: { journeyId: string; screenId: string } | null
-  hasEvidence: boolean
-  annotatedHunk: string | null
-  searchText: string
-  findings: { executed: string | null; staticWitness: string | null; projection: string | null }
-  hasAreas: boolean
-  hasConfirmed: boolean
-  database: { migration: string | null; table: string | null; inspectMigration: string | null } | null
-  visuals: string[]
-  /** Each walkthrough diagram's data-diagram key, and the first node it links. */
-  diagrams: { id: string; linked: string | null }[]
-  /** The first stored comparison the walkthrough cites inline. */
-  projectionCite: string | null
-  /** The stored comparison each drawn structure was mapped from. */
-  sourceProjections: { system: string | null; database: string | null }
-  modelChecks: { id: string; choices: number }[]
-  hasQuiz: boolean
-  qaStates: { id: string; route: string; steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]; expect?: string }[]
-}
-
-interface Manifest {
-  standalone: string | null
-  reviews: ManifestReview[]
-}
+type Manifest = QaManifest
+type ManifestReview = QaManifest["reviews"][number]
 
 interface StateResult {
   pass?: boolean
@@ -1023,7 +997,7 @@ interface Capture {
   result?: StateResult
   problems: Problems
   overflow: ReturnType<typeof checkOverflow>
-  contrast: ContrastResult | null
+  contrast: ContrastResult
   canvas?: CanvasResult
   fit?: FitResult
   brokenImages?: string[]
@@ -1062,7 +1036,7 @@ function reasons(capture: Capture): string[] {
     const widened = overflow.innerWidth > overflow.viewportWidth ? `, which Chrome widened to ${overflow.innerWidth}px` : ""
     out.push(`overflow: page ${overflow.scrollWidth}px wide in a ${overflow.viewportWidth}px viewport${widened}${overflow.offenders[0] ? `, ${overflow.offenders[0]}` : ""}`)
   }
-  if (contrast && !contrast.pass) {
+  if (!contrast.pass) {
     out.push(...contrast.violations.slice(0, 3).map((v) => `contrast: ${v.selector} "${v.text}" ${v.ratio}:1, needs ${v.needed}:1`))
     if (contrast.violationCount > 3) out.push(`contrast: ${contrast.violationCount - 3} more`)
   }
@@ -1207,13 +1181,13 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
           error = String((cause as Error).message ?? cause)
         }
         const shot = await tab.screenshot(path.join(out, `${viewport.id}--${review.id}--state-${interaction.id}.png`), { fullPage: Boolean(interaction.fullPage) })
-        const after = interaction.id === "architecture-node" ? null : await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
-        const contrast = after && result?.contrast ? mergeContrast([after, result.contrast]) : after
+        const after = await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
+        const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
         const checks = await commonChecks(tab, viewport, base + hashFor(review, interaction.route), touched)
         const problems = tab.takeProblems()
         const ownPass = result ? result.pass !== false && (!result.canvas || result.canvas.pass) && (!result.fit || result.fit.pass) && !result.brokenImages?.length : false
         const flagged = FLAGS.some((key) => result && key in result && result[key] === false)
-        const pass = !error && ownPass && !flagged && commonPass(checks) && (contrast?.pass ?? true) && problemCount(problems) === 0
+        const pass = !error && ownPass && !flagged && commonPass(checks) && contrast.pass && problemCount(problems) === 0
         const capture: Capture = { config: viewport.id, review: review.id, id: interaction.id, screenshot: shot.file, error, result, contrast, problems, ...checks, pass }
         report.interactions.push(capture)
         const detail =
@@ -1250,9 +1224,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     overflowFailures: all.filter((item) => !item.overflow.pass).length,
     stripsCut: sum((item) => item.stripsCut.length),
     pluralCounts: sum((item) => item.pluralCounts.length),
-    contrastChecked: sum((item) => item.contrast?.checked ?? 0),
-    contrastViolations: sum((item) => item.contrast?.violationCount ?? 0),
-    contrastSkipped: sum((item) => item.contrast?.skipped ?? 0),
+    contrastChecked: sum((item) => item.contrast.checked),
+    contrastViolations: sum((item) => item.contrast.violationCount),
+    contrastSkipped: sum((item) => item.contrast.skipped),
     codeViewerMaxShiftPx: codeNotes.length ? Math.max(0, ...codeNotes.map((item) => item.result?.maxShiftPx ?? Infinity)) : null,
     edgeLabelOverlaps: sum((item) => canvasOf(item)?.labelOverlaps.length ?? 0),
     labelsOnNodes: sum((item) => canvasOf(item)?.labelsOnNodes.length ?? 0),

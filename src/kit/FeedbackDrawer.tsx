@@ -1,10 +1,11 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { Check, Copy, Download, Pencil, Send, Trash2, X } from "lucide-react"
-import { useEffect, useMemo, useState } from "react"
+import { useMemo, useState } from "react"
+import { useCopy } from "./behaviors/useCopy"
 import type { ReviewerNote } from "../types/review"
 import { countOf } from "./count"
 import { useReview } from "./ReviewContext"
-import { buildFeedbackPayload, formatFeedbackMarkdown, groupNotes } from "./reviewState"
+import { buildFeedbackPayload, formatFeedbackMarkdown, groupNotes, resolveFeedbackEndpoint } from "./reviewState"
 import { parseRoute } from "./router"
 import "./FeedbackDrawer.css"
 import { shortSha } from "./code/anchors"
@@ -15,14 +16,40 @@ export interface FeedbackDrawerProps {
   narrow: boolean
 }
 
-function resolveFeedbackEndpoint(configured?: string): string | null {
-  try {
-    const param = new URLSearchParams(window.location.search).get("feedbackEndpoint")
-    if (param && /^https?:\/\//i.test(param)) return param
-  } catch {
-    // Ignore restricted location environments.
-  }
-  return configured && configured.trim().length > 0 ? configured.trim() : null
+function NoteEditor({ note, onClose }: { note: ReviewerNote; onClose: () => void }) {
+  const { saveNote } = useReview()
+  const [draft, setDraft] = useState(note.text)
+
+  return (
+    <div className="fbd-edit-box">
+      <textarea
+        className="fbd-textarea"
+        rows={3}
+        value={draft}
+        aria-label={`Edit note text for ${note.label}`}
+        data-feedback-edit-input={note.id}
+        onChange={(event) => setDraft(event.target.value)}
+      />
+      <div className="fbd-edit-actions">
+        <button type="button" className="lt-button" data-variant="ghost" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="lt-button"
+          data-variant="solid"
+          data-feedback-edit-save={note.id}
+          disabled={!draft.trim()}
+          onClick={() => {
+            saveNote({ ...note, text: draft })
+            onClose()
+          }}
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  )
 }
 
 function NoteItem({
@@ -32,13 +59,8 @@ function NoteItem({
   note: ReviewerNote
   onJump: (note: ReviewerNote) => void
 }) {
-  const { saveNote, deleteNote } = useReview()
+  const { deleteNote } = useReview()
   const [editing, setEditing] = useState(false)
-  const [draft, setDraft] = useState(note.text)
-
-  useEffect(() => {
-    setDraft(note.text)
-  }, [note.text])
 
   const rawLocation =
     note.file && note.line !== undefined
@@ -87,34 +109,7 @@ function NoteItem({
       </div>
 
       {editing ? (
-        <div className="fbd-edit-box">
-          <textarea
-            className="fbd-textarea"
-            rows={3}
-            value={draft}
-            aria-label={`Edit note text for ${note.label}`}
-            data-feedback-edit-input={note.id}
-            onChange={(event) => setDraft(event.target.value)}
-          />
-          <div className="fbd-edit-actions">
-            <button type="button" className="lt-button" data-variant="ghost" onClick={() => setEditing(false)}>
-              Cancel
-            </button>
-            <button
-              type="button"
-              className="lt-button"
-              data-variant="solid"
-              data-feedback-edit-save={note.id}
-              disabled={!draft.trim()}
-              onClick={() => {
-                saveNote({ ...note, text: draft })
-                setEditing(false)
-              }}
-            >
-              Save
-            </button>
-          </div>
-        </div>
+        <NoteEditor note={note} onClose={() => setEditing(false)} />
       ) : (
         <p className="fbd-item-text">{note.text}</p>
       )}
@@ -122,34 +117,24 @@ function NoteItem({
   )
 }
 
-export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerProps) {
+export function FeedbackDrawer({ open, onOpenChange: setOpen, narrow }: FeedbackDrawerProps) {
   const { review, notes, clearNotes, navigate, openEvidence } = useReview()
-  const [copied, setCopied] = useState(false)
+  const { copied, copy } = useCopy()
   const [confirmClear, setConfirmClear] = useState(false)
   const [postStatus, setPostStatus] = useState<"idle" | "sending" | "sent" | "error">("idle")
-  const endpoint = useMemo(() => resolveFeedbackEndpoint(review.feedbackEndpoint), [review.feedbackEndpoint, open])
+  const endpoint = useMemo(() => resolveFeedbackEndpoint(review.feedbackEndpoint, window.location), [review.feedbackEndpoint])
   const markdown = useMemo(() => formatFeedbackMarkdown(review, notes), [review, notes])
   const headShort = shortSha(review.meta.head)
 
-  useEffect(() => {
-    if (!copied) return
-    const timer = setTimeout(() => setCopied(false), 1800)
-    return () => clearTimeout(timer)
-  }, [copied])
-
-  useEffect(() => {
-    if (!open) {
+  const onOpenChange = (next: boolean) => {
+    if (!next) {
       setConfirmClear(false)
       setPostStatus("idle")
     }
-  }, [open])
+    setOpen(next)
+  }
 
   const groupedNotes = useMemo(() => groupNotes(review.findings, notes), [notes, review.findings])
-
-  const handleCopy = async () => {
-    await navigator.clipboard.writeText(markdown)
-    setCopied(true)
-  }
 
   const handleDownload = () => {
     const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" })
@@ -209,7 +194,7 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
 
         {notes.length > 0 && (
           <div className="fbd-toolbar">
-            <button type="button" className="lt-button" data-variant="solid" data-feedback-copy="" onClick={handleCopy}>
+            <button type="button" className="lt-button" data-variant="solid" data-feedback-copy="" onClick={() => copy(markdown)}>
               {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
               <span>{copied ? "Copied feedback" : "Copy review feedback"}</span>
             </button>
@@ -222,6 +207,7 @@ export function FeedbackDrawer({ open, onOpenChange, narrow }: FeedbackDrawerPro
                 type="button"
                 className="lt-button"
                 data-feedback-post=""
+                title={endpoint}
                 disabled={postStatus === "sending"}
                 onClick={handlePost}
               >

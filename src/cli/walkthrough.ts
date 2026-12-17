@@ -1,10 +1,10 @@
 import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
-import { MODEL_CHECK_KINDS, SPECIMEN_VIEW_KINDS, TRADEOFF_KINDS, WALKTHROUGH_BLOCK_KINDS, WALKTHROUGH_KINDS } from "../types/vocab"
+import { MODEL_CHECK_KINDS, TRADEOFF_KINDS, WALKTHROUGH_BLOCK_KINDS, WALKTHROUGH_KINDS } from "../types/vocab"
 import { countOf } from "../kit/count"
 import { narrativeRefs, narrativeTexts, parseRef, plainText, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Data, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkViewRef, CODE, TALLY, tally, type Index, type ReviewData } from "./gates"
+import { checkSpecimenView, checkViewRef, CODE, TALLY, tally, type Index, type ReviewData } from "./gates"
 
 /*
   The walkthrough gates (data/walkthrough.json). Its sections are well
@@ -64,7 +64,7 @@ function checkBlock(r: Report, block: Data, where: string, index: Index, visuals
     }
     case "payload":
       r.require(filled(block.title), `${where} needs a title`)
-      r.oneOf(SPECIMEN_VIEW_KINDS, block.view?.kind, `${where}.view.kind`)
+      checkSpecimenView(r, block.view, `${where}.view`)
       break
     case "table": {
       const columns = list(block.columns)

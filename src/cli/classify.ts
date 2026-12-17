@@ -1,10 +1,10 @@
-import { existsSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { countOf } from "../kit/count"
 import type { StructuralData } from "../types/review"
 import { STRUCTURAL_TAGS } from "../types/vocab"
 import { UsageError, type ParsedArgs } from "./args"
-import { requirePackets, reviewsDir, type Packet } from "./reviews"
+import { dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "./reviews"
 import { classifyGitRange, type RangeClassification } from "./semJiff"
 import { shortSha } from "../kit/code/anchors"
 
@@ -37,9 +37,9 @@ export function structuralData(result: RangeClassification): StructuralData {
 
 /** Writes data/structural.json, and only that file: the loader derives each hunk's and file tree node's structure from it. */
 function writeStructural(packet: Packet, result: RangeClassification): string {
-  const file = path.join(packet.dir, "data", "structural.json")
+  const file = dataFile(packet, "structural")
   writeFileSync(file, JSON.stringify(structuralData(result), null, 2) + "\n")
-  return `Wrote ${packet.slug}/data/structural.json (${countOf(result.files.length, "file")}); the review loads each hunk's and file tree node's structure from it.`
+  return `Wrote ${packet.slug}/data/${path.basename(file)} (${countOf(result.files.length, "file")}); the review loads each hunk's and file tree node's structure from it.`
 }
 
 export async function classify(args: ParsedArgs): Promise<number> {
@@ -55,14 +55,7 @@ export async function classify(args: ParsedArgs): Promise<number> {
   const reports: Record<string, RangeClassification> = {}
 
   for (const packet of packets) {
-    const corePath = path.join(packet.dir, "data", "review-core.json")
-    if (!existsSync(corePath)) throw new UsageError(`${packet.slug}/data/review-core.json is missing.`)
-    const core = JSON.parse(readFileSync(corePath, "utf8")) as { meta?: { base?: string; head?: string } }
-    const base = core.meta?.base
-    const head = core.meta?.head
-    if (!base || !head || /^0+$/.test(base) || /^0+$/.test(head)) {
-      throw new UsageError(`${packet.slug} needs real meta.base and meta.head SHAs before running classify.`)
-    }
+    const { base, head } = pinnedRange(packet)
     let result: RangeClassification
     try {
       result = await classifyGitRange(targetRepo, base, head)

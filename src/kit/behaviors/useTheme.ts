@@ -5,12 +5,20 @@ export type Theme = "light" | "dark"
 const STORAGE_KEY = "lighttable:theme"
 const DARK = "(prefers-color-scheme: dark)"
 
-function subscribeMedia(query: string) {
-  return (onChange: () => void) => {
+type Subscribe = (onChange: () => void) => () => void
+const subscriptions = new Map<string, Subscribe>()
+
+function subscribeMedia(query: string): Subscribe {
+  let subscribe = subscriptions.get(query)
+  if (!subscribe) {
     const media = window.matchMedia(query)
-    media.addEventListener("change", onChange)
-    return () => media.removeEventListener("change", onChange)
+    subscribe = (onChange) => {
+      media.addEventListener("change", onChange)
+      return () => media.removeEventListener("change", onChange)
+    }
+    subscriptions.set(query, subscribe)
   }
+  return subscribe
 }
 
 export function useMediaQuery(query: string): boolean {

@@ -136,10 +136,17 @@
   box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
 }
 
-.am-node[data-dimmed],
-.lt-edge[data-dimmed],
-.lt-edge-label[data-dimmed] {
+.lt-edge[data-dimmed] {
   opacity: 0.32;
+}
+
+.am-node[data-dimmed],
+.am-edge-label[data-dimmed] {
+  border-color: var(--line);
+  background: var(--surface-sunken);
+  box-shadow: none;
+  color: var(--ink-3);
+  opacity: 1;
 }
 
 .am-node-label {

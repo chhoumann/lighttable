@@ -1,6 +1,7 @@
 import type { ArchitectureTab, Finding, LoadedReview, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
+import { matchesCommit } from "./code/anchors.ts"
 import { narrativeRefs } from "./narrative/inline.ts"
 
 /*
@@ -42,7 +43,7 @@ function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, f
     case "receipt": {
       const receipt = index.receipts.get(ref.id)
       if (!receipt) return null
-      const atBase = receipt.sha.startsWith(review.meta.base)
+      const atBase = matchesCommit(receipt.sha, review.meta.base)
       // "The same run" only when it is: the finding's own proof ran this command at the head.
       const proof = finding?.proof.kind === "executed" ? index.receipts.get(finding.proof.receiptId) : undefined
       const same = atBase && proof !== undefined && proof.id !== receipt.id && proof.command === receipt.command && proof.setup === receipt.setup

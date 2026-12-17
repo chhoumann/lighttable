@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react"
 import type { ArchitectureTab } from "../types/review"
-import { ARCHITECTURE_TABS } from "../types/vocab"
+import { ARCHITECTURE_TABS } from "../types/vocab.ts"
 
 /*
   Hash routes, so a built dist/ works from any static host or file server
@@ -40,6 +40,7 @@ function routeSegments(route: Route): (string | undefined)[] {
       return route.findingId ? ["finding", route.findingId] : []
     case "architecture":
       if (route.tab && route.tab !== "system") return ["architecture", route.tab, route.nodeId]
+      if (route.nodeId && ARCH_TABS.has(route.nodeId)) return ["architecture", "system", route.nodeId]
       return ["architecture", route.nodeId]
     case "journeys":
       return ["journeys", route.journeyId, route.journeyId ? route.screenId : undefined]
@@ -47,7 +48,13 @@ function routeSegments(route: Route): (string | undefined)[] {
 }
 
 function segmentsOf(hash: string): string[] {
-  return hash.replace(/^#\/?/, "").split("/").filter(Boolean).map(decodeURIComponent)
+  return hash.replace(/^#\/?/, "").split("/").filter(Boolean).map((segment) => {
+    try {
+      return decodeURIComponent(segment)
+    } catch {
+      return segment
+    }
+  })
 }
 
 /** `standalone` is the one review a standalone build shows, or null in a hub build. */

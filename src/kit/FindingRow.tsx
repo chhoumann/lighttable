@@ -1,7 +1,7 @@
 import { Check, ChevronRight, ExternalLink, FileCode2, Network, ScrollText } from "lucide-react"
 import { useEffect, useRef } from "react"
 import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
-import { anchorLabel, parseAnchor, shortSha } from "./code/anchors"
+import { anchorLabel, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { inlineCode } from "./inlineCode"
 import { RefLinks } from "./narrative/RichText"
@@ -51,7 +51,7 @@ export function RunName({ receipt }: { receipt: Receipt }) {
 }
 
 function sideOf(receipt: Receipt, base: string): string {
-  return receipt.sha.startsWith(base) ? "base" : "head"
+  return matchesCommit(receipt.sha, base) ? "base" : "head"
 }
 
 function ProofView({ finding }: { finding: Finding }) {
@@ -139,6 +139,9 @@ function ProofView({ finding }: { finding: Finding }) {
           </button>
         </div>
       )
+    default:
+      proof satisfies never
+      return null
   }
 }
 

@@ -1,12 +1,12 @@
 import { existsSync } from "node:fs"
 import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
-import { shortSha } from "../kit/code/anchors"
+import { isCommitSha, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
+import { PACKET_DATA_FILES } from "../kit/packet"
 import type { SubsystemEntry } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "./git"
-import { reviewsDir } from "./reviews"
 
 /*
   Scaffolds <dir>/<slug>/ with README.md, data/review-core.json and
@@ -21,10 +21,11 @@ import { reviewsDir } from "./reviews"
 */
 
 const ZERO_SHA = "0".repeat(40)
+export const isPlaceholderSha = (value: unknown) => typeof value === "string" && /^0+$/.test(value)
+
 /** What init writes with no --repo and no target repo to read it from; verify rejects it. */
 export const REPO_PLACEHOLDER = "owner/repo"
 const SLUG = /^[a-z0-9][a-z0-9-]*$/
-const SHA = /^[0-9a-f]{7,40}$/
 const REPO = /^[\w.-]+\/[\w.-]+$/
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
@@ -42,9 +43,9 @@ A lighttable review packet.
 
 | File | Holds |
 | --- | --- |
-| \`data/review-core.json\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
-| \`data/receipts.json\` | What \`lighttable prove\` ran. Never typed by hand. |
-| \`data/walkthrough.json\` | The walkthrough: \`sections\` (including Pele \`diagram\` blocks, \`tradeoffs\`, and model \`checks\`) and the \`conceptMap\`. |
+| \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
+| \`data/${PACKET_DATA_FILES.receipts}\` | What \`lighttable prove\` ran. Never typed by hand. |
+| \`data/${PACKET_DATA_FILES.walkthrough}\` | The walkthrough: \`sections\` (including Pele \`diagram\` blocks, \`tradeoffs\`, and model \`checks\`) and the \`conceptMap\`. |
 | \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\`, \`kinds\` or a \`feedbackEndpoint\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
 | \`receipts/<id>.log\` | Each receipt's whole output. |
@@ -103,7 +104,7 @@ function pinRange(repo: string, baseRef: string, headRef: string): Pinned {
   return { base, head, counts: diffCounts(rows), subsystems: subsystemSkeleton(rows), ...(base !== given && { given }) }
 }
 
-export async function init(args: ParsedArgs): Promise<number> {
+export async function init(args: ParsedArgs, dir: string): Promise<number> {
   const slug = args.positionals[0]!
   if (!SLUG.test(slug)) throw new UsageError(`<slug> must be lowercase letters, digits and dashes, e.g. acme-api-pr42, not "${slug}".`)
   if (slug === "dist") throw new UsageError(`<slug> cannot be "dist": build writes to <reviewsDir>/dist by default and empties it first.`)
@@ -121,10 +122,9 @@ export async function init(args: ParsedArgs): Promise<number> {
   if (targetRepo !== undefined && (baseRef === undefined || headRef === undefined)) throw new UsageError("--target-repo needs --base <ref> and --head <ref> to pin.")
   if (targetRepo === undefined) {
     for (const [key, value] of [["base", baseRef], ["head", headRef]] as const) {
-      if (value !== undefined && !SHA.test(value)) throw new UsageError(`--${key} must be a commit SHA, not "${value}"; pass --target-repo <path> to name a branch, tag or other ref.`)
+      if (value !== undefined && !isCommitSha(value)) throw new UsageError(`--${key} must be a commit SHA, not "${value}"; pass --target-repo <path> to name a branch, tag or other ref.`)
     }
   }
-  const dir = reviewsDir(args)
   const packetDir = path.join(dir, slug)
   if (existsSync(packetDir)) throw new UsageError(`${packetDir} already exists.`)
 
@@ -134,7 +134,7 @@ export async function init(args: ParsedArgs): Promise<number> {
   const dirFlag = args.get("dir") === undefined ? "" : ` --dir ${args.get("dir")}`
   const files: Record<string, string> = {
     "README.md": readme({ slug, repo, pr, dirFlag }),
-    "data/review-core.json": json({
+    [`data/${PACKET_DATA_FILES.core}`]: json({
       meta: {
         repository: repo,
         pullRequest: pr,
@@ -151,7 +151,7 @@ export async function init(args: ParsedArgs): Promise<number> {
       subsystems: pinned?.subsystems ?? [],
       hunks: [],
     }),
-    "data/receipts.json": json({ receipts: [] }),
+    [`data/${PACKET_DATA_FILES.receipts}`]: json({ receipts: [] }),
   }
   await mkdir(path.join(packetDir, "data"), { recursive: true })
   for (const [name, content] of Object.entries(files)) await writeFile(path.join(packetDir, name), content)
@@ -167,11 +167,11 @@ export async function init(args: ParsedArgs): Promise<number> {
     const { counts, subsystems, given } = pinned
     if (given) console.log(`Pinned meta.base to the merge base ${shortSha(base)} (was ${shortSha(given)}): verify counts base..head, which matches the PR's diff only from the merge base.`)
     console.log(`Pinned ${shortSha(base)}..${shortSha(head)} in ${targetRepo}: ${countOf(counts.fileCount, "file")}, +${counts.additions} / -${counts.deletions}, in ${countOf(subsystems.length, "subsystem")} by top-level folder.`)
-    console.log("Write each subsystem's one-sentence summary in data/review-core.json, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.")
+    console.log(`Write each subsystem's one-sentence summary in data/${PACKET_DATA_FILES.core}, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.`)
   } else if (baseRef === undefined || headRef === undefined) {
-    console.log("Fill in meta.base and meta.head in data/review-core.json, or rerun init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.")
+    console.log(`Fill in meta.base and meta.head in data/${PACKET_DATA_FILES.core}, or rerun init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.`)
   }
-  console.log("Write the brief, the verdict and the findings in data/review-core.json: verify rejects them empty.")
+  console.log(`Write the brief, the verdict and the findings in data/${PACKET_DATA_FILES.core}: verify rejects them empty.`)
   const home = gitHome(dir)
   if (home && !home.ignored) {
     const shownDir = shownPath(dir)

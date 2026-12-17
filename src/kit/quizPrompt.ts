@@ -1,6 +1,6 @@
 import type { LoadedReview, TradeoffKind } from "../types/review"
 import { tokenize } from "./narrative/inline.ts"
-import { shortSha } from "./code/anchors.ts"
+import { matchesCommit, shortSha } from "./code/anchors.ts"
 
 /*
   "Quiz me on this PR": a prompt a reviewer pastes into any chat model to
@@ -67,7 +67,7 @@ export function buildQuizPrompt(review: LoadedReview): string {
   if (review.receipts?.length) {
     push("", "## Proven runs", "", "Each command ran against a clean export of the pinned commit. Treat these as ground truth and never invent behavior beyond them.", "")
     for (const receipt of review.receipts) {
-      const side = receipt.sha.startsWith(meta.base) ? "base" : "head"
+      const side = matchesCommit(receipt.sha, meta.base) ? "base" : "head"
       push(`- ${receipt.label ?? receipt.command} (exit ${receipt.exitCode} at ${side} ${shortSha(receipt.sha)})`, "", fence(receipt.excerpt), "")
     }
     if (lines[lines.length - 1] === "") lines.pop()

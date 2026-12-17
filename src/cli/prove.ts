@@ -5,8 +5,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
-import { git, resolveCommit } from "./git"
-import { requirePackets, reviewsDir, type Packet } from "./reviews"
+import { resolveCommit, sameRepoState, snapshotRepoState } from "./git"
+import { dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "./reviews"
 import { shortSha } from "../kit/code/anchors"
 
 /*
@@ -89,7 +89,7 @@ interface ReceiptsFile {
 }
 
 function readReceipts(packet: Packet): { file: ReceiptsFile; receipts: Receipt[]; save: () => void } {
-  const receiptsPath = path.join(packet.dir, "data", "receipts.json")
+  const receiptsPath = dataFile(packet, "receipts")
   const file: ReceiptsFile = existsSync(receiptsPath) ? JSON.parse(readFileSync(receiptsPath, "utf8")) : {}
   const receipts = file.receipts ?? []
   return { file, receipts, save: () => writeFileSync(receiptsPath, json({ ...file, receipts })) }
@@ -104,7 +104,7 @@ function removeFiles(packet: Packet, receipt: Receipt, keep: ReadonlySet<string>
 
 /** The findings in a packet that cite a receipt, by id. */
 function citing(packet: Packet, id: string): string[] {
-  const corePath = path.join(packet.dir, "data", "review-core.json")
+  const corePath = dataFile(packet, "core")
   if (!existsSync(corePath)) return []
   const findings = (JSON.parse(readFileSync(corePath, "utf8")) as { findings?: { id: string; proof?: { receiptId?: string }; see?: { kind: string; id?: string }[] }[] }).findings ?? []
   return findings.filter((finding) => finding.proof?.receiptId === id || finding.see?.some((ref) => ref.kind === "receipt" && ref.id === id)).map((finding) => finding.id)
@@ -189,13 +189,8 @@ export async function prove(args: ParsedArgs): Promise<number> {
   const env = scrubbedEnv(process.env, args.all("env"))
   const label = args.get("label")
   const setup = args.get("setup")
-  const corePath = path.join(packet!.dir, "data", "review-core.json")
-  if (!existsSync(corePath)) throw new UsageError(`${slug}/data/review-core.json is missing.`)
-  const pinned = (JSON.parse(readFileSync(corePath, "utf8")) as { meta?: Record<string, unknown> }).meta?.[side]
-  if (typeof pinned !== "string" || /^0+$/.test(pinned)) throw new UsageError(`${slug} has no real meta.${side} SHA to run at.`)
-
-  const state = () => `${git(repo, ["rev-parse", "HEAD"])}\n${git(repo, ["status", "--short"])}`
-  const before = state()
+  const pinned = pinnedRange(packet!)[side]
+  const before = snapshotRepoState(repo)
   const sha = resolveCommit(repo, pinned)
   if (!sha) throw new UsageError(`${repo} has no commit ${pinned} (meta.${side}).`)
 
@@ -262,7 +257,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
     else receipts[at] = receipt
     save()
 
-    if (state() !== before) {
+    if (!sameRepoState(before, snapshotRepoState(repo))) {
       console.error(`The target repo's HEAD or git status changed while the command ran in its export. Check ${repo}.`)
       return 1
     }

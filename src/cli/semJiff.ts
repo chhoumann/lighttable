@@ -1,7 +1,7 @@
 import { languageForPath, reviewSummary, semanticDiffFile, type SemanticDiffOperation } from "@plannotator/sem-jiff"
 import { normalizeTags, summarizeFiles } from "../kit/structural.ts"
 import type { CodeStructuralSpan, StructuralBreakdown, StructuralFile, StructuralTag } from "../types/review"
-import { git } from "./git.ts"
+import { diffFiles, git, sameRepoState, snapshotRepoState } from "./git.ts"
 
 type SemanticDiffOperationType = SemanticDiffOperation["type"]
 
@@ -196,39 +196,18 @@ export async function classifyFileDiff(input: FileDiffInput): Promise<Classified
 
 /** Runs @plannotator/sem-jiff across a git base..head range without touching the working tree. */
 export async function classifyGitRange(repo: string, base: string, head: string): Promise<RangeClassification> {
-  const state = () => [git(repo, ["rev-parse", "HEAD"])?.trim(), git(repo, ["status", "--short"])] as const
-  const before = state()
-  if (!before[0]) throw new Error(`${repo} is not a git repository.`)
+  const before = snapshotRepoState(repo)
+  if (!before.head) throw new Error(`${repo} is not a git repository.`)
 
-  const nameStatus = git(repo, ["diff", "--name-status", "--find-renames=50%", "--diff-algorithm=myers", base, head])
-  const numstat = git(repo, ["diff", "--numstat", "--find-renames=50%", "--diff-algorithm=myers", base, head])
-  if (nameStatus === null || numstat === null) throw new Error(`git diff ${base}..${head} failed in ${repo}.`)
-
-  const statsByPath = new Map<string, { additions: number; deletions: number }>()
-  const numRows = numstat.split("\n").filter(Boolean).map((line) => line.split("\t"))
-  const statusRows = nameStatus.split("\n").filter(Boolean).map((line) => line.split("\t"))
-
-  statusRows.forEach((parts, i) => {
-    const [status = "", p1 = "", p2] = parts
-    const targetPath = p2 ?? p1
-    const [add = "0", del = "0"] = numRows[i] ?? []
-    statsByPath.set(`${status}:${targetPath}`, {
-      additions: add === "-" ? 0 : Number(add),
-      deletions: del === "-" ? 0 : Number(del),
-    })
-  })
+  const diff = diffFiles(repo, base, head)
+  if (!diff) throw new Error(`git diff ${base}..${head} failed in ${repo}.`)
 
   const files: ClassifiedFile[] = []
-  for (const parts of statusRows) {
-    const [status = "", p1 = "", p2] = parts
-    const oldPath = p2 ? p1 : status === "A" ? null : p1
-    const newPath = p2 ? p2 : status === "D" ? null : p1
-    const targetPath = newPath ?? oldPath ?? p1
-    const counts = statsByPath.get(`${status}:${targetPath}`) ?? { additions: 0, deletions: 0 }
-    const binary = numRows.some(([add, del, p]) => p === targetPath && (add === "-" || del === "-"))
+  for (const { path, oldPath, status, additions, deletions, binary } of diff) {
     if (binary) {
+      const moved = oldPath && oldPath !== path
       files.push({
-        path: targetPath,
+        path,
         oldPath,
         status,
         language: null,
@@ -237,29 +216,18 @@ export async function classifyGitRange(repo: string, base: string, head: string)
         deletions: 0,
         mechanicalLines: 0,
         behavioralLines: 0,
-        tags: oldPath && newPath && oldPath !== newPath ? ["moved"] : ["edited"],
+        tags: moved ? ["moved"] : ["edited"],
         spans: [],
-        operationCounts: oldPath && newPath && oldPath !== newPath ? { moved: 1 } : { edited: 1 },
+        operationCounts: moved ? { moved: 1 } : { edited: 1 },
       })
       continue
     }
     const oldText = oldPath ? (git(repo, ["show", `${base}:${oldPath}`]) ?? "") : ""
-    const newText = newPath ? (git(repo, ["show", `${head}:${newPath}`]) ?? "") : ""
-    files.push(
-      await classifyFileDiff({
-        path: targetPath,
-        oldPath,
-        status,
-        oldText,
-        newText,
-        additions: counts.additions,
-        deletions: counts.deletions,
-      }),
-    )
+    const newText = status === "D" ? "" : (git(repo, ["show", `${head}:${path}`]) ?? "")
+    files.push(await classifyFileDiff({ path, oldPath, status, oldText, newText, additions, deletions }))
   }
 
-  const after = state()
-  if (before[0] !== after[0] || before[1] !== after[1]) {
+  if (!sameRepoState(before, snapshotRepoState(repo))) {
     throw new Error(`Target repository ${repo} changed during read-only classification.`)
   }
 

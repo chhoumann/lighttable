@@ -151,6 +151,9 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
         </figure>
       )
     }
+    default:
+      block satisfies never
+      return null
   }
 }
 

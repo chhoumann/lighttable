@@ -7,16 +7,38 @@ export interface ParsedAnchor {
   end: number
 }
 
-const ANCHOR = /^([0-9a-f]{6,40}):(.+):(\d+)(?:-(\d+))?$/
+const ANCHOR = /^([0-9a-f]{7,40}):([^:\n]+):([1-9]\d*)(?:-([1-9]\d*))?$/
+
+export function isCommitSha(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{7,40}$/.test(value)
+}
+
+/** Either side may abbreviate a commit, but both must be valid SHAs. */
+export function matchesCommit(a: unknown, b: unknown): boolean {
+  return isCommitSha(a) && isCommitSha(b) && (a.startsWith(b) || b.startsWith(a))
+}
 
 /** A commit SHA as the kit and the CLI print it: its first nine characters. */
 export const shortSha = (sha: string) => sha.slice(0, 9)
 
-export function parseAnchor(anchor: CodeAnchor): ParsedAnchor {
+export function tryParseAnchor(anchor: unknown): ParsedAnchor | null {
+  if (typeof anchor !== "string") return null
   const match = ANCHOR.exec(anchor)
-  if (!match) throw new Error(`Malformed code anchor "${anchor}". Expected "<sha>:<path>:<start>-<end>".`)
-  const [, sha = "", path = "", start = "0", end] = match
-  return { sha, path, start: Number(start), end: Number(end ?? start) }
+  if (!match) return null
+  const [, sha, path, first, last = first] = match
+  const start = Number(first)
+  const end = Number(last)
+  return start > end ? null : { sha: sha!, path: path!, start, end }
+}
+
+export function parseAnchor(anchor: CodeAnchor): ParsedAnchor {
+  const parsed = tryParseAnchor(anchor)
+  if (!parsed) throw new Error(`Malformed code anchor "${anchor}". Expected "<sha>:<path>:<start>-<end>".`)
+  return parsed
+}
+
+export function anchorOverlaps(a: ParsedAnchor, b: ParsedAnchor): boolean {
+  return a.path === b.path && a.start <= b.end && b.start <= a.end
 }
 
 /**
@@ -40,10 +62,7 @@ export function githubBlobUrl(repository: string, { sha, path, start, end }: Par
 /** The hunk whose file and line range cover the anchor, if this review ships one. */
 export function hunkForAnchor(hunks: readonly CodeHunk[], anchor: CodeAnchor): CodeHunk | undefined {
   const wanted = parseAnchor(anchor)
-  return hunks.find((hunk) => {
-    const have = parseAnchor(hunk.anchor)
-    return have.path === wanted.path && have.start <= wanted.end && wanted.start <= have.end
-  })
+  return hunks.find((hunk) => anchorOverlaps(parseAnchor(hunk.anchor), wanted))
 }
 
 const LANGUAGES: Record<string, string> = {

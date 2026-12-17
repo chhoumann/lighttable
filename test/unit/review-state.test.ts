@@ -7,12 +7,29 @@ import {
   loadReviewedState,
   loadReviewerNotes,
   notesStorageKey,
+  resolveFeedbackEndpoint,
   reviewedStorageKey,
   saveReviewedState,
   saveReviewerNotes,
   upsertReviewerNote,
   type StorageLike,
 } from "../../src/kit/reviewState.ts"
+
+test("feedback links can target only this origin or a loopback server", () => {
+  const resolve = (url: string) => resolveFeedbackEndpoint(undefined, { origin: "https://review.example", search: "?feedbackEndpoint=" + encodeURIComponent(url) })
+  assert.equal(resolve("https://evil.example/hook"), null)
+  assert.equal(resolve("https://review.example/notes"), "https://review.example/notes")
+  assert.equal(resolve("http://127.0.0.1:9999/feedback"), "http://127.0.0.1:9999/feedback")
+  assert.equal(resolve("http://[::1]:9999/feedback"), "http://[::1]:9999/feedback")
+  assert.equal(resolve("http://localhost:9999/feedback"), "http://localhost:9999/feedback")
+  assert.equal(resolve("http://localhost.example/hook"), null)
+  assert.equal(resolve("http://%"), null)
+})
+
+test("a configured feedback endpoint wins over the query", () => {
+  const here = { origin: "https://review.example", search: "?feedbackEndpoint=http://localhost:9999/feedback" }
+  assert.equal(resolveFeedbackEndpoint("https://agent.example/hook", here), "https://agent.example/hook")
+})
 
 function memoryStorage(): StorageLike & { keys: () => string[] } {
   const map = new Map<string, string>()

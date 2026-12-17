@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
+import { matchesCommit } from "../kit/code/anchors"
+import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeRefs } from "../kit/narrative/inline"
 import { comparisonFacts, parseComparison, revisionCommit, schemaOf, type ComparisonDocument } from "../projections/comparison"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd } from "../projections/mappers"
@@ -28,8 +30,6 @@ const ID = /^[a-z0-9][a-z0-9._-]*$/i
 const SHA256 = /^[0-9a-f]{64}$/
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const sameName = (a: unknown, b: unknown) => typeof a === "string" && typeof b === "string" && a.toLowerCase() === b.toLowerCase()
-/** Whether a revision a comparison recorded is the pinned one, either written in full or abbreviated. */
-const pinned = (commit: string, pin: unknown) => typeof pin === "string" && pin.length >= 7 && (commit.startsWith(pin) || pin.startsWith(commit))
 
 export interface ProjectionSummary {
   proofs: number
@@ -68,7 +68,7 @@ function checkPinned(r: Report, at: string, file: string, doc: ComparisonDocumen
     ["after", meta.head],
   ] as const) {
     const commit = revisionCommit(doc, side)
-    if (commit) r.require(pinned(commit, pin), `${at}: ${file} extracted ${side === "before" ? "base" : "head"} at ${commit.slice(0, 12)}, not the pinned ${side === "before" ? "meta.base" : "meta.head"}`)
+    if (commit) r.require(matchesCommit(commit, pin), `${at}: ${file} extracted ${side === "before" ? "base" : "head"} at ${commit.slice(0, 12)}, not the pinned ${side === "before" ? "meta.base" : "meta.head"}`)
   }
 }
 
@@ -94,8 +94,8 @@ function projectionRefs(review: ReviewData, findings: Map<string, Data>): { wher
   ]
   const out: { where: string; id: string; drawing?: true }[] = refs.flatMap(({ where, ref }) => ((ref as Data)?.kind === "projection" && typeof (ref as Data).id === "string" ? [{ where, id: (ref as Data).id as string }] : []))
   for (const [file, drawing] of [
-    ["architecture-diff.json", review.architecture],
-    ["database-schema.json", review.databaseSchema],
+    [PACKET_DATA_FILES.architecture, review.architecture],
+    [PACKET_DATA_FILES.databaseSchema, review.databaseSchema],
   ] as const) {
     if (drawing?.sourceProjection !== undefined) out.push({ where: `${file} sourceProjection`, id: String(drawing.sourceProjection), drawing: true })
   }
@@ -108,13 +108,13 @@ function checkDatabaseAgreement(r: Report, id: string, doc: ComparisonDocument, 
   const authored = list(schema.tables)
   for (const table of extracted) {
     const drawn = authored.find((item) => sameName(item.name, table.name) || sameName(item.id, table.name))
-    if (!drawn) r.fail(`projection ${id} ${table.status === "added" ? "adds" : table.status === "removed" ? "removes" : "changes"} table ${table.name}, but database-schema.json does not show it`)
-    else r.require(drawn.status === table.status, `database-schema.json marks table ${table.name} ${drawn.status}, but projection ${id} extracted it ${table.status}`)
+    if (!drawn) r.fail(`projection ${id} ${table.status === "added" ? "adds" : table.status === "removed" ? "removes" : "changes"} table ${table.name}, but ${PACKET_DATA_FILES.databaseSchema} does not show it`)
+    else r.require(drawn.status === table.status, `${PACKET_DATA_FILES.databaseSchema} marks table ${table.name} ${drawn.status}, but projection ${id} extracted it ${table.status}`)
   }
   for (const table of authored) {
     if (table.status === "unchanged") continue
     const found = extracted.some((item) => sameName(item.name, table.name) || sameName(item.name, table.id))
-    r.require(found, `database-schema.json marks table ${table.name} ${table.status}, but projection ${id} does not change it`)
+    r.require(found, `${PACKET_DATA_FILES.databaseSchema} marks table ${table.name} ${table.status}, but projection ${id} does not change it`)
   }
 }
 
@@ -128,14 +128,14 @@ function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocume
   for (const node of extracted) {
     if (!entityLabels.has(node.label.toLowerCase())) continue
     const drawn = authored.find((item) => matches(item, node))
-    if (!drawn) r.fail(`projection ${id} extracted component ${node.label} as ${node.status}, but architecture-diff.json does not show it`)
-    else r.require(drawn.status === node.status, `architecture-diff.json marks ${drawn.label} ${drawn.status}, but projection ${id} extracted it ${node.status}`)
+    if (!drawn) r.fail(`projection ${id} extracted component ${node.label} as ${node.status}, but ${PACKET_DATA_FILES.architecture} does not show it`)
+    else r.require(drawn.status === node.status, `${PACKET_DATA_FILES.architecture} marks ${drawn.label} ${drawn.status}, but projection ${id} extracted it ${node.status}`)
   }
   for (const drawn of authored) {
     if (drawn.status === "unchanged") continue
     r.require(
       extracted.some((node) => matches(drawn, node)),
-      `architecture-diff.json marks ${drawn.label} ${drawn.status}, but projection ${id} does not change it`,
+      `${PACKET_DATA_FILES.architecture} marks ${drawn.label} ${drawn.status}, but projection ${id} does not change it`,
     )
   }
 }
@@ -195,11 +195,11 @@ export function checkProjections(r: Report, review: ReviewData, findings: Map<st
     const schema = schemaOf(doc)
     if (schema === "database/v0" && review.databaseSchema) {
       checkDatabaseAgreement(r, id, doc, review.databaseSchema)
-      agreements.push(`database-schema.json agrees with the tables projection ${id} extracted`)
+      agreements.push(`${PACKET_DATA_FILES.databaseSchema} agrees with the tables projection ${id} extracted`)
     }
     if (schema === "architecture/v0" && review.architecture) {
       checkArchitectureAgreement(r, id, doc, review.architecture)
-      agreements.push(`architecture-diff.json agrees with the components projection ${id} extracted`)
+      agreements.push(`${PACKET_DATA_FILES.architecture} agrees with the components projection ${id} extracted`)
     }
   }
   return { proofs: cited.length, files: stored.length, agreements }
