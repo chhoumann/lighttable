@@ -1,23 +1,18 @@
-import { Cite, defineReview, fromDataPack, Prose, useReview } from "@chhoumann/lighttable"
+import { Cite, definePacket, Prose } from "@chhoumann/lighttable"
 import { useState } from "react"
-import specimens from "./data/data-specimens.json"
-import core from "./data/review-core.json"
-import walkthrough from "./data/walkthrough.json"
 
 /*
   The minimal fixture: a backend-only PR with no architecture map, no
   journeys and no database, so those pages and tabs must drop out. Its
-  inline visual keeps its own state, cites code and links back to the finding
-  it supports through useReview, which works only when it shares one React
-  and one lighttable module with the shell, and links right only when href
-  knows whether it runs in the hub or a standalone build. Its fields and
-  its Reset button carry no CSS of their own, so qa checks the look they get
-  from @chhoumann/lighttable/styles.css alone.
+  inline visual keeps its own state and cites code and the decision it
+  supports, which works only when it shares one React and one lighttable
+  module with the shell. Its fields and its Reset button carry no CSS of
+  their own, so qa checks the look they get from
+  @chhoumann/lighttable/styles.css alone.
 */
 const DELAYS = [0, 1, 2, 4, 8]
 
 function BackoffPlayground() {
-  const { href } = useReview()
   const [failures, setFailures] = useState(2)
   const [invoice, setInvoice] = useState("")
   const [provider, setProvider] = useState("Postmark")
@@ -61,20 +56,17 @@ function BackoffPlayground() {
           Reset
         </button>
       </p>
-      <p>
-        <a href={href({ page: "brief", findingId: "bounded-retries" })} data-backoff-finding="">
-          Back to the finding
-        </a>
+      <p data-backoff-decision="">
+        <Cite to="decision:bounded-retries">Why it stops at five</Cite>
       </p>
     </Prose>
   )
 }
 
-export const review = defineReview({
-  ...fromDataPack({ core, specimens, walkthrough }),
+export const packet = definePacket({
   visuals: [{ id: "backoff", component: BackoffPlayground }],
   qaStates: [
     { id: "backoff-exhausted", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' },
-    { id: "finding-link", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-finding]" }], expect: '[data-finding="bounded-retries"][data-open]' },
+    { id: "decision-link", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-decision] [data-ref]" }], expect: '[data-decision="bounded-retries"]' },
   ],
 })

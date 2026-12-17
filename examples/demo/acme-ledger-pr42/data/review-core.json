@@ -8,265 +8,28 @@
     "fileCount": 27,
     "additions": 1187,
     "deletions": 56,
-    "pullRequestUrl": "https://github.com/acme/ledger/pull/42",
-    "verdict": {
-      "status": "HOLD",
-      "title": "Keep the old status column one more release, require a signing key, and fix both stray resends and lost notices."
-    }
-  },
-  "ownerContext": {
-    "deploy": "Rolling weekday deploys; old and new servers overlap for minutes",
-    "audience": "Three internal treasury clients",
-    "rules": [
-      "Database changes ship in two releases: add, then remove",
-      "No limits without a measured reason"
-    ]
+    "pullRequestUrl": "https://github.com/acme/ledger/pull/42"
   },
   "brief": {
-    "context": "Acme's ledger is the internal bookkeeping service where treasury systems post balanced debit and credit entries.",
-    "problem": "Clerks had no way to undo a mistaken entry. They had to type the opposite lines by hand, leaving the two entries unlinked.",
-    "change": "Clerks can now reverse an entry directly. The ledger posts the mirror entry, marks the original reversed, and sends a webhook notice.",
+    "touches": "Acme's ledger is the bookkeeping service where treasury systems post balanced debit and credit entries.",
+    "before": "Clerks had no way to undo a mistake. They typed the opposite lines by hand, leaving both entries unlinked.",
+    "after": "Clerks now reverse an entry directly. The ledger posts the mirror entry, links both records, and sends a webhook notice.",
     "example": {
       "kind": "specimen",
       "specimenId": "ledger-lines"
-    }
+    },
+    "judgment": "Weigh the design tradeoffs below and decide how to handle the legacy status column and default webhook key before shipping."
   },
-  "findings": [
-    {
-      "id": "status-column-dropped",
-      "severity": "blocker",
-      "title": "Migration drops the old status column in the same release",
-      "claim": "Migration 006 drops `journal_entries.status` in the same release that adds `lifecycle_state`.",
-      "impact": {
-        "whoIsHurt": "Treasury clients calling during a deploy.",
-        "how": "Servers still on the old build fail once the column disappears.",
-        "likelihood": "Every deploy runs old and new servers together."
-      },
-      "productionEngineerCheck": "Yes: it breaks the team's two-release rule.",
-      "ask": "Move the column drop to the next release.",
-      "recommendation": "fix-now",
-      "reason": "Cheap to move now, hard to undo later.",
-      "disproveNote": "The old build still reads this column; migration 006 drops its check constraint right above.",
-      "proof": {
-        "kind": "static-witness",
-        "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:17-18",
-        "quote": "DROP COLUMN status;"
-      },
-      "see": [
-        {
-          "kind": "view",
-          "view": "database",
-          "id": "mig-006"
-        }
-      ]
-    },
-    {
-      "id": "signing-key-default",
-      "severity": "blocker",
-      "title": "Webhooks fall back to a hardcoded signing key in source",
-      "claim": "Without a configured key, `createApp()` signs webhooks with the literal string `acme-ledger-webhook-demo-hmac-v1`.",
-      "impact": {
-        "whoIsHurt": "Every treasury client acting on reversal webhooks.",
-        "how": "Anyone with read access to the repo can forge a valid reversal notice.",
-        "likelihood": "Any deploy that omits the key; startup succeeds without warning."
-      },
-      "productionEngineerCheck": "Yes: forgeable financial webhooks are a security bug regardless of audience.",
-      "ask": "Refuse to start without a configured key, except in tests.",
-      "recommendation": "fix-now",
-      "reason": "A forged notice moves money in a client's books.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "signing-key-head"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "webhook-dispatcher",
-          "line": 4
-        }
-      ]
-    },
-    {
-      "id": "resend-any-client",
-      "severity": "concern",
-      "title": "Any write client can resend another client's delivered notice",
-      "claim": "`retryWebhook()` checks only write permission. The admin client resent `rev_1012` (owned by `cli_treasury_01` and already delivered), sending the owner a duplicate notice.",
-      "ask": "Restrict resends to the owning client and only while the notice is undelivered.",
-      "recommendation": "fix-now",
-      "reason": "A duplicate notice causes a client to book the reversal twice.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "retry-other-client-head"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "reversal-post-commit",
-          "line": 192
-        }
-      ]
-    },
-    {
-      "id": "pending-stranded",
-      "severity": "concern",
-      "title": "Reversals cut off mid-send are never retried",
-      "claim": "If the process stops before the webhook finishes, the row stays `pending`. `listDeferredReversals()` queries only `deferred` rows, so the retry sweep skips it.",
-      "ask": "Dispatch webhooks from the outbox table, or include stale pending rows in the retry sweep.",
-      "recommendation": "fix-now",
-      "reason": "The reversal committed, but the client is never notified.",
-      "disproveNote": "Failed HTTP calls get marked deferred and retried; only a crash mid-send strands a row in pending.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "stranded-pending-head"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "store-tx-reversals",
-          "line": 291
-        },
-        {
-          "kind": "screen",
-          "id": "s-deferred"
-        }
-      ]
-    },
-    {
-      "id": "conflict-not-audited",
-      "severity": "concern",
-      "title": "Rejected key reuse with changed details writes no audit log",
-      "claim": "Reusing a key with a different reason fails with `IDEMPOTENCY_CONFLICT` and adds no audit row. Only already-reversed conflicts are logged.",
-      "ask": "Log rejected key conflicts in the audit table.",
-      "recommendation": "known-limit",
-      "reason": "No money moves; only the audit trail misses the rejected call.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "conflict-audit-head"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "reversal-tx",
-          "line": 127
-        },
-        {
-          "kind": "screen",
-          "id": "s-conflict"
-        }
-      ]
-    },
-    {
-      "id": "mirror-entry",
-      "severity": "confirmed",
-      "title": "Reversals post mirror lines and leave the original entry intact",
-      "claim": "Reversing `je_1004` posts `je_1011` with debits and credits swapped and marks `je_1004` reversed without altering its original lines.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "reverse-head"
-      }
-    },
-    {
-      "id": "replay-once",
-      "severity": "confirmed",
-      "title": "Retrying the same request returns the first reversal without a second notice",
-      "claim": "Repeating the call with the same key and parameters returns `rev_1012` marked as a replay, with no duplicate entry or webhook.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "replay-head"
-      },
-      "see": [
-        {
-          "kind": "receipt",
-          "id": "wire-replay-head"
-        }
-      ]
-    },
-    {
-      "id": "closed-account",
-      "severity": "confirmed",
-      "title": "Reversals touching a closed account are rejected",
-      "claim": "With account 1020 closed, reversing `je_1004` fails with `ACCOUNT_CLOSED` and the entry stays posted.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "closed-account-head"
-      }
-    },
-    {
-      "id": "console-outcomes",
-      "severity": "confirmed",
-      "title": "The console covers all seven reversal states",
-      "claim": "The reversal panel implements all seven states, with dedicated screens for committed, deferred, conflict, and refused outcomes.",
-      "disproveNote": "The panel uses sample data instead of live API calls, matching the base console's offline demo design.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "console-states-head"
-      },
-      "see": [
-        {
-          "kind": "screen",
-          "id": "s-base"
-        },
-        {
-          "kind": "screen",
-          "id": "s-succeeded"
-        }
-      ]
-    },
-    {
-      "id": "tests-pass",
-      "severity": "confirmed",
-      "title": "Existing and new tests pass at head",
-      "claim": "The full test suite passes at head, covering reversals, migrations, and storage.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "tests-head"
-      }
-    },
-    {
-      "id": "schema-extracted",
-      "severity": "confirmed",
-      "title": "A schema extraction of base and head agrees with the three tables this review draws",
-      "claim": "Projections replayed `db/migrations` at base and head: `journal_reversals` is added, `journal_entries` drops `status` and gains `lifecycle_state` and `reversed_by_entry_id`, and the `entry_lines` foreign key moves from CASCADE to RESTRICT. No other table changes, and the no-cascading-deletes rule passes at head.",
-      "proof": {
-        "kind": "projection",
-        "id": "ledger-schema",
-        "projectionId": "ledger-schema",
-        "schema": "database/v0",
-        "comparator": "default",
-        "file": "projections/ledger-schema.json",
-        "sha256": "a603b42f18dcf563e8f3664564c6a9955b25cff209eb1cc72f9061490fe6a6a3",
-        "toolchain": "0.4.0",
-        "counts": {
-          "added": 72,
-          "removed": 4,
-          "modified": 1
-        },
-        "enforce": {
-          "status": "pass",
-          "rulesChecked": 1,
-          "violations": 0,
-          "summary": "1 rule passed"
-        }
-      },
-      "see": [
-        {
-          "kind": "view",
-          "view": "database"
-        }
-      ]
-    }
-  ],
   "unchecked": [
-    "Migrations were not run against a live PostgreSQL instance.",
-    "Webhooks were not delivered to a live client endpoint.",
-    "Memory and latency under load were not measured."
+    "Migrations were not run against a live PostgreSQL server.",
+    "Webhooks were not sent to a live external endpoint.",
+    "Memory and latency under concurrent load were not measured."
   ],
-  "history": "An earlier round asked for an index on the resend sweep. The table is new and small, so we dropped that until sweep volume grows.",
   "subsystems": [
     {
       "id": "schema-migrations",
       "label": "Database schema & migrations",
-      "summary": "Adds the reversals table, backfills entry lifecycle state, and drops the old status column.",
+      "summary": "Adds the reversals table, backfills entry lifecycle state, and drops the legacy status column.",
       "fileCount": 4,
       "additions": 124,
       "deletions": 0
@@ -274,7 +37,7 @@
     {
       "id": "reversals-core",
       "label": "Reversal rules, service & store",
-      "summary": "Reversal validation, single-transaction mirror posting, and store and outbox writes.",
+      "summary": "Validates reversal requests, posts mirror entries in one transaction, and records outbox events.",
       "fileCount": 7,
       "additions": 405,
       "deletions": 17
@@ -282,7 +45,7 @@
     {
       "id": "http-webhooks",
       "label": "HTTP API & signed webhooks",
-      "summary": "Four reversal endpoints, post-commit signed webhooks, and manual resend.",
+      "summary": "Adds four reversal HTTP endpoints, post-commit signed webhook delivery, and manual resend.",
       "fileCount": 8,
       "additions": 305,
       "deletions": 6
@@ -290,7 +53,7 @@
     {
       "id": "treasury-console",
       "label": "Treasury console UI",
-      "summary": "Offline console reversal panel with a view for each outcome.",
+      "summary": "Adds the console reversal panel with dedicated states for every API outcome.",
       "fileCount": 8,
       "additions": 353,
       "deletions": 33
@@ -492,6 +255,119 @@
           "line": 51,
           "kind": "security",
           "text": "Exposes raw signingKey on the returned dispatcher object."
+        }
+      ]
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "status-column-dropped",
+      "title": "Migration drops the legacy status column in this release",
+      "summary": "Migration 006 drops `journal_entries.status` in the same deploy that introduces `lifecycle_state`. Servers still on the old build read `status` until they restart.",
+      "question": "Move the column drop to the next release so servers on the previous build keep working during the rollout.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "5ead60774:db/migrations/006_enforce_lifecycle_and_webhook_index.sql:17-18",
+        "quote": "DROP COLUMN status;"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "mig-006"
+        }
+      ]
+    },
+    {
+      "id": "signing-key-default",
+      "title": "Webhooks fall back to a hardcoded signing key",
+      "summary": "When no key is configured, `createApp()` signs outgoing webhooks with the literal string `acme-ledger-webhook-demo-hmac-v1` from source.",
+      "question": "Refuse to start without a configured signing key outside tests.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "signing-key-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "webhook-dispatcher",
+          "line": 4
+        }
+      ]
+    },
+    {
+      "id": "resend-any-client",
+      "title": "Any write client can resend another client's delivered notice",
+      "summary": "`retryWebhook()` checks write permission only. In the verification run, `cli_admin_01` resent `rev_1012` (owned by `cli_treasury_01` and already delivered), sending the owner a second notice.",
+      "question": "Restrict manual resends to the owning client and reject notices already marked delivered.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "retry-other-client-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "reversal-post-commit",
+          "line": 192
+        }
+      ]
+    },
+    {
+      "id": "pending-stranded",
+      "title": "Notices cut off mid-send are never retried",
+      "summary": "If the process stops between committing a reversal and receiving a webhook reply, the row stays `pending`. `listDeferredReversals()` queries `deferred` rows only, so the retry sweep skips it.",
+      "question": "Deliver webhooks from the outbox worker, or include stale pending rows in the retry sweep.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "stranded-pending-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "store-tx-reversals",
+          "line": 291
+        },
+        {
+          "kind": "screen",
+          "id": "s-deferred"
+        }
+      ]
+    },
+    {
+      "id": "conflict-not-audited",
+      "title": "Rejected key reuse writes no audit row",
+      "summary": "Reusing an idempotency key with a different reason fails with `IDEMPOTENCY_CONFLICT` and adds zero audit rows. The catch block logs `ALREADY_REVERSED` conflicts only.",
+      "question": "Confirm whether skipping audit rows on key-reuse conflicts is acceptable for now, or log them alongside duplicate reversals.",
+      "proof": {
+        "kind": "executed",
+        "receiptId": "conflict-audit-head"
+      },
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "reversal-tx",
+          "line": 127
+        },
+        {
+          "kind": "screen",
+          "id": "s-conflict"
+        }
+      ]
+    },
+    {
+      "id": "backfill-locks",
+      "title": "The lifecycle backfill updates every entry in one statement",
+      "summary": "Migration 005 fills `lifecycle_state` on every existing `journal_entries` row in a single `UPDATE`, blocking concurrent writes to those rows until it commits.",
+      "question": "Time migration 005 on a production-sized PostgreSQL copy to measure how long a concurrent reversal waits, or batch the update by primary key.",
+      "see": [
+        {
+          "kind": "hunk",
+          "id": "mig-005"
+        },
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "mig-005"
         }
       ]
     }

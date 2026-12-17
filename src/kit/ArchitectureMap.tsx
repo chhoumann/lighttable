@@ -5,7 +5,6 @@ import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatu
 import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
-import { FeedbackNotePin } from "./FeedbackNotePin"
 import { ProjectionSource } from "./ProjectionEvidence"
 import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
@@ -42,6 +41,12 @@ export interface ArchitectureMapProps {
   selectedId?: string
   onSelect?: (id: string | undefined) => void
   defaultMode?: ArchitectureMode
+  /** Sized for the reading column, with no scope switch, e.g. in a walkthrough block. */
+  inline?: boolean
+  /** Node ids to keep lit while nothing is selected. */
+  focus?: string[]
+  /** Cap the canvas height in px (default 900, or 560 inline). */
+  height?: number
 }
 
 interface Layout {
@@ -219,16 +224,6 @@ function Inspector({
               Code ({node.anchors?.length})
             </button>
           )}
-          <FeedbackNotePin
-            target={{
-              targetKey: `architecture-node:${node.id}`,
-              kind: "architecture-node",
-              label: `Node: ${node.label}`,
-              itemId: node.id,
-              anchor: node.anchors?.[0],
-              routePath: `architecture/system/${node.id}`,
-            }}
-          />
         </div>
       </div>
     )
@@ -264,15 +259,6 @@ function Inspector({
               Data example
             </button>
           )}
-          <FeedbackNotePin
-            target={{
-              targetKey: `architecture-edge:${edge.id}`,
-              kind: "architecture-edge",
-              label: `Connection: ${edge.label} (${nodeLabel(edge.source)} -> ${nodeLabel(edge.target)})`,
-              itemId: edge.id,
-              routePath: `architecture/system/${edge.id}`,
-            }}
-          />
         </div>
       </div>
     )
@@ -281,7 +267,7 @@ function Inspector({
   return null
 }
 
-export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff" }: ArchitectureMapProps) {
+export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height }: ArchitectureMapProps) {
   const [mode, setMode] = useState<ArchitectureMode>(defaultMode)
   // Unchanged nodes are the system around the change; the reader can drop them to see the change alone.
   const hasContext = graph.nodes.some((node) => node.status === "unchanged") && graph.nodes.some((node) => node.status !== "unchanged")
@@ -317,6 +303,9 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   )
   const connected = (edge: ArchitectureEdge) => selected === edge.id || selected === edge.source || selected === edge.target
   const hasSelection = selected !== undefined && (graph.nodes.some((node) => node.id === selected) || graph.edges.some((edge) => edge.id === selected))
+  // With nothing selected, a focus keeps its nodes, and the connections between them, lit.
+  const lit = !hasSelection && focus?.length ? new Set(focus) : null
+  const edgeDimmed = (edge: ArchitectureEdge) => (hasSelection ? !connected(edge) : lit !== null && !(lit.has(edge.source) && lit.has(edge.target)))
   const edgeTone = (edge: ArchitectureEdge) => (mode === "diff" ? edge.status : "neutral")
   const changeScope = (next: ArchitectureScope) => {
     setScope(next)
@@ -330,7 +319,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   }, [selected, layout])
 
   return (
-    <div className="am" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined}>
+    <div className="am" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined} data-inline={inline ? "" : undefined}>
       <div className="am-bar">
         <div className="am-controls">
           <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as ArchitectureMode)} aria-label="Architecture view">
@@ -341,7 +330,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               </SegmentedControlItem>
             ))}
           </SegmentedControl>
-          {hasContext && (
+          {hasContext && !inline && (
             <SegmentedControl value={scope} onValueChange={(value) => value && changeScope(value as ArchitectureScope)} aria-label="Map scope">
               <SegmentedControlIndicator />
               {SCOPES.map((item) => (
@@ -371,7 +360,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
       </div>
 
       <div className="lt-canvas-stage">
-        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: 420, max: 900 }} onFitWidth={setFitWidth}>
+        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
           {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
           ))}
@@ -405,7 +394,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   data-route-ends={`${edge.source} ${edge.target}`}
                   data-tone={edgeTone(edge)}
                   data-dashed={edge.status === "removed" ? "" : undefined}
-                  data-dimmed={hasSelection && !connected(edge) ? "" : undefined}
+                  data-dimmed={edgeDimmed(edge) ? "" : undefined}
                   markerEnd={`url(#${markerId}-${edgeTone(edge)})`}
                 />
               )
@@ -426,7 +415,9 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 box={box}
                 mode={mode}
                 selected={selected === node.id}
-                dimmed={hasSelection && selected !== node.id && !graph.edges.some((edge) => connected(edge) && (edge.source === node.id || edge.target === node.id))}
+                dimmed={
+                  hasSelection ? selected !== node.id && !graph.edges.some((edge) => connected(edge) && (edge.source === node.id || edge.target === node.id)) : lit !== null && !lit.has(node.id)
+                }
                 onSelect={() => select(selected === node.id ? undefined : node.id)}
                 onFocus={() => canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })}
               />
@@ -443,7 +434,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 data-edge-label=""
                 data-tone={edgeTone(edge)}
                 data-selected={selected === edge.id ? "" : undefined}
-                data-dimmed={hasSelection && !connected(edge) ? "" : undefined}
+                data-dimmed={edgeDimmed(edge) ? "" : undefined}
                 style={{ left: label.x, top: label.y, width: label.w, height: label.h }}
                 onClick={() => select(selected === edge.id ? undefined : edge.id)}
                 aria-pressed={selected === edge.id}

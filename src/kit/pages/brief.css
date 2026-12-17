@@ -1,17 +1,17 @@
 /*
-  The brief: one centered reading column. Every block, from the verdict to
-  the last finding, shares the column's two edges, so nothing jumps wider or
-  narrower down the page. The one exception is a split diff, which needs two
-  readable columns: its figure breaks out symmetrically to --column-wide,
-  never nearer the panel's edge than the page's own gutter, and narrows to
-  the column when the panel has no room. Space, not boxes, separates the
-  groups: tight inside a group, generous between groups, widest between
-  sections.
+  The brief: one centered reading column. Every block, from the change brief
+  to the last open question, shares the column's two edges, so nothing jumps
+  wider or narrower down the page. The exceptions are a split diff and an
+  inline map, which need room: their figure breaks out symmetrically to
+  --column-wide, never nearer the panel's edge than the page's own gutter,
+  and narrows to the column when the panel has no room. Space, not boxes,
+  separates the groups: tight inside a group, generous between groups,
+  widest between sections.
 */
 
 .lt-page.br {
   --br-group: 44px;
-  --br-break: 88px;
+  --br-break: 96px;
   gap: 0;
   width: 100%;
   max-width: calc(var(--column) + 2 * var(--page-inline));
@@ -26,7 +26,7 @@
   margin-inline: calc((100% - var(--wide)) / 2);
 }
 
-/* A caption under a wide figure keeps the reading measure, aligned to the figure's left edge. */
+/* A caption or heading over a wide figure keeps the reading measure, aligned to the figure's left edge. */
 .lt-page.br [data-wide] > .wt-caption {
   max-width: var(--column);
 }
@@ -35,12 +35,14 @@
   margin-top: var(--br-group);
 }
 
-.lt-page.br > .br-decision {
-  margin-top: 20px;
+.lt-page.br > .br-story {
+  margin-top: 28px;
 }
 
+.lt-page.br > .prs,
+.lt-page.br > .dcs,
 .lt-page.br > .wt,
-.lt-page.br > .br-findings {
+.lt-page.br > .br-questions {
   margin-top: var(--br-break);
 }
 
@@ -52,33 +54,31 @@
   font-size: var(--text-sm);
 }
 
-/* The verdict, then how the change ships: the facts every finding is judged against. */
-.br-decision {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
+.br-pr-link {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 3px;
 }
 
-.br-owner {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+@media (hover: hover) and (pointer: fine) {
+  .br-pr-link:hover {
+    color: var(--accent);
+    text-decoration-color: currentColor;
+  }
 }
 
-.br-owner li {
-  padding: 3px 11px;
-  border: 1px solid var(--line);
-  /* Half a one-line pill's height: round ends on one line, soft corners when a long fact wraps. */
-  border-radius: 13px;
-  color: var(--ink-2);
-  font-size: var(--text-xs);
-  line-height: 18px;
+/* A group's heading: Before you judge, Decisions, How it works, Open questions. */
+.lt-block-title {
+  color: var(--ink);
+  font-size: var(--text-h2);
+  font-weight: 600;
+  letter-spacing: -0.014em;
+  line-height: 1.3;
+  text-wrap: balance;
 }
 
-/* What this is, before, after */
+/* Touches, before, after */
 
 .br-story {
   display: grid;
@@ -128,29 +128,6 @@
   font-weight: 600;
 }
 
-.br-run {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 10px;
-  min-width: 0;
-  margin: 0;
-  padding: 16px 18px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.br-run figcaption {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px 12px;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-
 .br-same {
   color: var(--ink-2);
   font-size: var(--text-sm);
@@ -167,14 +144,22 @@
 .br-shot-frame {
   display: block;
   overflow: hidden;
-  padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+}
+
+.br-shot-zoom {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
   cursor: zoom-in;
 }
 
-.br-shot-frame img {
+.br-shot-frame img,
+.br-shot-frame video {
   display: block;
   width: 100%;
   height: auto;
@@ -185,90 +170,124 @@
   font-size: var(--text-sm);
 }
 
-/* The verdict: a status dot and the decision in words, on a quiet surface. */
+/* Ready for your judgment: the call in words on a quiet surface, with no status color. */
 
-.br-verdict {
-  --verdict-mark: var(--accent);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 22px 24px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.br-verdict[data-tone="good"] {
-  --verdict-mark: var(--added-mark);
-}
-
-.br-verdict[data-tone="warn"] {
-  --verdict-mark: var(--modified-mark);
-}
-
-.br-verdict[data-tone="bad"] {
-  --verdict-mark: var(--removed-mark);
-}
-
-.br-verdict-label {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  color: var(--ink);
-  font-size: 20px;
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
-}
-
-.br-verdict-label::before {
-  content: "";
-  flex: none;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--verdict-mark);
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--verdict-mark) 20%, transparent);
-}
-
-.br-verdict-title {
-  padding-left: 22px;
-  color: var(--ink-2);
-  font-size: var(--text-ui);
-  line-height: 1.65;
-  text-wrap: pretty;
-}
-
-/* Findings */
-
-.br-findings {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 36px;
-  min-width: 0;
-  scroll-margin-top: 12px;
-}
-
-.br-group {
+.br-judgment {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 10px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--bg-subtle);
 }
 
-.br-group-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--text-h3);
-}
-
-.br-group-count {
+.br-judgment-label,
+.br-inline-label {
   color: var(--ink-3);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
-.br-group-toggle,
+.br-inline-label {
+  margin-right: 6px;
+}
+
+.br-judgment-text {
+  color: var(--ink);
+  font-size: var(--text-lead);
+  font-weight: 500;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.br-judgment-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  font-size: var(--text-sm);
+}
+
+.br-judgment-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--accent);
+  font-weight: 500;
+  text-decoration: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .br-judgment-links a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.br-judgment-links svg {
+  width: 14px;
+  height: 14px;
+}
+
+.br-unchecked {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* Open questions: calm rows under one hairline, their proof behind a chip. */
+
+.br-questions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.oq-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.oq {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  padding: 18px 0 20px;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 12px;
+}
+
+.oq-title {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.oq-summary,
+.oq-ask {
+  color: var(--ink-2);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.oq-ask {
+  color: var(--ink);
+}
+
+.oq-label {
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
 .br-fold-toggle {
   display: inline-flex;
   align-items: center;
@@ -293,59 +312,6 @@
   transform: rotate(90deg);
 }
 
-.br-list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  border-top: 1px solid var(--line);
-}
-
-.br-finding {
-  border-bottom: 1px solid var(--line);
-}
-
-.br-finding-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px 12px;
-  padding: 14px 0;
-}
-
-.br-finding-toggle {
-  display: flex;
-  flex: 1;
-  align-items: flex-start;
-  gap: 8px;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  font-size: var(--text-ui);
-  font-weight: 500;
-  line-height: 1.5;
-  text-align: left;
-  cursor: pointer;
-}
-
-.br-finding-toggle .br-chevron {
-  margin-top: 2px;
-}
-
-.br-finding[data-reviewed] .br-finding-title {
-  color: var(--ink-3);
-}
-
-.br-finding-tags {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 6px;
-}
-
 .br-tag {
   display: inline-flex;
   align-items: center;
@@ -358,150 +324,6 @@
   white-space: nowrap;
 }
 
-.br-tag[data-recommendation="fix-now"] {
-  border-color: transparent;
-  background: var(--modified-soft);
-  color: var(--modified);
-}
-
-.br-tag[data-proof="executed"] {
-  border-color: transparent;
-  background: var(--added-soft);
-  color: var(--added);
-}
-
-.br-reviewed {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: 50%;
-  background: var(--surface);
-  color: transparent;
-  cursor: pointer;
-}
-
-.br-reviewed:hover {
-  color: var(--ink-3);
-}
-
-.br-reviewed[aria-pressed="true"] {
-  border-color: var(--added-mark);
-  background: var(--added-mark);
-  color: var(--ink-inverse);
-}
-
-.br-reviewed svg {
-  width: 14px;
-  height: 14px;
-}
-
-.br-finding-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 0 0 22px 24px;
-}
-
-.br-claim {
-  color: var(--ink);
-  font-size: var(--text-ui);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
-.br-facts {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  margin: 0;
-}
-
-.br-facts > div {
-  display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
-  gap: 2px 16px;
-}
-
-.br-facts dt {
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-
-.br-facts dd {
-  margin: 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.br-skeptic {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.br-skeptic-label,
-.br-inline-label {
-  margin-right: 6px;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.br-proof {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  min-width: 0;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--code-bg);
-}
-
-.br-proof-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 12px;
-  min-width: 0;
-  font-size: var(--text-sm);
-}
-
-.br-proof-meta {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-}
-
-.br-command {
-  display: block;
-  overflow: hidden;
-  min-width: 0;
-  max-width: 100%;
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.br-excerpt {
-  overflow-x: auto;
-  margin: 0;
-  color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .br .lt-inline-code {
   padding: 1px 4px;
   border-radius: var(--radius-sm);
@@ -512,47 +334,8 @@
   overflow-wrap: anywhere;
 }
 
-.br-run-label {
-  min-width: 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 500;
-}
+/* The tail: where to go deeper, and where the files went */
 
-.br-quote {
-  margin: 0;
-  color: var(--ink-2);
-  font-style: italic;
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.br-finding-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-}
-
-.br-see {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px 16px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.br-reviewed-count {
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-  font-size: var(--text-sm);
-}
-
-/* The tail: what was not checked, where to go deeper, and the folds */
-
-.br-unchecked,
 .br-deeper {
   color: var(--ink-2);
   font-size: var(--text-sm);
@@ -580,9 +363,11 @@
   text-decoration: none;
 }
 
-.br-deeper a:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) and (pointer: fine) {
+  .br-deeper a:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .br-deeper svg {
@@ -612,10 +397,8 @@
   padding: 0 0 16px;
 }
 
-.br-history {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: 1.6;
+.br-areas-tree {
+  margin-top: 12px;
 }
 
 .br-areas-wrap {
@@ -669,41 +452,40 @@
   .lt-page.br {
     --br-group: 36px;
     --br-break: 64px;
-    padding-top: 28px;
+    padding-top: 24px;
   }
 
-  .br-verdict {
-    padding: 18px 18px 20px;
+  .lt-page.br > .br-story {
+    margin-top: 16px;
   }
 
-  .br-verdict-title {
-    padding-left: 0;
+  .br-story {
+    gap: 14px;
   }
 
-  .br-story > div,
-  .br-facts > div {
-    grid-template-columns: minmax(0, 1fr);
+  .br-judgment {
+    gap: 8px;
+    padding: 16px 18px 18px;
+  }
+
+  /* On a phone each label runs into its paragraph, so the brief and the call fit the first screen. */
+  .br-story > div {
+    display: block;
+  }
+
+  .br-story dt {
+    display: inline;
+    margin-right: 6px;
+    padding-top: 0;
+  }
+
+  .br-story dd {
+    display: inline;
+    line-height: 1.6;
   }
 
   .br-pair {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .br-finding-row {
-    flex-wrap: wrap;
-    row-gap: 6px;
-  }
-
-  .br-finding-toggle {
-    flex-basis: 100%;
-  }
-
-  .br-finding-tags {
-    margin-left: 24px;
-  }
-
-  .br-finding-body {
-    padding-left: 0;
   }
 
   /* On a phone each area is a block: its name and size on one line, what changed beneath at full width. */

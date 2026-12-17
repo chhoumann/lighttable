@@ -6,7 +6,7 @@ import { pathToFileURL } from "node:url"
 import { createElement } from "react"
 import { renderToStaticMarkup } from "react-dom/server"
 import { classifyFileDiff, classifyGitRange } from "../../src/cli/semJiff.ts"
-import { fromDataPack, type DataPack } from "../../src/kit/packet.ts"
+import { fromDataPack } from "../../src/kit/packet.ts"
 import type { CodeHunk, FileTreeNode } from "../../src/types/review.ts"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
@@ -226,23 +226,29 @@ test("classify --write writes data/structural.json alone, the review loads its s
   core.meta.fileCount = 2
   core.meta.additions = 5
   core.meta.deletions = 5
-  core.meta.verdict = { status: "APPROVE", title: "Ship it." }
   core.brief = {
-    context: "The users module holds two small helpers.",
-    problem: "They were in the opposite order from the one people read them in.",
-    change: "They swap places, and nothing else changes.",
+    touches: "The users module holds two small helpers.",
+    before: "They were in the opposite order from the one people read them in.",
+    after: "They swap places, and nothing else changes.",
     example: { kind: "specimen", specimenId: "order" },
+    judgment: "Decide whether the new order reads better.",
   }
-  core.findings = [
-    {
-      id: "same-helpers",
-      severity: "confirmed",
-      title: "Both helpers keep their bodies; only their order changes",
-      claim: "first() and second() swap places unchanged, and the build passes in CI at the head.",
-      proof: { kind: "ci-check", name: "build", url: "https://ci.acme.example/users/runs/1", conclusion: "success", headSha: head },
-      see: [{ kind: "hunk", id: "h-users" }, { kind: "view", view: "file-tree" }],
-    },
-  ]
+  writeFileSync(
+    path.join(reviews, "acme-users-pr1", "data", "decisions.json"),
+    JSON.stringify({
+      decisions: [
+        {
+          id: "same-helpers",
+          title: "Move the helpers without touching their bodies",
+          kind: "routine",
+          summary: "Both helpers keep their bodies; only their order changes.",
+          choice: "first() and second() swap places unchanged.",
+          why: "The order is the whole change.",
+          evidence: [{ kind: "hunk", id: "h-users" }, { kind: "view", view: "file-tree" }],
+        },
+      ],
+    }) + "\n",
+  )
   core.subsystems = [{ id: "users", label: "Users", summary: "Two helpers swap places.", fileCount: 2, additions: 5, deletions: 5 }]
   writeFileSync(
     path.join(reviews, "acme-users-pr1", "data", "data-specimens.json"),
@@ -304,7 +310,7 @@ test("classify --write writes data/structural.json alone, the review loads its s
 
   // --write adds data/structural.json and changes no byte of what the author wrote.
   const dataDir = path.join(reviews, "acme-users-pr1", "data")
-  const authored = () => Object.fromEntries(["review-core.json", "file-tree.json", "data-specimens.json", "receipts.json"].map((name) => [name, readFileSync(path.join(dataDir, name), "utf8")]))
+  const authored = () => Object.fromEntries(["review-core.json", "decisions.json", "file-tree.json", "data-specimens.json", "receipts.json"].map((name) => [name, readFileSync(path.join(dataDir, name), "utf8")]))
   const before = authored()
   const writeRun = lighttable(["classify", "--dir", reviews, "--target-repo", repo, "--write"])
   assert.equal(writeRun.code, 0, writeRun.output)
@@ -323,7 +329,7 @@ test("classify --write writes data/structural.json alone, the review loads its s
   assert.equal(readFileSync(structuralPath, "utf8"), structural)
 
   // The loader derives each hunk's and tree node's structure from it, clamped to the hunk's current lines.
-  const pack = (): DataPack => ({ core: JSON.parse(readFileSync(corePath, "utf8")), fileTree: JSON.parse(readFileSync(treePath, "utf8")), structural: stored })
+  const pack = () => ({ core: JSON.parse(readFileSync(corePath, "utf8")), fileTree: JSON.parse(readFileSync(treePath, "utf8")), structural: stored })
   const loaded = fromDataPack(pack())
   assert.deepEqual(loaded.hunks![0]!.structuralTags, ["moved"])
   assert.deepEqual(loaded.hunks![0]!.structuralSpans, [{ startLine: 1, endLine: 3, tag: "moved" }])

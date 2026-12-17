@@ -1,0 +1,74 @@
+{
+  "decisions": [
+    {
+      "id": "flat-store",
+      "title": "Keep one flat store object instead of namespaced repositories",
+      "kind": "judgment",
+      "summary": "Callers keep talking to one flat store object; the three new repositories are spread into it behind the scenes.",
+      "scenario": "Splitting storage into three repository modules creates a choice: keep the existing 16-method facade or update every caller across the service.",
+      "choice": "Spreads all three repositories onto one `store` object so callers keep calling `store.findEntryById(...)` unchanged.",
+      "alternatives": [
+        "Namespace methods by repository, such as `store.journals.find(...)`, and rewrite every caller in this pull request."
+      ],
+      "why": "Keeping the flat facade leaves every caller untouched, so before-and-after runs prove parity through the exact interface callers use today.",
+      "impact": "Method names must stay unique across repositories: because they merge with an object spread, a later repository silently overwrites an earlier name clash.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "h57-uow"
+        },
+        {
+          "kind": "receipt",
+          "id": "surface-head"
+        },
+        {
+          "kind": "trace",
+          "id": "flat-store-choice"
+        }
+      ]
+    },
+    {
+      "id": "shared-state",
+      "title": "Share one state object across repositories instead of splitting table ownership",
+      "kind": "judgment",
+      "summary": "The split separates functions into three files without restricting which tables each repository can read or mutate.",
+      "scenario": "Posting a journal entry requires checking that the API client exists, which crosses the boundary between journal entries and accounts.",
+      "choice": "Every repository reads and writes the same shared state object via `ctx.getState()`, so `journalRepo` looks up `state.clients` directly.",
+      "alternatives": [
+        "Give each repository private ownership of its tables and route cross-domain reads through repository functions."
+      ],
+      "why": "Moving functions without changing data access paths keeps the refactor smaller and free of behavior changes.",
+      "impact": "The directory layout is cleaner, but nothing in code stops one repository from mutating another repository's maps.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "h57-journal-client"
+        }
+      ]
+    },
+    {
+      "id": "rollback-holds",
+      "title": "Fetch live state on every repository call",
+      "kind": "routine",
+      "summary": "An entry posted inside a failed transaction disappears once the transaction throws.",
+      "choice": "Every repository calls `ctx.getState()` inside each operation instead of caching the state reference at creation time.",
+      "why": "Snapshot rollback swaps the state pointer on `ctx`, so a cached reference keeps reading writes from failed transactions.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "rollback-head"
+        },
+        {
+          "kind": "hunk",
+          "id": "h57-journal-tx",
+          "line": 44
+        },
+        {
+          "kind": "view",
+          "view": "system",
+          "id": "n-uow"
+        }
+      ]
+    }
+  ]
+}

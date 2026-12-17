@@ -5,8 +5,8 @@ const WCAG_NORMAL = 4.5
 const WCAG_LARGE = 3
 /** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
 const MIN_FILL = 0.5
-/** The verdict leads the brief, so it ends within the first screen everywhere. */
-const VERDICT_SCREENS = { desktop: 1, mobile: 1 }
+/** The judgment closes the change brief, so it ends within the first screen everywhere. */
+const JUDGMENT_SCREENS = { desktop: 1, mobile: 1 }
 /** Screens a reader scrolls before the real example begins: one on a desktop, two on a phone, where the takeaway stacks above it. */
 const EXAMPLE_SCREENS = { desktop: 1, mobile: 2 }
 
@@ -358,18 +358,18 @@ function codeRows(scope: string) {
 }
 
 function checkFold(viewport: Viewport) {
-  const verdict = document.querySelector("[data-verdict]")
+  const judgment = document.querySelector("[data-judgment]")
   const example = document.querySelector("[data-brief-example]")
-  if (!verdict) return null
-  const verdictBottom = Math.round(verdict.getBoundingClientRect().bottom + scrollY)
+  if (!judgment) return null
+  const judgmentBottom = Math.round(judgment.getBoundingClientRect().bottom + scrollY)
   const exampleTop = example ? Math.round(example.getBoundingClientRect().top + scrollY) : null
   const form = viewport.mobile ? "mobile" : "desktop"
-  const verdictLimit = viewport.height * VERDICT_SCREENS[form]
+  const judgmentLimit = viewport.height * JUDGMENT_SCREENS[form]
   const exampleLimit = viewport.height * EXAMPLE_SCREENS[form]
   const problems: string[] = []
-  if (verdictBottom > verdictLimit) problems.push(`fold: the verdict ends ${verdictBottom}px down the page, past the ${verdictLimit}px a reader sees before scrolling`)
+  if (judgmentBottom > judgmentLimit) problems.push(`fold: the judgment ends ${judgmentBottom}px down the page, past the ${judgmentLimit}px a reader sees before scrolling`)
   if (exampleTop !== null && exampleTop > exampleLimit) problems.push(`fold: the example begins ${exampleTop}px down the page, past ${exampleLimit}px`)
-  return checked({ verdictBottom, verdictLimit, exampleTop, exampleLimit }, problems)
+  return checked({ judgmentBottom, judgmentLimit, exampleTop, exampleLimit }, problems)
 }
 
 function visualFrame(slot: string) {
@@ -474,9 +474,15 @@ export function touchResult(canvas: string, fingerPx: number, before: TouchView,
 const settleFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 /** A drawer can still be sliding after its content has loaded. Ignore looping visuals inside it. */
+/**
+ * Whether every dialog's clock-driven animations have finished. A phone's sheet also runs scroll-driven animations,
+ * which follow the sheet's scroll position and run for as long as it is open, so they never count as moving.
+ */
 function dialogsAtRest() {
   return [...document.querySelectorAll('[role="dialog"]')].every((dialog) =>
-    dialog.getAnimations().every((animation) => animation.playState !== "running" || animation.effect?.getComputedTiming().endTime === Infinity),
+    dialog
+      .getAnimations()
+      .every((animation) => animation.playState !== "running" || !(animation.timeline instanceof DocumentTimeline) || animation.effect?.getComputedTiming().endTime === Infinity),
   )
 }
 

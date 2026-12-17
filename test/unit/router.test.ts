@@ -11,6 +11,6 @@ for (const nodeId of ["database", "file-tree", "system", "api"]) {
 }
 
 test("malformed escapes leave just that segment undecoded", () => {
-  assert.deepEqual(parseLocation("#/finding/100%", "demo"), { view: "review", reviewId: "demo", route: { page: "brief", findingId: "100%" } })
+  assert.deepEqual(parseLocation("#/journeys/j1/100%", "demo"), { view: "review", reviewId: "demo", route: { page: "journeys", journeyId: "j1", screenId: "100%" } })
   assert.deepEqual(parseLocation("#/r/bad%ZZ", null), { view: "review", reviewId: "bad%ZZ", route: { page: "brief" } })
 })

@@ -1,0 +1,188 @@
+{
+  "decisions": [
+    {
+      "id": "mirror-entry",
+      "title": "Undo an entry with a linked mirror posting, never an in-place edit",
+      "kind": "judgment",
+      "summary": "Reversing an entry appends a linked mirror entry with debit and credit swapped while leaving the original lines untouched.",
+      "scenario": "A clerk posted $14,250.00 under entry `je_1004` to the wrong account and needs it cleared without losing the original record.",
+      "choice": "Posts mirror entry `je_1011` with the original lines swapped, marks `je_1004` reversed, and links both in `journal_reversals`.",
+      "alternatives": [
+        "Delete or overwrite the original entry in place.",
+        "Keep clerks typing manual offsetting entries with no database link."
+      ],
+      "why": "Auditors and downstream systems expect posted history to stay immutable so account balances reconstruct accurately at any past timestamp.",
+      "impact": "Every correction adds a paired entry rather than shrinking the journal, growing storage with each reversal.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "reverse-head"
+        },
+        {
+          "kind": "hunk",
+          "id": "reversal-tx",
+          "line": 60
+        },
+        {
+          "kind": "trace",
+          "id": "mirror-choice"
+        }
+      ]
+    },
+    {
+      "id": "inline-webhook",
+      "title": "Send webhooks inline after commit instead of from an outbox worker",
+      "kind": "judgment",
+      "summary": "The API posts the client webhook inside the reversal request right after committing, even though the transaction also writes an outbox event.",
+      "scenario": "After a reversal commits, the ledger notifies subscribed systems without letting a slow webhook receiver roll back the books.",
+      "choice": "Sends the webhook synchronously right after commit while writing an `outbox_events` row that no webhook worker reads.",
+      "alternatives": [
+        "Run a relay worker that drains `outbox_events` and retries delivery until the client accepts it."
+      ],
+      "recommendation": "Keep inline delivery only with the stale-pending sweep fix; otherwise move delivery to an outbox worker.",
+      "why": "Sending inline avoids deploying and monitoring another background worker process.",
+      "impact": "A process killed mid-send leaves the notice `pending` permanently, and the client never hears about the reversal.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "stranded-pending-head"
+        },
+        {
+          "kind": "receipt",
+          "id": "outbox-row-head"
+        }
+      ],
+      "options": [
+        {
+          "id": "inline-with-fix",
+          "label": "Keep inline send and sweep stale pending rows",
+          "summary": "Ship synchronous delivery inside the request as built, and include stale pending notices in the retry sweep before release.",
+          "recommended": true,
+          "pros": [
+            "No separate relay process to deploy, scale, or monitor.",
+            "The console displays immediate delivery status when the request returns."
+          ],
+          "cons": [
+            "A slow webhook endpoint stalls the reversal request for up to four seconds.",
+            "New failure modes need dedicated repair logic on the request path."
+          ],
+          "media": {
+            "src": "rev-deferred.png",
+            "alt": "The treasury console after a reversal whose webhook timed out, offering a manual resend button"
+          }
+        },
+        {
+          "id": "outbox-relay",
+          "label": "Deliver notices from an outbox worker",
+          "summary": "Return as soon as the reversal commits, and let a background worker read the outbox and retry until the client acknowledges.",
+          "pros": [
+            "Mid-send crashes never strand a notice because the outbox row commits with the reversal.",
+            "Reversal latency stays fast even when a client endpoint is slow."
+          ],
+          "cons": [
+            "Adds a background worker process to deploy and monitor."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "replay-200",
+      "title": "Answer retried reversals with HTTP 200 instead of repeating 201",
+      "kind": "judgment",
+      "summary": "A retried request returns HTTP 200 with a replay header, while the first request returned 201.",
+      "scenario": "Treasury retries a timed-out reversal request using the same idempotency key and needs to recognize the response cleanly.",
+      "choice": "Returns HTTP 200 with `x-idempotent-replay: true` and `outboxEventId: null` on retries, while the initial commit returns 201.",
+      "alternatives": [
+        "Replay the original 201 response verbatim, status code included."
+      ],
+      "why": "Returning 200 signals that nothing new was written, protecting clients that count each 201 as a fresh financial event.",
+      "impact": "Callers must treat both 201 and 200 as success; any client asserting strictly 201 flags retried reversals as errors.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "wire-replay-head"
+        }
+      ],
+      "options": [
+        {
+          "id": "return-200",
+          "label": "Return 200 with replay header",
+          "summary": "Distinguish replays with HTTP 200 and a replay header so clients know no new ledger entry was created.",
+          "recommended": true,
+          "pros": [
+            "Prevents callers that trigger side effects on 201 from double-processing a retry.",
+            "Makes retries immediately visible in access logs and HTTP metrics."
+          ],
+          "cons": [
+            "Clients that assert strictly 201 fail on retries until updated."
+          ]
+        },
+        {
+          "id": "replay-201",
+          "label": "Replay original 201 verbatim",
+          "summary": "Return the exact original 201 status and payload so retries look identical to the first call.",
+          "pros": [
+            "Matches standard idempotent APIs where clients expect the first status code on every retry."
+          ],
+          "cons": [
+            "Clients must inspect the replay header to tell a retry from a fresh write."
+          ]
+        }
+      ]
+    },
+    {
+      "id": "replay-once",
+      "title": "Return the stored reversal on identical retries",
+      "kind": "routine",
+      "summary": "Repeating a call with the same key and fields returns the original reversal without posting a second entry or webhook.",
+      "choice": "Stores the client-scoped idempotency key and request fingerprint alongside the reversal and checks them before writing.",
+      "why": "Clients retry after network drops, and a retry must never double-reverse an entry.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "replay-head"
+        },
+        {
+          "kind": "receipt",
+          "id": "wire-replay-head"
+        }
+      ]
+    },
+    {
+      "id": "closed-account",
+      "title": "Refuse reversals touching a closed account",
+      "kind": "routine",
+      "summary": "Any reversal whose lines touch a closed account is rejected, leaving the original entry posted.",
+      "choice": "Checks every account on the entry inside the transaction and fails with `ACCOUNT_CLOSED` if any account is closed.",
+      "why": "Closed accounts must stay frozen even when undoing an earlier mistake.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "closed-account-head"
+        }
+      ]
+    },
+    {
+      "id": "console-outcomes",
+      "title": "Give each reversal outcome its own console state",
+      "kind": "routine",
+      "summary": "The console reversal panel handles all seven states, with dedicated screens for committed, deferred, conflict, and refused outcomes.",
+      "choice": "Moves the panel through seven explicit states matching each API response.",
+      "why": "Clerks need to see right away whether a reversal posted, is waiting on webhook delivery, or was refused.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "console-states-head"
+        },
+        {
+          "kind": "screen",
+          "id": "s-base"
+        },
+        {
+          "kind": "screen",
+          "id": "s-succeeded"
+        }
+      ]
+    }
+  ]
+}

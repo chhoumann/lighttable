@@ -5,13 +5,13 @@ import { ARCHITECTURE_TABS } from "../types/vocab.ts"
 /*
   Hash routes, so a built dist/ works from any static host or file server
   with no rewrite rules. In a hub build #/ lists every review, and a review's
-  pages live under #/r/<review>/: the brief at its root, finding/<id> (the
-  brief with that finding open), architecture[/<tab>][/<node>] and
-  journeys[/<journey>/<screen>]. Any other path is the brief. A standalone
-  build drops the #/r/<review> prefix, so #/ is its brief.
+  pages live under #/r/<review>/: the brief at its root,
+  architecture[/<tab>][/<node>] and journeys[/<journey>/<screen>]. Any other
+  path is the brief. A standalone build drops the #/r/<review> prefix, so #/
+  is its brief.
 */
 export type Route =
-  | { page: "brief"; findingId?: string }
+  | { page: "brief" }
   | { page: "architecture"; tab?: ArchitectureTab; nodeId?: string }
   | { page: "journeys"; journeyId?: string; screenId?: string }
 
@@ -22,8 +22,6 @@ const ARCH_TABS = new Set<string>(ARCHITECTURE_TABS)
 export function parseRoute(segments: string[]): Route {
   const [head, a, b] = segments
   switch (head) {
-    case "finding":
-      return { page: "brief", findingId: a || undefined }
     case "architecture":
       if (a && ARCH_TABS.has(a)) return { page: "architecture", tab: a as ArchitectureTab, nodeId: b || undefined }
       return { page: "architecture", tab: "system", nodeId: a || undefined }
@@ -37,7 +35,7 @@ export function parseRoute(segments: string[]): Route {
 function routeSegments(route: Route): (string | undefined)[] {
   switch (route.page) {
     case "brief":
-      return route.findingId ? ["finding", route.findingId] : []
+      return []
     case "architecture":
       if (route.tab && route.tab !== "system") return ["architecture", route.tab, route.nodeId]
       if (route.nodeId && ARCH_TABS.has(route.nodeId)) return ["architecture", "system", route.nodeId]

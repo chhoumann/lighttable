@@ -1,0 +1,89 @@
+{
+  "primers": [
+    {
+      "id": "mirror-entry",
+      "title": "Why ledgers undo entries by posting a mirror",
+      "summary": "A ledger never edits or deletes a posted entry; it cancels a mistake with a second entry whose lines point the opposite way.",
+      "explanation": "Every entry balances: what one account gains as a debit, another gives as a credit. Posting the same amounts with debit and credit swapped returns both balances to zero while preserving the full audit trail.",
+      "scenario": {
+        "setup": "Dana, a treasury clerk, booked $14,250.00 to account 1020 when it belonged in account 1030.",
+        "steps": [
+          "Dana reverses the mistaken entry from the console.",
+          "The ledger posts a second entry with debit and credit swapped and marks the original reversed.",
+          "Both entries stay linked on record, and account balances return to where they started."
+        ]
+      },
+      "whyItMatters": "Every safeguard in this pull request protects that mirror entry from posting twice or missing its link; [the mirror-entry decision](decision:mirror-entry) traces the tradeoff.",
+      "evidence": [
+        {
+          "kind": "specimen",
+          "id": "ledger-lines"
+        }
+      ]
+    },
+    {
+      "id": "idempotency-keys",
+      "title": "How idempotency keys stop double reversals",
+      "summary": "An idempotency key lets the server spot a retried request and return the first reversal instead of posting a second one.",
+      "explanation": "Networks drop replies after the database commits. Without a key, a retry looks identical to a fresh request and posts a duplicate mirror entry. Pairing the key with a hash of the request fields also blocks reusing an old key on a different action.",
+      "scenario": {
+        "setup": "Treasury sends a reversal with key `idem-01`. The ledger commits it, then the connection drops before the reply arrives.",
+        "steps": [
+          "Treasury retries the exact same request with `idem-01`.",
+          "The ledger matches the stored key and request hash, writes nothing, and returns the original reversal.",
+          "If the clerk changes the reason code under `idem-01`, the ledger refuses the call with a conflict."
+        ]
+      },
+      "example": {
+        "kind": "table",
+        "table": "idempotency_outcomes",
+        "columns": [
+          "request",
+          "key",
+          "reason",
+          "outcome"
+        ],
+        "rows": [
+          {
+            "change": "inserted",
+            "cells": {
+              "request": "First call",
+              "key": "idem-01",
+              "reason": "duplicate_posting",
+              "outcome": "201 Created (rev_1012)"
+            }
+          },
+          {
+            "change": "unchanged",
+            "cells": {
+              "request": "Network retry",
+              "key": "idem-01",
+              "reason": "duplicate_posting",
+              "outcome": "200 Replay (rev_1012)"
+            }
+          },
+          {
+            "change": "updated",
+            "changedColumns": [
+              "reason",
+              "outcome"
+            ],
+            "cells": {
+              "request": "Altered retry",
+              "key": "idem-01",
+              "reason": "wrong_account",
+              "outcome": "409 Conflict"
+            }
+          }
+        ]
+      },
+      "whyItMatters": "This change answers replays with HTTP 200 instead of repeating 201, which affects client retry handling in [the replay status decision](decision:replay-200).",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "wire-replay-head"
+        }
+      ]
+    }
+  ]
+}

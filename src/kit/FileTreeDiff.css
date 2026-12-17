@@ -65,9 +65,11 @@
   color: var(--ink-3);
 }
 
-.ftd-clear:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .ftd-clear:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .ftd-tree,
@@ -100,8 +102,10 @@
   background: var(--bg-subtle);
 }
 
-.ftd-row:hover {
-  background: var(--bg-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .ftd-row:hover {
+    background: var(--bg-subtle);
+  }
 }
 
 .ftd-toggle {
@@ -116,9 +120,11 @@
   color: var(--ink-3);
 }
 
-.ftd-toggle:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .ftd-toggle:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .ftd-toggle svg {
@@ -260,9 +266,11 @@
   white-space: nowrap;
 }
 
-.ftd-chip:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .ftd-chip:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .ftd-chip[aria-pressed="true"] {

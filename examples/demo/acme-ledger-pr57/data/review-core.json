@@ -8,108 +8,21 @@
     "fileCount": 19,
     "additions": 424,
     "deletions": 396,
-    "pullRequestUrl": "https://github.com/acme/ledger/pull/57",
-    "verdict": {
-      "status": "APPROVE",
-      "title": "Three sampled requests return the same bytes as before, and all 15 tests pass at both commits. The open reversals branch is not checked against this split."
-    }
-  },
-  "ownerContext": {
-    "deploy": "Rolling deploys on weekday mornings",
-    "audience": "Three internal treasury clients",
-    "rules": [
-      "Refactors ship alone, with no behavior change"
-    ]
+    "pullRequestUrl": "https://github.com/acme/ledger/pull/57"
   },
   "brief": {
-    "context": "Acme's ledger is the internal bookkeeping service. All storage logic lived in one large module that every other layer depended on.",
-    "problem": "Changing how entries or accounts were stored meant editing that single module, while the web layer and background worker sat in mismatched folders.",
-    "change": "Storage now splits into one small store per record type behind the same entry point, and the web layer and worker move into matching folders.",
+    "touches": "Acme's ledger is the bookkeeping service, where one large storage file previously handled every record type.",
+    "before": "Changing how journal entries were stored meant editing the same file as accounts, while web handlers and background jobs sat in mismatched folders.",
+    "after": "Storage now splits into three small repositories behind the same entry point, and the web and worker layers move into matching folders.",
     "example": {
       "kind": "receipts",
       "baseReceiptId": "surface-base",
       "headReceiptId": "surface-head"
-    }
+    },
+    "judgment": "Decide whether to land this split now or wait until the open reversals branch rebases cleanly on top."
   },
-  "findings": [
-    {
-      "id": "same-answers",
-      "severity": "confirmed",
-      "title": "Three sampled requests return byte-identical responses before and after the split",
-      "claim": "The probe lists every store method and sends a valid read, an unbalanced entry, and a missing entry. Base and head produce the exact same bytes.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "surface-head"
-      },
-      "see": [
-        {
-          "kind": "receipt",
-          "id": "surface-base"
-        },
-        {
-          "kind": "view",
-          "view": "file-tree"
-        }
-      ]
-    },
-    {
-      "id": "rollback-holds",
-      "severity": "confirmed",
-      "title": "Failed writes inside a transaction still roll back cleanly",
-      "claim": "An entry posted inside `store.transaction()` disappears once the transaction throws, because `journalRepo` reads live state on each call.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "rollback-head"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "h57-journal-tx",
-          "line": 44
-        },
-        {
-          "kind": "hunk",
-          "id": "h57-uow"
-        },
-        {
-          "kind": "view",
-          "view": "system",
-          "id": "n-uow"
-        }
-      ]
-    },
-    {
-      "id": "tests-pass",
-      "severity": "confirmed",
-      "title": "All tests pass at both base and head",
-      "claim": "`node --test` passes at both commits, with the moved test suites keeping their original assertions.",
-      "proof": {
-        "kind": "executed",
-        "receiptId": "tests-head"
-      },
-      "see": [
-        {
-          "kind": "receipt",
-          "id": "tests-base"
-        }
-      ]
-    },
-    {
-      "id": "status-codes-in-core",
-      "severity": "concern",
-      "title": "Web status codes now live in the core error file",
-      "claim": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, coupling the core folder to HTTP.",
-      "recommendation": "drop",
-      "reason": "Minor layering nit; moving it buys nothing until a second transport exists.",
-      "proof": {
-        "kind": "static-witness",
-        "anchor": "53270279f:src/core/errors.js:10-10",
-        "quote": "const HTTP_STATUS_BY_CODE = Object.freeze({"
-      }
-    }
-  ],
   "unchecked": [
-    "The open reversals branch was not rebased onto this split."
+    "The open reversals branch has not been rebased onto this split."
   ],
   "subsystems": [
     {
@@ -231,6 +144,25 @@
       "title": "journalRepo reads the clients table from the shared state",
       "anchor": "53270279f:src/storage/repositories/journalRepo.js:5-7",
       "code": "  function postJournalEntry(input) {\n    const state = ctx.getState();\n    const client = state.clients.get(input.createdByClientId);"
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "reversals-rebase",
+      "title": "The open reversals branch has not been rebased onto this split",
+      "summary": "This change moves the storage module and web handlers that the open reversals pull request edits. Whether that branch rebases cleanly and passes its tests here is untested.",
+      "question": "Rebase the reversals branch onto this commit, move its storage methods into `journalRepo.js`, and run `node --test`."
+    },
+    {
+      "id": "status-codes-in-core",
+      "title": "HTTP status codes now live in the core errors file",
+      "summary": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, introducing a dependency from the core bookkeeping layer onto HTTP status codes.",
+      "question": "Confirm whether keeping HTTP status mappings inside `src/core/` is acceptable, or move the table back to `src/transport/`.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "53270279f:src/core/errors.js:10-10",
+        "quote": "const HTTP_STATUS_BY_CODE = Object.freeze({"
+      }
     }
   ]
 }

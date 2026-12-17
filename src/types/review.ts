@@ -3,31 +3,31 @@ import type {
   ARCHITECTURE_TABS,
   CHANGE_STATUSES,
   CI_CONCLUSIONS,
+  DECISION_KINDS,
   ENFORCE_STATUSES,
   ERD_CARDINALITIES,
-  FINDING_SEVERITIES,
+  MEDIA_KINDS,
   MIGRATION_OPERATION_KINDS,
   MODEL_CHECK_KINDS,
-  RECOMMENDATIONS,
-  REVIEWER_NOTE_KINDS,
   RISK_RATINGS,
   ROLLBACK_DOORS,
+  SCHEMA_BLOCK_MODES,
   STRUCTURAL_TAGS,
   TABLE_ROW_CHANGES,
   TONES,
-  TRADEOFF_KINDS,
   TRANSITION_KINDS,
-  VERDICT_STATUSES,
-  WALKTHROUGH_KINDS,
 } from "./vocab.js"
+import type { FeedbackTransport } from "./feedback.js"
 
 /*
   The review data model. Field names follow a packet's data/*.json files
-  (reviews/<slug>/data/), so fromDataPack maps them with no per-review code.
-  A review is a brief, a walkthrough that teaches the change, and a list of
-  proven findings. Maps, screens, data examples and visuals exist only as
-  views the brief's example, the walkthrough or a finding cites, and
-  `lighttable verify` fails one that nothing cites.
+  (reviews/<slug>/data/), and src/schema/packet.ts parses exactly these
+  shapes; test/types/parity.ts fails the typecheck when the two drift.
+  A review is a change brief a reader with no context can judge from, the
+  concepts they need first, the decisions the change made, and a walkthrough
+  that teaches it. Maps, screens, data examples, traces and visuals exist
+  only as views something cites, and `lighttable verify` fails one that
+  nothing cites.
 */
 
 /** `"<sha>:<path>:<start>-<end>"`, e.g. `"a1b2c3d4e:src/server/routes.ts:13-54"`. */
@@ -38,7 +38,9 @@ export type ChangeStatus = (typeof CHANGE_STATUSES)[number]
 /** The five status colors every kit part shares. */
 export type ToneName = (typeof TONES)[number]
 
-/** Structural diff tag produced by @plannotator/sem-jiff or authored on a file or hunk. */
+export type MediaKind = (typeof MEDIA_KINDS)[number]
+
+/** Structural diff tag produced by @plannotator/sem-jiff. */
 export type StructuralTag = (typeof STRUCTURAL_TAGS)[number]
 
 export interface StructuralBreakdown {
@@ -88,40 +90,12 @@ export interface StructuralData {
   files: StructuralFile[]
 }
 
-export type ReviewerNoteKind = (typeof REVIEWER_NOTE_KINDS)[number]
-
-export interface ReviewerNote {
-  id: string
-  targetKey: string
-  kind: ReviewerNoteKind
-  label: string
-  /** The finding a note is about, when it is about one. */
-  findingId?: string
-  file?: string
-  line?: number
-  itemId?: string
-  anchor?: CodeAnchor
-  /** Relative route inside the review, e.g. "finding/webhook-key" or "architecture/database/orders". */
-  routePath?: string
-  text: string
-  createdAt: string
-  updatedAt: string
-}
-
 /** Where this PR sits in a stack of dependent PRs. */
 export interface StackContext {
   stackName?: string
   /** 1-based position of this PR in the stack. */
   position: number
   total: number
-  items: StackItem[]
-}
-
-export interface StackItem {
-  prNumber: number
-  title: string
-  role?: string
-  url?: string
 }
 
 export interface ReviewMeta {
@@ -133,29 +107,11 @@ export interface ReviewMeta {
   fileCount: number
   additions: number
   deletions: number
+  /** Links the PR number in the review's header. */
   pullRequestUrl?: string
-  verdict: ReviewVerdict
   stackContext?: StackContext
   /** The PR-wide mechanical vs behavioral breakdown, loaded from data/structural.json. */
   structuralSummary?: StructuralBreakdown
-}
-
-export type VerdictStatus = (typeof VERDICT_STATUSES)[number]
-
-export interface ReviewVerdict {
-  status: VerdictStatus
-  /** One or two short plain sentences that name the smallest action, e.g. "Fix the two webhook guards, then ship." */
-  title: string
-}
-
-/** How the owning team ships, read before any finding is kept. A finding that the deploy or audience model rules out is not a finding. */
-export interface OwnerContext {
-  /** How and when the change reaches users, e.g. "Night deploys, rolling across two servers". */
-  deploy: string
-  /** Who can reach it, e.g. "Behind the reversals flag, internal finance clients only". */
-  audience: string
-  /** Standing engineering rules, e.g. "No limits without a measured reason". */
-  rules?: string[]
 }
 
 /** One real before and after, shown on the brief. A pure refactor shows the same output from base and head. */
@@ -164,70 +120,46 @@ export type BriefExample =
   | { kind: "screens"; beforeScreenId: string; afterScreenId: string }
   | { kind: "receipts"; baseReceiptId: string; headReceiptId: string }
 
-/** The landing page, in plain words for a reader with no context. No code symbols. */
+/** The change brief: what a reader with no context needs to judge the change, in plain words and no code symbols. */
 export interface Brief {
-  /** What the product or area does. */
-  context: string
-  /** What a user or operator saw before this change. */
-  problem: string
-  /** What they see now. */
-  change: string
+  /** What part of the system this touches, in one sentence. */
+  touches: string
+  /** What was broken or missing, in one or two sentences. */
+  before: string
+  /** What changed for users, in one or two sentences. */
+  after: string
   example: BriefExample
+  /** What the reader is being asked to decide, in one or two sentences. */
+  judgment: string
 }
 
 /*
-  The walkthrough: the change explained from first principles, right under
-  the brief's first screen. Every string in it is rich text: `code` in
-  backticks, and `[label](<ref>)` for an inline citation, where <ref> is
-  `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`,
-  `projection:<id>` or `view:<tab>[/<id>]`.
+  Rich text. Every prose string of the walkthrough, primers, decisions and
+  open questions may hold `code` in backticks and `[label](<ref>)` for an
+  inline citation, where <ref> is `hunk:<id>[#<line>]`, `receipt:<id>`,
+  `specimen:<id>`, `screen:<id>`, `projection:<id>`, `trace:<id>`,
+  `primer:<id>`, `decision:<id>` or `view:<tab>[/<id>]`.
 */
 
-export type WalkthroughKind = (typeof WALKTHROUGH_KINDS)[number]
+export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number]
 
-/** A Mermaid node id as the diagram's source writes it, e.g. "A" in `A[Client] --> B[API]`. */
-export type DiagramNodeId = string
-
-/** One block of a walkthrough section. */
-export type WalkthroughBlock =
-  /** A paragraph. */
-  | { kind: "prose"; text: string }
-  /** An everyday comparison for a concept, given where the concept first appears. */
-  | { kind: "analogy"; title?: string; text: string }
-  /** A definition or a "how it works" aside. */
-  | { kind: "callout"; title: string; text: string }
-  /** A data example from data-specimens.json. */
-  | { kind: "specimen"; specimenId: string; scenarioId?: string; caption?: string }
-  /** A concrete wire request, stored row or before and after, written inline. */
-  | { kind: "payload"; title: string; view: SpecimenView; caption?: string }
-  /** A comparison table. Every row has one cell per column. */
-  | { kind: "table"; columns: string[]; rows: string[][]; caption?: string }
-  /** A packet's own interactive component, registered in `defineReview({ visuals })` under `slot`. */
-  | { kind: "visual"; slot: string; caption: string; /** The height in CSS pixels it settles at, reserved so the page does not jump while it mounts. */ heightHint?: number }
-  /**
-   * A Mermaid diagram (flowchart, sequence, state, class or ER) that pele draws inline. Each node `nodeLinks` names
-   * opens what its ref cites, as an inline citation does; in walkthrough.json a ref is a string like "hunk:api#12".
-   */
-  | { kind: "diagram"; source: string; title?: string; caption?: string; nodeLinks?: Record<DiagramNodeId, ViewRef> }
-
-export type TradeoffKind = (typeof TRADEOFF_KINDS)[number]
-
-interface TradeoffBase {
-  id: string
-  title: string
-  whatWeDid: string
-  /** What standard practice does (a shortcut), why this choice is better (nonstandard-better), or what remains unknown (unverified). */
-  standardOrWhy: string
-  impact: string
-  evidence?: ViewRef[]
+/** Something a citation opens: a page (a map, a screen), a card on the brief, or the evidence drawer. */
+export type ViewRef = (
+  | { kind: "hunk"; id: string; line?: number }
+  | { kind: "specimen"; id: string }
+  | { kind: "screen"; id: string }
+  | { kind: "receipt"; id: string }
+  | { kind: "view"; view: ArchitectureTab; id?: string }
+  /** A stored comparison, `projections/<id>.json`. */
+  | { kind: "projection"; id: string }
+  /** A verified excerpt of a working trace, `traces/<id>.<ext>`. */
+  | { kind: "trace"; id: string }
+  | { kind: "primer"; id: string }
+  | { kind: "decision"; id: string }
+) & {
+  /** The link's text, over the one the kit derives. */
+  label?: string
 }
-
-/** A shortcut the PR takes, a nonstandard choice it defends, or an assumption nobody has verified, which names the check that would settle it. */
-export type Tradeoff = TradeoffBase &
-  (
-    | { kind: "unverified"; /** The concrete next check. */ howToVerify: string }
-    | { kind: Exclude<TradeoffKind, "unverified">; /** A check that would confirm it, if there is one. */ howToVerify?: string }
-  )
 
 export type ModelCheckKind = (typeof MODEL_CHECK_KINDS)[number]
 
@@ -240,7 +172,7 @@ export interface ModelCheckChoice {
   feedback?: string
 }
 
-/** A skippable "check your model" card after a walkthrough section: predict an outcome, spot a flaw, or argue the other side. */
+/** A skippable "check your model" card: predict an outcome, spot a flaw, or argue the other side. */
 export interface ModelCheck {
   id: string
   kind: ModelCheckKind
@@ -253,27 +185,130 @@ export interface ModelCheck {
   evidence?: ViewRef[]
 }
 
-interface WalkthroughSectionBase {
+/** A short story that makes a concept concrete: who is involved, then what happens, step by step. */
+export interface PrimerScenario {
+  setup: string
+  steps: string[]
+}
+
+/** A concept the reader needs before they can judge the change, explained with no jargon. */
+export interface ConceptPrimer {
+  id: string
+  title: string
+  /** The concept in one plain sentence. */
+  summary: string
+  explanation: string
+  scenario?: PrimerScenario
+  example?: SpecimenView
+  /** Why judging this change depends on it. */
+  whyItMatters: string
+  evidence?: ViewRef[]
+  checks?: ModelCheck[]
+}
+
+export type DecisionKind = (typeof DECISION_KINDS)[number]
+
+/** One way a judgment call could go, side by side with the others, for the reviewer to pick. */
+export interface DecisionOption {
+  id: string
+  label: string
+  /** The option in one or two plain sentences. */
+  summary: string
+  /** The option the author would pick. At most one per decision. */
+  recommended?: boolean
+  pros?: string[]
+  cons?: string[]
+  /** A screenshot or recording of the option, a file in the packet's screens/ folder. */
+  media?: { src: string; alt: string; mediaKind?: MediaKind }
+  /** A specimen that shows the option's data. */
+  specimenId?: string
+}
+
+/** A choice the implementation made, grounded in the code, a run, or the trace where it was made. */
+export interface DecisionItem {
+  id: string
+  title: string
+  kind: DecisionKind
+  /** The decision in one plain sentence. */
+  summary: string
+  /** The situation that forced the choice. */
+  scenario?: string
+  /** What the change does. */
+  choice: string
+  /** What it could have done instead. */
+  alternatives?: string[]
+  /** What the reader might do about it, when anything. */
+  recommendation?: string
+  why: string
+  impact?: string
+  /** At least one ref: the code, a run, or a trace excerpt that shows the choice. */
+  evidence: ViewRef[]
+  checks?: ModelCheck[]
+  /** The ways a judgment call could go, for the reviewer to pick between. */
+  options?: DecisionOption[]
+}
+
+/**
+ * A small excerpt of a working trace (an agent session, a chat log, a design discussion), stored verbatim as
+ * `traces/<id>.<ext>` by `lighttable trace`. lighttable never parses its format; it pins the file by digest and
+ * checks that `excerpt` appears in it.
+ */
+export interface TraceExcerpt {
+  id: string
+  title: string
+  /** Where it came from, in words, e.g. "Implementation session log". */
+  sourceLabel?: string
+  /** When the excerpt was written, as an ISO 8601 timestamp. */
+  timestamp?: string
+  /** The packet-relative file, `traces/<id>.<ext>`. */
+  file: string
+  sha256: string
+  /** Verbatim text from the file, highlighted when the excerpt opens. */
+  excerpt: string
+}
+
+export type SchemaBlockMode = (typeof SCHEMA_BLOCK_MODES)[number]
+
+/** A Mermaid node id as the diagram's source writes it, e.g. "A" in `A[Client] --> B[API]`. */
+export type DiagramNodeId = string
+
+/** One block of a walkthrough section. */
+export type WalkthroughBlock =
+  /** A paragraph. */
+  | { kind: "prose"; text: string }
+  /** A definition or a "how it works" aside. */
+  | { kind: "callout"; title: string; text: string }
+  /** A data example from data-specimens.json. */
+  | { kind: "specimen"; specimenId: string; scenarioId?: string; caption?: string }
+  /** A concrete wire request, stored row or before and after, written inline. */
+  | { kind: "payload"; title: string; view: SpecimenView; caption?: string }
+  /** A comparison table. Every row has one cell per column. */
+  | { kind: "table"; columns: string[]; rows: string[][]; caption?: string }
+  /** A packet's own interactive component, registered in `definePacket({ visuals })` under `slot`. */
+  | { kind: "visual"; slot: string; caption: string; /** The height in CSS pixels it settles at, reserved so the page does not jump while it mounts. */ heightHint?: number }
+  /**
+   * A Mermaid diagram (flowchart, sequence, state, class or ER) that pele draws inline. Each node `nodeLinks` names
+   * opens what its ref cites, as an inline citation does; in walkthrough.json a ref is a string like "hunk:api#12".
+   */
+  | { kind: "diagram"; source: string; title?: string; caption?: string; nodeLinks?: Record<DiagramNodeId, ViewRef> }
+  /** The system map from architecture-diff.json, inline. `focus` names the nodes to keep lit. */
+  | { kind: "system-map"; title?: string; caption?: string; focus?: string[]; height?: number }
+  /** The database schema from database-schema.json, inline. `focus` names the tables, relations or migrations to keep lit. */
+  | { kind: "schema"; title?: string; caption?: string; focus?: string[]; mode?: SchemaBlockMode; height?: number }
+  /** One journey from journey-graph.json, inline, opened at `screenId` when given. */
+  | { kind: "journey"; title?: string; caption?: string; journeyId: string; screenId?: string; height?: number }
+  /** A screen from journey-graph.json, or an image or recording in screens/ named by `src`. */
+  | { kind: "media"; title?: string; caption?: string; screenId?: string; src?: string; alt: string; mediaKind?: MediaKind }
+
+/** One section of the walkthrough, which explains the change outside in. */
+export interface WalkthroughSection {
   id: string
   title: string
   /** One or two plain sentences that orient the reader. */
   lead?: string
-  blocks?: WalkthroughBlock[]
+  blocks: WalkthroughBlock[]
   /** Model checks shown after the section's blocks. */
   checks?: ModelCheck[]
-}
-
-/** One section of the walkthrough. Only a tradeoffs section holds tradeoffs, and it must hold one. */
-export type WalkthroughSection = WalkthroughSectionBase &
-  ({ kind: Exclude<WalkthroughKind, "tradeoffs">; tradeoffs?: never } | { kind: "tradeoffs"; tradeoffs: Tradeoff[] })
-
-/** One mental-model pillar of the PR, for the "Quiz me on this PR" export. */
-export interface ConceptPillar {
-  id: string
-  name: string
-  summary: string
-  /** The walkthrough section that teaches it. */
-  sectionId?: string
 }
 
 /** A packet's interactive component that a walkthrough `visual` block renders inline. */
@@ -282,8 +317,6 @@ export interface VisualSlot<Component = unknown> {
   component: Component
 }
 
-export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
-export type Recommendation = (typeof RECOMMENDATIONS)[number]
 export type CiConclusion = (typeof CI_CONCLUSIONS)[number]
 export type EnforceStatus = (typeof ENFORCE_STATUSES)[number]
 
@@ -319,7 +352,7 @@ export interface ProjectionProof {
   enforce?: ProjectionEnforce
 }
 
-/** What shows a finding is true. Only `executed` ran anything; a static witness may only say what the code says; a projection is what Projections extracted. */
+/** What shows a claim is true. Only `executed` ran anything; a static witness may only say what the code says; a projection is what Projections extracted. */
 export type Proof =
   | { kind: "executed"; receiptId: string }
   | { kind: "static-witness"; anchor: CodeAnchor; quote: string }
@@ -327,67 +360,19 @@ export type Proof =
   | { kind: "doc-citation"; url: string; quote: string; title?: string }
   | ProjectionProof
 
-/** A deeper view a finding points at. Every view a packet holds needs at least one of these, or the brief's example. */
-export type ViewRef = (
-  | { kind: "hunk"; id: string; line?: number }
-  | { kind: "specimen"; id: string }
-  | { kind: "screen"; id: string }
-  | { kind: "receipt"; id: string }
-  | { kind: "view"; view: ArchitectureTab; id?: string }
-  /** A stored comparison, `projections/<id>.json`. */
-  | { kind: "projection"; id: string }
-) & {
-  /** The link's text, over the one the kit derives. */
-  label?: string
-}
-
-/** Who a blocker hurts, how, and how often, each in one sentence. */
-export interface FindingImpact {
-  whoIsHurt: string
-  how: string
-  likelihood: string
-}
-
-interface FindingBase {
-  /** A stable slug; reviewed marks and notes key on it. */
+/** Something the review could not settle and puts to the reader, shown only when a packet has any. */
+export interface OpenQuestion {
+  /** A stable slug. */
   id: string
   /** Plain words, no code symbols, at most 90 characters. */
   title: string
   /** What is true, in the present tense. Symbols are fine here. */
-  claim: string
-  /** What to change. */
-  ask?: string
-  /** The strongest argument against the finding that the skeptic pass tried, and why it did not hold. */
-  disproveNote?: string
-  proof: Proof
+  summary: string
+  /** What the reader is asked to decide or check. */
+  question?: string
+  proof?: Proof
   see?: ViewRef[]
 }
-
-/**
- * A finding, by what its severity requires: a blocker states who it hurts and passes the production-engineer check,
- * and is fixed now; a concern says what to do about it and why; a confirmed finding holds, so it asks for nothing.
- */
-export type Finding = FindingBase &
-  (
-    | {
-        severity: "blocker"
-        impact: FindingImpact
-        /** Why a careful engineer shipping to production would change the code for this. */
-        productionEngineerCheck: string
-        recommendation: "fix-now"
-        /** One line: why fix it now. */
-        reason: string
-      }
-    | {
-        severity: "concern"
-        recommendation: Recommendation
-        /** One line: why that recommendation. */
-        reason: string
-        impact?: never
-        productionEngineerCheck?: never
-      }
-    | { severity: "confirmed"; recommendation?: never; reason?: never; impact?: never; productionEngineerCheck?: never }
-  )
 
 /** One command run by `lighttable prove` against an export of the pinned base or head. */
 export interface Receipt {
@@ -399,12 +384,12 @@ export interface Receipt {
   setup?: string
   /** Snapshots of the local files copied into the export, `receipts/probes/<id>-<name>`, so the receipt reruns without them. */
   probeFiles?: string[]
-  /** Each snapshot's SHA-256, in probeFiles order, so verify catches a probe swapped after the run. Receipts from before 0.4 have none. */
+  /** Each snapshot's SHA-256, in probeFiles order, so verify catches a probe swapped after the run. */
   probeSha256?: string[]
   exitCode: number
   /** The full SHA it ran at: meta.base or meta.head. */
   sha: string
-  /** Verbatim lines from the log, shown on the finding. */
+  /** Verbatim lines from the log, shown where the run is cited. */
   excerpt: string
   /** The packet-relative log file, `receipts/<id>.log`. */
   log: string
@@ -469,8 +454,6 @@ export interface ArchitectureGraph {
   nodes: ArchitectureNode[]
   edges: ArchitectureEdge[]
   layout?: { nodeWidth: number; nodeHeight: number }
-  /** The PR's file and line counts as this map counts them. `lighttable verify` fails when they differ from meta. */
-  totals?: { fileCount: number; additions: number; deletions: number }
   /** The projection proof id `lighttable extract --write-map` mapped this graph from. */
   sourceProjection?: string
 }
@@ -505,15 +488,16 @@ export interface JourneyScreen {
   title: string
   actor?: string
   route?: string | null
-  scenario?: string | null
   caption: string
+  /** An image (png, jpg, webp, avif, gif, svg) or a short recording (mp4, webm) in the packet's screens/ folder. */
   assetFile: string
+  /** Inferred from assetFile's extension when absent. */
+  mediaKind?: MediaKind
   /** sha256 of the file in screens/, hex. `lighttable verify` fails when the file does not match. */
   assetSha256?: string
   asset2xFile?: string | null
   asset2xSha256?: string
   provenance?: string
-  sourceComponents?: string[]
   pins: JourneyPin[]
 }
 
@@ -623,7 +607,7 @@ export interface CodeStructuralSpan {
   detail?: string
 }
 
-interface CodeHunkBase {
+export interface CodeHunkBase {
   id: string
   title: string
   /** Where the code lives. Its start line numbers an excerpt. */
@@ -631,14 +615,18 @@ interface CodeHunkBase {
   /** highlight.js language name. Inferred from the anchor's file extension when absent. */
   language?: string
   annotations?: CodeAnnotation[]
-  /** Structural diff tags, e.g. ["moved"] or ["extracted", "edited"], loaded from data/structural.json. */
-  structuralTags?: StructuralTag[]
-  /** Line-range structural tags rendered inline without shifting row height, clamped from data/structural.json. */
-  structuralSpans?: CodeStructuralSpan[]
 }
 
-/** A hunk is either a verbatim excerpt (`code`) or a unified diff (`diff`, starting at an `@@` header). */
-export type CodeHunk = CodeHunkBase & ({ code: string; diff?: never } | { diff: string; code?: never })
+/** A hunk as a packet writes it: either a verbatim excerpt (`code`) or a unified diff (`diff`, starting at an `@@` header). */
+export type AuthoredCodeHunk = CodeHunkBase & ({ code: string; diff?: never } | { diff: string; code?: never })
+
+/** A hunk as the app renders it, with its structure derived from data/structural.json. */
+export type CodeHunk = AuthoredCodeHunk & {
+  /** Structural diff tags, e.g. ["moved"] or ["extracted", "edited"]. */
+  structuralTags?: StructuralTag[]
+  /** Line-range structural tags rendered inline without shifting row height, clamped from the file's spans. */
+  structuralSpans?: CodeStructuralSpan[]
+}
 
 /* The structural file tree */
 
@@ -780,8 +768,8 @@ export interface SchemaMigrationStep {
   /** A data rewrite, with one real row before and after. */
   backfill?: {
     summary: string
-    beforeRow?: Record<string, unknown>
-    afterRow?: Record<string, unknown>
+    beforeRow?: Record<string, Json>
+    afterRow?: Record<string, Json>
   }
   rollback: { door: RollbackDoor; note: string }
   /** The migration's own source, opened by "Inspect". */
@@ -790,8 +778,6 @@ export interface SchemaMigrationStep {
 }
 
 /* The review */
-
-export type ArchitectureTab = (typeof ARCHITECTURE_TABS)[number]
 
 /** How the kit names and colors a file tree entry's `kind` string. */
 export interface KindStyle {
@@ -802,7 +788,6 @@ export interface KindStyle {
 /** A page inside a review, as qa and the router spell it: empty for the brief. */
 export type PacketRoute =
   | ""
-  | `finding/${string}`
   | "architecture"
   | `architecture/${ArchitectureTab}`
   | `architecture/${ArchitectureTab}/${string}`
@@ -815,7 +800,7 @@ export type PacketRoute =
  */
 export interface QaState {
   id: string
-  /** The page inside this review, e.g. `"finding/<id>"` or `"architecture/database"`. */
+  /** The page inside this review, e.g. `""` for the brief or `"architecture/database"`. */
   route: PacketRoute
   steps?: ({ click: string } | { scrollTo: string } | { fill: string; value: string })[]
   /** A selector that must match once the steps ran. */
@@ -823,51 +808,53 @@ export interface QaState {
 }
 
 /**
- * What a packet says: its data/*.json files as fromDataPack parses them, plus what its index.tsx adds. The fields
+ * What a packet says: its data/*.json files as lighttable parses them, plus what its index.tsx adds. The fields
  * lighttable fills from the packet's folder are not here, so a packet cannot set one that loading would overwrite.
  */
 export interface AuthoredReview<Component = unknown> {
   meta: ReviewMeta
-  ownerContext?: OwnerContext
   brief: Brief
-  /** The change explained, section by section, under the brief's first screen. */
-  walkthrough?: WalkthroughSection[]
-  /** Three to eight pillars of the PR's mental model, for "Quiz me on this PR". */
-  conceptMap?: ConceptPillar[]
-  findings: Finding[]
   /** Facts about what this review did not test, e.g. "Migrations were not run on a real database." */
   unchecked?: string[]
-  /** Earlier review rounds and superseded approaches, in one short note. */
-  history?: string
   subsystems: SubsystemEntry[]
+  hunks?: CodeHunk[]
+  openQuestions?: OpenQuestion[]
+  primers?: ConceptPrimer[]
+  decisions?: DecisionItem[]
+  /** The change explained, section by section, outside in. */
+  walkthrough?: WalkthroughSection[]
   receipts?: Receipt[]
+  traces?: TraceExcerpt[]
   architecture?: ArchitectureGraph
   fileTree?: FileTreeNode
   /** Adds the Architecture page's "Database & schema" tab. */
   databaseSchema?: DatabaseSchemaDiff
-  /** The journeys, screens and transitions. Their screenshots come from the packet's screens/ folder. */
+  /** The journeys, screens and transitions. Their screenshots and recordings come from the packet's screens/ folder. */
   journeys?: Omit<JourneyGraph, "assets">
   specimens?: DataSpecimenItem[]
-  hunks?: CodeHunk[]
   /** Interactive components the walkthrough renders inline, by slot id. */
   visuals?: VisualSlot<Component>[]
   /** Names and colors for this PR's own file tree `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
-  /** Optional HTTP endpoint URL to POST exported reviewer feedback JSON to. */
-  feedbackEndpoint?: string
   qaStates?: QaState[]
+  /** Where reviewer feedback goes when no host injects one. */
+  feedbackTransport?: FeedbackTransport
 }
 
 /** A review as the app renders it: what the packet authored, plus what lighttable reads from the packet's folder. */
 export interface LoadedReview<Component = unknown> extends Omit<AuthoredReview<Component>, "journeys"> {
   /** The packet's folder name in the reviews dir. */
   id: string
-  /** The journeys, with each screenshot's URL keyed by its `assetFile` name, from the packet's screens/ folder. */
+  /** The journeys, with each screen's URL keyed by its `assetFile` name, from the packet's screens/ folder. */
   journeys?: JourneyGraph
+  /** Every file in the packet's screens/ folder by name, so a walkthrough `media` block can show one no journey lists. */
+  screenFiles: Record<string, string>
   /** Log URLs keyed by receipt id, from the packet's receipts/ folder. */
   receiptLogs: Record<string, string>
   /** Loaders of each probe snapshot's text, keyed by its packet path, from the packet's receipts/probes/ folder. */
   probeSources: Record<string, () => Promise<string>>
   /** Stripped comparison URLs keyed by projection proof id, from the packet's projections/ folder. */
   projectionFiles: Record<string, string>
+  /** Trace excerpt URLs keyed by packet path, `traces/<file>`, from the packet's traces/ folder. */
+  traceFiles: Record<string, string>
 }

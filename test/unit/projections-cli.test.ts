@@ -9,8 +9,9 @@ import { lighttable, ROOT, tempDir } from "../helpers.ts"
   `lighttable extract` and the verify gates for projection proofs, run as a
   user runs them, over the real comparisons in test/fixtures/projections.
   The gate mutants start from the acme-ledger-pr42 demo packet, which cites
-  its stripped schema comparison; each mutant changes one thing, so verify
-  must fail with exactly the failures it names.
+  its stripped schema comparison, with an open question that carries the
+  comparison as its projection proof; each mutant changes one thing, so
+  verify must fail with exactly the failures it names.
 */
 
 const FIXTURES = path.join(ROOT, "test/fixtures/projections")
@@ -29,7 +30,7 @@ function initPacket(): { reviews: string; dir: string } {
   return { reviews, dir: path.join(reviews, "acme-ledger-pr42") }
 }
 
-/** The proof `lighttable extract` printed for the finding to cite. */
+/** The proof `lighttable extract` printed for an open question to cite. */
 const printedProof = (stdout: string) => JSON.parse(stdout.slice(stdout.indexOf('"proof": ') + '"proof": '.length))
 
 test("extract strips a comparison into the packet, records enforce, and prints the proof to cite", () => {
@@ -137,16 +138,28 @@ interface Copy {
   stored: string
 }
 
-function copyDemo(slug: string): Copy {
+/** The proof the stored schema comparison earns, as `lighttable extract` printed it for the demo. */
+const SCHEMA_PROOF = {
+  kind: "projection", id: "ledger-schema", projectionId: "ledger-schema", schema: "database/v0", comparator: "default", file: "projections/ledger-schema.json",
+  sha256: "a603b42f18dcf563e8f3664564c6a9955b25cff209eb1cc72f9061490fe6a6a3", toolchain: "0.4.0", counts: { added: 72, removed: 4, modified: 1 },
+  enforce: { status: "pass", rulesChecked: 1, violations: 0, summary: "1 rule passed" },
+}
+
+function copyDemo(slug: string, { proof = slug === "acme-ledger-pr42" } = {}): Copy {
   const reviews = tempDir("verify-projection")
   cpSync(path.join(DEMO, slug), path.join(reviews, slug), { recursive: true })
   const dir = path.join(reviews, slug)
   const coreFile = path.join(dir, "data/review-core.json")
+  if (proof) {
+    const core = readJson(coreFile)
+    core.openQuestions.push({ id: "schema-extracted", title: "The schema extraction agrees with the drawn tables", summary: "Projections replayed the migrations at both commits.", proof: SCHEMA_PROOF })
+    writeJson(coreFile, core)
+  }
   return { reviews, dir, core: () => readJson(coreFile), setCore: (core) => writeJson(coreFile, core), stored: path.join(dir, "projections/ledger-schema.json") }
 }
 
 const verifyCopy = (copy: Copy, slug = "acme-ledger-pr42") => lighttable(["verify", "--dir", copy.reviews, "--review", slug])
-const proofOf = (core: any) => core.findings.find((finding: { id: string }) => finding.id === "schema-extracted").proof
+const proofOf = (core: any) => core.openQuestions.find((question: { id: string }) => question.id === "schema-extracted").proof
 
 /** Rewrites the stored comparison and the digest its proof pins, so only the edit itself is wrong. */
 function editStored(copy: Copy, edit: (doc: any) => unknown) {
@@ -184,12 +197,12 @@ const MUTANTS: Mutant[] = [
       proofOf(core).sha256 = "0".repeat(64)
       copy.setCore(core)
     },
-    expect: [/FAIL finding schema-extracted: projections\/ledger-schema\.json does not match its sha256/],
+    expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json does not match its sha256/],
   },
   {
     defect: "a stored file edited after its proof was written",
     mutate: (copy) => writeFileSync(copy.stored, readFileSync(copy.stored, "utf8").replace('"RESTRICT"', '"NO ACTION"')),
-    expect: [/FAIL finding schema-extracted: projections\/ledger-schema\.json does not match its sha256/],
+    expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json does not match its sha256/],
   },
   {
     defect: "a changed table the authored schema leaves out",
@@ -217,7 +230,7 @@ const MUTANTS: Mutant[] = [
       proofOf(core).counts.added = 71
       copy.setCore(core)
     },
-    expect: [/FAIL finding schema-extracted: counts is \{"added":71,"removed":4,"modified":1\}, but projections\/ledger-schema\.json says \{"added":72,"removed":4,"modified":1\}/],
+    expect: [/FAIL open question schema-extracted: counts is \{"added":71,"removed":4,"modified":1\}, but projections\/ledger-schema\.json says \{"added":72,"removed":4,"modified":1\}/],
   },
   {
     defect: "a proof that drops the rules verdict its file recorded",
@@ -226,7 +239,7 @@ const MUTANTS: Mutant[] = [
       delete proofOf(core).enforce
       copy.setCore(core)
     },
-    expect: [/FAIL finding schema-extracted: enforce is null, but projections\/ledger-schema\.json recorded \{"status":"pass","rulesChecked":1,"violations":0\}/],
+    expect: [/FAIL open question schema-extracted: enforce is null, but projections\/ledger-schema\.json recorded \{"status":"pass","rulesChecked":1,"violations":0\}/],
   },
   {
     defect: "a comparison extracted at another head",
@@ -234,22 +247,22 @@ const MUTANTS: Mutant[] = [
       editStored(copy, (doc) => {
         doc.after.provenance.revision.commit = "f".repeat(40)
       }),
-    expect: [/FAIL finding schema-extracted: projections\/ledger-schema\.json extracted head at ffffffffffff, not the pinned meta\.head/],
+    expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json extracted head at ffffffffffff, not the pinned meta\.head/],
   },
   {
     defect: "a whole comparison stored without lighttable extract",
     mutate: (copy) => editStored(copy, () => readJson(fixture("ledger-schema.comparison.json"))),
-    expect: [/FAIL finding schema-extracted: projections\/ledger-schema\.json is a whole comparison; store it with lighttable extract, which strips it/],
+    expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json is a whole comparison; store it with lighttable extract, which strips it/],
   },
   {
     defect: "a stored comparison in an untested format version",
     mutate: (copy) => editStored(copy, (doc) => ({ ...doc, version: 1 })),
-    expect: [/FAIL finding schema-extracted: projections\/ledger-schema\.json: projections\.comparison version 1 is not supported/],
+    expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json: projections\.comparison version 1 is not supported/],
   },
   {
     defect: "a stored comparison nothing cites",
     mutate: (copy) => writeFileSync(path.join(copy.dir, "projections/extra.json"), readFileSync(copy.stored)),
-    expect: [/FAIL nothing cites projections\/extra\.json; cite it from a finding's projection proof or as \[label\]\(projection:extra\), or delete it/],
+    expect: [/FAIL nothing cites projections\/extra\.json; cite it as \[label\]\(projection:extra\) or from an open question's projection proof, or delete it/],
   },
   {
     defect: "a proof whose file is not projections/<id>.json",
@@ -259,7 +272,7 @@ const MUTANTS: Mutant[] = [
       copy.setCore(core)
     },
     // The walkthrough and the drawn schema still cite the file by id.
-    expect: [/FAIL finding schema-extracted: a projection proof needs an id, file projections\/<id>\.json, a sha256/],
+    expect: [/FAIL open question schema-extracted: a projection proof needs an id, file projections\/<id>\.json, a sha256/],
   },
   {
     defect: "a walkthrough citation of a comparison that is not stored",
@@ -267,14 +280,14 @@ const MUTANTS: Mutant[] = [
     expect: [/FAIL walkthrough section one-reversal blocks\[\d+\]\.text points at projection "ledger-shema", but projections\/ledger-shema\.json does not exist; run lighttable extract/],
   },
   {
-    defect: "a finding that sends the reader to a comparison that is not stored",
+    defect: "an open question that sends the reader to a comparison that is not stored",
     mutate: (copy) => {
       const core = copy.core()
-      const finding = core.findings.find((item: { id: string }) => item.id === "schema-extracted")
-      finding.see = [...(finding.see ?? []), { kind: "projection", id: "services" }]
+      const question = core.openQuestions.find((item: { id: string }) => item.id === "schema-extracted")
+      question.see = [...(question.see ?? []), { kind: "projection", id: "services" }]
       copy.setCore(core)
     },
-    expect: [/FAIL finding schema-extracted see\[\d+\] points at projection "services", but projections\/services\.json does not exist/],
+    expect: [/FAIL open question schema-extracted see\[\d+\] points at projection "services", but projections\/services\.json does not exist/],
   },
   {
     defect: "a drawing mapped from a comparison that is not stored",
@@ -338,31 +351,48 @@ test("each projection mutant fails verify with exactly the failures that name it
   }
 })
 
-test("failing structural rules on an approved packet need a concern or blocker to carry them", () => {
-  // The services comparison as graph/v0, so no drawn structure is compared with it, cited from the approved refactor demo.
+test("failing structural rules must reach the reader as a judgment call or an open question", () => {
+  // The services comparison as graph/v0, so no drawn structure is compared with it, cited from the refactor demo.
   const copy = copyDemo("acme-ledger-pr57")
   const graph = path.join(copy.reviews, "services-graph.json")
   const doc = readJson(fixture("services.comparison.json"))
   doc.before.extraction.schema = doc.after.extraction.schema = "graph/v0"
   writeJson(graph, doc)
-  const cite = (enforce: string, severity: Record<string, string>) => {
+  const walkthrough = path.join(copy.dir, "data/walkthrough.json")
+  const decisions = path.join(copy.dir, "data/decisions.json")
+  const original = { walkthrough: readFileSync(walkthrough, "utf8"), decisions: readFileSync(decisions, "utf8") }
+  /** Extracts with the enforce output, then cites the stored file from where `cite` puts it. */
+  const cite = (enforce: string, cite: "walkthrough" | "judgment" | "question") => {
     const extracted = lighttable(["extract", "--dir", copy.reviews, "--review", "acme-ledger-pr57", "--from", graph, "--enforce", fixture(enforce)])
     assert.equal(extracted.code, 0, extracted.output)
+    writeFileSync(walkthrough, original.walkthrough)
+    writeFileSync(decisions, original.decisions)
     const core = copy.core()
-    core.findings = core.findings.filter((finding: { id: string }) => finding.id !== "services-rules")
-    core.findings.push({ id: "services-rules", title: "The services follow their structural rules", claim: "Projections enforced the rules at head.", ...severity, proof: printedProof(extracted.stdout) })
+    core.openQuestions = core.openQuestions.filter((question: { id: string }) => question.id !== "services-rules")
+    if (cite === "walkthrough") {
+      const doc = readJson(walkthrough)
+      doc.sections[0].blocks.push({ kind: "prose", text: "The [service rules](projection:services) hold at head." })
+      writeJson(walkthrough, doc)
+    } else if (cite === "judgment") {
+      const doc = readJson(decisions)
+      doc.decisions[0].evidence.push({ kind: "projection", id: "services" })
+      writeJson(decisions, doc)
+    } else {
+      core.openQuestions.push({ id: "services-rules", title: "A service rule fails at head", summary: "Projections enforced the rules at head.", proof: printedProof(extracted.stdout) })
+    }
     copy.setCore(core)
     return verifyCopy(copy, "acme-ledger-pr57")
   }
-  assert.equal(readJson(path.join(copy.dir, "data/review-core.json")).meta.verdict.status, "APPROVE")
 
-  let result = cite("ledger-enforce-head.txt", { severity: "confirmed" })
+  let result = cite("ledger-enforce-head.txt", "walkthrough")
   assert.equal(result.code, 0, result.output)
-  result = cite("ledger-enforce-base.txt", { severity: "confirmed" })
+  result = cite("ledger-enforce-base.txt", "walkthrough")
   assert.equal(result.code, 1, result.output)
-  assert.match(result.stdout, /^FAIL verdict APPROVE, but finding services-rules's structural rules fail \(1 rule failed: no-cascading-deletes\); make it a concern or blocker, or fix the violation$/m)
+  assert.match(result.stdout, /^FAIL projections\/services\.json records failing structural rules \(1 rule failed: no-cascading-deletes\); cite it from a judgment decision that defends the exception or an open question that asks about it$/m)
   assert.match(result.stdout, /verify acme-ledger-pr57: 1 failure$/m)
-  result = cite("ledger-enforce-base.txt", { severity: "concern", recommendation: "known-limit", reason: "The cascading key is legacy and tracked separately." })
+  result = cite("ledger-enforce-base.txt", "judgment")
+  assert.equal(result.code, 0, result.output)
+  result = cite("ledger-enforce-base.txt", "question")
   assert.equal(result.code, 0, result.output)
   assert.ok(existsSync(path.join(copy.dir, "projections/services.json")))
 })

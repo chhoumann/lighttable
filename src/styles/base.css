@@ -11,6 +11,16 @@ html {
   scroll-padding-top: calc(var(--topbar-height) + 16px);
 }
 
+/* A tap acts at once: no wait for a double-tap zoom on anything a reader presses. */
+a,
+button,
+summary,
+[role="button"],
+[role="radio"],
+[role="tab"] {
+  touch-action: manipulation;
+}
+
 body {
   margin: 0;
   background: var(--bg);
@@ -120,13 +130,6 @@ p {
   letter-spacing: 0.02em;
 }
 
-.lt-lead {
-  color: var(--ink-2);
-  font-size: var(--text-lead);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
 .lt-prose {
   max-width: var(--measure);
   color: var(--ink);
@@ -210,7 +213,14 @@ p {
 
 /* Tabular figures go only on numbers that line up or tick: in Inter they also widen the hyphen, so "3-minute" in prose reads as "3 - minute". */
 .lt-num-add,
-.lt-num-del {
+.lt-num-del,
+.lt-count,
+.hub-count,
+.ev-badge,
+.cv-num,
+.cv-note-number,
+.jc-callout-number,
+.am-node-stats {
   font-variant-numeric: tabular-nums;
 }
 
@@ -290,9 +300,11 @@ p {
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 
-.lt-button:hover,
-:where(button:not([class], [data-slot])):hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .lt-button:hover,
+  :where(button:not([class], [data-slot])):hover {
+    background: var(--surface-2);
+  }
 }
 
 .lt-button[data-variant="ghost"] {
@@ -300,8 +312,10 @@ p {
   background: transparent;
 }
 
-.lt-button[data-variant="ghost"]:hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .lt-button[data-variant="ghost"]:hover {
+    background: var(--surface-2);
+  }
 }
 
 .lt-button[data-variant="solid"] {
@@ -314,6 +328,17 @@ p {
   width: 30px;
   justify-content: center;
   padding: 0;
+}
+
+/* A fingertip needs 44px; a mouse does with the compact size. */
+@media (pointer: coarse) {
+  .lt-button {
+    height: 44px;
+  }
+
+  .lt-button[data-icon-only] {
+    width: 44px;
+  }
 }
 
 .lt-button svg {
@@ -335,9 +360,11 @@ p {
   text-align: left;
 }
 
-.lt-link-button:hover {
-  text-decoration: underline;
-  text-underline-offset: 3px;
+@media (hover: hover) and (pointer: fine) {
+  .lt-link-button:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .lt-link-button svg {
@@ -456,8 +483,10 @@ p {
   cursor: pointer;
 }
 
-.lt-segmented > button:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .lt-segmented > button:hover {
+    color: var(--ink);
+  }
 }
 
 .lt-segmented > button[aria-pressed="true"] {
@@ -486,8 +515,10 @@ p {
   white-space: nowrap;
 }
 
-[data-slot="tabs-tab"]:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  [data-slot="tabs-tab"]:hover {
+    color: var(--ink);
+  }
 }
 
 [data-slot="tabs-tab"][data-selected] {
@@ -567,14 +598,18 @@ p {
   background: none;
   color: var(--accent);
   font: inherit;
+  /* A citation can name a file path, one unbreakable word wider than a phone. */
+  overflow-wrap: anywhere;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, var(--accent) 40%, transparent);
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
 
-.lt-cite:hover {
-  text-decoration-color: var(--accent);
+@media (hover: hover) and (pointer: fine) {
+  .lt-cite:hover {
+    text-decoration-color: var(--accent);
+  }
 }
 
 .lt-cite svg {
@@ -583,4 +618,22 @@ p {
   height: 0.8em;
   margin-left: 3px;
   vertical-align: -0.05em;
+}
+
+/* A quiet row of citations under a card or a question: a proof chip, then what it cites. */
+.lt-cites,
+.lt-refs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  font-size: var(--text-sm);
+  line-height: 1.6;
+  list-style: none;
+}
+
+.lt-cites > .lt-refs {
+  display: contents;
 }

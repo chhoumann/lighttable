@@ -67,36 +67,31 @@ test("build makes the hub of every packet, and --review one review that holds no
   rmSync(out, { recursive: true, force: true })
 })
 
-test("an index.tsx that loads data itself and leaves a file out fails verify, which the build would otherwise drop without a word", () => {
-  // The reproduction: demo pr42 with an index.tsx that imports every data file but its database schema.
-  const reviews = tempDir("drift")
-  const packet = path.join(reviews, "acme-ledger-pr42")
-  cpSync(path.join(ROOT, "examples", "demo", "acme-ledger-pr42"), packet, { recursive: true })
-  const definePacketEntry = readFileSync(path.join(packet, "index.tsx"), "utf8")
-  const loaded = ["data-specimens", "journey-graph", "receipts", "review-core", "walkthrough"]
-  writeFileSync(
-    path.join(packet, "index.tsx"),
-    definePacketEntry
-      .replace('import { definePacket } from "@chhoumann/lighttable"', `import { defineReview, fromDataPack } from "@chhoumann/lighttable"\n${loaded.map((file, i) => `import d${i} from "./data/${file}.json"`).join("\n")}`)
-      .replace("export const packet = definePacket({", "export const review = defineReview({\n  ...fromDataPack({ specimens: d0, journeys: d1, receipts: d2, core: d3, walkthrough: d4 }),"),
-  )
-  const schema = JSON.parse(readFileSync(path.join(packet, "data", "database-schema.json"), "utf8")).summary as string
-  const built = (out: string) => {
-    const result = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr42", "--out", out])
-    assert.equal(result.code, 0, result.output)
-    return builtText(out)
-  }
+test("a build carries a packet's trace excerpts and recordings, keyed by the names the packet uses", () => {
+  const out = tempDir("build-evidence")
+  const result = lighttable(["build", "--dir", FIXTURES, "--review", "acme-shop-pr42", "--out", out])
+  assert.equal(result.code, 0, result.output)
+  const files = assets(out)
+  const text = builtText(out)
+  // Vite inlines a file under its asset limit as a data URL and emits a larger one, so a small excerpt may ship either way.
+  const shipped = (file: string, name: string) =>
+    files.some((asset) => asset.startsWith(`${name}-`)) || text.includes(readFileSync(path.join(FIXTURES, "acme-shop-pr42", file)).toString("base64"))
+  assert.ok(text.includes('"traces/lock-choice.jsonl"'), "the build does not key the trace excerpt by its packet path")
+  assert.ok(shipped("traces/lock-choice.jsonl", "lock-choice"), "the build lacks the JSONL trace excerpt")
+  assert.ok(text.includes('"refund-recording.webm"'), "the build does not key the recording by its file name")
+  assert.ok(shipped("screens/refund-recording.webm", "refund-recording"), "the build lacks the recording")
+  rmSync(out, { recursive: true, force: true })
+})
 
-  const drifted = lighttable(["verify", "--dir", reviews])
-  assert.equal(drifted.code, 1, drifted.output)
-  assert.match(drifted.stdout, /^FAIL data\/database-schema\.json exists but index\.tsx does not import it, so the built review never shows it; pass it to fromDataPack as databaseSchema, or switch index\.tsx to definePacket and let lighttable load data\/ itself$/m)
-  assert.match(drifted.stdout, /^verify acme-ledger-pr42: 1 failure$/m)
-  assert.ok(!built(path.join(reviews, "out-drifted")).includes(schema), "the drifted build still shows the schema, so the gate guards nothing")
-
-  // With definePacket, lighttable loads every data file itself, and the schema is back.
-  writeFileSync(path.join(packet, "index.tsx"), definePacketEntry)
-  assert.doesNotMatch(lighttable(["verify", "--dir", reviews]).stdout, /does not import it/)
-  assert.ok(built(path.join(reviews, "out-loaded")).includes(schema), "the definePacket build lacks the database schema")
+test("an index.tsx that exports anything but a packet fails verify: lighttable has one way to load a packet", () => {
+  const reviews = tempDir("explicit")
+  const packet = path.join(reviews, "acme-billing-pr7")
+  cpSync(path.join(FIXTURES, "acme-billing-pr7"), packet, { recursive: true })
+  const entry = path.join(packet, "index.tsx")
+  writeFileSync(entry, readFileSync(entry, "utf8").replace("export const packet = definePacket({", "export const review = definePacket({"))
+  const result = lighttable(["verify", "--dir", reviews])
+  assert.equal(result.code, 1, result.output)
+  assert.match(result.stdout, /^FAIL index\.tsx must export `packet = definePacket\(\{ visuals, qaStates, kinds \}\)`/m)
   rmSync(reviews, { recursive: true, force: true })
 })
 

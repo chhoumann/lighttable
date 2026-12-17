@@ -6,7 +6,6 @@ import { boundsOf, measureLabel } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { cardHeight, cardRows, layoutSchema, relationLabel, routeRelations, ruleChanged, VISIBLE, type ErdMode } from "./erd/layout"
-import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { countOf, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
@@ -33,6 +32,8 @@ export interface ErdDiagramProps {
   defaultMode?: ErdMode
   /** Maximum auto-fit canvas height in px (defaults to 820). */
   maxHeight?: number
+  /** Table and relation ids to keep lit when nothing is selected, e.g. from a walkthrough block. */
+  focus?: readonly string[]
 }
 
 /** A column's type in this picture; a changed type reads `before → after` in the diff. */
@@ -51,7 +52,7 @@ function migrationsTouching(schema: DatabaseSchemaDiff, ids: readonly string[]):
 }
 
 /** The tables and relations a migration or a selection is about. Everything else dims. */
-function emphasisOf(schema: DatabaseSchemaDiff, migrationId: string | undefined, selectedId: string | undefined) {
+function emphasisOf(schema: DatabaseSchemaDiff, migrationId: string | undefined, selectedId: string | undefined, focus: readonly string[] | undefined) {
   const migration = schema.migrations.find((item) => item.id === migrationId)
   if (migration) {
     return {
@@ -67,6 +68,10 @@ function emphasisOf(schema: DatabaseSchemaDiff, migrationId: string | undefined,
   if (schema.tables.some((table) => table.id === selectedId)) {
     const linked = schema.relations.filter((item) => item.fromTable === selectedId || item.toTable === selectedId)
     return { tables: new Set([selectedId!, ...linked.flatMap((item) => [item.fromTable, item.toTable])]), relations: new Set(linked.map((item) => item.id)) }
+  }
+  if (focus?.length) {
+    const ids = new Set(focus)
+    return { tables: new Set(schema.tables.filter((table) => ids.has(table.id)).map((table) => table.id)), relations: new Set(schema.relations.filter((relation) => ids.has(relation.id)).map((relation) => relation.id)) }
   }
   return null
 }
@@ -301,16 +306,6 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
               View in code
             </button>
           )}
-          <FeedbackNotePin
-            target={{
-              targetKey: `schema-table:${table.id}`,
-              kind: "schema-table",
-              label: `Table ${table.name}`,
-              itemId: table.id,
-              anchor: hunk?.anchor ?? table.anchors?.[0],
-              routePath: `architecture/database/${table.id}`,
-            }}
-          />
         </div>
       )}
     </div>
@@ -353,17 +348,6 @@ function RelationInspector({ schema, relation, mode, onPickMigration }: { schema
         </section>
       )}
       <MigrationLinks migrations={migrationsTouching(schema, relation.touchedByMigrations ?? [])} onPick={onPickMigration} />
-      <div className="am-inspector-actions">
-        <FeedbackNotePin
-          target={{
-            targetKey: `schema-relation:${relation.id}`,
-            kind: "schema-relation",
-            label: `Relation ${relation.constraintName ?? relation.label ?? refLabel(relation.fromTable, relation.fromColumn)}`,
-            itemId: relation.id,
-            routePath: `architecture/database/${relation.id}`,
-          }}
-        />
-      </div>
     </div>
   )
 }
@@ -372,7 +356,7 @@ function RelationInspector({ schema, relation, mode, onPickMigration }: { schema
  * An entity-relationship diagram of the tables a PR touches, before and
  * after, with each foreign key's cardinality and ON DELETE rule on its edge.
  */
-export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, onActiveMigrationChange, defaultMode = "diff", maxHeight = 820 }: ErdDiagramProps) {
+export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, onActiveMigrationChange, defaultMode = "diff", maxHeight = 820, focus }: ErdDiagramProps) {
   const [mode, setMode] = useState<ErdMode>(defaultMode)
   const [ownSelection, setOwnSelection] = useState<string | undefined>()
   const [hovered, setHovered] = useState<string | undefined>()
@@ -389,7 +373,7 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
   const selectedTable = schema.tables.find((table) => table.id === selected && VISIBLE[mode].has(table.status))
   const selectedRelation = routes.some((route) => route.id === selected) ? relations.get(selected!) : undefined
   const migration = schema.migrations.find((item) => item.id === activeMigrationId)
-  const emphasis = useMemo(() => emphasisOf(schema, migration?.id, selected), [schema, migration, selected])
+  const emphasis = useMemo(() => emphasisOf(schema, migration?.id, selected, focus), [schema, migration, selected, focus])
 
   // Tables keep their place in every view; the camera frames the ones this view shows.
   const boxes = tables.flatMap((table) => layout.boxes.get(table.id) ?? [])

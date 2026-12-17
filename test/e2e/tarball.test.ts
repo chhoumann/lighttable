@@ -103,7 +103,7 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   // A fresh packet is held to a written brief before it verifies.
   const empty = npx(["verify"])
   assert.equal(empty.code, 1, empty.output)
-  assert.match(empty.stdout, /FAIL brief\.context is empty/)
+  assert.match(empty.stdout, /FAIL brief\.touches is empty/)
 
   cpSync(path.join(FIXTURES, "acme-billing-pr7"), path.join(consumer, ".lighttable", "acme-billing-pr7"), { recursive: true })
   const verify = npx(["verify", "--review", "acme-billing-pr7"])
@@ -130,8 +130,8 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const report = JSON.parse(readFileSync(path.join(out, "qa", "report.json"), "utf8"))
   assert.equal(report.pass, true)
   assert.equal(report.summary.consoleErrors, 0)
-  // finding-link follows a useReview href, which in this standalone build has no #/r/<slug> prefix.
-  for (const state of ["backoff-exhausted", "finding-link"]) {
+  // decision-link follows a Cite of a decision, which scrolls the brief in this standalone build with no #/r/<slug> prefix.
+  for (const state of ["backoff-exhausted", "decision-link"]) {
     assert.ok(report.interactions.some((item: { id: string; pass: boolean; result?: { expected?: boolean } }) => item.id === state && item.pass && item.result?.expected === true), `${state} did not pass`)
   }
   console.log(`${manager}: qa ${report.summary.passed}/${report.summary.screenshots} captures pass`)

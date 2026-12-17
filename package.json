@@ -42,6 +42,10 @@
       "types": "./dist/types/projections.d.ts",
       "import": "./dist/projections.js"
     },
+    "./feedback": {
+      "types": "./dist/types/feedback.d.ts",
+      "import": "./dist/feedback.js"
+    },
     "./types": {
       "types": "./dist/types/types.d.ts"
     },

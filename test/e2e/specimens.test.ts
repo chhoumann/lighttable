@@ -65,11 +65,13 @@ test("a split diff breaks out of the brief's column, centered, and an HTTP excha
   mkdirSync(profile)
   const chrome: ChildProcess = startChrome(profile)
   let cdp: Cdp | null = null
+  const tabs: Tab[] = []
   try {
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "lighttable preview" })
     const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
     cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)
     const tab = await Tab.open(cdp)
+    tabs.push(tab)
 
     const desktop: Viewport = { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" }
     await tab.configure(desktop)
@@ -97,8 +99,13 @@ test("a split diff breaks out of the brief's column, centered, and an HTTP excha
     assert.equal(narrow.diffLayout, "stacked")
     sameEdges(narrow.diff, narrow.column, "on a phone the diff keeps the column's edges")
   } finally {
-    cdp?.close()
-    chrome.kill()
-    server.kill()
+    // Each tab disposes the browser context it made; the rest of the teardown runs even if a close fails.
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      chrome.kill()
+      server.kill()
+    }
   }
 })

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import type { ChangeStatus, KindStyle, ToneName, VerdictStatus } from "../types/review"
+import type { ChangeStatus, KindStyle, ToneName } from "../types/review"
 
 /*
   Small typographic markers instead of pills: a colored dot and plain text
@@ -29,13 +29,6 @@ export function Tone({ tone, children }: { tone: ToneName; children: ReactNode }
   )
 }
 
-export const VERDICT_TONE: Record<VerdictStatus, ToneName> = { APPROVE: "good", HOLD: "warn", BLOCK: "bad" }
-const VERDICT_LABEL: Record<VerdictStatus, string> = { APPROVE: "Ship", HOLD: "Fix first", BLOCK: "Do not ship" }
-
-export function VerdictMark({ status }: { status: VerdictStatus }) {
-  return <Tone tone={VERDICT_TONE[status]}>{VERDICT_LABEL[status]}</Tone>
-}
-
 /** How a `kind` reads: the review's own `kinds` first, then the kit part's defaults, then the kind itself in words. */
 export function kindStyle(kind: string, defaults: Record<string, KindStyle>, review?: Record<string, KindStyle>): Required<KindStyle> {
   const own = review?.[kind]
@@ -57,12 +50,10 @@ export function formatNumber(value: number): string {
   return full.format(value)
 }
 
-export function PageHeader({ eyebrow, title, lead, children }: { eyebrow?: ReactNode; title: ReactNode; lead?: ReactNode; children?: ReactNode }) {
+export function PageHeader({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
     <header className="lt-page-header">
-      {eyebrow && <p className="lt-eyebrow">{eyebrow}</p>}
       <h1>{title}</h1>
-      {lead && <p className="lt-lead">{lead}</p>}
       {children}
     </header>
   )

@@ -1,103 +1,115 @@
 # lighttable
 
-Clear, proven reviews for pull requests.
+Turn finished pull requests into calm, zero-context decision packets.
 
 [Website](https://lighttable.bagerbach.com) | [Live demo](https://lighttable.bagerbach.com/demo/) | [MIT license](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/brief-dark.png">
-  <img alt="The brief of a demo review: verdict Fix 4 items first at the top, plain-language summary, a before-and-after journal entry table, the walkthrough's sections nested under Brief in the sidebar, and the Quiz me button in the top bar" src="docs/media/brief-light.png">
+  <img alt="The change brief of a demo review: what the change touches, what was broken, what changed for users, and the judgment asked of the reviewer, above a before-and-after ledger table" src="docs/media/brief-light.png">
 </picture>
 
-A diff shows which lines changed, not what users see, why the design works this way, or whether anyone ran the code.
-lighttable turns a pull request into one page that opens on the verdict and a before-and-after example, walks through the change with clickable flow diagrams and tradeoffs, and backs every finding with a command run at the pinned commit, a quoted line verified in git, a CI check, or a cited doc.
+A raw diff shows which lines moved, not what changed for users, which domain rules apply, which tradeoffs the implementation chose, or whether anyone ran the code.
+lighttable turns a finished pull request into one interactive page so a reviewer with zero prior context can understand the concepts, weigh the decisions, inspect proven behavior, and send structured feedback without wading through raw hunks.
 
-Each review is a folder of JSON (plus optional React visuals) pinned to one `base..head` range.
-One CLI records runs, verifies the packet read-only against git, and builds, serves, and screenshot-checks the site in Chrome.
+Each review packet is a folder of JSON (plus optional media and React visuals) pinned to one `base..head` range.
+One CLI records reproducible command runs and redacted trace excerpts, verifies every quote, digest, diagram, and word budget read-only against git, and builds, serves, and screenshot-checks the site in Chrome.
 
-## Three rules
+## Why an independent observer and teacher pipeline
 
-1. **Assume no context.** The first screen states what the system does, what users saw before, what they see after, and one concrete example under the verdict. `verify` rejects code symbols there and in finding titles, and `qa` fails a brief whose verdict or example starts below the fold.
-2. **Explain the change, stay concise.** Below the fold, the walkthrough gets room to explain a complex PR (up to 15 minutes of reading, paced at 30 seconds per paragraph and 4 minutes per section) using flow diagrams, wire payloads, comparison tables, tradeoffs, and optional model checks. The decision path stays tight at 115 words for the brief and 1,150 words across all findings, and any uncited view, hunk, specimen, screen, run, or visual fails `verify`.
-3. **Prove every finding.** `lighttable prove` runs commands in a temporary `git archive` export of the pinned base or head, leaving your checkout untouched and your tokens out of its environment, and records the exit code, full log, and SHA-256 digests of the log and any probe it copied in. `verify` fails unproven findings, modified logs or probes, and quotes that do not match git.
+When agents author reviews, lighttable separates engineering from explanation so the implementer never grades its own work:
 
-## The walkthrough
+1. **Trace archaeologist.** Reads the implementer's raw working trace directly (Claude Code, Codex, Antigravity, chat logs, or design threads) with no custom format normalizer. It verifies claims against raw tool output, separates routine engineering choices from implicit judgment calls, and records small redacted excerpts via `lighttable trace`.
+2. **Independent verifier and evidence producer.** Never modifies PR source code (`HEAD` and `git status` stay untouched), runs reproducible probes with `lighttable prove`, captures missing screenshots or `.mp4`/`.webm` recordings, and enforces a hard **bounce-back gate**: if a claim breaks or an edge case fails, the PR goes back to the implementer instead of publishing an unfinished review to the human.
+3. **Zero-context teacher.** Starts from a fresh context with only the verified dossier and writes the review packet in plain human English, teaching unfamiliar concepts first so the human can focus on product and architectural judgment.
 
-Below the first screen, the brief explains the change in sections authored in `data/walkthrough.json`:
+## The reading flow and review surface
 
-- **Sections** of kind `first-principles`, `what-changed`, `tradeoffs`, `rollout`, or `custom`, mixing plain prose, callouts, wire payloads, comparison tables, **Pele diagrams** (`{ "kind": "diagram", "source": "...", "nodeLinks": { ... } }` for flowcharts, sequences, state machines, class diagrams, and ERDs with clickable nodes that open code or receipts), and optional **inline React visuals** when a mechanism needs interactive controls.
-- **Inline citations.** Walkthrough prose cites any run, code hunk, data specimen, screen, projection, or view as `[the replay run](receipt:replay-head)` or `[the fingerprint](hunk:reversal-tx#33)`. Citations render as quiet links into the evidence drawer, and `verify` fails broken targets.
-- **Check your model.** Skippable cards after dense sections ask the reader to predict an outcome, spot a flaw in a plausible claim, or argue the other side. Picking an answer states plainly whether it matches the code, with zero flattery, then reveals the mechanism and the run that proves it.
-- **Tradeoffs.** A `tradeoffs` section separates design decisions into `shortcut`, `nonstandard-better`, and `unverified` assumptions, naming what the PR does, the standard practice or reason, its impact, and for unverified assumptions the concrete check that settles them.
-- **Quiz me on this PR.** A `conceptMap` of three to eight pillars powers a top-bar drawer that copies or downloads a ready-to-paste Socratic tutor prompt grounded in the PR's pillars, tradeoffs, and proven runs (one question at a time, a 0 to 5 skill map, no flattery, `just tell me`, `save state`, and `resume from:`).
+- **15-second change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing. Kept at or under 110 words so the judgment finishes above the fold on both desktop and phone.
+- **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with concrete character scenarios and inline data examples before asking for a decision.
+- **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, alternatives, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards show summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and an optional recommended pick.
+- **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
+- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`), inline elevated `system-map`, `schema`, `journey`, and `media` (images and `.mp4`/`.webm` video) blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
+
+## What a review looks like
+
+These captures come from the bundled demo reviewing two pull requests in `acme/ledger`, a generated sample repository.
+
+**Concept primers.** Teach the domain rules a cold reviewer needs before judging, with concrete scenarios and data tables.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/primers-dark.png">
+  <img alt="Before you judge: two concept primers teaching mirror-entry ledger reversals and idempotency keys with concrete scenarios and an outcomes table" src="docs/media/primers-light.png">
+</picture>
+
+**Decisions, options, and draft dock.** Judgment calls present tradeoffs with trace and run citations, side-by-side option cards, and a bottom dock that batches picks and notes before sending.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/decisions-dark.png">
+  <img alt="A judgment decision comparing inline webhook delivery against an outbox worker with side-by-side option cards, a picked option, and the bottom draft dock" src="docs/media/decisions-light.png">
+</picture>
+
+**Outside-in walkthrough.** Clickable Pele diagrams trace execution flow and open cited code hunks or proving runs in the docked evidence drawer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/walkthrough-dark.png">
   <img alt="Inside the walkthrough: a clickable Pele flow diagram of the reversal commit boundary with the atomic transaction code docked in the evidence drawer" src="docs/media/walkthrough-light.png">
 </picture>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/quiz-dark.png">
-  <img alt="The walkthrough's devil's advocate model check and tradeoffs section beside the open Quiz me on this PR drawer listing the concept map and ready-to-paste Socratic tutor prompt" src="docs/media/quiz-light.png">
-</picture>
-
-## What a review looks like
-
-These captures come from the bundled demo reviewing two pull requests in `acme/ledger`, a generated sample repository.
-
-**A finding and its run.** Expanding a finding shows who it hurts, how, the requested change, and the proving run. Clicking **Full log** docks that run beside the page with its exit code, commit, duration, command, and highlighted output.
+**Recorded proofs on demand.** Every command run stays behind a quiet citation until clicked, then opens with its commit SHA, exit code, probe source, and highlighted output.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/evidence-dark.png">
-  <img alt="An opened blocker about a hardcoded webhook signing key, with its run log docked open in the evidence drawer" src="docs/media/evidence-light.png">
+  <img alt="An open question about a hardcoded webhook signing key with its recorded probe source and command log docked open in the evidence drawer" src="docs/media/evidence-light.png">
 </picture>
 
-**Schema and migrations.** When a diff touches migrations or schema files, `verify` requires this view and a finding that cites it. It diagrams the tables before and after, then lists every migration in order with its lock risk and rollback path.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/database-dark.png">
-  <img alt="The schema before and after the change, with added, modified, and removed columns marked, above three migrations with their risk" src="docs/media/database-light.png">
-</picture>
-
-**System map and structural diff.** Refactors get a before-and-after map of the system marking each area added, modified, or unchanged with file and line counts. `lighttable classify --write` saves structural diff classifications to `data/structural.json` (moved, renamed, extracted, inlined, reformatted, or edited), separating the 41 mechanical lines from the 820 behavioral lines without touching authored files.
+**Inline system maps, database schemas, and optional structural file tree.** Refactors and migrations place `system-map`, `schema`, and `journey` blocks right inside the walkthrough alongside full-page views. `lighttable classify --write` writes `@plannotator/sem-jiff` structural classifications to `data/structural.json`, separating pure file moves from behavioral edits without touching authored JSON.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/system-map-dark.png">
-  <img alt="A layered map of a refactored ledger service in context, with each area marked added, modified, or unchanged" src="docs/media/system-map-light.png">
+  <img alt="An inline system map inside the PR #57 walkthrough showing the storage repository split in context with before and after toggles" src="docs/media/system-map-light.png">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/database-dark.png">
+  <img alt="The database schema view for PR #42 showing tables before and after with added, modified, and removed columns above three migrations" src="docs/media/database-light.png">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/file-tree-dark.png">
-  <img alt="The changed file tree with src expanded, moved and edited tags, and the share of mechanical lines" src="docs/media/file-tree-light.png">
+  <img alt="The optional structural file tree with src expanded, moved and edited tags, and mechanical line share" src="docs/media/file-tree-light.png">
 </picture>
 
 ## Quick start
 
 Requires Node.js 22 or newer, plus Google Chrome for `lighttable qa` (set `CHROME_PATH` to use a different binary).
 
-Install the package locally to run `npx lighttable`, or run standalone without installing via `npx @chhoumann/lighttable` (never run bare `npx lighttable` without a local install, because npm resolves it to an unrelated package). Add the bundled skill if you author reviews with a coding agent:
+Install the package in a repo to run `npx lighttable`, or run standalone via `npx @chhoumann/lighttable` (never run bare `npx lighttable` without a local install, because npm resolves it to an unrelated package). Install the bundled agent skill to wire the three-agent Observer/Teacher pipeline into your coding agent:
 
 ```sh
 npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
-Then run from the repository you are reviewing:
+From the repository under review:
 
 ```sh
 # Pin the merge base, diff counts, and top-level subsystems (no index.tsx needed)
 npx lighttable init pr-42 --target-repo . --pr 42 --base main --head HEAD
 
-# Record a run at head (or --sha base)
+# Record a reproducible run at head (or --sha base)
 npx lighttable prove pr-42 --target-repo . --id tests-head --sha head -- npm test
 
-# Optional: save structural vs behavioral diff classification to data/structural.json
+# Pin a small redacted excerpt of any working trace where a decision was made
+npx lighttable trace pr-42 --id lock-choice --title "Choosing a row lock" --from ./lock-choice.txt --excerpt "I will lock the order row"
+
+# Optional: classify mechanical moves vs behavioral edits into data/structural.json
 npx lighttable classify --review pr-42 --target-repo . --write
 
-# Fill in .lighttable/pr-42/data/review-core.json (and walkthrough.json), then verify against git
+# Fill in .lighttable/pr-42/data/*.json, then verify read-only against git
 npx lighttable verify --review pr-42 --target-repo .
 
-# Capture every page and interactive state in light and dark, desktop and phone
+# Capture every page, diagram, and interactive state in light and dark, desktop and phone
 npx lighttable qa --review pr-42 --out /tmp/pr-42-qa
 
 # Build a static site and preview it locally
@@ -107,43 +119,44 @@ npx lighttable preview --out ./pr-42-dist
 
 Add `.lighttable/` to `.gitignore`. Run `npx lighttable dev --review pr-42` while authoring for hot reload.
 
-In `lighttable dev` only, an [Agentation](https://www.agentation.com/) toolbar sits in the bottom-right corner: click any element of the review, write what is wrong with it, and copy the notes with each element's selector. `lighttable build` never includes it.
+In `lighttable dev` only, an [Agentation](https://www.agentation.com/) toolbar sits in the bottom-right corner so you can click any element, note what needs fixing, and copy selector-anchored notes back to your agent. `lighttable build` never includes it.
 
-## What `verify` and `qa` check
+## What `verify` and `qa` enforce
 
-Both commands exit 1 when any gate fails. Rows marked `--target-repo` inspect the reviewed repository read-only, and `verify` fails if `HEAD` or `git status` changes during the run.
+Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git without modifying `HEAD` or `git status`, and `verify` fails if either changes during the run.
 
 | Gate | Fails when |
 | --- | --- |
-| Brief | context, before, after, example, or verdict is empty |
-| Proof | a finding lacks proof, a log or probe fails its SHA-256 digest, or a run did not execute at base or head |
-| Quotes (`--target-repo`) | a quoted line does not appear verbatim at its anchor in git |
-| Diff (`--target-repo`) | file and line counts disagree with the pinned diff, or `data/structural.json` is off-range or stale under `--sem-jiff` |
-| Verdict | `APPROVE` has a blocker or fix-now item, `HOLD` has nothing to fix, or `BLOCK` has no blocker |
-| Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief, verdict, or finding titles |
-| No guessing | hedge words ("could", "might", "probably") on the reading path, or runtime claims ("crash", "race", "slow") on a static-only finding |
-| Budgets | brief over 115 words, finding over 76 words, title over 90 characters, or reading path over 1,150 words |
-| Walkthrough | a block misses required fields, a Pele diagram fails to parse or links an unknown node, a citation points at nothing, a visual slot is unregistered, an unverified tradeoff omits `howToVerify`, a model check misses prompt/reveal or marks other than one right answer, `conceptMap` is not 3 to 8 distinct pillars, prose contains boilerplate, or pacing exceeds 30 seconds per paragraph, 4 minutes per section (6 for `tradeoffs`), or 15 minutes total |
-| Cited | any view, hunk, data sample, screenshot, run, or visual is uncited |
-| Stored data (`--target-repo`) | the diff touches migrations or schema files and no finding cites the database view |
-| Projections | a stored comparison fails its digest, was extracted off base or head, disagrees with its proof, or disagrees with the drawn schema or map on what changed; failing structural rules sit on a confirmed finding of an approved packet |
-| `qa` pages | console errors, failed requests, broken images, horizontal overflow, contrast below WCAG AA, or overlapping or clipped diagrams in light and dark at 1440x900 and 390x844 |
-| `qa` brief | the verdict ends below the first screen, or the example starts below the first desktop screen or the first two phone screens |
-| `qa` walkthrough | a Pele diagram or inline visual has zero size, overflows its frame, or fails a linked-node click, a model check fails to reveal, or the "Quiz me" drawer fails to open, across all four viewports |
+| Schema | a data file holds an unknown field, an out-of-vocabulary value, or a broken ref |
+| Brief | `touches`, `before`, `after`, `example`, or `judgment` is empty |
+| Proof | a log, probe snapshot, or trace excerpt fails its SHA-256 digest, a trace excerpt exceeds 256 KB or omits its quote, or a run missed `base` or `head` |
+| Quotes (`--target-repo`) | a quoted hunk or static-witness line does not match git verbatim at its anchor |
+| Diff (`--target-repo`) | file or line counts disagree with the pinned diff, or `data/structural.json` is stale under `--sem-jiff` |
+| Decisions | a decision cites no evidence, a routine call carries options or a model check, or a judgment call marks more than one option recommended |
+| Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief, a title, or a primer/decision/option summary |
+| No guessing | hedge words ("could", "might", "probably") appear on the reading path, or runtime claims ("crash", "race", "slow") sit on a static-only open question |
+| Budgets | brief over 110 words, a primer or decision card over 230 words, an open question over 76 words, a title over 90 characters, or reading path over 1,150 words (5 min) |
+| Walkthrough | a block misses required fields, a Pele diagram fails to parse or links an unknown node, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 30s per paragraph, 4 min per section, or 15 min total |
+| Privacy | any authored text or trace excerpt contains an em dash, credential pattern, or non-example email address |
+| Cited | any view, hunk, specimen, screen, run, trace excerpt, or visual goes uncited |
+| Stored data (`--target-repo`) | the diff changes migrations or schema files and the reading flow does not show the database schema |
+| Projections | an imported `githubnext/projections` comparison fails its digest, mismatches base/head or drawn views, or leaves failing structural rules uncited by a judgment call or open question |
+| `qa` pages | console errors, failed requests, broken images, horizontal overflow, WCAG AA contrast failures, or overlapping/clipped diagrams across light and dark at 1440x900 and 390x844 |
+| `qa` brief | the judgment finishes below the first screen, or the example starts below the first desktop screen or first two phone screens |
+| `qa` interactions | a Pele diagram, inline map, or inline visual has zero size, overflows its frame, or fails a linked-node click; a model check fails to reveal; a trace excerpt opens without its quote highlighted; or option cards, draft dock, and anchor popovers fail |
 
-## Just JSON, with diagrams built in
+## Just JSON, with diagrams and media built in
 
-A standard review folder holds only `data/*.json` and `receipts/`, with no `index.tsx`, Vite config, `index.html`, or CSS setup needed.
-lighttable loads `data/` itself (`review-core.json`, `receipts.json`, `walkthrough.json`, `data-specimens.json`, `architecture-diff.json`, `database-schema.json`, `journey-graph.json`, `file-tree.json`, `structural.json`).
+A standard packet needs only `data/*.json`, `receipts/`, `traces/`, and optional `screens/` (images or `.mp4`/`.webm` recordings), with no `index.tsx`, Vite config, `index.html`, or CSS setup.
+lighttable loads `data/` directly (`review-core.json`, `receipts.json`, `primers.json`, `decisions.json`, `walkthrough.json`, `traces.json`, `data-specimens.json`, `architecture-diff.json`, `database-schema.json`, `journey-graph.json`, `file-tree.json`, `structural.json`).
 
-In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid flowcharts, sequence, state, class, and ER diagrams inline, with clickable `nodeLinks` that open code or receipts in the evidence drawer:
+In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid diagrams inline with clickable `nodeLinks`:
 
 ```json
 {
   "sections": [
     {
       "id": "one-reversal",
-      "kind": "what-changed",
       "title": "What one reversal writes, and in what order",
       "blocks": [
         {
@@ -154,7 +167,7 @@ In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid flowc
             "tx": "hunk:reversal-tx#42",
             "rep": "receipt:wire-replay-head"
           },
-          "caption": "Click any outlined node to open its code or proving run."
+          "caption": "Click any outlined node to inspect its code or proving run."
         }
       ]
     }
@@ -162,14 +175,14 @@ In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid flowc
 }
 ```
 
-Add an `index.tsx` only when a packet needs interactive React `visuals`, custom `qaStates`, file-tree `kinds`, or a `feedbackEndpoint`. Export `packet = definePacket({ ... })` and let lighttable load `data/` automatically:
+Add `index.tsx` only when a packet needs custom interactive React `visuals`, custom `qaStates`, a packet-level `feedbackTransport`, or custom file-tree `kinds`:
 
 ```tsx
 import { definePacket, useReview } from "@chhoumann/lighttable"
 
 function ReplayLab() {
   const { openEvidence } = useReview()
-  return <button onClick={() => openEvidence({ kind: "receipt", id: "replay-head" })}>Send it again</button>
+  return <button onClick={() => openEvidence({ kind: "receipt", id: "replay-head" })}>Inspect replay run</button>
 }
 
 export const packet = definePacket({
@@ -177,50 +190,68 @@ export const packet = definePacket({
 })
 ```
 
-A walkthrough block `{ "kind": "visual", "slot": "replay-lab", "caption": "..." }` mounts the component inline; `verify` fails an unregistered slot or an unplaced visual.
-The kit also exports standalone views (`PeleDiagram`, `ArchitectureMap`, `FileTreeDiff`, `DatabaseSchemaDiff`, `ErdDiagram`, `MigrationTimeline`, `DataSpecimen`, `CodeViewer`, `UserJourneyCanvas`, `InteractiveStepper`) with types in `dist/types/index.d.ts`.
-Read [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for the agent authoring guide.
+Read [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for the complete Observer/Teacher authoring guide.
 
-## Optional: proofs from Projections
+## Reviewer feedback and Stash batch export
 
-[githubnext/projections](https://github.com/githubnext/projections) extracts a structure, such as a database schema or a public API, at two commits and lists what changed. lighttable does not run it or depend on it. Save its comparison and import it:
+Every reviewable element carries a deterministic `data-lt-anchor` (`brief:*`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
+
+Option picks, text-quote notes, diagram node questions, screenshot regions, and `.mp4`/`.webm` video timestamps stage in the bottom dock and go out as one `FeedbackBundle`.
+A host serving the built site injects its transport at runtime via `window.__LIGHTTABLE_TRANSPORT__` (or `definePacket({ feedbackTransport })`), so the static build never embeds endpoints or credentials.
+Without a host transport, sending downloads the bundle as JSON and reports `Exported`.
+
+In Node, `@chhoumann/lighttable/feedback` provides a pure, zero-UI mapping onto Stash feedback batches:
+
+```ts
+import { toStashFeedbackBatch, type FeedbackBundle } from "@chhoumann/lighttable/feedback"
+
+const { idempotencyKey, body } = toStashFeedbackBatch(bundle, revisionId)
+```
+
+Each item maps its tightest locator (`image_rect`, `image_xy`, `video_time`, `line_range`, `text_quote`, or `dom_anchor`) cleanly while preserving anchor metadata in the body.
+
+## Optional: structural proofs from Projections
+
+[githubnext/projections](https://github.com/githubnext/projections) extracts structures like a database schema or service graph at two commits and reports structural rule checks. lighttable does not run or depend on it; save its comparison and import it:
 
 ```sh
 projections compare <base>..<head> -p <id> --output /tmp/comparison.json
 npx lighttable extract --review pr-42 --from /tmp/comparison.json --write-db
 ```
 
-`extract` keeps only what changed (in the demo, 129 KB becomes 59 KB) and prints a `projection` proof to cite. The evidence drawer shows its counts, digest, rules verdict, and the changes. `verify` checks the stored file against its proof and the pinned commits, and fails a hand-drawn schema or map that disagrees with the extraction.
+`extract` strips the comparison to changed items and verifies that hand-authored schema or system maps agree with the extraction.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
 | `init <slug>` | Scaffold a JSON-only packet; with `--target-repo`, pins the merge base and writes diff counts and top-level subsystems. |
-| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of base or head with a scrubbed environment (`--env` passes a variable) and record its exit code, log, and SHA-256 digests. Omit `-- <cmd>` to re-pick `--excerpt` or `--label` from the saved log without rerunning. |
-| `verify` | Run all content, proof, diagram, pacing, and citation gates, plus read-only git checks with `--target-repo` and structural checks with `--sem-jiff`. |
-| `extract` | Import a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof, optionally mapped into the database schema or system map. |
-| `classify` | Tag moved, renamed, extracted, inlined, reformatted, and edited lines; `--write` saves `data/structural.json` without editing authored files. |
+| `prove <slug> -- <cmd>` | Run a command in a `git archive` export of `base` or `head` with a scrubbed environment (`--env` passes variables) and record exit code, log, probe snapshots, and SHA-256 digests. Omit `-- <cmd>` to update `--excerpt` or `--label` from the saved log. |
+| `trace <slug>` | Record a small redacted excerpt (`<= 256 KB`) of any working trace into `traces/`, pinned by SHA-256 with its quote verified verbatim. lighttable never parses the trace format. |
+| `verify` | Run all schema, proof, trace, prose, privacy, diagram, pacing, and citation gates, plus read-only git checks with `--target-repo` and structural checks with `--sem-jiff`. |
+| `extract` | Import a [githubnext/projections](https://github.com/githubnext/projections) comparison as a projection proof, optionally mapped into `database-schema.json` or `architecture-diff.json`. |
+| `classify` | Classify moved, renamed, extracted, inlined, reformatted, and edited lines with `@plannotator/sem-jiff`; `--write` saves `data/structural.json`. |
 | `dev`, `build`, `preview` | Serve with hot reload, build a static site (`--review` for one packet, otherwise a hub), or preview a build. |
-| `qa` | Capture every page, diagram, and state in Chrome across desktop and phone, light and dark, and run all visual gates. |
+| `qa` | Capture every page, diagram, map, option card, dock, and popover in Chrome across desktop and phone, light and dark, and run all visual gates. |
 | `skill` | Print the bundled agent skill, or copy it with `--copy <dir>`. |
 
 Run `lighttable <command> --help` for flags.
 
 ## Run the demo
 
-`examples/demo/` reviews two pull requests in `acme/ledger`, generated by `examples/fixture/build.mjs`. Every receipt was recorded against it with `lighttable prove`.
+`examples/demo/` reviews two pull requests in `acme/ledger`, generated by `examples/fixture/build.mjs`. Every command receipt ran against it with `lighttable prove`.
 
-| | PR #42, a feature (HOLD) | PR #57, a refactor (APPROVE) |
+| | PR #42, a feature | PR #57, a refactor |
 | --- | --- | --- |
-| Reading path | 673 words, 2.9 min | 240 words, 1.0 min |
-| Walkthrough | 1,312 words, 5.7 min, 5 sections, 2 diagrams, 2 inline visuals | 682 words, 3.0 min, 4 sections, 1 inline visual |
-| Tradeoffs and model checks | 3 and 3 | 3 and 2 |
-| Findings resting on a run | 9 of 11, plus a projection proof | 3 of 4 |
+| Change brief | 74 words | 79 words |
+| Reading path | 1,087 words, 4.7 min | 544 words, 2.4 min |
+| Primers, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
+| Open questions | 6 | 2 |
+| Walkthrough | 1,055 words, 4.6 min, 4 sections, 2 diagrams, 2 inline maps, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable
-npm install && npm run build
+pnpm install && pnpm build
 node examples/fixture/build.mjs /tmp/acme-ledger
 node dist/cli.js verify --dir examples/demo --target-repo /tmp/acme-ledger --sem-jiff
 node dist/cli.js dev --dir examples/demo

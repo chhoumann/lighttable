@@ -1,7 +1,6 @@
 import assert from "node:assert/strict"
 import type { ChildProcess } from "node:child_process"
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { createServer } from "node:http"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
@@ -18,11 +17,10 @@ async function stopProcess(child: ChildProcess | null) {
   if (child.exitCode === null) child.kill("SIGKILL")
 }
 
-test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedback edit/delete/endpoint and structural filters", async () => {
+test("browser e2e: the reading flow, model checks, trace and routine drawers, decision citations and structural filters", async () => {
   const work = mkdtempSync(path.join(tmpdir(), "lighttable-e2e-interactive-"))
   const reviews = path.join(work, "reviews")
-  const dist1 = path.join(work, "dist-sha1")
-  const dist2 = path.join(work, "dist-sha2")
+  const dist = path.join(work, "dist")
   const profile = path.join(work, "chrome")
   cpSync(path.join(ROOT, "examples", "demo", "acme-ledger-pr57"), path.join(reviews, "acme-ledger-pr57"), { recursive: true })
   // One run set up with a long command and one with a short one, so the drawer shows both.
@@ -32,68 +30,33 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
   for (const receipt of receiptsJson.receipts) receipt.setup = { "kept-state-head": LONG_SETUP, "tests-head": "npm ci" }[receipt.id as string]
   writeFileSync(receiptsPath, JSON.stringify(receiptsJson, null, 2) + "\n")
 
-  const walkthroughPath = path.join(reviews, "acme-ledger-pr57", "data", "walkthrough.json")
-  writeFileSync(walkthroughPath, readFileSync(walkthroughPath, "utf8").replace("(hunk:h57-uow)", "(hunk:h57-uow#22)"))
-
-  // A plain visual should stay put while a child using the public hooks receives each update.
+  // A visual reads the review through the public hooks.
   const entry = path.join(reviews, "acme-ledger-pr57", "index.tsx")
   writeFileSync(entry, readFileSync(entry, "utf8")
     .replace("import { definePacket }", "import { definePacket, useReview, useOptionalReview }")
     .replace("component: RollbackLab", "component: MeasuredLab") + `
-    let renders = 0
     function ReviewCounts() {
       const review = useReview()
       const optional = useOptionalReview()
-      return <span hidden data-counts={review.reviewedCount + "/" + optional.notes.length} />
+      return <span hidden data-counts={review.index.decisions.size + "/" + optional.index.traces.size} />
     }
     function MeasuredLab() {
-      return <><span hidden data-renders={++renders} /><ReviewCounts /><RollbackLab /></>
+      return <><ReviewCounts /><RollbackLab /></>
     }
   `)
 
-  // Configure feedbackEndpoint via HTTP receiver.
-  let postedBody: Record<string, unknown> | null = null
-  const receiver = createServer((req, res) => {
-    res.setHeader("Access-Control-Allow-Origin", "*")
-    res.setHeader("Access-Control-Allow-Headers", "content-type")
-    if (req.method === "OPTIONS") {
-      res.writeHead(204)
-      res.end()
-      return
-    }
-    let body = ""
-    req.on("data", (chunk) => (body += chunk))
-    req.on("end", () => {
-      postedBody = JSON.parse(body)
-      res.writeHead(200, { "content-type": "application/json" })
-      res.end(JSON.stringify({ ok: true }))
-    })
-  })
-  await new Promise<void>((resolve) => receiver.listen(0, "127.0.0.1", resolve))
-  const receiverPort = (receiver.address() as { port: number }).port
-  const endpointUrl = `http://127.0.0.1:${receiverPort}/feedback`
+  const built = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr57", "--out", dist])
+  assert.equal(built.code, 0, built.output)
 
-  // Build SHA 1 site.
-  const b1 = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr57", "--out", dist1])
-  assert.equal(b1.code, 0, b1.output)
-
-  // Advance head SHA and build SHA 2 site into dist2 (served on the same origin after reload to verify SHA scoping).
-  const corePath = path.join(reviews, "acme-ledger-pr57", "data", "review-core.json")
-  const coreJson = JSON.parse(readFileSync(corePath, "utf8"))
-  coreJson.meta.head = "ffffffffffffffffffffffffffffffffffffffff"
-  writeFileSync(corePath, JSON.stringify(coreJson, null, 2) + "\n")
-  const b2 = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr57", "--out", dist2])
-  assert.equal(b2.code, 0, b2.output)
-
-  let server1: Awaited<ReturnType<typeof preview>> | null = null
-  let server2: Awaited<ReturnType<typeof preview>> | null = null
+  let server: Awaited<ReturnType<typeof preview>> | null = null
   let browser: ChildProcess | null = null
   let cdp: Cdp | null = null
+  const tabs: Tab[] = []
 
   try {
-    server1 = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist1 }, preview: { host: "127.0.0.1", port: 0 } })
-    const port = (server1.httpServer.address() as { port: number }).port
-    const baseUrl = `http://127.0.0.1:${port}/?feedbackEndpoint=${encodeURIComponent(endpointUrl)}`
+    server = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist }, preview: { host: "127.0.0.1", port: 0 } })
+    const port = (server.httpServer.address() as { port: number }).port
+    const baseUrl = `http://127.0.0.1:${port}/`
 
     browser = startChrome(profile)
     const activePort = await waitFor(
@@ -102,32 +65,37 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     )
     cdp = await Cdp.connect(`ws://127.0.0.1:${activePort[0]}${activePort[1]}`)
     const tab = await Tab.open(cdp)
+    tabs.push(tab)
     await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
 
-    // 1. The rail holds the brief, then only the pages a finding cites.
+    // 1. The rail holds the brief and its contents, then only the pages the reading flow cites; the top bar is calm.
     await tab.load(baseUrl + "#/")
     const rail = await tab.evaluate(() => [...document.querySelectorAll(".lt-rail a.lt-nav-link .lt-nav-label")].map((label) => label.textContent))
     assert.deepEqual(rail, ["Brief", "Architecture"])
-    // The evidence badge counts the drawer's items: 4 code hunks and 6 runs.
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "10")
-
-    // The walkthrough sits between the first screen and the findings, in the packet's order.
     assert.deepEqual(
-      await tab.evaluate(() => [...document.querySelectorAll("[data-walkthrough-section]")].map((section) => section.getAttribute("data-walkthrough-section"))),
-      ["one-front-desk", "rollback", "moves", "tradeoffs"],
+      await tab.evaluate(() => [...document.querySelectorAll(".lt-rail [data-contents-link]")].map((link) => link.textContent)),
+      ["Before you judge", "Decisions", "How it works", "One store object, three repositories behind it", "How a failed transaction undoes its writes", "What moved, and what stayed the same", "Open questions"],
     )
+    // The top bar holds search, the evidence drawer and the theme: no quiz and no feedback button. The badge counts 4 code hunks, 6 runs and 1 trace excerpt.
+    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-button], [data-feedback-button]").length), 0)
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "11")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-pr-link]")?.getAttribute("href")), "https://github.com/acme/ledger/pull/57")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-counts]")?.getAttribute("data-counts")), "3/1", "a visual reads decisions and traces through the public hooks")
+
+    // The change brief and its judgment, then the example, primers, decisions, walkthrough and open questions, top to bottom.
     assert.ok(
       await tab.evaluate(() => {
-        const order = ["[data-verdict]", "[data-brief-example]", "[data-walkthrough]", "#br-findings"].map((sel) => document.querySelector(sel)!.getBoundingClientRect().top)
+        const order = ["[data-change-brief]", "[data-judgment]", "[data-brief-example]", "[data-primers]", "[data-decisions]", "[data-walkthrough]", "#br-questions"].map((sel) => document.querySelector(sel)!.getBoundingClientRect().top)
         return order.every((top, i) => i === 0 || top > order[i - 1]!)
       }),
-      "verdict, example, walkthrough, findings, top to bottom",
+      "brief, judgment, example, primers, decisions, walkthrough, open questions",
     )
+    assert.match(String(await tab.evaluate(() => document.querySelector("[data-judgment]")?.textContent)), /^Ready for your judgment.*2 judgment calls.*2 open questions/)
 
     // A model check: a wrong pick says so, names why, and shows the reveal and its evidence; the right choice is marked.
     await tab.click('[data-model-check="kept-object"] [data-check-choice="zero"]')
     assert.equal(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] [data-check-result]')?.getAttribute("data-check-result")), "miss")
-    assert.match(String(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] .wt-check-verdict')?.textContent)), /^Not quite\. The rollback swapped in a copy/)
+    assert.match(String(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] .mc-verdict')?.textContent)), /^Not quite\. The rollback swapped in a copy/)
     assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-model-check="kept-object"] [data-check-choice="one"][data-answer]'))))
     // Hiding the answer keeps the pick, so the reader can try again; revealing it again brings the marks back.
     const checkState = () =>
@@ -144,8 +112,8 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.deepEqual(await checkState(), { answer: false, marks: 0, picked: "zero", toggle: "Reveal answer" })
     await tab.click('[data-model-check="kept-object"] [data-check-reveal]')
     assert.deepEqual(await checkState(), { answer: true, marks: 2, picked: "zero", toggle: "Hide answer" })
-    // Its evidence link opens the run in the evidence drawer.
-    await tab.click('[data-model-check="kept-object"] [data-see="receipt:kept-state-head"]')
+    // Its evidence chip opens the run in the evidence drawer.
+    await tab.click('[data-model-check="kept-object"] [data-ref="receipt:kept-state-head"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the kept-state run in the evidence drawer" })
     // Its long setup folds under the command, which leads the drawer; opening the fold shows the whole setup.
     const setupFold = () =>
@@ -176,13 +144,6 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     await waitFor(async () => (await probeFold()).source !== undefined, { what: "the kept-state probe source" })
     const probeSource = readFileSync(path.join(reviews, "acme-ledger-pr57", "receipts", "probes", "kept-state-head-kept-state.mjs"), "utf8")
     assert.deepEqual(await probeFold(), { open: true, summary: "Hide probe sourcekept-state.mjs", sourceShown: true, source: probeSource })
-    assert.ok(
-      await tab.evaluate(() => {
-        const pre = document.querySelector<HTMLElement>("[data-evidence-drawer] [data-probe-source] .ev-log")!
-        return pre.scrollWidth <= pre.clientWidth
-      }),
-      "the probe source wraps instead of scrolling sideways",
-    )
     // A short setup stays inline above its command.
     await tab.click('[aria-label="All evidence"]')
     await tab.click('[data-evidence-item="tests-head"]')
@@ -191,48 +152,53 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
       await tab.evaluate(() => [...document.querySelectorAll("[data-evidence-drawer] .ev-command")].map((pre) => pre.textContent)),
       ["set up: npm ci", "$ node --test"],
     )
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-receipt-setup]")), null)
     await tab.click('[aria-label="Close evidence"]')
 
-    // Docking the drawer narrows the reading column; the finding whose log the reader opened stays where it was on screen, and closing keeps it there.
-    await tab.click("[data-checks-toggle]")
-    await tab.click('[data-finding-toggle="tests-pass"]')
-    const lastLog = "tests-head"
-    const fullLog = `[data-finding="tests-pass"] [data-open-receipt="${lastLog}"]`
-    const logTop = () => tab.evaluate((sel: string) => Math.round(document.querySelector(sel)!.getBoundingClientRect().top), fullLog)
-    await tab.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), fullLog)
-    const beforeDock = await logTop()
-    await tab.click(fullLog)
-    await waitFor(() => tab.evaluate((id: string) => Boolean(document.querySelector(`[data-evidence-drawer] [data-receipt-log="${id}"]`)), lastLog), { what: "the finding's run in the docked drawer" })
-    assert.equal(await logTop(), beforeDock, "the clicked Full log stays put while the drawer docks")
-    // The close button is in view, so it is clicked where it is: tab.click would first scroll the page to center it.
-    assert.ok(await tab.evaluate(() => {
-      const rect = document.querySelector('[aria-label="Close evidence"]')!.getBoundingClientRect()
-      return rect.top >= 0 && rect.bottom <= innerHeight
-    }), "the docked drawer's close button is in view")
+    // 2. A trace excerpt opens from a decision's citation, with its source, its digest and the quote marked.
+    const traceChip = '[data-decision="flat-store"] [data-ref="trace:flat-store-choice"]'
+    const chipTop = () => tab.evaluate((sel: string) => document.querySelector(sel)!.getBoundingClientRect().top, traceChip)
+    await tab.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), traceChip)
+    const beforeDock = await chipTop()
+    // The window scrolls by whole CSS pixels, so holding the chip in place can leave it up to a pixel from where it was.
+    const stayedPut = async (what: string) => {
+      const top = await chipTop()
+      assert.ok(Math.abs(top - beforeDock) < 1, `the clicked citation stays put while the drawer ${what}: ${beforeDock} became ${top}`)
+    }
+    await tab.click(traceChip)
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-trace-evidence] .ev-log mark"))), { what: "the trace excerpt in the drawer" })
+    const trace = JSON.parse(readFileSync(path.join(reviews, "acme-ledger-pr57", "data", "traces.json"), "utf8")).traces[0]
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")?.textContent), trace.excerpt)
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-trace-digest]")?.getAttribute("title")), trace.sha256)
+    // Docking the drawer narrows the reading column, and the chip the reader clicked stays where it was on screen.
+    await stayedPut("docks")
     await tab.evaluate(() => document.querySelector<HTMLElement>('[aria-label="Close evidence"]')!.click())
     await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    assert.equal(await logTop(), beforeDock, "the clicked Full log stays put while the drawer closes")
-    await tab.click('[data-finding-toggle="tests-pass"]')
-    await tab.click("[data-checks-toggle]")
+    await stayedPut("closes")
 
-    // Quiz me: the drawer lists the four pillars, and the prompt it copies holds the Socratic rules.
-    await tab.click("[data-quiz-button]")
-    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-quiz-drawer] [data-quiz-prompt]"))), { what: "the quiz drawer" })
-    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-drawer] [data-quiz-pillar]").length), 4)
-    const prompt = String(await tab.evaluate(() => document.querySelector("[data-quiz-drawer] [data-quiz-prompt]")?.textContent))
-    assert.match(prompt, /Ask exactly one question at a time/)
-    assert.match(prompt, /`resume from:`/)
-    assert.match(prompt, /Unverified assumption: \*\*The reversals work still fits on top\*\*/)
-    await tab.evaluate(() => {
-      Object.defineProperty(navigator, "clipboard", { value: undefined })
-    })
-    await tab.click("[data-quiz-copy]")
-    assert.deepEqual(tab.takeProblems().exceptions, [], "a page without clipboard access can still use the quiz")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-quiz-copy]")?.textContent), "Copy tutor prompt")
-    await tab.key("Escape", "Escape", 27)
+    // 3. Routine calls fold into one list; a call opens in place, and its code opens in the drawer.
+    const routineOpen = () => tab.evaluate(() => [document.querySelector<HTMLDetailsElement>("[data-routine]")!.open, document.querySelector<HTMLDetailsElement>('[data-decision="rollback-holds"]')!.open])
+    assert.deepEqual(await routineOpen(), [false, false])
+    await tab.click("[data-routine-list]")
+    await tab.click('[data-routine-toggle="rollback-holds"]')
+    assert.deepEqual(await routineOpen(), [true, true])
+    await tab.click('[data-decision="rollback-holds"] [data-ref="hunk:h57-journal-tx"]')
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer] [data-focus]"))), { what: "the cited line in the drawer" })
+    await tab.evaluate(() => document.querySelector<HTMLElement>('[aria-label="Close evidence"]')!.click())
 
-    // 2. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
+    // 4. A primer's citation of a folded routine call opens it and scrolls to it on the brief, with no route change.
+    await tab.load(baseUrl + "#/")
+    assert.deepEqual(await routineOpen(), [false, false])
+    await tab.click('[data-primer="snapshot-rollback"] [data-ref="decision:rollback-holds"]')
+    await waitFor(
+      () => tab.evaluate(() => {
+        const rect = document.querySelector('[data-decision="rollback-holds"]')!.getBoundingClientRect()
+        return location.hash === "#/" && rect.height > 0 && rect.top >= 0 && rect.top < innerHeight / 2
+      }),
+      { what: "the routine call scrolled into view" },
+    )
+    assert.deepEqual(await routineOpen(), [true, true], "the citation opens the routine list and the call")
+
+    // 5. Structural filter chips in FileTreeDiff filter pure moves out when focusing on Edited.
     await tab.load(baseUrl + "#/architecture/file-tree")
     await tab.click(".ftd-actions button")
     const allLeaves = await tab.evaluate(() => document.querySelectorAll(".ftd-node[data-leaf]").length)
@@ -243,126 +209,17 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
     assert.equal(allLeaves, 19)
     assert.equal(movedLeaves, 10)
     assert.equal(behavioralLeaves, 18, "pure R100 router.js move is hidden in Focus: Edited")
-
-    // 3. Mark a finding reviewed on the brief.
-    await tab.load(baseUrl + "#/")
-    const visualState = () => tab.evaluate(() => ({
-      renders: document.querySelector("[data-renders]")?.getAttribute("data-renders"),
-      counts: document.querySelector("[data-counts]")?.getAttribute("data-counts"),
-    }))
-    const beforeMark = await visualState()
-    assert.equal(beforeMark.counts, "0/0")
-    await tab.click('[data-reviewed-toggle="status-codes-in-core"]')
-    assert.deepEqual(await visualState(), { ...beforeMark, counts: "1/0" }, "marking a finding updates public hooks without rerendering the walkthrough visual")
-    assert.equal(await tab.evaluate(() => document.querySelector('[data-reviewed-toggle="status-codes-in-core"]')?.getAttribute("aria-pressed")), "true")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "1 of 4 findings reviewed")
-
-    // Closing a deep link should clear the route while leaving the reader at the finding.
-    await tab.load(baseUrl + "#/finding/rollback-holds")
-    await tab.click('[data-finding-toggle="rollback-holds"]')
-    await tab.settle()
-    assert.ok(await tab.evaluate(() => {
-      const row = document.querySelector('[data-finding="rollback-holds"]')
-      if (!row || location.hash !== "#/") return false
-      const rect = row.getBoundingClientRect()
-      return !row.hasAttribute("data-open") && rect.top < innerHeight && rect.bottom > 0
-    }), "closing the routed finding keeps the collapsed row in view")
-
-    // 4. Open a finding by its route, follow its code link into the drawer, and measure CodeViewer rows around a line note (0px shift).
-    await tab.load(baseUrl + "#/finding/rollback-holds")
-    assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-finding="rollback-holds"][data-open]'))), "the routed finding opens in place")
-    await tab.click('[data-see="hunk:h57-uow"]')
-    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-evidence-drawer] [data-line-pin="22"]'))), { what: "hunk line 22" })
-    await tab.settle()
-    // Following a second citation in this hunk should move focus without replacing the viewer.
-    await tab.evaluate(() => {
-      document.querySelector("[data-evidence-drawer] [data-code-viewer]")!.setAttribute("data-original-viewer", "")
-      document.querySelector<HTMLElement>('[data-ref="hunk:h57-uow"]')!.click()
-    })
-    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-focus] [data-line-pin="22"]'))), { what: "the second citation to focus line 22" })
-    assert.ok(await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-code-viewer]")?.hasAttribute("data-original-viewer")), "jumping to a line in the same hunk keeps the mounted CodeViewer")
-    await tab.settle()
-    const rowsBefore = await tab.evaluate(() =>
-      [...document.querySelectorAll("[data-evidence-drawer] [data-code-row]")].map((row) => {
-        const r = row.getBoundingClientRect()
-        const o = row.closest("[data-code-viewer]")!.getBoundingClientRect()
-        return { top: r.top - o.top, height: Math.round(r.height * 100) / 100 }
-      }),
-    )
-    await tab.click('[data-evidence-drawer] [data-line-pin="22"]')
-    const rowsComposerOpen = await tab.evaluate(() =>
-      [...document.querySelectorAll("[data-evidence-drawer] [data-code-row]")].map((row) => {
-        const r = row.getBoundingClientRect()
-        const o = row.closest("[data-code-viewer]")!.getBoundingClientRect()
-        return { top: r.top - o.top, height: Math.round(r.height * 100) / 100 }
-      }),
-    )
-    await tab.click("[data-note-input]")
-    await tab.send("Input.insertText", { text: "Initial line 22 note." })
-    await sleep(120)
-    const beforeSave = await visualState()
-    await tab.click("[data-note-save]")
-    assert.deepEqual(await visualState(), { ...beforeSave, counts: "1/1" }, "saving a note updates public hooks without rerendering the walkthrough visual")
-    const rowsAfterSave = await tab.evaluate(() =>
-      [...document.querySelectorAll("[data-evidence-drawer] [data-code-row]")].map((row) => {
-        const r = row.getBoundingClientRect()
-        const o = row.closest("[data-code-viewer]")!.getBoundingClientRect()
-        return { top: r.top - o.top, height: Math.round(r.height * 100) / 100 }
-      }),
-    )
-    const maxShift = Math.max(
-      ...rowsBefore.map((b, i) =>
-        Math.max(Math.abs((rowsComposerOpen[i]?.top ?? NaN) - b.top), Math.abs((rowsAfterSave[i]?.top ?? NaN) - b.top)),
-      ),
-    )
-    assert.ok(maxShift <= 0.5, `expected 0px shift on line-note pin, got ${maxShift}px`)
-    assert.equal(new Set(rowsAfterSave.map((r) => r.height)).size, 1, "all CodeViewer rows keep one uniform height")
-
-    // Reload at same SHA: reviewed mark and note count persist.
-    await tab.load(baseUrl + "#/")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "1 of 4 findings reviewed")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-count]")?.textContent?.trim()), "1")
-
-    // 5. Open Review Feedback drawer, edit note, POST to feedbackEndpoint, then delete note.
-    await tab.click("[data-feedback-button]")
-    // While the drawer slides in, Delete can move under the position measured for Edit.
-    await waitFor(() => tab.evaluate(() => {
-      const drawer = document.querySelector("[data-feedback-drawer]")
-      return Boolean(drawer?.querySelector("[data-feedback-edit]") && drawer.getAnimations().every((animation) => animation.playState === "finished"))
-    }), { what: "the feedback drawer to finish opening" })
-    await tab.click("[data-feedback-drawer] [data-feedback-edit]")
-    await tab.click("[data-feedback-edit-input]")
-    await tab.send("Input.insertText", { text: "Discard this." })
-    await tab.click('.fbd-edit-actions [data-variant="ghost"]')
-    await tab.click("[data-feedback-drawer] [data-feedback-edit]")
-    assert.equal(await tab.evaluate(() => document.querySelector<HTMLTextAreaElement>("[data-feedback-edit-input]")!.value), "Initial line 22 note.", "Cancel discards unsaved edits")
-    await tab.evaluate(() => {
-      const el = document.querySelector<HTMLTextAreaElement>("[data-feedback-edit-input]")!
-      el.select()
-    })
-    await tab.send("Input.insertText", { text: "Updated line 22 note for agent." })
-    await sleep(100)
-    await tab.click("[data-feedback-edit-save]")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-post]")?.getAttribute("title")), endpointUrl)
-    await tab.click("[data-feedback-post]")
-    await waitFor(async () => postedBody !== null, { what: "feedbackEndpoint POST" })
-    assert.equal((postedBody as { noteCount?: number } | null)?.noteCount, 1)
-    assert.match(String((postedBody as { markdown?: string } | null)?.markdown ?? ""), /Updated line 22 note for agent\./)
-    assert.match(String((postedBody as { markdown?: string } | null)?.markdown ?? ""), /src\/storage\/unitOfWork\.js:22/)
-
-    // Keep one note saved in SHA 1 before switching the served build to SHA 2 on the exact same origin/port.
-    await server1.close()
-    server1 = null
-    server2 = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist2 }, preview: { host: "127.0.0.1", port, strictPort: true } })
-    await tab.load(baseUrl + "#/")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-reviewed-count]")?.textContent?.trim()), "0 of 4 findings reviewed", "new head SHA resets stale reviewed marks")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-feedback-count]")), null, "new head SHA hides stale notes")
+    assert.deepEqual(tab.takeProblems().exceptions, [])
   } finally {
-    cdp?.close()
-    await stopProcess(browser)
-    await server1?.close()
-    await server2?.close()
-    await new Promise<void>((resolve) => receiver.close(() => resolve()))
-    rmSync(work, { recursive: true, force: true })
+    // Each tab disposes the browser context it made; the rest of the teardown runs even if a close fails.
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      await stopProcess(browser)
+      await server?.close()
+      // Chrome's helper processes can still write the profile just after the browser exits; Node retries the removal with backoff.
+      rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+    }
   }
 })

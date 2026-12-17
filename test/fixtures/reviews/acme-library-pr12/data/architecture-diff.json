@@ -64,10 +64,5 @@
       "label": "Hold placed",
       "status": "added"
     }
-  ],
-  "totals": {
-    "fileCount": 4,
-    "additions": 64,
-    "deletions": 6
-  }
+  ]
 }

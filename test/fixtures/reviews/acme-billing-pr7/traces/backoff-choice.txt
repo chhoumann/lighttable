@@ -1,0 +1,6 @@
+Stand-in implementation notes for the acme/billing fixture (written for lighttable's tests, not a real session).
+
+[14:02] me: the provider was down for 40 minutes last week. do we retry forever?
+[14:03] agent: Retrying forever hides the failure: nobody learns an invoice is stuck.
+[14:03] agent: I will stop after five tries, doubling the wait from one minute, and write the job to deadLetters so a person can resend it.
+[14:04] me: five tries is about fifteen minutes in total. fine for invoices.

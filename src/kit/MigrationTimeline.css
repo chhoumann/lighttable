@@ -67,9 +67,11 @@
   padding-left: 12px;
 }
 
-.mt-step:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .mt-step:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .mt-step[aria-current="step"] {
@@ -143,8 +145,10 @@
   text-align: left;
 }
 
-.mt-index-row:hover {
-  background: var(--bg-subtle);
+@media (hover: hover) and (pointer: fine) {
+  .mt-index-row:hover {
+    background: var(--bg-subtle);
+  }
 }
 
 .mt-index-order {

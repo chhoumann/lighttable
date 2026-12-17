@@ -43,6 +43,7 @@ test("lighttable dev mounts the Agentation toolbar without a console error", asy
   dev.stderr.on("data", (chunk) => (log += chunk))
   let chrome: ChildProcess | null = null
   let cdp: Cdp | null = null
+  const tabs: Tab[] = []
   try {
     const base = `http://localhost:${port}/`
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "the dev server", timeout: 30000 })
@@ -54,6 +55,7 @@ test("lighttable dev mounts the Agentation toolbar without a console error", asy
     const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
     cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)
     const tab = await Tab.open(cdp)
+    tabs.push(tab)
     await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
     await tab.load(base)
     // The first visit can optimize a dependency Vite found late and reload once; the toolbar is checked after that settles.
@@ -74,8 +76,13 @@ test("lighttable dev mounts the Agentation toolbar without a console error", asy
   } catch (error) {
     throw new Error(`${(error as Error).message}\n--- dev log ---\n${log}`)
   } finally {
-    cdp?.close()
-    await stop(chrome)
-    await stop(dev)
+    // Each tab disposes the browser context it made; the rest of the teardown runs even if a close fails.
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      await stop(chrome)
+      await stop(dev)
+    }
   }
 })

@@ -1,0 +1,4 @@
+{"role":"note","text":"Stand-in session excerpt for the acme/shop fixture, written for lighttable's tests."}
+{"role":"user","text":"Two agents can refund the same order. What stops a double refund?"}
+{"role":"assistant","text":"The provider cannot know the shop's balance, so the check has to happen here. I will lock the order row before reading the refundable balance."}
+{"role":"assistant","text":"A queue per order would also work, but it adds a worker for a race that a row lock already closes."}

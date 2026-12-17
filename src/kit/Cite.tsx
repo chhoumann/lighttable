@@ -1,17 +1,29 @@
 import { Database, FileCode2 } from "lucide-react"
 import type { ReactNode } from "react"
 import type { CodeAnchor } from "../types/review"
+import { parseRef } from "./narrative/inline"
+import { RefChip } from "./narrative/RichText"
 import { useNav, type EvidenceTarget } from "./ReviewContext"
 
 type CiteProps = { children: ReactNode } & (
-  | { hunk: string; line?: number; anchor?: never; specimen?: never }
-  | { anchor: CodeAnchor; title?: string; hunk?: never; specimen?: never }
-  | { specimen: string; hunk?: never; anchor?: never }
+  | { to: string; hunk?: never; line?: never; anchor?: never; specimen?: never }
+  | { hunk: string; line?: number; to?: never; anchor?: never; specimen?: never }
+  | { anchor: CodeAnchor; title?: string; to?: never; hunk?: never; specimen?: never }
+  | { specimen: string; to?: never; hunk?: never; anchor?: never }
 )
 
-/** An inline citation in prose. It opens the evidence drawer, so prose never carries a code wall. */
+/**
+ * An inline citation in a visual's prose. `to` takes the same refs as packet JSON, e.g. `to="trace:design-call"` or
+ * `to="hunk:retry-loop#13"`; `hunk`, `anchor` and `specimen` open code or data directly. Either way it opens the
+ * evidence drawer or the card it names, so prose never carries a code wall.
+ */
 export function Cite(props: CiteProps) {
   const { openEvidence } = useNav()
+  if (props.to !== undefined) {
+    const ref = parseRef(props.to)
+    if (!ref) throw new Error(`<Cite to="${props.to}">: not a ref.`)
+    return <RefChip label={props.children} refTo={ref} />
+  }
   const target: EvidenceTarget =
     props.hunk !== undefined
       ? { kind: "hunk", id: props.hunk, line: props.line }

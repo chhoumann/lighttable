@@ -1,16 +1,18 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import type { ArchitectureGraph, ArchitectureNode, CodeHunk, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
-import { parsePacket, type PacketData, type PacketFinding } from "../schema/packet"
+import type { ArchitectureGraph, ArchitectureNode, AuthoredCodeHunk, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
+import { parsePacket, type PacketData } from "../schema/packet"
 import { isObject } from "../schema/runtime"
+import { REF_GRAMMAR } from "../kit/narrative/inline"
 import { excerptLines, isCommitSha, parseAnchor, shortSha, tryParseAnchor, type ParsedAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
-import { assembleReview, PACKET_DATA_FILES, type DataPack } from "../kit/packet"
+import { assembleReview, PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffCounts, git, numstat, sameRepoState, snapshotRepoState } from "./git"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
 import { filled, list, Report, strings } from "./check"
+import { CREDENTIAL, EMAIL, emDashAt, FICTIONAL_EMAIL } from "./privacy"
 import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
 import {
@@ -19,56 +21,52 @@ import {
   checkBrief,
   checkBudget,
   checkCited,
-  checkFindings,
+  checkClaims,
+  checkAnchorIds,
   checkProse,
   checkReceipts,
+  checkRefs,
   checkSchemaShown,
+  checkTraces,
   formatSpend,
   staticWitnesses,
   type ReviewData,
 } from "./gates"
+import { checkNarrative, checkWalkthrough, formatWalkthroughSpend } from "./narrative"
 import { checkProjections } from "./projectionGates"
-import { dataFile, EXPLICIT_ENTRY, requirePackets, reviewsDir, type Packet } from "./reviews"
-import { checkWalkthrough, formatWalkthroughSpend } from "./walkthrough"
+import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*
   Checks review packets, whatever repo they review.
 
-  Without a target repo it checks the review and its structure. The review:
-  a plain-words brief with one real example, findings that each rest on a
-  proof and earn their severity, receipts that match their logs and probe
-  snapshots, a verdict the findings support, prose that states what is
-  true, a reading path inside its time budget, a walkthrough whose sections, citations, visuals,
-  tradeoffs, model checks and concept map hold together inside its pacing
-  caps (src/cli/walkthrough.ts), and no view, hunk, specimen, screen,
-  receipt or visual that nothing cites
-  (src/cli/gates.ts). The
-  structure: the data/*.json files parse, ids are unique, closed
-  vocabularies hold (the same lists the app parses with), every cross
-  reference resolves, file counts agree across review-core.json,
-  architecture-diff.json and file-tree.json, screenshots exist and
-  match their digests, code notes stay sparse, and no text in the packet
-  holds a credential, a real email address outside receipts/ (run logs
-  and probe snapshots), or an em dash outside verbatim source or output.
-  A projection proof must match the stripped comparison it cites, and
-  agree with the schema or map the packet draws (src/cli/projectionGates.ts).
-  A database-schema.json must name real tables, columns, relations,
-  migrations and hunks wherever it points, and a
+  Without a target repo it checks the review and its structure. The review
+  (src/cli/gates.ts and src/cli/narrative.ts): a plain-words change brief
+  with one real example, open questions whose proofs hold, decisions that
+  each cite what shows them, receipts and trace excerpts that match their
+  files, prose that states what is true, a reading path inside its time
+  budget, a walkthrough whose blocks, citations, visuals, inline maps and
+  model checks hold together inside its pacing caps, and no view, hunk,
+  specimen, screen, receipt, trace or visual that nothing cites. The
+  structure: the data/*.json files parse with the app's own strict parser
+  (an unknown field fails), ids are unique, every cross reference resolves,
+  file counts agree across review-core.json and file-tree.json, screens
+  exist and match their digests, code notes stay sparse, and no text in the
+  packet holds a credential, a real email address outside receipts/ (run
+  logs and probe snapshots), or an em dash outside verbatim source or
+  output. A projection proof must match the stripped comparison it cites,
+  and agree with the schema or map the packet draws
+  (src/cli/projectionGates.ts). A database-schema.json must name real
+  tables, columns, relations, migrations and hunks wherever it points, and a
   migration's tables and each table's migrations must agree. With
   --target-repo it also resolves every <sha>:<path>:<start>-<end> anchor,
   compares every verbatim hunk and static-witness quote with git, recounts
-  the pinned diff, and requires the schema view when the diff changes
-  migrations, all through read-only git commands, and it fails if the
-  target repo's HEAD or `git status --short` moved.
+  the pinned diff, and requires the schema in the reading flow when the
+  diff changes migrations, all through read-only git commands, and it fails
+  if the target repo's HEAD or `git status --short` moved.
 */
 
-const TEXT_EXTENSIONS = new Set([".json", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
-/** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
-const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
-const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
-const CREDENTIAL =
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z\d]{20,}|github_pat_[a-z\d_]{25,}|sk-(?:proj-|ant-)?[a-z\d_-]{24,}|xox[baprs]-[a-z\d-]{20,}|AKIA[A-Z\d]{16}|AIza[\w-]{35})\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/i
-const EM_DASH = String.fromCharCode(0x2014)
+const TEXT_EXTENSIONS = new Set([".json", ".jsonl", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
+
 /** A JSON string literal. In valid JSON only strings hold quotes, so a scan from the start matches each literal whole. */
 const JSON_STRING = /"(?:[^"\\]|\\.)*"/g
 /** A note that only restates its line, e.g. "Returns the value". */
@@ -89,11 +87,6 @@ function walkFiles(dir: string): string[] {
 interface Ids extends Pick<Index, "hunks" | "screens" | "specimens"> {
   subsystems: Map<string, SubsystemEntry>
   nodes: Map<string, ArchitectureNode>
-}
-
-/** A field lighttable derives from data/structural.json, which an authored file must not hold. */
-function derived(r: Report, value: unknown, where: string, file: string): void {
-  r.require(value === undefined, `${file} ${where} is derived; delete it there, and run lighttable classify --write, which keeps it in data/${PACKET_DATA_FILES.structural}`)
 }
 
 /** data/structural.json classifies the pinned range, with the closed vocabularies and line ranges the loader reads. */
@@ -125,19 +118,16 @@ function checkCore(r: Report, core: PacketData["core"]): void {
     r.require(isCommitSha(meta[key]), `meta.${key} must be a commit SHA`)
     r.require(!isPlaceholderSha(meta[key]), `meta.${key} is still the zero placeholder lighttable init wrote`)
   }
-  derived(r, meta.structuralSummary, "meta.structuralSummary", PACKET_DATA_FILES.core)
+  r.require(meta.pullRequestUrl === undefined || /^https:\/\/\S+$/.test(meta.pullRequestUrl), "meta.pullRequestUrl must be an https URL")
   if (meta.stackContext) {
     const stack = meta.stackContext
-    r.require(Array.isArray(stack.items) && stack.items.length === stack.total, "meta.stackContext.items must list all `total` PRs")
-    r.require(Number.isInteger(stack.position) && stack.position >= 1 && stack.position <= stack.total, "meta.stackContext.position must be within 1..total")
-    r.require(list(stack.items)[stack.position - 1]?.prNumber === meta.pullRequest, "meta.stackContext.position must point at this PR")
+    r.require(Number.isInteger(stack.total) && stack.total >= 1 && Number.isInteger(stack.position) && stack.position >= 1 && stack.position <= stack.total, "meta.stackContext.position must be within 1..total")
   }
   for (const [i, subsystem] of list(core.subsystems).entries()) {
     r.require(filled(subsystem.label) && filled(subsystem.summary), `subsystems[${i}] needs a label and a one-sentence summary`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
     r.require(tryParseAnchor(hunk.anchor), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
-    for (const key of ["structuralTags", "structuralSpans"] as const) derived(r, hunk[key], `hunks[${i}].${key}`, PACKET_DATA_FILES.core)
   }
 }
 
@@ -154,7 +144,6 @@ function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids)
 
 /** Each directory's totals equal its direct files plus its subdirectories (whether leaves are nested in children or only summarized in directCounts). */
 function checkFileTree(r: Report, node: FileTreeNode, at = "root"): void {
-  for (const key of ["structuralTags", "structuralBreakdown", "semJiffSupported"] as const) derived(r, node[key], `${at}.${key}`, PACKET_DATA_FILES.fileTree)
   const children = list(node.children)
   if (children.length && node.directCounts) {
     const leafChildren = children.filter((child) => typeof child.status === "string")
@@ -293,14 +282,13 @@ function checkDatabaseSchema(r: Report, schema: DatabaseSchemaDiff, ids: Ids) {
 }
 
 /** Counts that must agree wherever the packet states them. */
-function checkCounts(r: Report, core: PacketData["core"], architecture?: ArchitectureGraph, fileTree?: FileTreeNode): string[] {
+function checkCounts(r: Report, core: PacketData["core"], fileTree?: FileTreeNode): string[] {
   const meta = core.meta
   const sources: [string, Partial<Pick<ReviewMeta, (typeof COUNT_KEYS)[number]>>][] = []
   const subsystems = list(core.subsystems)
   if (subsystems.length) {
     sources.push(["subsystems", Object.fromEntries(COUNT_KEYS.map((key) => [key, subsystems.reduce((sum, s) => sum + (s[key] ?? 0), 0)]))])
   }
-  if (architecture?.totals) sources.push([`${PACKET_DATA_FILES.architecture} totals`, architecture.totals])
   if (fileTree) sources.push([PACKET_DATA_FILES.fileTree, fileTree])
   for (const [name, counts] of sources) {
     for (const key of COUNT_KEYS) r.require(counts[key] === meta[key], `${name} ${key} is ${counts[key]}, but ${PACKET_DATA_FILES.core} meta says ${meta[key]}`)
@@ -309,7 +297,7 @@ function checkCounts(r: Report, core: PacketData["core"], architecture?: Archite
 }
 
 /** Sparse, specific notes: inside the excerpt, not one per line, never a restatement of the line. */
-function checkAnnotations(r: Report, hunks: CodeHunk[]): number {
+function checkAnnotations(r: Report, hunks: AuthoredCodeHunk[]): number {
   let notes = 0
   for (const hunk of hunks) {
     const match = tryParseAnchor(hunk.anchor)
@@ -355,10 +343,10 @@ const isJson = (text: string) => {
  */
 function authoredEmDash(text: string, kind: "json" | "log" | "text", verbatim: ReadonlySet<string>): number {
   if (kind === "log") return -1
-  if (kind === "text") return text.indexOf(EM_DASH)
+  if (kind === "text") return emDashAt(text)
   for (const match of text.matchAll(JSON_STRING)) {
     const value: string = JSON.parse(match[0])
-    if (value.includes(EM_DASH) && !verbatim.has(value)) return match.index
+    if (emDashAt(value) >= 0 && !verbatim.has(value)) return match.index
   }
   return -1
 }
@@ -366,20 +354,22 @@ function authoredEmDash(text: string, kind: "json" | "log" | "text", verbatim: R
 function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string>): number {
   let scanned = 0
   for (const file of walkFiles(packetDir)) {
-    if (!TEXT_EXTENSIONS.has(path.extname(file))) continue
-    scanned++
     const name = path.relative(packetDir, file)
+    // A trace excerpt is text whatever its extension, and is scanned like any authored file: it ships to every reader.
+    if (!TEXT_EXTENSIONS.has(path.extname(file)) && name.split(path.sep)[0] !== "traces") continue
+    scanned++
     const text = readFileSync(file, "utf8")
     const lineOf = (offset: number) => text.slice(0, offset).split("\n").length
     const extension = path.extname(file)
-    // A run log and a stripped Projections comparison are verbatim tool output, which keeps its own em dashes.
-    const verbatimFile = extension === ".log" || name.split(path.sep)[0] === "projections"
+    const top = name.split(path.sep)[0]
+    // A run log and a stripped Projections comparison are verbatim tool output, which keeps its own em dashes. A trace excerpt is not: its author vetted it for readers.
+    const verbatimFile = (top === "receipts" && extension === ".log") || top === "projections"
     const dash = authoredEmDash(text, verbatimFile ? "log" : extension === ".json" && isJson(text) ? "json" : "text", verbatim)
     if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
     const credential = CREDENTIAL.exec(text)
     if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
     // receipts/ holds only what commands printed and the probes they ran, which keep the addresses their fixtures use.
-    if (name.split(path.sep)[0] === "receipts") continue
+    if (top === "receipts") continue
     for (const match of text.matchAll(EMAIL)) {
       if (!FICTIONAL_EMAIL.test(match[0])) r.fail(`${name}:${lineOf(match.index)} holds a real-looking email address (...${match[0].slice(match[0].indexOf("@"))})`)
     }
@@ -402,27 +392,16 @@ function entryIds(source: string, key: string): string[] {
 }
 
 /**
- * What index.tsx adds, read from its source: a packet without one is its data alone. One that exports
- * `packet = definePacket(...)` lets lighttable load data/. One that exports `review = defineReview(...)` loads data
- * itself, so it must import every data file the packet holds, or the built review never shows that file while the
- * checks below, which read data/ from disk, pass it. Returns the visual slots index.tsx registers.
+ * What index.tsx adds, read from its source: a packet without one is its data alone, and one with one must export
+ * `packet = definePacket(...)`. Returns the visual slots index.tsx registers.
  */
-function checkEntry(r: Report, packet: Packet, present: ReadonlySet<string>): { visuals: string[] } {
+function checkEntry(r: Report, packet: Packet): { visuals: string[] } {
   if (!packet.entry) return { visuals: [] }
   const source = readFileSync(packet.entry, "utf8")
-  const explicit = EXPLICIT_ENTRY.test(source)
   r.require(
-    explicit || /\bexport\s+const\s+packet\s*=\s*definePacket\(/.test(source),
-    "index.tsx must export `packet = definePacket({ visuals, qaStates, kinds, feedbackEndpoint })`, and lighttable loads data/ itself; delete index.tsx if the packet needs none of those",
+    /\bexport\s+const\s+packet\s*=\s*definePacket\(/.test(source),
+    "index.tsx must export `packet = definePacket({ visuals, qaStates, kinds })`, and lighttable loads data/ itself; delete index.tsx if the packet needs none of those",
   )
-  r.require(!/\bextraRoutes\s*:/.test(source), "index.tsx passes extraRoutes, which lighttable 0.4 removed; register each page as a visual in `visuals` and place it with a walkthrough block { kind: \"visual\", slot, caption }")
-  if (explicit) {
-    for (const [key, file] of Object.entries(PACKET_DATA_FILES)) {
-      if (present.has(file) && !source.includes(`"./data/${file}"`) && !source.includes(`'./data/${file}'`)) {
-        r.fail(`data/${file} exists but index.tsx does not import it, so the built review never shows it; pass it to fromDataPack as ${key}, or switch index.tsx to definePacket and let lighttable load data/ itself`)
-      }
-    }
-  }
   return { visuals: entryIds(source, "visuals") }
 }
 
@@ -438,7 +417,9 @@ function firstDifference(have: readonly string[], expected: readonly string[], s
 }
 
 /** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
-async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, findings: Map<string, PacketFinding>, source: Partial<Record<keyof DataPack, unknown>>, runSemJiff: boolean): Promise<void> {
+type RawPack = Partial<Record<keyof typeof PACKET_DATA_FILES, unknown>>
+
+async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, source: RawPack, runSemJiff: boolean): Promise<void> {
   const { core } = review
   const before = snapshotRepoState(repo)
   if (!before.head) {
@@ -463,7 +444,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
 
   const changed = git(repo, ["diff", "--name-only", "-z", "--no-renames", meta.base, meta.head])
   if (changed !== null) {
-    checkSchemaShown(r, index, findings, changed.split("\0").filter(Boolean))
+    checkSchemaShown(r, review, index, changed.split("\0").filter(Boolean))
     r.pass("stored data: a diff that changes migrations or a schema shows the database view")
   }
 
@@ -479,7 +460,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
 
   const anchors = new Map<string, ParsedAnchor>()
   // Include anchors in packet-specific fields that the renderer does not use.
-  for (const json of [source.core, source.architecture, source.specimens, source.fileTree, source.journeys, source.databaseSchema, source.walkthrough]) {
+  for (const json of [source.core, source.architecture, source.specimens, source.fileTree, source.journeys, source.databaseSchema, source.walkthrough, source.primers, source.decisions]) {
     for (const [, value] of strings(json)) {
       const anchor = tryParseAnchor(value)
       if (anchor) anchors.set(value, anchor)
@@ -519,7 +500,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
   for (const witness of witnesses) {
     const { sha, path: file, start, end } = parseAnchor(witness.anchor)
     const lines = blobLines(sha, file)
-    if (lines) r.require(lines.slice(start - 1, end).join("\n").includes(witness.quote), `finding ${witness.id}: quote is not at ${witness.anchor}`)
+    if (lines) r.require(lines.slice(start - 1, end).join("\n").includes(witness.quote), `open question ${witness.id}: quote is not at ${witness.anchor}`)
   }
   r.pass(`${countOf(witnesses.length, "static-witness quote")} found verbatim at ${witnesses.length === 1 ? "its anchor" : "their anchors"}`)
 
@@ -553,9 +534,9 @@ function readJson(r: Report, file: string, name: string): unknown {
 }
 
 /** The loader uses JSON paths. CLI diagnostics name authored items by id. */
-function schemaMessage(message: string, pack: Partial<Record<keyof DataPack, unknown>>): string {
+function schemaMessage(message: string, pack: RawPack): string {
   if (message === "core must be an object") return "review-core.json must hold an object"
-  if (message === "brief must be an object") return "brief is missing; write brief.context, brief.problem, brief.change and brief.example"
+  if (message === "brief must be an object") return "brief is missing; write brief.touches, brief.before, brief.after, brief.example and brief.judgment"
   if (message === "subsystems must be an array") return "the app cannot load this packet: subsystems must be an array to map the changed files"
   const item = (parent: unknown, key: string, i: string): Record<string, unknown> => {
     const list = isObject(parent) && parent[key]
@@ -564,28 +545,28 @@ function schemaMessage(message: string, pack: Partial<Record<keyof DataPack, unk
   }
   return message
     .replace(/^structural\./, "data/structural.json ")
-    .replace(/^findings\[(\d+)\]\.see\[(\d+)\]\.kind/, (_, i, j) => `finding ${item(pack.core, "findings", i).id} see[${j}]`)
-    .replace(/^walkthrough\.sections\[(\d+)\](?:\.(checks|tradeoffs)\[(\d+)\])?/, (_, i, list, j) => {
+    .replace(/^openQuestions\[(\d+)\]\.see\[(\d+)\]\.kind/, (_, i, j) => `open question ${item(pack.core, "openQuestions", i).id} see[${j}]`)
+    .replace(/^walkthrough\.sections\[(\d+)\](?:\.checks\[(\d+)\])?/, (_, i, j) => {
       const section = item(pack.walkthrough, "sections", i)
       const where = `walkthrough section ${section.id ?? i}`
-      return list ? `${where} ${list.slice(0, -1)} ${item(section, list, j).id ?? j}` : where
+      return j === undefined ? where : `${where} check ${item(section, "checks", j).id ?? j}`
     })
+    .replace(/^decisions\[(\d+)\]\.options\[(\d+)\]/, (_, i, j) => {
+      const decision = item(pack.decisions, "decisions", i)
+      return `decision ${decision.id ?? i} option ${item(decision, "options", j).id ?? j}`
+    })
+    .replace(/^(primers|decisions)\[(\d+)\]/, (_, part, i) => `${part === "primers" ? "primer" : "decision"} ${item(pack[part as "primers" | "decisions"], part, i).id ?? i}`)
     .replace(/^(walkthrough section [^. ]+)\.(kind|blocks)/, "$1 $2")
     .replace(/\.(prompt|reveal) must be a string$/, " has no $1")
-    .replace(/(\.nodeLinks\..+): (.*) is not a ref\.$/, "$1 is $2, which is not a ref; write hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id> or view:<tab>[/<id>]")
+    .replace(/(\.nodeLinks\..+): (.*) is not a ref\.$/, `$1 is $2, which is not a ref; write ${REF_GRAMMAR}`)
 }
 
 /** Verifies one packet, printing a line per check group and its failures last. Returns the failure count. */
 async function verifyPacket(packet: Packet, targetRepo: string | undefined, runSemJiff: boolean): Promise<number> {
   const r = new Report()
-  const dataDir = path.join(packet.dir, "data")
-  r.require(
-    !existsSync(path.join(dataDir, "implications-risk.json")),
-    `data/implications-risk.json is a file lighttable 0.4 removed; move refactorFileTree into data/${PACKET_DATA_FILES.fileTree}, and draw each UI flow or request path as a walkthrough block { kind: "diagram", source, nodeLinks }`,
-  )
   const present = new Set<string>()
-  const pack: Partial<Record<keyof DataPack, unknown>> = {}
-  for (const key of Object.keys(PACKET_DATA_FILES) as (keyof DataPack)[]) {
+  const pack: RawPack = {}
+  for (const key of Object.keys(PACKET_DATA_FILES) as (keyof typeof PACKET_DATA_FILES)[]) {
     const file = dataFile(packet, key)
     if (!existsSync(file)) continue
     const name = PACKET_DATA_FILES[key]
@@ -596,7 +577,9 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     console.log(`FAIL ${packet.slug}/data/${PACKET_DATA_FILES.core} is missing`)
     return 1
   }
-  r.require(!isObject(pack.core) || !("primers" in pack.core), `${PACKET_DATA_FILES.core} holds primers, which lighttable 0.4 removed; teach each concept in data/${PACKET_DATA_FILES.walkthrough} with an analogy or callout block where it first appears`)
+  for (const name of readdirSync(path.join(packet.dir, "data"))) {
+    r.require(Object.values(PACKET_DATA_FILES).includes(name as never), `data/${name} is not a packet file; lighttable reads ${Object.values(PACKET_DATA_FILES).join(", ")}`)
+  }
   const data = parsePacket(pack, (message) => {
     // Invalid JSON already has its own file and syntax diagnostic.
     if (pack.core !== undefined || !message.startsWith("core ")) r.fail(schemaMessage(message, pack))
@@ -605,9 +588,9 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     for (const message of r.failures) console.log(`FAIL ${message}`)
     return r.failures.length
   }
-  assembleReview(data, (message) => r.fail(message.replace(/^(findings|receipts)\[\d+\]: /, "")))
   const { core, architecture, fileTree, journeys, databaseSchema, structural } = data
-  const review: ReviewData = { ...data, packetDir: packet.dir, ...checkEntry(r, packet, present) }
+  const screensDir = path.join(packet.dir, "screens")
+  const review: ReviewData = { ...data, packetDir: packet.dir, screenFiles: new Set(existsSync(screensDir) ? readdirSync(screensDir) : []), ...checkEntry(r, packet) }
   const index = buildIndex(r, review)
   const ids: Ids = {
     subsystems: r.index(core.subsystems, "subsystems"),
@@ -625,44 +608,54 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   if (fileTree) checkFileTree(r, fileTree)
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
   r.pass(
-    `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "image file")})`,
+    `schema, ids and cross references: ${countOf(ids.subsystems.size, "subsystem")}, ${countOf(ids.hunks.size, "hunk")}, ${countOf(ids.nodes.size, "architecture node")}, ${countOf(ids.specimens.size, "specimen")}, ${countOf(ids.screens.size, "screen")} (${countOf(screenFiles, "media file")})`,
   )
   if (databaseSchema) {
     const schema = checkDatabaseSchema(r, databaseSchema, ids)
     r.pass(`database schema: ${countOf(schema.tables, "table")}, ${countOf(schema.relations, "relation")}, ${countOf(schema.migrations, "migration")}, ${countOf(schema.triggers, "trigger")} cross-referenced`)
   }
   checkReceipts(r, review, index)
+  const traces = checkTraces(r, review, index)
+  r.pass(`${countOf(index.receipts.size, "receipt")} matching ${index.receipts.size === 1 ? "its log" : "their logs"}, ${countOf(traces, "trace excerpt")} matching ${traces === 1 ? "its file" : "their files"}`)
   checkBrief(r, review, index)
-  const findings = checkFindings(r, review, index)
-  const proofs = (kind: string) => [...findings.values()].filter((finding) => finding.proof?.kind === kind).length
+  checkClaims(r, review, index)
+  checkAnchorIds(r, review)
+  checkRefs(r, review, index)
+  const judgments = [...index.decisions.values()].filter((decision) => decision.kind === "judgment").length
   r.pass(
-    `brief, verdict and ${countOf(findings.size, "finding")}: ${proofs("executed")} ran, ${proofs("static-witness")} read in code, ${proofs("ci-check")} from CI, ${proofs("doc-citation")} from docs${proofs("projection") ? `, ${proofs("projection")} extracted by Projections` : ""}, ${countOf(index.receipts.size, "receipt")} matching ${index.receipts.size === 1 ? "its log" : "their logs"}`,
+    `brief, ${countOf(index.primers.size, "primer")}, ${countOf(judgments, "judgment call")}, ${countOf(index.decisions.size - judgments, "routine call")} and ${countOf(index.questions.size, "open question")}, every ref resolving`,
   )
-  const projections = checkProjections(r, review, findings)
+  const projections = checkProjections(r, review)
   if (projections) {
     r.pass(`${countOf(projections.proofs, "projection proof")} and ${countOf(projections.files, "stored comparison")} in projections/ match their digests, pinned revisions, counts and rules verdict`)
     for (const line of projections.agreements) r.pass(line)
   }
-  checkProse(r, review, findings)
-  r.pass("plain prose: no hedge, code symbol, filler, internal code or process tally on the reading path")
-  r.pass(formatSpend(checkBudget(r, review, findings)))
+  checkProse(r, review)
+  const checks = checkNarrative(r, review)
+  r.pass(`plain prose: no hedge, code symbol, filler, boilerplate, internal code, process tally or wall of text; ${countOf(checks, "model check")} with one right answer`)
+  r.pass(formatSpend(checkBudget(r, review)))
   const walk = checkWalkthrough(r, review, index)
   if (walk) r.pass(formatWalkthroughSpend(walk))
   r.pass(
-    `${countOf(checkCited(r, review, index, findings), "view, hunk, specimen, screen, receipt and visual", "views, hunks, specimens, screens, receipts and visuals")} cited by the brief, the walkthrough or a finding`,
+    `${countOf(checkCited(r, review, index), "hunk, specimen, screen, receipt, trace, visual and map", "hunks, specimens, screens, receipts, traces, visuals and maps")} cited by the brief or the reading flow`,
   )
-  const counted = checkCounts(r, core, architecture, fileTree)
-  r.pass(`${countOf(Number(core.meta?.fileCount), "file")}, +${core.meta?.additions} / -${core.meta?.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
+  const counted = checkCounts(r, core, fileTree)
+  r.pass(`${countOf(core.meta.fileCount, "file")}, +${core.meta.additions} / -${core.meta.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
   const verbatim = new Set<string>(
-    [...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]), ...list(core.findings).map((finding) => finding.proof && "quote" in finding.proof ? finding.proof.quote : undefined), ...[...index.receipts.values()].map((receipt) => receipt.excerpt)].filter(
-      (text) => typeof text === "string",
-    ),
+    [
+      ...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]),
+      ...list(core.openQuestions).map((question) => (question.proof && "quote" in question.proof ? question.proof.quote : undefined)),
+      ...[...index.receipts.values()].map((receipt) => receipt.excerpt),
+    ].filter((text) => typeof text === "string"),
   )
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, findings, pack, runSemJiff)
-  if (r.failures.length === 0) r.pass("the app loads data/ as lighttable dev, build and qa will")
+  if (targetRepo) await checkProvenance(r, targetRepo, review, index, pack, runSemJiff)
+  if (r.failures.length === 0) {
+    assembleReview(data)
+    r.pass("the app loads data/ as lighttable dev, build and qa will")
+  }
 
   for (const message of r.failures) console.log(`FAIL ${message}`)
   return r.failures.length

@@ -18,14 +18,15 @@ import { requirePackets, reviewsDir } from "./reviews"
   Builds the reviews, serves the build, drives the installed Google Chrome
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
-  On the brief it checks the verdict ends within the first screen and the
+  On the brief it checks the judgment ends within the first screen and the
   real example begins within the first desktop screen and the first two
-  phone screens, so a reader meets the decision and concrete data before
-  the walkthrough. It opens every inline visual and checks it renders with
+  phone screens, so a reader meets the call and concrete data before
+  the primers and decisions. It opens every inline visual and checks it renders with
   a size and nothing past its frame, checks pele drew every walkthrough
   diagram with no error and nothing past its frame and that a linked node
-  opens what it cites, answers or reveals every model check,
-  and opens the "Quiz me" drawer. Everywhere it checks console errors, failed
+  opens what it cites, answers or reveals every model check, opens the
+  routine decisions, a trace excerpt and each open question's proof, and
+  captures every inline map. Everywhere it checks console errors, failed
   requests, broken images, horizontal overflow, tabs and segments cut off
   by their strip, counts of one with a plural noun, CodeViewer row
   stability, WCAG text contrast (form fields' values and placeholders,
@@ -165,11 +166,12 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   const add = (id: string, route: string, run: Interaction["run"], options: { fullPage?: boolean } = {}) => states.push({ id, route, run, ...options })
   const tabs = review.architectureTabs
 
-  const { executed, staticWitness, projection } = review.findings
+  const { executed, staticWitness, projection } = review.questions
   if (executed) {
-    add("brief-finding-executed", `finding/${executed}`, async (tab) => {
-      const receipt = await tab.evaluate((id: string) => Boolean(document.querySelector(`[data-finding="${id}"] [data-receipt]`)), executed)
-      await tab.click(`[data-finding="${executed}"] [data-open-receipt]`)
+    add("question-proof-executed", "", async (tab) => {
+      const chip = `[data-question="${executed}"] [data-proof-chip="executed"]`
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), chip)
+      await tab.click(chip)
       await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log"))), { what: "the run log in the evidence drawer" })
       const marked = await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] .ev-log mark")))
       // A run that copied in a probe shows its source too, so contrast and overflow cover it.
@@ -178,38 +180,157 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click("[data-evidence-drawer] [data-probe-source] summary")
         await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] .ev-log"))), { what: "the probe source in the evidence drawer" })
       }
-      return flags({ receipt, drawerOpen: true, excerptMarked: marked })
+      return flags({ drawerOpen: true, excerptMarked: marked })
     })
   }
   if (staticWitness) {
-    add("brief-finding-static", `finding/${staticWitness}`, async (tab) => {
-      await tab.click(`[data-finding="${staticWitness}"] [data-open-witness]`)
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))), { what: "the quoted code in the evidence drawer" })
+    add("question-proof-static", "", async (tab) => {
+      const chip = `[data-question="${staticWitness}"] [data-proof-chip="static-witness"]`
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), chip)
+      await tab.click(chip)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer], [data-evidence-drawer] .ev-anchor"))), { what: "the quoted code in the evidence drawer" })
       return flags({ drawerOpen: true })
     })
   }
   if (projection) {
     // The extracted changes open too, so their rows are captured and contrast-checked.
-    add("brief-finding-projection", `finding/${projection}`, async (tab) => {
-      const proofId = await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"] [data-open-projection]`)?.getAttribute("data-open-projection") ?? "", projection)
-      await tab.click(`[data-finding="${projection}"] [data-open-projection]`)
-      const rules = await projectionShown(tab, proofId)
+    add("question-proof-projection", "", async (tab) => {
+      const chip = `[data-question="${projection}"] [data-proof-chip="projection"]`
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), chip)
+      await tab.click(chip)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-projection-evidence]"))), { what: "the extraction in the evidence drawer" })
+      const id = await tab.evaluate(() => document.querySelector("[data-evidence-drawer] [data-projection-evidence]")?.getAttribute("data-projection-evidence") ?? "")
+      const rules = await projectionShown(tab, id)
       await tab.click("[data-evidence-drawer] [data-projection-toggle]")
       await waitFor(() => tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length > 0), { what: "the extracted change rows" })
       const rows = await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length)
-      // Clicking inside the docked drawer can scroll the page, so the finding and its proof come back into view.
-      await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"]`)?.scrollIntoView({ block: "start" }), projection)
       return { drawerOpen: true, rows, rules, problems: rows ? [] : ["state: no extracted change rows"] }
+    })
+  }
+  if (review.trace) {
+    const id = review.trace
+    add("trace-excerpt", "", async (tab) => {
+      const cite = `[data-ref="trace:${id}"]`
+      // A routine call keeps its citations folded; open the folds around the excerpt's first citation so it shows.
+      await tab.evaluate((sel: string) => {
+        for (let fold = document.querySelector(sel); fold; fold = fold.parentElement) if (fold instanceof HTMLDetailsElement) fold.open = true
+        document.querySelector(sel)?.scrollIntoView({ block: "center" })
+      }, cite)
+      await tab.settle()
+      await tab.click(cite)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-trace-evidence] .ev-log"))), { what: "the trace excerpt in the evidence drawer" })
+      await atRest(tab, "[data-evidence-drawer] [data-trace-evidence]", "the trace excerpt")
+      const marked = await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")))
+      return flags({ drawerOpen: true, excerptMarked: marked })
+    })
+  }
+  if (review.primers.length) {
+    add("primers", "", async (tab) => {
+      await tab.evaluate(() => document.querySelector("[data-primers]")?.scrollIntoView({ block: "start" }))
+      await tab.settle()
+      const shown = await tab.evaluate(() => document.querySelectorAll("[data-primers] [data-primer]").length)
+      return { primers: shown, problems: shown === review.primers.length ? [] : [`state: ${shown} of ${review.primers.length} primers shown`] }
+    })
+  }
+  if (review.judgments.length) {
+    add("decisions", "", async (tab) => {
+      await tab.evaluate(() => document.querySelector("[data-decisions]")?.scrollIntoView({ block: "start" }))
+      await tab.settle()
+      const shown = await tab.evaluate(() => document.querySelectorAll('[data-decisions] [data-decision-kind="judgment"]').length)
+      return { judgments: shown, problems: shown === review.judgments.length ? [] : [`state: ${shown} of ${review.judgments.length} judgment calls shown`] }
+    })
+  }
+  if (review.routine.length) {
+    add("decisions-routine-open", "", async (tab) => {
+      await tab.evaluate(() => document.querySelector("[data-routine-list]")?.scrollIntoView({ block: "center" }))
+      await tab.click("[data-routine-list]")
+      await tab.click(`[data-routine-toggle="${review.routine[0]}"]`)
+      await tab.settle()
+      await tab.evaluate(() => document.querySelector("[data-routine]")?.scrollIntoView({ block: "start" }))
+      const opened = await tab.evaluate((id: string) => Boolean(document.querySelector<HTMLDetailsElement>(`[data-decision="${id}"]`)?.open), review.routine[0]!)
+      return flags({ opened })
+    })
+  }
+  if (review.options.length) {
+    const { id, options } = review.options[0]!
+    const group = `[data-decision-options="${id}"]`
+    // The options at rest: side by side, nothing picked, and no dock over the page.
+    add("decision-options", "", async (tab) => {
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), group)
+      await tab.settle()
+      const shown = await tab.evaluate((sel: string) => document.querySelectorAll(`${sel} [data-option]`).length, group)
+      const docked = await tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]")))
+      return { options: shown, problems: [...(shown === options.length ? [] : [`state: ${shown} of ${options.length} options shown`]), ...(docked ? ["state: a dock shows with nothing drafted"] : [])] }
+    })
+    // A pick with a note, and the dock's tray open over the page.
+    add("feedback-draft", "", async (tab) => {
+      await tab.click(`${group} [data-option-pick="${options[0]}"]`)
+      await tab.click(`${group} [data-option-add-note]`)
+      await tab.send("Input.insertText", { text: "Fine for now; revisit before the next release." })
+      await tab.click("[data-feedback-review]")
+      await atRest(tab, "[data-feedback-tray][data-open]", "the draft tray")
+      const picked = await tab.evaluate((sel: string) => document.querySelector(`${sel} [aria-checked="true"]`)?.getAttribute("data-option-pick") ?? null, group)
+      const listed = await tab.evaluate(() => document.querySelectorAll("[data-feedback-tray] [data-draft-item]").length)
+      return flags({ picked: picked === options[0], listed: listed === 1 })
+    })
+    // Sent with no host transport: exported, never stored or delivered, with the exact payload one click away.
+    add("feedback-receipt", "", async (tab) => {
+      await tab.click(`${group} [data-option-pick="${options[0]}"]`)
+      await tab.click("[data-feedback-send]")
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-receipt]"))), { what: "the feedback receipt" })
+      await tab.click("[data-receipt-payload-toggle]")
+      const status = await tab.evaluate(() => document.querySelector("[data-feedback-receipt]")?.getAttribute("data-feedback-receipt"))
+      const payload = await tab.evaluate(() => Boolean(document.querySelector("[data-receipt-payload]")?.textContent?.includes('"schemaVersion": 1')))
+      return flags({ exported: status === "exported", payload })
+    })
+  }
+  // Selected text in an anchored part of the brief offers the pill; its Note opens the popover on that quote.
+  const quotable = review.quotable
+  if (quotable) add("anchor-popover", "", async (tab) => {
+    await tab.evaluate((name: string) => {
+      const target = document.querySelector(`[data-lt-anchor="${name}"]`)
+      if (!target) return
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT, { acceptNode: (node) => (node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) })
+      const text = walker.nextNode()
+      if (!text?.textContent) return
+      target.scrollIntoView({ block: "center" })
+      document.getSelection()?.setBaseAndExtent(text, 0, text, Math.min(text.textContent.length, 24))
+    }, quotable)
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-anchor-pill]")?.checkVisibility({ visibilityProperty: true }))), { what: "the Ask and Note pill" })
+    await tab.click("[data-pill-note]")
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-anchor-popover]"))), { what: "the note popover" })
+    const quote = await tab.evaluate(() => document.querySelector("[data-anchor-popover] [data-provenance]")?.textContent ?? "")
+    return flags({ quoted: quote.length > 0 })
+  })
+  if (review.inlineMaps.length) {
+    // Each map the walkthrough draws inline, brought into view in turn so it lays out, then the first one captured.
+    add("inline-maps", "", async (tab) => {
+      const maps = []
+      for (const { id, kind } of review.inlineMaps) {
+        const scope = `[data-inline-map-key="${id}"]`
+        await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scope)
+        await tab.settle()
+        // A journey opened at a screen shows its guided view, one screen at a time, instead of the canvas.
+        maps.push({ id, kind, drawn: await tab.evaluate((sel: string) => document.querySelectorAll(`${sel} [data-canvas-node], ${sel} .jc-stage :is(img, video)`).length, scope) })
+      }
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-inline-map-key="${review.inlineMaps[0]!.id}"]`)
+      await tab.settle()
+      const map = await tab.evaluate(() => window.__ltqa.checkMap())
+      return { ...map, maps, problems: [...map.problems, ...maps.filter((item) => item.drawn === 0).map((item) => `inline ${item.kind} ${item.id} draws nothing`)] }
     })
   }
   if (review.projectionCite) {
     const id = review.projectionCite
+    // The extracted changes open too, so their rows are captured and contrast-checked.
     add("walkthrough-projection-cite", "", async (tab) => {
       const cite = `[data-ref="projection:${id}"]`
       await tab.click(cite)
       const rules = await projectionShown(tab, id)
+      await tab.click("[data-evidence-drawer] [data-projection-toggle]")
+      await waitFor(() => tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length > 0), { what: "the extracted change rows" })
+      const rows = await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length)
       await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), cite)
-      return { drawerOpen: true, rules, problems: [] }
+      return { drawerOpen: true, rows, rules, problems: rows ? [] : ["state: no extracted change rows"] }
     })
   }
   for (const view of ["system", "database"] as const) {
@@ -227,14 +348,6 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const rows = await tab.evaluate(() => document.querySelectorAll("[data-areas] [data-area]").length)
       await tab.evaluate(() => document.querySelector("[data-fold='areas']")?.scrollIntoView({ block: "start" }))
       return { rows, problems: rows ? [] : ["state: no area rows"] }
-    })
-  }
-  if (review.hasConfirmed) {
-    add("brief-checks-open", "", async (tab) => {
-      await tab.click("[data-checks-toggle]")
-      const shown = await tab.evaluate(() => document.querySelectorAll('[data-group="confirmed"] [data-finding]').length)
-      await tab.evaluate(() => document.querySelector('[data-group="confirmed"]')?.scrollIntoView({ block: "start" }))
-      return { shown, problems: shown ? [] : ["state: no confirmed findings"] }
     })
   }
 
@@ -293,17 +406,6 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       return { ...flags({ revealed }), checks: review.modelChecks.length }
     })
   }
-  if (review.hasQuiz) {
-    add("quiz-drawer", "", async (tab) => {
-      await tab.click("[data-quiz-button]")
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-quiz-drawer] [data-quiz-prompt]"))), { what: "the quiz drawer" })
-      await tab.settle()
-      const pillars = await tab.evaluate(() => document.querySelectorAll("[data-quiz-drawer] [data-quiz-pillar]").length)
-      const prompt = await tab.evaluate(() => document.querySelector("[data-quiz-drawer] [data-quiz-prompt]")?.textContent?.length ?? 0)
-      return { ...flags({ quizOpen: pillars > 0 && prompt > 0 }), pillars }
-    })
-  }
-
   if (!standalone) {
     add("switcher", "", async (tab, viewport) => {
       if (viewport.mobile) await tab.click(".lt-menu-button")
@@ -488,8 +590,12 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   for (const state of review.qaStates) {
     add(state.id, state.route, async (tab) => {
       for (const step of state.steps ?? []) {
-        if ("click" in step) await tab.click(step.click)
-        else if ("fill" in step) {
+        // A step's target can sit in a drawer or sheet still sliding in after the step before; it is pressed once it stops moving.
+        if ("click" in step) {
+          await atRest(tab, step.click, step.click)
+          await tab.click(step.click)
+        } else if ("fill" in step) {
+          await atRest(tab, step.fill, step.fill)
           await tab.click(step.fill)
           await tab.send("Input.insertText", { text: step.value })
           await sleep(160)
@@ -709,7 +815,7 @@ function logCapture(capture: Capture) {
   if (!pass) detail = problems.join("; ")
   else if (route !== undefined) {
     detail = `contrast ${contrast.checked}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.viewportWidth}  problems 0`
-    if (fold) detail += `  verdict ends ${fold.verdictBottom}/${fold.verdictLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px`
+    if (fold) detail += `  judgment ends ${fold.judgmentBottom}/${fold.judgmentLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px`
   } else if (id === "code-note" && result) {
     detail = `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
   } else if (result?.fit) detail = `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
@@ -776,14 +882,15 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     touchChecked: all.filter((item) => item.touch).length,
     touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
     briefsChecked: pages.filter((item) => item.fold).length,
-    verdictBelowFold: pages.filter((item) => item.fold && item.fold.verdictBottom > item.fold.verdictLimit).length,
+    judgmentBelowFold: pages.filter((item) => item.fold && item.fold.judgmentBottom > item.fold.judgmentLimit).length,
     exampleBelowFold: pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
     visualsChecked: sum((item) => item.result?.visuals?.length ?? 0),
     visualsBroken: sum((item) => item.result?.visuals?.filter((visual) => !visual.pass).length ?? 0),
     diagramsChecked: sum((item) => item.result?.diagrams?.length ?? 0),
     diagramsBroken: sum((item) => (item.result?.diagrams?.filter((diagram) => !diagram.pass).length ?? 0) + (item.result?.nodeLink?.opened === false ? 1 : 0)),
     modelCheckStates: all.filter((item) => item.id === "model-checks-revealed").length,
-    quizDrawerStates: all.filter((item) => item.id === "quiz-drawer").length,
+    traceStates: all.filter((item) => item.id === "trace-excerpt").length,
+    inlineMapStates: all.filter((item) => item.id === "inline-maps").length,
   }
   const report = { startedAt, base, out, chrome, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))

@@ -4,13 +4,10 @@
   check packet JSON, so it must stay free of imports and runtime code.
 */
 
-export const VERDICT_STATUSES = ["APPROVE", "HOLD", "BLOCK"] as const
-export const FINDING_SEVERITIES = ["blocker", "concern", "confirmed"] as const
-export const RECOMMENDATIONS = ["fix-now", "known-limit", "drop"] as const
 export const PROOF_KINDS = ["executed", "static-witness", "ci-check", "doc-citation", "projection"] as const
 export const CI_CONCLUSIONS = ["success", "failure"] as const
 export const ENFORCE_STATUSES = ["pass", "fail"] as const
-export const VIEW_REF_KINDS = ["hunk", "specimen", "screen", "receipt", "view", "projection"] as const
+export const VIEW_REF_KINDS = ["hunk", "specimen", "screen", "receipt", "view", "projection", "trace", "primer", "decision"] as const
 export const ARCHITECTURE_TABS = ["system", "file-tree", "database"] as const
 export const BRIEF_EXAMPLE_KINDS = ["specimen", "screens", "receipts"] as const
 export const CHANGE_STATUSES = ["unchanged", "modified", "added", "removed"] as const
@@ -34,19 +31,12 @@ export const MIGRATION_OPERATION_KINDS = [
 ] as const
 export const ROLLBACK_DOORS = ["two-way", "partial", "one-way"] as const
 export const STRUCTURAL_TAGS = ["moved", "renamed", "extracted", "inlined", "reformatted", "edited"] as const
-export const REVIEWER_NOTE_KINDS = [
-  "code-line",
-  "finding",
-  "specimen",
-  "architecture-node",
-  "architecture-edge",
-  "schema-table",
-  "schema-relation",
-  "schema-migration",
-] as const
+/** A screen or walkthrough media file: a still image or a short recording. */
+export const MEDIA_KINDS = ["image", "video"] as const
 
-/** The walkthrough: ordered sections of narrative under the brief's first screen. */
-export const WALKTHROUGH_KINDS = ["first-principles", "what-changed", "tradeoffs", "rollout", "custom"] as const
-export const WALKTHROUGH_BLOCK_KINDS = ["prose", "analogy", "callout", "specimen", "payload", "table", "visual", "diagram"] as const
-export const TRADEOFF_KINDS = ["shortcut", "nonstandard-better", "unverified"] as const
+/** A choice the implementation made: one a human should weigh, or a safe routine call listed for completeness. */
+export const DECISION_KINDS = ["judgment", "routine"] as const
+export const WALKTHROUGH_BLOCK_KINDS = ["prose", "callout", "specimen", "payload", "table", "visual", "diagram", "system-map", "schema", "journey", "media"] as const
+/** What an inline schema block shows: the diagram, the migrations, or both. */
+export const SCHEMA_BLOCK_MODES = ["erd", "migrations", "both"] as const
 export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as const

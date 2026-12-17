@@ -53,7 +53,7 @@ await build({
     cssCodeSplit: false,
     copyPublicDir: false,
     rolldownOptions: {
-      input: { projections: path.join(ROOT, "src/projections.ts"), index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
+      input: { projections: path.join(ROOT, "src/projections.ts"), feedback: path.join(ROOT, "src/feedback.ts"), index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
       preserveEntrySignatures: "strict",
       external: (id) => id === "virtual:lighttable/packets" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
       output: {

@@ -11,11 +11,12 @@ import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatR
 /*
   Scaffolds <dir>/<slug>/ with README.md, data/review-core.json and
   data/receipts.json; README.md says what goes where. lighttable loads
-  data/ itself, so a packet needs an index.tsx only for visuals. With
-  --target-repo it resolves --base and --head to full SHAs there, moves base
-  to the merge base, and writes the diff's counts and one subsystem per
-  top-level folder, so nobody sums git diff --numstat by hand. The brief,
-  verdict and subsystem summaries start empty, which verify rejects until
+  data/ itself, so a packet needs an index.tsx only for visuals, and the
+  primers, decisions, traces and walkthrough files only when the change
+  earns them. With --target-repo it resolves --base and --head to full SHAs
+  there, moves base to the merge base, and writes the diff's counts and one
+  subsystem per top-level folder, so nobody sums git diff --numstat by hand.
+  The brief and subsystem summaries start empty, which verify rejects until
   they are written, and without --base and --head the SHAs are zeros, which
   verify rejects until the real pinned range is filled in.
 */
@@ -43,14 +44,17 @@ A lighttable review packet.
 
 | File | Holds |
 | --- | --- |
-| \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts, \`verdict\`), \`ownerContext\`, \`brief\`, \`findings\`, \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`. |
+| \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts), the \`brief\` (\`touches\`, \`before\`, \`after\`, a before-and-after \`example\`, and the \`judgment\` the reader makes), \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`, and \`openQuestions\` when the review could not settle something. |
 | \`data/${PACKET_DATA_FILES.receipts}\` | What \`lighttable prove\` ran. Never typed by hand. |
-| \`data/${PACKET_DATA_FILES.walkthrough}\` | The walkthrough: \`sections\` (including Pele \`diagram\` blocks, \`tradeoffs\`, and model \`checks\`) and the \`conceptMap\`. |
-| \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\`, \`kinds\` or a \`feedbackEndpoint\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
+| \`data/${PACKET_DATA_FILES.primers}\` | Optional: the concepts a reader needs before judging, each in plain words. |
+| \`data/${PACKET_DATA_FILES.decisions}\` | Optional: the choices the change made, \`judgment\` calls to weigh and \`routine\` ones on record, each citing what shows it. |
+| \`data/${PACKET_DATA_FILES.traces}\` | What \`lighttable trace\` recorded: verified excerpts of where a decision was made. Never typed by hand. |
+| \`data/${PACKET_DATA_FILES.walkthrough}\` | Optional: the change explained outside in, with diagrams, inline maps and model \`checks\`. |
+| \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\` or \`kinds\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
-| \`receipts/<id>.log\` | Each receipt's whole output. |
+| \`receipts/<id>.log\`, \`traces/<id>.<ext>\` | Each receipt's whole output, and each trace excerpt as recorded. |
 
-Every view (maps, data examples, screens, visuals) must be cited by the brief, the walkthrough or a finding.
+Every view (maps, data examples, screens, traces, visuals) must be cited by the brief or the reading flow.
 
 \`\`\`sh
 npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test
@@ -143,10 +147,8 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
         head,
         ...(pinned?.counts ?? { fileCount: 0, additions: 0, deletions: 0 }),
         pullRequestUrl: `https://github.com/${repo}/pull/${pr}`,
-        verdict: { status: "HOLD", title: "" },
       },
-      brief: { context: "", problem: "", change: "", example: { kind: "receipts", baseReceiptId: "", headReceiptId: "" } },
-      findings: [],
+      brief: { touches: "", before: "", after: "", example: { kind: "receipts", baseReceiptId: "", headReceiptId: "" }, judgment: "" },
       unchecked: [],
       subsystems: pinned?.subsystems ?? [],
       hunks: [],
@@ -171,7 +173,7 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   } else if (baseRef === undefined || headRef === undefined) {
     console.log(`Fill in meta.base and meta.head in data/${PACKET_DATA_FILES.core}, or rerun init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.`)
   }
-  console.log(`Write the brief, the verdict and the findings in data/${PACKET_DATA_FILES.core}: verify rejects them empty.`)
+  console.log(`Write the brief in data/${PACKET_DATA_FILES.core}: verify rejects it empty. Add primers, decisions and a walkthrough only where the change needs them.`)
   const home = gitHome(dir)
   if (home && !home.ignored) {
     const shownDir = shownPath(dir)

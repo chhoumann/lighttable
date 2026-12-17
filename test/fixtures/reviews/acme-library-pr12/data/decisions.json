@@ -1,0 +1,19 @@
+{
+  "decisions": [
+    {
+      "id": "queue-order",
+      "title": "Lock the book before counting its holds",
+      "kind": "routine",
+      "summary": "Two members asking at once get different places in line.",
+      "choice": "`placeHold()` locks the book row, then counts its holds and inserts the new one in the same transaction.",
+      "why": "Counting without the lock lets two requests read the same count and take the same place.",
+      "evidence": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "holds"
+        }
+      ]
+    }
+  ]
+}

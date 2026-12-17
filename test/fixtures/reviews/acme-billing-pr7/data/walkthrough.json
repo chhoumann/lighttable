@@ -2,7 +2,6 @@
   "sections": [
     {
       "id": "backoff",
-      "kind": "what-changed",
       "title": "How long a failing send waits",
       "lead": "Each failed try doubles the wait, and the fifth failure sets the email aside for a person.",
       "blocks": [

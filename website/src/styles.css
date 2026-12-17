@@ -52,7 +52,6 @@
   --focus: #3451d1;
   --added: #0d7a4c;
   --removed: #b42318;
-  --hold: #915400;
   --code-keyword: #7a2fb5;
   --code-string: #0b6b45;
   --code-title: #1d4ed8;
@@ -86,7 +85,6 @@
     --focus: #8ea2ff;
     --added: #4cc38a;
     --removed: #ff8b80;
-    --hold: #f0b45a;
     --code-keyword: #d2a8ff;
     --code-string: #7ee2a8;
     --code-title: #8cb4ff;
@@ -109,7 +107,6 @@
   --focus: #8ea2ff;
   --added: #4cc38a;
   --removed: #ff8b80;
-  --hold: #f0b45a;
   --code-keyword: #d2a8ff;
   --code-string: #7ee2a8;
   --code-title: #8cb4ff;
@@ -790,29 +787,6 @@ thead th {
 
 .removed {
   color: var(--removed);
-}
-
-.verdict {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 500;
-}
-
-.verdict::before {
-  content: "";
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentColor;
-}
-
-.verdict-hold {
-  color: var(--hold);
-}
-
-.verdict-approve {
-  color: var(--added);
 }
 
 .gates {

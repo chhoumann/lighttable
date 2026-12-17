@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
-const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "classify", "qa", "skill"]
+const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "trace", "classify", "qa", "skill"]
 
 function filesUnder(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -24,6 +24,7 @@ test("--help lists every command and <command> --help prints its usage and flags
     preview: ["--out", "--port"],
     verify: ["--dir", "--review", "--target-repo", "--sem-jiff"],
     prove: ["--dir", "--target-repo", "--id", "--sha", "--excerpt", "<command...>"],
+    trace: ["--dir", "--id", "--title", "--from", "--excerpt", "--source", "--timestamp", "--rm"],
     classify: ["--dir", "--review", "--target-repo", "--json", "--write"],
     qa: ["--dir", "--review", "--all", "--out"],
     skill: ["--copy"],
@@ -83,7 +84,7 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
     ".lighttable/acme-api-pr42/data/review-core.json",
   ])
   const readme = readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/README.md"), "utf8")
-  for (const step of ["| `data/walkthrough.json` |", "`conceptMap`", "| `index.tsx` |", "definePacket", "`visuals`", "`qaStates`"]) assert.ok(readme.includes(step), `README.md does not mention ${step}`)
+  for (const step of ["| `data/walkthrough.json` |", "| `data/primers.json` |", "| `data/decisions.json` |", "| `data/traces.json` |", "`judgment`", "| `index.tsx` |", "definePacket", "`visuals`", "`qaStates`"]) assert.ok(readme.includes(step), `README.md does not mention ${step}`)
   const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/data/review-core.json"), "utf8"))
   assert.equal(core.meta.title, "Paginate the orders list")
 
@@ -96,7 +97,7 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   const empty = lighttable(["verify", "--review", "acme-api-pr43"], { cwd })
   assert.equal(empty.code, 1)
   assert.doesNotMatch(empty.stdout, /zero placeholder/)
-  for (const expected of [/^FAIL meta\.verdict\.title is empty/m, /^FAIL brief\.context is empty$/m, /^FAIL brief\.example points at "", which does not exist$/m]) assert.match(empty.stdout, expected)
+  for (const expected of [/^FAIL brief\.touches is empty$/m, /^FAIL brief\.judgment is empty$/m, /^FAIL brief\.example points at "", which does not exist$/m]) assert.match(empty.stdout, expected)
 
   const again = lighttable(["init", "acme-api-pr43"], { cwd })
   assert.equal(again.code, 2)

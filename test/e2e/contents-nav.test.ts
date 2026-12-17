@@ -58,6 +58,7 @@ test("a contents link in the rail opens the brief at its section from another pa
   mkdirSync(profile)
   const chrome: ChildProcess = startChrome(profile)
   let cdp: Cdp | null = null
+  const tabs: Tab[] = []
   try {
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "lighttable preview" })
     const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
@@ -65,9 +66,10 @@ test("a contents link in the rail opens the brief at its section from another pa
 
     const desktop: Viewport = { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" }
     const tab = await Tab.open(cdp)
+    tabs.push(tab)
     await tab.configure(desktop)
     await tab.load(`${base}#/architecture`)
-    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-contents-link]").length), 6, "five sections and the findings list under Brief")
+    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-contents-link]").length), 8, "the primers, decisions, walkthrough with its four sections, and open questions under Brief")
     await tab.click(`.lt-rail [data-contents-link="${SECTION}"]`)
     const landed = await settledSection(tab)
     assert.equal(landed.hash, "#/", "the link opened the brief")
@@ -78,15 +80,25 @@ test("a contents link in the rail opens the brief at its section from another pa
     await sleep(300)
     assert.equal(await tab.evaluate(() => document.querySelector('[data-contents-link][aria-current="location"]')), null)
 
-    await tab.load(`${base}#/architecture`)
-    await tab.click("[data-quiz-button]")
-    await tab.click(`[data-quiz-drawer] [data-quiz-section="${SECTION}"]`)
-    const quiz = await settledSection(tab)
-    assert.equal(quiz.hash, "#/")
-    assert.ok(quiz.top !== null && quiz.top >= 56 && quiz.top <= 120, `the quiz link lands under the top bar, at ${quiz.top}px`)
+    // A primer's citation of a decision lands on the decision's card, under the top bar.
+    await tab.load(`${base}#/`)
+    await tab.click('[data-primer="mirror-entry"] [data-ref="decision:mirror-entry"]')
+    let last = ""
+    const card = (await waitFor(
+      async () => {
+        const now = await tab.evaluate(() => JSON.stringify({ hash: location.hash, top: Math.round(document.getElementById("decision-mirror-entry")!.getBoundingClientRect().top) }))
+        const still = now === last
+        last = now
+        return still ? (JSON.parse(now) as { hash: string; top: number }) : undefined
+      },
+      { what: "the scroll to the decision to settle", interval: 250 },
+    ))!
+    assert.equal(card.hash, "#/")
+    assert.ok(card.top >= 56 && card.top <= 120, `the decision's top sits under the top bar, at ${card.top}px`)
 
     const phone: Viewport = { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" }
     const mobile = await Tab.open(cdp)
+    tabs.push(mobile)
     await mobile.configure(phone)
     await mobile.load(base)
     await mobile.click(".lt-menu-button")
@@ -100,8 +112,13 @@ test("a contents link in the rail opens the brief at its section from another pa
       assert.deepEqual([...problems.consoleErrors, ...problems.exceptions, ...problems.failedRequests], [])
     }
   } finally {
-    cdp?.close()
-    chrome.kill("SIGKILL")
-    server.kill("SIGKILL")
+    // Each tab disposes the browser context it made; the rest of the teardown runs even if a close fails.
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      chrome.kill("SIGKILL")
+      server.kill("SIGKILL")
+    }
   }
 })

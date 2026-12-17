@@ -1,6 +1,8 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
+import type { ViewRef } from "../types/review"
 import { isCommitSha } from "../kit/code/anchors"
+import { narrativeRefs } from "../kit/narrative/inline"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { isPlaceholderSha } from "./init"
 import { UsageError, type FlagSpec, type ParsedArgs } from "./args"
@@ -40,9 +42,6 @@ export function pinnedRange(packet: Packet): { base: string; head: string } {
   return { base: pin("base"), head: pin("head") }
 }
 
-/** An index.tsx that exports a whole `review` loads its data itself; one that exports a `packet` lets lighttable load data/. */
-export const EXPLICIT_ENTRY = /\bexport\s+const\s+review\s*=/
-
 export function reviewsDir(args: ParsedArgs): string {
   return path.resolve(args.get("dir") ?? DEFAULT_REVIEWS_DIR)
 }
@@ -78,4 +77,30 @@ export function requirePackets(dir: string, only: string | undefined): Packet[] 
   const packets = selectPackets(dir, only)
   if (packets.length === 0) throw new UsageError(`No review packets in ${dir}. Create one with lighttable init <slug>${dir === path.resolve(DEFAULT_REVIEWS_DIR) ? "" : ` --dir ${dir}`}.`)
   return packets
+}
+
+function readData(packet: Packet, key: keyof typeof PACKET_DATA_FILES): Record<string, unknown> {
+  const file = dataFile(packet, key)
+  try {
+    const value: unknown = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {}
+    return value && typeof value === "object" ? (value as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** Where a packet's reading flow cites `kind:id`, as verify names it, read from its data files without vouching for them. */
+export function citersOf(packet: Packet, kind: ViewRef["kind"], id: string): string[] {
+  const core = readData(packet, "core")
+  const where = narrativeRefs({
+    walkthrough: readData(packet, "walkthrough").sections,
+    primers: readData(packet, "primers").primers,
+    decisions: readData(packet, "decisions").decisions,
+    openQuestions: core.openQuestions,
+  })
+    .filter(({ ref }) => ref.kind === kind && "id" in ref && ref.id === id)
+    .map((item) => item.where)
+  const questions = Array.isArray(core.openQuestions) ? (core.openQuestions as { id?: string; proof?: { receiptId?: string } }[]) : []
+  if (kind === "receipt") for (const question of questions) if (question.proof?.receiptId === id) where.push(`open question ${question.id} proof`)
+  return [...new Set(where)]
 }

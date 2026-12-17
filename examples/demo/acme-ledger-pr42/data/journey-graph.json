@@ -35,18 +35,12 @@
       "title": "Base console (before PR #42)",
       "actor": "Treasury operator",
       "route": "web/index.html?state=overview",
-      "scenario": "base 921bd6616",
       "caption": "Before PR #42, the entry inspector shows a static append-only notice with no way to reverse a posted entry.",
       "assetFile": "base-overview.png",
       "assetSha256": "bc8a89ed79108146b4bb57daf1af64690c80a98b65450ee6f7346903bbe43d97",
       "asset2xFile": "base-overview@2x.png",
       "asset2xSha256": "f051cc3e6efcb155e68ebc65a570cd84ca0917f97e53024131dae0ec4a4c97a7",
       "provenance": "Headless Chrome capture of git archive 921bd6616:web/index.html?state=overview at 1280x840",
-      "sourceComponents": [
-        "web/app.js",
-        "web/components/entryInspector.js",
-        "web/components/journalTable.js"
-      ],
       "pins": [
         {
           "id": "p-base-cash",
@@ -90,18 +84,12 @@
       "title": "Reversal committed and delivered",
       "actor": "Treasury operator",
       "route": "web/index.html?state=succeeded",
-      "scenario": "head 5ead60774",
       "caption": "Compensating entry REV-INV-2026-0891 (je_1007) prepends to the journal, je_1004 flips to reversed, Operating Cash drops by $14,250.00, and the webhook reports HTTP 200.",
       "assetFile": "rev-succeeded.png",
       "assetSha256": "8a6024795c540ce6bbae8412b96eae9cc0c3644391ba659f22518a0d1ed92411",
       "asset2xFile": "rev-succeeded@2x.png",
       "asset2xSha256": "fbeadcf1938583458f40619c73e258da4ce7f391abc1f5724a2d2e1ce946139d",
       "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=succeeded at 1280x840",
-      "sourceComponents": [
-        "web/app.js",
-        "web/components/journalTable.js",
-        "web/components/reversalPanel.js"
-      ],
       "pins": [
         {
           "id": "p-ok-cash",
@@ -162,17 +150,12 @@
       "title": "Committed; webhook deferred (HTTP 504)",
       "actor": "Treasury operator",
       "route": "web/index.html?state=deferred",
-      "scenario": "head 5ead60774",
       "caption": "When the webhook returns HTTP 504, the ledger entry and outbox stay committed and the UI offers Retry Webhook Delivery instead of reposting.",
       "assetFile": "rev-deferred.png",
       "assetSha256": "14be1e7595953c5de0b6796550cf4653bc2123957f9f49cb98ebb0b5ec727406",
       "asset2xFile": "rev-deferred@2x.png",
       "asset2xSha256": "6db2c8b6767d3b1bda0bf29a1247bbf6a7badef787f5b6f889a3d7eab76e4af8",
       "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=deferred at 1280x840",
-      "sourceComponents": [
-        "web/components/reversalPanel.js",
-        "web/app.js"
-      ],
       "pins": [
         {
           "id": "p-def-banner",
@@ -216,17 +199,12 @@
       "title": "409 IDEMPOTENCY_CONFLICT",
       "actor": "Treasury operator",
       "route": "web/index.html?state=conflict",
-      "scenario": "head 5ead60774",
       "caption": "Reusing idem-rev-je1004-01 with wrong_account instead of duplicate_posting shows the stored vs submitted reasons and offers Generate Fresh Key.",
       "assetFile": "rev-conflict.png",
       "assetSha256": "55c96d465e3b83829d580478b87328b955640a3af50cdebb9f6a06deff528e7c",
       "asset2xFile": "rev-conflict@2x.png",
       "asset2xSha256": "f5fe022cb72be21285e9e18f633050d139e774845cc7798d71451c8a69b2c615",
       "provenance": "Headless Chrome capture of git archive 5ead60774:web/index.html?state=conflict at 1280x840",
-      "sourceComponents": [
-        "web/components/reversalPanel.js",
-        "web/reversalMachine.js"
-      ],
       "pins": [
         {
           "id": "p-conf-diff",

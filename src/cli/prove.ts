@@ -6,7 +6,7 @@ import path from "node:path"
 import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { resolveCommit, sameRepoState, snapshotRepoState } from "./git"
-import { dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "./reviews"
+import { citersOf, dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "./reviews"
 import { shortSha } from "../kit/code/anchors"
 
 /*
@@ -102,14 +102,6 @@ function removeFiles(packet: Packet, receipt: Receipt, keep: ReadonlySet<string>
   }
 }
 
-/** The findings in a packet that cite a receipt, by id. */
-function citing(packet: Packet, id: string): string[] {
-  const corePath = dataFile(packet, "core")
-  if (!existsSync(corePath)) return []
-  const findings = (JSON.parse(readFileSync(corePath, "utf8")) as { findings?: { id: string; proof?: { receiptId?: string }; see?: { kind: string; id?: string }[] }[] }).findings ?? []
-  return findings.filter((finding) => finding.proof?.receiptId === id || finding.see?.some((ref) => ref.kind === "receipt" && ref.id === id)).map((finding) => finding.id)
-}
-
 function remove(packet: Packet, id: string): number {
   const { receipts, save } = readReceipts(packet)
   const at = receipts.findIndex((item) => item.id === id)
@@ -118,8 +110,8 @@ function remove(packet: Packet, id: string): number {
   removeFiles(packet, receipt!)
   save()
   console.log(`Removed receipt ${id}, its log and ${countFiles(receipt!.probeFiles?.length ?? 0)}.`)
-  const cited = citing(packet, id)
-  if (cited.length) console.log(`Still cited by ${cited.join(", ")}: verify fails until those findings stop citing it.`)
+  const cited = citersOf(packet, "receipt", id)
+  if (cited.length) console.log(`Still cited by ${cited.join(", ")}: verify fails until nothing cites it.`)
   return 0
 }
 

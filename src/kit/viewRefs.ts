@@ -1,14 +1,15 @@
-import type { ArchitectureTab, Finding, LoadedReview, ViewRef } from "../types/review"
+import type { ArchitectureTab, LoadedReview, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { matchesCommit } from "./code/anchors.ts"
-import { narrativeRefs } from "./narrative/inline.ts"
+import { narrativeJourneys, narrativeRefs } from "./narrative/inline.ts"
 
 /*
-  Where a finding's `see` reference or a walkthrough citation leads: a page
-  (a map or a screen) or the evidence drawer (code, data, a run's log). The brief's "Go deeper" links and the rail list only the
-  pages the brief, the walkthrough or a finding cites, so nothing shows
-  that nothing points at.
+  Where a citation leads: a page (a map or a screen), a card on the brief
+  (a primer or a decision), or the evidence drawer (code, data, a run's
+  log, an extraction, a trace excerpt). The brief's "Go deeper" links and
+  the rail list only the pages something cites, so nothing shows that
+  nothing points at.
 */
 
 export const VIEW_LABEL: Record<ArchitectureTab, string> = {
@@ -17,29 +18,35 @@ export const VIEW_LABEL: Record<ArchitectureTab, string> = {
   database: "Database schema",
 }
 
-export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget }
+/** The brief's element ids, which the rail's contents and every citation of a card scroll to. */
+export const BRIEF_ANCHORS = { primers: "br-primers", decisions: "br-decisions", walkthrough: "br-walkthrough", questions: "br-questions" } as const
+export const sectionAnchor = (id: string) => `wt-${id}`
+export const primerAnchor = (id: string) => `primer-${id}`
+export const decisionAnchor = (id: string) => `decision-${id}`
+export const questionAnchor = (id: string) => `question-${id}`
 
-export type GoTarget = Route | { section: string } | { finding: string } | ViewRef | { evidence: EvidenceTarget }
+export type RefTarget = { label: string; route: Route } | { label: string; evidence: EvidenceTarget } | { label: string; anchor: string }
 
-export function resolveTarget(target: GoTarget, resolve: (ref: ViewRef) => RefTarget | null) {
+export type GoTarget = Route | { anchor: string } | ViewRef | { evidence: EvidenceTarget }
+
+export function resolveTarget(target: GoTarget, resolve: (ref: ViewRef) => RefTarget | null): RefTarget | { route: Route } | { anchor: string } | { evidence: EvidenceTarget } | null {
   if ("page" in target) return { route: target }
-  if ("finding" in target) return { route: { page: "brief", findingId: target.finding } satisfies Route }
-  if ("section" in target || "evidence" in target) return target
+  if ("anchor" in target || "evidence" in target) return target
   return resolve(target)
 }
 
-/** How many things the evidence drawer lists: code, runs and data examples. */
-export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens">): number {
-  return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0)
+/** How many things the evidence drawer lists: code, runs, data examples and trace excerpts. */
+export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens" | "traces">): number {
+  return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0) + (review.traces?.length ?? 0)
 }
 
-/** The label and destination of one reference from `finding`, or null when it points at nothing this review has. */
-export function refTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, finding?: Finding): RefTarget | null {
-  const target = derivedTarget(ref, review, index, finding)
+/** The label and destination of one reference, or null when it points at nothing this review has. */
+export function refTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex): RefTarget | null {
+  const target = derivedTarget(ref, review, index)
   return target && ref.label ? { ...target, label: ref.label } : target
 }
 
-function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, finding?: Finding): RefTarget | null {
+function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex): RefTarget | null {
   switch (ref.kind) {
     case "hunk": {
       const hunk = index.hunks.get(ref.id)
@@ -52,12 +59,8 @@ function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, f
     case "receipt": {
       const receipt = index.receipts.get(ref.id)
       if (!receipt) return null
-      const atBase = matchesCommit(receipt.sha, review.meta.base)
-      // "The same run" only when it is: the finding's own proof ran this command at the head.
-      const proof = finding?.proof.kind === "executed" ? index.receipts.get(finding.proof.receiptId) : undefined
-      const same = atBase && proof !== undefined && proof.id !== receipt.id && proof.command === receipt.command && proof.setup === receipt.setup
-      const label = same ? "The same run at the base" : (receipt.label ?? `${atBase ? "Base" : "Head"} run: ${receipt.id}`)
-      return { label, evidence: { kind: "receipt", id: ref.id } }
+      const side = matchesCommit(receipt.sha, review.meta.base) ? "Base" : "Head"
+      return { label: receipt.label ?? `${side} run: ${receipt.id}`, evidence: { kind: "receipt", id: ref.id } }
     }
     case "screen": {
       const screen = index.screens.get(ref.id)
@@ -67,7 +70,19 @@ function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex, f
       return { label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view, nodeId: ref.id } }
     case "projection": {
       const proof = index.projections.get(ref.id)
-      return proof || review.projectionFiles?.[ref.id] ? { label: `Extraction: ${proof?.projectionId ?? ref.id}`, evidence: { kind: "projection", id: ref.id } } : null
+      return proof || review.projectionFiles[ref.id] ? { label: `Extraction: ${proof?.projectionId ?? ref.id}`, evidence: { kind: "projection", id: ref.id } } : null
+    }
+    case "trace": {
+      const trace = index.traces.get(ref.id)
+      return trace ? { label: `Trace: ${trace.title}`, evidence: { kind: "trace", id: ref.id } } : null
+    }
+    case "primer": {
+      const primer = index.primers.get(ref.id)
+      return primer ? { label: primer.title, anchor: primerAnchor(ref.id) } : null
+    }
+    case "decision": {
+      const decision = index.decisions.get(ref.id)
+      return decision ? { label: decision.title, anchor: decisionAnchor(ref.id) } : null
     }
   }
 }
@@ -79,19 +94,24 @@ export interface DeeperPage {
   kind: "architecture" | "journeys"
 }
 
-/** The pages the brief's example, the walkthrough or a finding cites, once each, in the order they are first cited. */
+/** Everything the reading flow cites, from the brief's example to the open questions. */
+export function reviewRefs(review: LoadedReview): ViewRef[] {
+  return narrativeRefs({ walkthrough: review.walkthrough, primers: review.primers, decisions: review.decisions, openQuestions: review.openQuestions }).map((item) => item.ref)
+}
+
+/** The pages the brief's example or the reading flow cites, once each, in the order they are first cited. */
 export function citedPages(review: LoadedReview, index: ReviewIndex): DeeperPage[] {
   const pages = new Map<string, DeeperPage>()
   const add = (page: DeeperPage) => pages.has(page.key) || pages.set(page.key, page)
   const screens = new Set<string>()
   const example = review.brief.example
   if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => screens.add(id))
-  const walkthroughRefs = narrativeRefs(review.walkthrough, review.conceptMap).map((item) => item.ref)
-  for (const refs of [walkthroughRefs, ...review.findings.map((finding) => finding.see ?? [])]) {
-    for (const ref of refs) {
-      if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })
-      else if (ref.kind === "screen") screens.add(ref.id)
-    }
+  for (const ref of reviewRefs(review)) {
+    if (ref.kind === "view") add({ key: `view:${ref.view}`, label: VIEW_LABEL[ref.view], route: { page: "architecture", tab: ref.view }, kind: "architecture" })
+    else if (ref.kind === "screen") screens.add(ref.id)
+  }
+  for (const { journeyId } of narrativeJourneys(review.walkthrough)) {
+    for (const screen of review.journeys?.screens ?? []) if (screen.journeyId === journeyId) screens.add(screen.id)
   }
   const shown = [...screens].filter((id) => index.screens.has(id))
   if (shown.length) add({ key: "journeys", label: shown.length === 1 ? "1 screen" : `${shown.length} screens`, route: { page: "journeys" }, kind: "journeys" })

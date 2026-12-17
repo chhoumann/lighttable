@@ -10,6 +10,7 @@ import { prove } from "./prove"
 import { DEFAULT_QA_OUT, qa } from "./qa"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
 import { skill } from "./skill"
+import { trace } from "./trace"
 import { verify } from "./verify"
 
 const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built site goes (default <reviewsDir>/dist)." }
@@ -29,7 +30,7 @@ const COMMANDS: Command[] = [
     name: "init",
     summary: "Scaffold a review packet.",
     details:
-      "Creates <reviewsDir>/<slug>/ with README.md and empty but valid data/*.json files. lighttable loads data/ itself; add an index.tsx only for visuals. With --target-repo, the SHAs, file and line counts and a subsystem per top-level folder come from git. Without --base and --head the SHAs are zeros, which verify rejects.",
+      "Creates <reviewsDir>/<slug>/ with README.md, data/review-core.json and data/receipts.json. lighttable loads data/ itself; primers, decisions, traces and the walkthrough are optional files you add when the change earns them, and index.tsx only for visuals. With --target-repo, the SHAs, file and line counts and a subsystem per top-level folder come from git. Without --base and --head the SHAs are zeros, which verify rejects.",
     positionals: [{ name: "slug", help: "The packet's folder name and id, e.g. acme-api-pr42." }],
     flags: [
       DIR_FLAG,
@@ -104,7 +105,7 @@ const COMMANDS: Command[] = [
     name: "verify",
     summary: "Check packets against their rules and, with --target-repo, against git.",
     details:
-      "Checks the brief, findings, proofs, receipts, verdict consistency, plain wording, reading budgets, and view citations, plus schema validity, ids, counts, sparse code notes, and privacy rules (no em dashes, credentials, or personal emails). With --target-repo, runs read-only git checks for diff counts, anchors, hunks, witness quotes, and migration schemas. With --sem-jiff, reports structural vs behavioral changes. Checks every packet when --review is omitted; exits 1 on failure.",
+      "Checks the change brief, primers, decisions, open questions, proofs, receipts, trace excerpts, plain wording, reading budgets and view citations, plus strict schema validity (an unknown field fails), ids, counts, sparse code notes, and privacy rules (no em dashes, credentials, or personal emails). With --target-repo, runs read-only git checks for diff counts, anchors, hunks, witness quotes, and migration schemas. With --sem-jiff, reports structural vs behavioral changes. Checks every packet when --review is omitted; exits 1 on failure.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -118,7 +119,7 @@ const COMMANDS: Command[] = [
     name: "prove",
     summary: "Run a command at the pinned base or head and record it as a receipt.",
     details:
-      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. The command runs the PR's code, so it gets a scrubbed environment without your tokens; name what it needs with --env. Cite it with proof { kind: \"executed\", receiptId }, or pass --rm <id> to delete it.",
+      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. The command runs the PR's code, so it gets a scrubbed environment without your tokens; name what it needs with --env. Cite it as [label](receipt:<id>), or as proof { kind: \"executed\", receiptId } on an open question, or pass --rm <id> to delete it.",
     positionals: [{ name: "slug", help: "The packet the receipt belongs to." }],
     flags: [
       DIR_FLAG,
@@ -128,7 +129,7 @@ const COMMANDS: Command[] = [
       {
         name: "excerpt",
         value: "<text>",
-        help: "The output line(s) the finding shows, several lines allowed (default the last line). Must appear in the output; one that does not keeps the run with its last line and exits 1. Without -- <command>, picks it from receipt --id's saved log and runs nothing.",
+        help: "The output line(s) a citation of the run shows, several lines allowed (default the last line). Must appear in the output; one that does not keeps the run with its last line and exits 1. Without -- <command>, picks it from receipt --id's saved log and runs nothing.",
       },
       { name: "label", value: "<text>", help: "What the run shows, in plain words, displayed instead of the command. Without -- <command>, relabels receipt --id and runs nothing." },
       { name: "with", value: "<src>[:<dest>]", repeat: true, help: "Copy a local file into the export (at <dest>, default its name) and snapshot it into receipts/probes/ with its SHA-256. Repeatable." },
@@ -143,6 +144,24 @@ const COMMANDS: Command[] = [
     ],
     rest: { name: "command", help: "The command to run, e.g. -- npm test. Leave it out to change only --excerpt or --label." },
     run: prove,
+  },
+  {
+    name: "trace",
+    summary: "Record a verified excerpt of a working trace that shows where a decision was made.",
+    details:
+      "Copies --from, a small excerpt you cut from any trace (an agent session, a chat log, a design thread) and redacted, verbatim into <slug>/traces/<id>.<ext>, and writes its sha256 and --excerpt to data/traces.json. lighttable never parses the format. Refuses a file over 256 KB, one that does not hold --excerpt verbatim, and one with an em dash, a credential or a real email address. Rerunning an id replaces it. Cite it as [label](trace:<id>), or pass --rm <id> to delete it.",
+    positionals: [{ name: "slug", help: "The packet the excerpt belongs to." }],
+    flags: [
+      DIR_FLAG,
+      { name: "id", value: "<id>", help: "The excerpt's id, e.g. retry-choice." },
+      { name: "title", value: "<text>", help: "What the excerpt shows, in plain words." },
+      { name: "from", value: "<file>", help: "The excerpt file to copy in." },
+      { name: "excerpt", value: "<text>", help: "The verbatim lines a citation highlights. Must appear in --from." },
+      { name: "source", value: "<label>", help: "Where it came from, in words, e.g. \"Implementation session log\"." },
+      { name: "timestamp", value: "<iso>", help: "When it was written, as an ISO 8601 time." },
+      { name: "rm", value: "<id>", help: "Delete this excerpt and its file, and record nothing." },
+    ],
+    run: trace,
   },
   {
     name: "extract",
