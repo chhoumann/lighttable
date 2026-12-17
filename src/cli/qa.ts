@@ -2,9 +2,10 @@ import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
+import type { QaPage } from "./qa-page"
 import type { QaManifest } from "../app/qa"
 import { chromePath, startChrome } from "./chrome"
 import { UsageError, type ParsedArgs } from "./args"
@@ -46,17 +47,11 @@ const VIEWPORTS: Viewport[] = [
   { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
 ]
 
-/** WCAG 2.x AA: 4.5:1 for body text, 3:1 for large text. */
-const WCAG_NORMAL = 4.5
-const WCAG_LARGE = 3
 /** Row tops are fractional CSS pixels; half a pixel is below what a 2x capture can show moving. */
 const SHIFT_TOLERANCE = 0.5
-/** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
-const MIN_FILL = 0.5
-/** The verdict leads the brief, so it ends within the first screen everywhere. */
-const VERDICT_SCREENS = { desktop: 1, mobile: 1 }
-/** Screens a reader scrolls before the real example begins: one on a desktop, two on a phone, where the takeaway stacks above it. */
-const EXAMPLE_SCREENS = { desktop: 1, mobile: 2 }
+
+/** scripts/build.ts embeds the browser bundle in the CLI. */
+declare const __QA_PAGE__: string
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
@@ -80,385 +75,22 @@ async function stop(child: ChildProcess | null) {
   if (child.exitCode === null) child.kill("SIGKILL")
 }
 
-/* In-page checks. Each runs inside the page through Tab.evaluate, so it may use only its arguments. */
-
-/** A phone's layout viewport grows to fit a line too wide for it, so innerWidth can match the overflow; the configured width cannot. */
-function checkOverflow(viewportWidth: number) {
-  const width = Math.min(window.innerWidth, viewportWidth)
-  const scrollWidth = document.documentElement.scrollWidth
-  const offenders: string[] = []
-  if (scrollWidth > width) {
-    const clips = (el: Element) => {
-      for (let node = el.parentElement; node; node = node.parentElement) {
-        if (getComputedStyle(node).overflowX !== "visible") return true
-      }
-      return false
-    }
-    for (const el of document.body.querySelectorAll("*")) {
-      const rect = el.getBoundingClientRect()
-      if (rect.right > width + 0.5 && !clips(el)) offenders.push(`${el.tagName.toLowerCase()}.${[...el.classList].join(".")} right=${Math.round(rect.right)}`)
-    }
-  }
-  return { innerWidth: window.innerWidth, viewportWidth, scrollWidth, pass: scrollWidth <= width, offenders: offenders.slice(0, 12) }
-}
-
-function checkContrast(normal: number, large: number) {
-  const canvas = document.createElement("canvas")
-  canvas.width = canvas.height = 1
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!
-  type Rgba = number[]
-  const rgba = (color: string): Rgba => {
-    ctx.clearRect(0, 0, 1, 1)
-    ctx.fillStyle = "rgba(0,0,0,0)"
-    ctx.fillStyle = color
-    ctx.fillRect(0, 0, 1, 1)
-    const [r = 0, g = 0, b = 0, a = 0] = ctx.getImageData(0, 0, 1, 1).data
-    return [r, g, b, a / 255]
-  }
-  const over = (top: Rgba, bottom: Rgba): Rgba => {
-    const a = top[3]! + bottom[3]! * (1 - top[3]!)
-    if (a === 0) return [0, 0, 0, 0]
-    return [0, 1, 2].map((i) => (top[i]! * top[3]! + bottom[i]! * bottom[3]! * (1 - top[3]!)) / a).concat(a)
-  }
-  const luminance = ([r = 0, g = 0, b = 0]: Rgba) => {
-    const [R = 0, G = 0, B = 0] = [r, g, b].map((v) => {
-      const c = v / 255
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * R + 0.7152 * G + 0.0722 * B
-  }
-  const ratio = (a: Rgba, b: Rgba) => {
-    const [hi = 0, lo = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x)
-    return (hi + 0.05) / (lo + 0.05)
-  }
-  // Code that @pierre/diffs highlights renders in an open shadow root, so the walk up from it continues at its host.
-  const parentOf = (node: Element): Element | null => node.parentElement ?? ((node.getRootNode() as ShadowRoot).host || null)
-  const background = (el: Element) => {
-    const layers: Rgba[] = []
-    for (let node: Element | null = el; node; node = parentOf(node)) {
-      const style = getComputedStyle(node)
-      if (style.backgroundImage !== "none" && !node.matches("html, body")) return null
-      const color = rgba(style.backgroundColor)
-      if (color[3]! > 0) layers.push(color)
-      if (color[3]! >= 1) break
-    }
-    let result = rgba(getComputedStyle(document.body).backgroundColor)
-    for (const layer of layers.reverse()) result = over(layer, result)
-    return result
-  }
-  const opacity = (el: Element) => {
-    let value = 1
-    for (let node: Element | null = el; node; node = parentOf(node)) value *= Number(getComputedStyle(node).opacity)
-    return value
-  }
-
-  const violations: { text: string; ratio: number; needed: number; color: string; selector: string }[] = []
-  let checked = 0
-  let skipped = 0
-  // A form field draws its value or placeholder itself, with no text node of its own.
-  const fields = document.querySelectorAll<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(
-    'select, textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="hidden"], [type="image"])',
-  )
-  const fieldText = (el: Element) =>
-    el instanceof HTMLSelectElement ? (el.selectedOptions[0]?.text ?? "") : el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement ? el.value || el.placeholder : ""
-  const within = (root: Document | ShadowRoot | Element): Element[] => [...root.querySelectorAll("*")].flatMap((el) => [el, ...(el.shadowRoot ? within(el.shadowRoot) : [])])
-  const candidates = new Set([
-    ...within(document.body).filter(
-      (el) => el instanceof SVGTextElement || [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim()),
-    ),
-    ...[...fields].filter((el) => fieldText(el).trim()),
-  ])
-  for (const el of candidates) {
-    if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
-    const rect = el.getBoundingClientRect()
-    if (rect.width < 2 || rect.height < 2) continue
-    const style = getComputedStyle(el)
-    if (style.visibility !== "visible" || style.display === "none") continue
-    const alpha = opacity(el)
-    if (alpha < 0.05) continue
-    const bg = background(el instanceof SVGElement ? (el.closest("svg")?.parentElement ?? el) : el)
-    if (!bg) {
-      skipped++
-      continue
-    }
-    const fg = rgba(el instanceof SVGElement ? style.fill : el.matches(":placeholder-shown") ? getComputedStyle(el, "::placeholder").color : style.color)
-    const color = over([fg[0]!, fg[1]!, fg[2]!, fg[3]! * alpha], bg)
-    const size = parseFloat(style.fontSize)
-    const isLarge = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700)
-    const value = ratio(color, bg)
-    checked++
-    if (value < (isLarge ? large : normal)) {
-      const own = [...el.childNodes]
-        .filter((node) => node.nodeType === 3)
-        .map((node) => node.textContent?.trim() ?? "")
-        .join(" ")
-        .concat(fieldText(el))
-        .slice(0, 60)
-      violations.push({
-        text: own || (el.textContent?.trim().slice(0, 60) ?? ""),
-        ratio: Math.round(value * 100) / 100,
-        needed: isLarge ? large : normal,
-        color: `rgb(${fg.slice(0, 3).join(", ")})`,
-        selector: `${el.tagName.toLowerCase()}.${[...el.classList].join(".")}`,
-      })
-    }
-  }
-  return { checked, skipped, violations: violations.slice(0, 25), violationCount: violations.length, pass: violations.length === 0 }
-}
-
-type ContrastResult = ReturnType<typeof checkContrast>
+type ContrastResult = ReturnType<QaPage["checkContrast"]>
+type PageResult = ReturnType<QaPage["checkPage"]>
 
 /** Several contrast checks of one capture as one: every check counted, each violation once. */
 function mergeContrast(results: ContrastResult[]): ContrastResult {
   const violations = [...new Map(results.flatMap((result) => result.violations).map((v) => [JSON.stringify(v), v])).values()]
+  const problems = [...new Set(results.flatMap((result) => result.problems))]
   return {
     checked: results.reduce((sum, result) => sum + result.checked, 0),
     skipped: results.reduce((sum, result) => sum + result.skipped, 0),
-    violations: violations.slice(0, 25),
-    violationCount: Math.max(violations.length, ...results.map((result) => result.violationCount)),
-    pass: results.every((result) => result.pass),
+    violations,
+    violationCount: violations.length,
+    problems,
+    pass: problems.length === 0,
   }
 }
-
-function checkCanvas() {
-  const rects = (sel: string) =>
-    [...document.querySelectorAll(sel)].filter((el) => el.getClientRects().length).map((el) => ({ el, r: el.getBoundingClientRect() }))
-  type Item = ReturnType<typeof rects>[number]
-  const hit = (a: DOMRect, b: DOMRect) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5
-  const text = (el: Element, max = Infinity) => (el.textContent ?? "").trim().slice(0, max)
-  const pairs = (items: Item[]) => {
-    const found: string[] = []
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) if (hit(items[i]!.r, items[j]!.r)) found.push(`${text(items[i]!.el)} x ${text(items[j]!.el)}`)
-    return found
-  }
-  const labels = rects("[data-edge-label]")
-  const nodes = rects("[data-canvas-node]")
-  const markers = rects("[data-callout-marker]")
-  const labelOverlaps = pairs(labels)
-  const markerOverlaps = pairs(markers)
-  const labelsOnNodes: string[] = []
-  for (const label of labels) for (const node of nodes) if (hit(label.r, node.r)) labelsOnNodes.push(`${text(label.el)} on ${text(node.el, 40)}`)
-  const unmaskedLabels = labels
-    .filter(({ el }) => {
-      const color = getComputedStyle(el).backgroundColor
-      return color === "transparent" || /rgba\(.*,\s*0(\.\d+)?\)$/.test(color)
-    })
-    .map(({ el }) => text(el))
-  const nodeOverlaps: string[] = []
-  for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) if (hit(nodes[i]!.r, nodes[j]!.r)) nodeOverlaps.push(`${text(nodes[i]!.el, 40)} x ${text(nodes[j]!.el, 40)}`)
-  // An edge that names its two end nodes may touch no other node anywhere along its length.
-  const edgesThroughNodes: string[] = []
-  for (const route of document.querySelectorAll<SVGPathElement>("path[data-route-ends]")) {
-    if (!route.getClientRects().length) continue
-    const ends = route.getAttribute("data-route-ends")!.split(" ")
-    const others = nodes.filter(({ el }) => !ends.includes(el.getAttribute("data-node-id") ?? ""))
-    const matrix = route.getScreenCTM()
-    if (!matrix) continue
-    const length = route.getTotalLength()
-    for (let at = 0; at <= length; at += 3) {
-      const p = route.getPointAtLength(at)
-      const x = matrix.a * p.x + matrix.c * p.y + matrix.e
-      const y = matrix.b * p.x + matrix.d * p.y + matrix.f
-      const crossed = others.find(({ r }) => x > r.left + 1 && x < r.right - 1 && y > r.top + 1 && y < r.bottom - 1)
-      if (crossed) {
-        edgesThroughNodes.push(`${ends.join(" -> ")} through ${crossed.el.getAttribute("data-node-id") ?? text(crossed.el, 40)}`)
-        break
-      }
-    }
-  }
-  return {
-    edgeLabels: labels.length,
-    labelOverlaps,
-    labelsOnNodes,
-    unmaskedLabels,
-    nodeOverlaps,
-    edgesThroughNodes,
-    markers: markers.length,
-    markerOverlaps,
-    pass: [labelOverlaps, labelsOnNodes, unmaskedLabels, nodeOverlaps, edgesThroughNodes, markerOverlaps].every((found) => found.length === 0),
-  }
-}
-
-type CanvasResult = ReturnType<typeof checkCanvas>
-
-/**
- * A canvas's opening view, right after it fits: every node and edge label
- * whole inside the frame, and the content spanning at least `minFill` of the
- * frame across or down, so the frame is not mostly empty dot grid. A
- * canvas may open emptier only when it could not have done better: its
- * drawing at the largest zoom it allows, in a frame no taller than its
- * minimum height.
- */
-function checkCanvasFit(minFill: number) {
-  const canvases: { label: string; clipped: string[]; fill: number; zoom: number; empty: boolean; pass: boolean }[] = []
-  for (const frame of document.querySelectorAll<HTMLElement>(".lt-canvas")) {
-    if (!frame.getClientRects().length) continue
-    const outer = frame.getBoundingClientRect()
-    const left = outer.left + frame.clientLeft
-    const top = outer.top + frame.clientTop
-    const right = left + frame.clientWidth
-    const bottom = top + frame.clientHeight
-    const items = [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
-      .filter((el) => el.getClientRects().length)
-      .map((el) => ({ el, r: el.getBoundingClientRect() }))
-    if (!items.length) continue
-    const clipped = items
-      .filter(({ r }) => r.left < left - 0.5 || r.top < top - 0.5 || r.right > right + 0.5 || r.bottom > bottom + 0.5)
-      .map(({ el }) => (el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40))
-    const across = Math.min(right, Math.max(...items.map(({ r }) => r.right))) - Math.max(left, Math.min(...items.map(({ r }) => r.left)))
-    const down = Math.min(bottom, Math.max(...items.map(({ r }) => r.bottom))) - Math.max(top, Math.min(...items.map(({ r }) => r.top)))
-    const fill = Math.round(Math.max(across / (right - left), down / (bottom - top)) * 100) / 100
-    const world = frame.querySelector(".lt-canvas-world")
-    const zoom = world ? new DOMMatrix(getComputedStyle(world).transform).a : NaN
-    const atBest = zoom >= Number(frame.dataset.maxZoom) - 0.001 && frame.offsetHeight <= parseFloat(getComputedStyle(frame).minHeight) + 1
-    const empty = fill < minFill && !atBest
-    canvases.push({ label: frame.getAttribute("aria-label") ?? "canvas", clipped, fill, zoom: Math.round(zoom * 1000) / 1000, empty, pass: clipped.length === 0 && !empty })
-  }
-  return { canvases, pass: canvases.every((canvas) => canvas.pass) }
-}
-
-type FitResult = ReturnType<typeof checkCanvasFit>
-
-/** Names what is wrong with each canvas that fails the opening-view check. */
-function fitProblems(fit: FitResult): string[] {
-  return fit.canvases
-    .filter((canvas) => !canvas.pass)
-    .map((canvas) =>
-      canvas.clipped.length
-        ? `${canvas.label} opens clipped by its frame: ${canvas.clipped.join(", ")}`
-        : `${canvas.label} opens mostly empty: content spans ${Math.round(canvas.fill * 100)}% of the frame at zoom ${canvas.zoom}, below its zoom limit or in a frame taller than its minimum`,
-    )
-}
-
-/** The canvas nodes and edge labels each frame shows whole now, as "<frame index>:<node id or text>". */
-function wholeOnCanvas() {
-  return [...document.querySelectorAll<HTMLElement>(".lt-canvas")].flatMap((frame, index) => {
-    const outer = frame.getBoundingClientRect()
-    const left = outer.left + frame.clientLeft
-    const top = outer.top + frame.clientTop
-    return [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
-      .filter((el) => {
-        const r = el.getBoundingClientRect()
-        return r.width > 0 && r.left >= left - 0.5 && r.top >= top - 0.5 && r.right <= left + frame.clientWidth + 0.5 && r.bottom <= top + frame.clientHeight + 0.5
-      })
-      .map((el) => `${index}:${(el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40)}`)
-  })
-}
-
-/**
- * After a click selects a canvas node: the node is clear of its inspector,
- * and nothing the frame showed whole before the click left it, unless the
- * canvas already zoomed out to its minimum to keep it.
- */
-function checkSelection(before: string[]) {
-  const selected = document.querySelector<HTMLElement>("[data-canvas-node][data-selected]")
-  const frame = selected?.closest<HTMLElement>(".lt-canvas")
-  if (!selected || !frame) return { selected: null, underInspector: false, pushedOut: [] as string[], pass: false }
-  const index = [...document.querySelectorAll(".lt-canvas")].indexOf(frame)
-  const node = selected.getBoundingClientRect()
-  const inspector = frame.parentElement?.querySelector(":scope > [data-inspector]")?.getBoundingClientRect()
-  const underInspector = Boolean(inspector && node.left < inspector.right && inspector.left < node.right && node.top < inspector.bottom && inspector.top < node.bottom)
-  const outer = frame.getBoundingClientRect()
-  const left = outer.left + frame.clientLeft
-  const top = outer.top + frame.clientTop
-  const nowWhole = new Set(
-    [...frame.querySelectorAll("[data-canvas-node], [data-edge-label]")]
-      .filter((el) => {
-        const r = el.getBoundingClientRect()
-        return r.width > 0 && r.left >= left - 0.5 && r.top >= top - 0.5 && r.right <= left + frame.clientWidth + 0.5 && r.bottom <= top + frame.clientHeight + 0.5
-      })
-      .map((el) => `${index}:${(el.getAttribute("data-node-id") ?? el.textContent ?? "").trim().slice(0, 40)}`),
-  )
-  const pushedOut = before.filter((id) => id.startsWith(`${index}:`) && !nowWhole.has(id)).map((id) => id.slice(id.indexOf(":") + 1))
-  const world = frame.querySelector(".lt-canvas-world")
-  const atMinZoom = world ? new DOMMatrix(getComputedStyle(world).transform).a <= Number(frame.dataset.minZoom) + 0.001 : false
-  return { selected: selected.getAttribute("data-node-id"), underInspector, pushedOut, pass: !underInspector && (pushedOut.length === 0 || atMinZoom) }
-}
-
-type SelectionResult = ReturnType<typeof checkSelection>
-
-/** Tabs and segments a strip cuts off or hides at rest: a reader cannot tell they are there, or what they say. */
-function checkStrips() {
-  const cut: string[] = []
-  for (const strip of document.querySelectorAll<HTMLElement>('[role="tablist"], [role="radiogroup"]')) {
-    if (!strip.getClientRects().length || strip.closest("[hidden], [inert]")) continue
-    const outer = strip.getBoundingClientRect()
-    const left = outer.left + strip.clientLeft
-    const right = left + strip.clientWidth
-    for (const control of strip.querySelectorAll<HTMLElement>('[role="tab"], [role="radio"]')) {
-      const r = control.getBoundingClientRect()
-      if (r.width > 0 && (r.left < left - 0.5 || r.right > right + 0.5)) cut.push((control.textContent ?? "").trim().slice(0, 40))
-    }
-  }
-  return cut
-}
-
-/** A count of one with a plural noun, as in "1 files" or "1 of 1 decisions". An ordinal ("step 1 runs") is left alone. */
-function checkCounts() {
-  const found = new Set<string>()
-  for (const el of document.querySelectorAll("body *")) {
-    if (el.closest("code, pre, [data-code-viewer], script, style, [hidden]")) continue
-    if (![...el.childNodes].some((node) => node.nodeType === 3 && node.textContent?.trim())) continue
-    const text = (el.textContent ?? "").replace(/\s+/g, " ").trim()
-    for (const match of text.matchAll(/(?:^|[·(:,;]\s*|\bof )1 ((?:[a-z]+ )?[a-z]+[^isu\W]s)\b/g)) found.add(`1 ${match[1]}`)
-  }
-  return [...found]
-}
-
-/** Row tops relative to their CodeViewer, so a drawer that scrolls or settles moves nothing; only rows that move inside the code do. */
-function codeRows(scope: string) {
-  return [...document.querySelectorAll(`${scope} [data-code-row]`)].map((row) => {
-    const rect = row.getBoundingClientRect()
-    const origin = row.closest("[data-code-viewer]")!.getBoundingClientRect()
-    return { top: rect.top - origin.top, height: rect.height }
-  })
-}
-
-/** Where the brief's verdict ends and its example begins, in page pixels from the top, or null on a page without them. */
-function briefFold() {
-  const verdict = document.querySelector("[data-verdict]")
-  const example = document.querySelector("[data-brief-example]")
-  if (!verdict) return null
-  return {
-    verdictBottom: Math.round(verdict.getBoundingClientRect().bottom + window.scrollY),
-    exampleTop: example ? Math.round(example.getBoundingClientRect().top + window.scrollY) : null,
-  }
-}
-
-/** Each inline visual's frame: its size, and whether its content runs wider than it. */
-function visualFrames(slots: string[]) {
-  return slots.map((slot) => {
-    const frame = document.querySelector(`[data-visual="${CSS.escape(slot)}"] .wt-visual-frame`)
-    if (!frame) return { slot, width: 0, height: 0, overflowPx: 0, pass: false }
-    const rect = frame.getBoundingClientRect()
-    const overflowPx = Math.max(0, frame.scrollWidth - frame.clientWidth, rect.right - document.documentElement.clientWidth)
-    return { slot, width: Math.round(rect.width), height: Math.round(rect.height), overflowPx: Math.round(overflowPx), pass: rect.width > 0 && rect.height > 0 && overflowPx <= 0.5 }
-  })
-}
-
-/** Each walkthrough diagram: whether pele drew its SVG, how many nodes, whether it shows an error, and how far it runs past its frame. */
-function diagramFrames(ids: string[]) {
-  return ids.map((id) => {
-    const figure = document.querySelector(`[data-diagram="${CSS.escape(id)}"]`)
-    const host = figure?.querySelector(".pd-host")
-    const svg = host?.querySelector("svg")
-    const error = Boolean(figure?.querySelector(".pd-error"))
-    if (!host || !svg) return { id, svg: false, nodes: 0, error, width: 0, height: 0, overflowPx: 0, pass: false }
-    const frame = host.getBoundingClientRect()
-    const drawn = svg.getBoundingClientRect()
-    const overflowPx = Math.max(0, host.scrollWidth - host.clientWidth, drawn.right - frame.right, frame.left - drawn.left, frame.right - document.documentElement.clientWidth)
-    const nodes = svg.querySelectorAll(".pele-node").length
-    const width = Math.round(drawn.width)
-    const height = Math.round(drawn.height)
-    return { id, svg: true, nodes, error, width, height, overflowPx: Math.round(overflowPx), pass: nodes > 0 && !error && width > 0 && height > 0 && overflowPx <= 0.5 }
-  })
-}
-
-function brokenImages() {
-  return [...document.images].filter((image) => image.complete && image.naturalWidth === 0).map((image) => image.currentSrc || image.src)
-}
-
-const settleFrames = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 
 /* Interactive states. Each returns extra checks; the loop captures the viewport after it. */
 
@@ -466,21 +98,26 @@ type Manifest = QaManifest
 type ManifestReview = QaManifest["reviews"][number]
 
 interface StateResult {
-  pass?: boolean
-  canvas?: CanvasResult
-  fit?: FitResult
+  problems: string[]
+  canvas?: PageResult["canvas"]
+  fit?: PageResult["fit"]
   brokenImages?: string[]
   rows?: number
   rowHeights?: number[]
   maxShiftPx?: number
   /** Contrast checked inside the state, on top of the check after it. */
   contrast?: ContrastResult
-  visuals?: ReturnType<typeof visualFrames>
-  diagrams?: ReturnType<typeof diagramFrames>
+  visuals?: ReturnType<QaPage["visualFrame"]>[]
+  diagrams?: ReturnType<QaPage["diagramFrame"]>[]
   /** The linked diagram node qa clicked, and whether it opened the evidence drawer or another page. */
   nodeLink?: { diagram: string; node: string; opened: boolean }
-  selection?: SelectionResult
+  selection?: ReturnType<QaPage["checkSelection"]>
   [flag: string]: unknown
+}
+
+function flags<T extends Record<string, boolean>>(values: T) {
+  const problems = Object.keys(values).filter((key) => !values[key]).map((key) => `state: ${key} is false`)
+  return { ...values, problems }
 }
 
 interface Interaction {
@@ -518,7 +155,7 @@ async function clickCanvasNode(tab: Tab, selector: string) {
     return Boolean(el)
   }, selector)
   if (!found) throw new Error(`Nothing matches ${selector}`)
-  await tab.evaluate(settleFrames)
+  await tab.evaluate(() => window.__ltqa.settleFrames())
   await tab.click(selector)
 }
 
@@ -541,14 +178,14 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click("[data-evidence-drawer] [data-probe-source] summary")
         await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] .ev-log"))), { what: "the probe source in the evidence drawer" })
       }
-      return { receipt, drawerOpen: true, excerptMarked: marked }
+      return flags({ receipt, drawerOpen: true, excerptMarked: marked })
     })
   }
   if (staticWitness) {
     add("brief-finding-static", `finding/${staticWitness}`, async (tab) => {
       await tab.click(`[data-finding="${staticWitness}"] [data-open-witness]`)
       await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))), { what: "the quoted code in the evidence drawer" })
-      return { drawerOpen: true }
+      return flags({ drawerOpen: true })
     })
   }
   if (projection) {
@@ -562,7 +199,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const rows = await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length)
       // Clicking inside the docked drawer can scroll the page, so the finding and its proof come back into view.
       await tab.evaluate((id: string) => document.querySelector(`[data-finding="${id}"]`)?.scrollIntoView({ block: "start" }), projection)
-      return { drawerOpen: true, rows, rules, pass: rows > 0 }
+      return { drawerOpen: true, rows, rules, problems: rows ? [] : ["state: no extracted change rows"] }
     })
   }
   if (review.projectionCite) {
@@ -572,7 +209,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.click(cite)
       const rules = await projectionShown(tab, id)
       await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), cite)
-      return { drawerOpen: true, rules }
+      return { drawerOpen: true, rules, problems: [] }
     })
   }
   for (const view of ["system", "database"] as const) {
@@ -581,7 +218,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add(`architecture-${view}-source`, `architecture/${view}`, async (tab) => {
       await tab.click(`[data-source-projection="${id}"]`)
       const rules = await projectionShown(tab, id)
-      return { drawerOpen: true, rules }
+      return { drawerOpen: true, rules, problems: [] }
     })
   }
   if (review.hasAreas) {
@@ -589,7 +226,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.click('[data-fold-toggle="areas"]')
       const rows = await tab.evaluate(() => document.querySelectorAll("[data-areas] [data-area]").length)
       await tab.evaluate(() => document.querySelector("[data-fold='areas']")?.scrollIntoView({ block: "start" }))
-      return { rows, pass: rows > 0 }
+      return { rows, problems: rows ? [] : ["state: no area rows"] }
     })
   }
   if (review.hasConfirmed) {
@@ -597,7 +234,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.click("[data-checks-toggle]")
       const shown = await tab.evaluate(() => document.querySelectorAll('[data-group="confirmed"] [data-finding]').length)
       await tab.evaluate(() => document.querySelector('[data-group="confirmed"]')?.scrollIntoView({ block: "start" }))
-      return { shown, pass: shown > 0 }
+      return { shown, problems: shown ? [] : ["state: no confirmed findings"] }
     })
   }
 
@@ -607,11 +244,11 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       for (const slot of review.visuals) {
         await tab.evaluate((s: string) => document.querySelector(`[data-visual="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "start" }), slot)
         await tab.settle()
-        visuals.push(...(await tab.evaluate(visualFrames, [slot])))
+        visuals.push(await tab.evaluate((s: string) => window.__ltqa.visualFrame(s), slot))
       }
       await tab.evaluate((s: string) => document.querySelector(`[data-visual="${CSS.escape(s)}"]`)?.scrollIntoView({ block: "start" }), review.visuals[0]!)
       await tab.settle()
-      return { visuals, pass: visuals.every((visual) => visual.pass) }
+      return { visuals, problems: visuals.flatMap((v) => v.problems) }
     })
   }
   if (review.diagrams.length) {
@@ -622,7 +259,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scope)
         await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(`${sel} .pd-host svg, ${sel} .pd-error`)), scope), { what: `diagram ${id} drawn or its error shown` })
         await tab.settle()
-        diagrams.push(...(await tab.evaluate(diagramFrames, [id])))
+        diagrams.push(await tab.evaluate((s: string) => window.__ltqa.diagramFrame(s), id))
       }
       // The first linked node, clicked: it opens the evidence drawer or moves to the page its ref names.
       const first = review.diagrams.find((diagram) => diagram.linked !== null)
@@ -636,7 +273,9 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-diagram="${review.diagrams[0]!.id}"]`)
         await tab.settle()
       }
-      return { diagrams, nodeLink, pass: diagrams.every((diagram) => diagram.pass) && (nodeLink?.opened ?? true) }
+      const problems = diagrams.flatMap((diagram) => diagram.problems)
+      if (nodeLink && !nodeLink.opened) problems.push(`diagram ${nodeLink.diagram} node "${nodeLink.node}" opens nothing`)
+      return { diagrams, nodeLink, problems }
     })
   }
   if (review.modelChecks.length) {
@@ -651,7 +290,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const revealed = await tab.evaluate(() => [...document.querySelectorAll("[data-model-check]")].every((card) => card.hasAttribute("data-check-revealed") && card.querySelector("[data-check-result]")))
       await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-model-check="${review.modelChecks[0]!.id}"]`)
       await tab.settle()
-      return { revealed, checks: review.modelChecks.length }
+      return { ...flags({ revealed }), checks: review.modelChecks.length }
     })
   }
   if (review.hasQuiz) {
@@ -661,7 +300,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.settle()
       const pillars = await tab.evaluate(() => document.querySelectorAll("[data-quiz-drawer] [data-quiz-pillar]").length)
       const prompt = await tab.evaluate(() => document.querySelector("[data-quiz-drawer] [data-quiz-prompt]")?.textContent?.length ?? 0)
-      return { quizOpen: pillars > 0 && prompt > 0, pillars }
+      return { ...flags({ quizOpen: pillars > 0 && prompt > 0 }), pillars }
     })
   }
 
@@ -669,13 +308,13 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add("switcher", "", async (tab, viewport) => {
       if (viewport.mobile) await tab.click(".lt-menu-button")
       await tab.click("[data-review-switcher]")
-      return { switcher: await tab.evaluate(() => document.querySelectorAll("[data-review-switcher-list] [data-review-link]").length > 0) }
+      return flags({ switcher: await tab.evaluate(() => document.querySelectorAll("[data-review-switcher-list] [data-review-link]").length > 0) })
     })
   }
   if (review.hasEvidence) {
     add("evidence-index", "", async (tab) => {
       await tab.click("[data-evidence-button]")
-      return { drawerOpen: await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer]"))) }
+      return flags({ drawerOpen: await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer]"))) })
     })
   }
   const annotatedHunk = review.annotatedHunk
@@ -690,9 +329,9 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const scope = "[data-evidence-drawer]"
       await waitFor(() => tab.evaluate((s: string) => Boolean(document.querySelector(`${s} [data-annotated]`)), scope), { what: "annotated code line in drawer" })
       await tab.settle()
-      const before = await tab.evaluate(codeRows, scope)
+      const before = await tab.evaluate((s: string) => window.__ltqa.codeRows(s), scope)
       await tab.hover(`${scope} [data-annotated]`)
-      const hovered = await tab.evaluate(codeRows, scope)
+      const hovered = await tab.evaluate((s: string) => window.__ltqa.codeRows(s), scope)
       // Every other note marker lit in turn, by focusing its note under the code, so contrast sees each kind's colors.
       // This runs before a note opens: on a phone an open note is a sheet that keeps focus to itself.
       const noteCount = await tab.evaluate((s: string) => document.querySelectorAll(`${s} .cv-note`).length, scope)
@@ -706,13 +345,13 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       let markersShown = true
       for (let index = 1; index < noteCount; index++) {
         await tab.evaluate((s: string, i: number) => document.querySelectorAll<HTMLElement>(`${s} .cv-note`)[i]?.focus({ preventScroll: true }), scope, index)
-        await tab.evaluate(settleFrames)
+        await tab.evaluate(() => window.__ltqa.settleFrames())
         markersShown &&= await tab.evaluate(
           (s: string, i: number) => Boolean(document.querySelectorAll(`${s} [data-annotated]`)[i]?.matches("[data-active]:has([data-note-dot])")),
           scope,
           index,
         )
-        markers.push(await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE))
+        markers.push(await tab.evaluate(() => window.__ltqa.checkContrast()))
       }
       await tab.evaluate(() => {
         ;(document.activeElement as HTMLElement | null)?.blur()
@@ -724,22 +363,25 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.settle()
       // The first marker, open: the capture shows it, and the contrast check after the state measures it.
       await tab.click(`${scope} [data-note-dot]`)
-      const after = await tab.evaluate(codeRows, scope)
+      const after = await tab.evaluate((s: string) => window.__ltqa.codeRows(s), scope)
       const popover = await tab.evaluate(() => Boolean(document.querySelector(".cv-popover[data-open]")))
       const shifts = before
         .map((row, index) => Math.max(Math.abs((hovered[index]?.top ?? NaN) - row.top), Math.abs((after[index]?.top ?? NaN) - row.top)))
         .map((delta) => (Number.isNaN(delta) ? Infinity : delta))
       const maxShift = Math.max(0, ...shifts)
       const heights = [...new Set(before.map((row) => Math.round(row.height * 100) / 100))]
+      const maxShiftPx = Math.round(maxShift * 1000) / 1000
+      const state = flags({ popoverOpen: popover, markersShown })
+      if (!before.length || maxShift > SHIFT_TOLERANCE || heights.length !== 1) {
+        state.problems.push(`code rows: ${before.length} rows, heights ${heights.join("/")}px, max shift ${maxShiftPx}px (at most ${SHIFT_TOLERANCE}px)`)
+      }
       return {
+        ...state,
         rows: before.length,
         rowHeights: heights,
-        popoverOpen: popover,
-        maxShiftPx: Math.round(maxShift * 1000) / 1000,
+        maxShiftPx,
         markers: noteCount,
-        markersShown,
         contrast: markers.length ? mergeContrast(markers) : undefined,
-        pass: before.length > 0 && popover && maxShift <= SHIFT_TOLERANCE && heights.length === 1,
       }
     })
   }
@@ -747,14 +389,14 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     for (const mode of ["diff", "after", "before"]) {
       add(`architecture-${mode}`, "architecture", async (tab) => {
         await tab.click(`[data-mode-option="${mode}"]`)
-        return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
+        return tab.evaluate(() => window.__ltqa.checkMap())
       })
     }
     add("architecture-node", "architecture", async (tab) => {
-      const before = await tab.evaluate(wholeOnCanvas)
+      const before = await tab.evaluate(() => window.__ltqa.wholeOnCanvas())
       await tab.click('.am-node:is([data-status="modified"], [data-status="added"])')
-      const selection = await tab.evaluate(checkSelection, before)
-      return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null), selection, pass: selection.pass }
+      const selection = await tab.evaluate((items: string[]) => window.__ltqa.checkSelection(items), before)
+      return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null), selection, problems: selection.problems }
     })
   }
   if (tabs.includes("database") && review.database) {
@@ -764,10 +406,10 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add(
       "architecture-database",
       "architecture/database",
-      async (tab) => ({
-        canvas: await tab.evaluate(checkCanvas),
-        fit: await tab.evaluate(checkCanvasFit, MIN_FILL),
-        pass: await tab.evaluate(() => document.querySelectorAll("[data-erd-table]").length > 0),
+      (tab) => tab.evaluate(() => {
+        const map = window.__ltqa.checkMap()
+        if (!document.querySelector("[data-erd-table]")) map.problems.push("state: no database table")
+        return map
       }),
       { fullPage: true },
     )
@@ -776,7 +418,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click(attr("data-erd-mode", mode))
         await tab.settle()
         await tab.evaluate(erdShown)
-        return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
+        return tab.evaluate(() => window.__ltqa.checkMap())
       })
     }
     if (migration) {
@@ -785,23 +427,27 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.settle()
         const shown = await tab.evaluate(() => Boolean(document.querySelector("[data-migration-detail]") && document.querySelector("[data-erd-focus]")))
         await tab.evaluate(erdShown)
-        return { canvas: await tab.evaluate(checkCanvas), pass: shown }
+        const canvas = await tab.evaluate(() => window.__ltqa.checkCanvas())
+        return { canvas, problems: shown ? canvas.problems : [...canvas.problems, "state: migration detail or focus missing"] }
       })
     }
     if (table) {
       add("architecture-database-table", "architecture/database", async (tab) => {
-        const before = await tab.evaluate(wholeOnCanvas)
+        const before = await tab.evaluate(() => window.__ltqa.wholeOnCanvas())
         await clickCanvasNode(tab, attr("data-erd-table", table))
         const inspector = await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null)
-        const selection = await tab.evaluate(checkSelection, before)
-        return { inspector, selection, canvas: await tab.evaluate(checkCanvas), pass: inspector === "table" && selection.pass }
+        const selection = await tab.evaluate((items: string[]) => window.__ltqa.checkSelection(items), before)
+        const canvas = await tab.evaluate(() => window.__ltqa.checkCanvas())
+        const problems = [...canvas.problems, ...selection.problems]
+        if (inspector !== "table") problems.push("state: table inspector missing")
+        return { inspector, selection, canvas, problems }
       })
     }
     if (inspectMigration) {
       add("architecture-database-inspect", `architecture/database/${inspectMigration}`, async (tab) => {
         await tab.click("[data-migration-inspect]")
         await tab.settle()
-        return { drawerOpen: await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))) }
+        return flags({ drawerOpen: await tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))) })
       })
     }
   }
@@ -809,23 +455,27 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add("architecture-file-tree", "architecture/file-tree", async (tab) => {
       await tab.settle()
       const rows = await tab.evaluate(() => document.querySelectorAll(".ftd-node").length)
-      return { rows, pass: rows > 0 }
+      return { rows, problems: rows ? [] : ["state: no file tree rows"] }
     })
   }
   const journey = review.journey
   if (journey) {
     add("journey-canvas", "journeys", async (tab) => {
       await tab.click('[data-mode-option="canvas"]')
-      return { canvas: await tab.evaluate(checkCanvas), fit: await tab.evaluate(checkCanvasFit, MIN_FILL) }
+      return tab.evaluate(() => window.__ltqa.checkMap())
     })
     add("journey-walkthrough", "journeys", async (tab) => {
       await tab.click('[data-mode-option="walkthrough"]')
       await tab.settle()
-      return { canvas: await tab.evaluate(checkCanvas), brokenImages: await tab.evaluate(brokenImages) }
+      return tab.evaluate(() => {
+        const canvas = window.__ltqa.checkCanvas()
+        const images = window.__ltqa.checkImages()
+        return { canvas, brokenImages: images.brokenImages, problems: [...canvas.problems, ...images.problems] }
+      })
     })
     add("journey-lightbox", `journeys/${journey.journeyId}/${journey.screenId}`, async (tab) => {
       await tab.click('.jc-walk-inspector [aria-label="Actual size"]')
-      return { lightbox: await tab.evaluate(() => Boolean(document.querySelector("[data-lightbox][data-open]"))) }
+      return flags({ lightbox: await tab.evaluate(() => Boolean(document.querySelector("[data-lightbox][data-open]"))) })
     })
   }
   add("command-palette", "", async (tab) => {
@@ -833,7 +483,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     await tab.key("k", "KeyK", 75, process.platform === "darwin" ? 4 : 2)
     await tab.send("Input.insertText", { text: review.searchText })
     await sleep(250)
-    return { palette: await tab.evaluate(() => Boolean(document.querySelector("[data-command-palette][data-open]"))) }
+    return flags({ palette: await tab.evaluate(() => Boolean(document.querySelector("[data-command-palette][data-open]"))) })
   })
   for (const state of review.qaStates) {
     add(state.id, state.route, async (tab) => {
@@ -853,7 +503,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
           await sleep(160)
         }
       }
-      return state.expect ? { expected: await tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), state.expect) } : {}
+      return state.expect ? flags({ expected: await tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), state.expect) }) : { problems: [] }
     })
   }
   return states
@@ -866,35 +516,13 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
  * rest; a canvas under an overlay, or a page too short to scroll, is skipped.
  */
 async function checkTouch(tab: Tab) {
-  const start = await tab.evaluate(() => {
-    const frame = [...document.querySelectorAll<HTMLElement>(".lt-canvas")].find((el) => el.getClientRects().length)
-    if (!frame) return null
-    // The frame's top a quarter of the way down the screen, so a thumb lands on it with page left to scroll either way.
-    window.scrollBy(0, frame.getBoundingClientRect().top - innerHeight / 4)
-    const r = frame.getBoundingClientRect()
-    const top = Math.max(r.top, 0)
-    const point = { x: r.left + r.width / 2, y: top + (Math.min(r.bottom, innerHeight) - top) / 2 }
-    const hit = document.elementFromPoint(point.x, point.y)
-    return {
-      label: frame.getAttribute("aria-label") ?? "canvas",
-      point,
-      onCanvas: Boolean(hit && frame.contains(hit)),
-      below: document.documentElement.scrollHeight - innerHeight - scrollY,
-      above: scrollY,
-      screen: innerHeight,
-    }
-  })
+  const start = await tab.evaluate(() => window.__ltqa.touchStart())
   if (!start?.onCanvas) return null
   // A third of the screen: a reading swipe, short enough to start on the canvas and end on the screen.
   const distance = Math.round(start.screen / 3)
   const up = start.below >= distance
   if (!up && start.above < distance) return null
-  const view = () =>
-    tab.evaluate(() => {
-      const frame = [...document.querySelectorAll<HTMLElement>(".lt-canvas")].find((el) => el.getClientRects().length)!
-      return { scrollY, transform: getComputedStyle(frame.querySelector(".lt-canvas-world")!).transform }
-    })
-  const zoomOf = (transform: string) => Number(transform.match(/matrix\(([^,]+)/)?.[1] ?? NaN)
+  const view = () => tab.evaluate(() => window.__ltqa.touchView())
   const { x, y } = start.point
   const before = await view()
   await tab.touch([
@@ -904,30 +532,8 @@ async function checkTouch(tab: Tab) {
   const pinched = await view()
   await tab.touch([{ from: { x, y }, to: { x, y: up ? y - distance : y + distance } }])
   const swiped = await view()
-  const scrolled = (swiped.scrollY - pinched.scrollY) * (up ? 1 : -1)
-  const result = {
-    canvas: start.label,
-    swipe: { fingerPx: up ? -distance : distance, pageScrolledPx: Math.round(scrolled), drawingMoved: swiped.transform !== pinched.transform },
-    pinch: { zoomBefore: zoomOf(before.transform), zoomAfter: zoomOf(pinched.transform), pageScrolledPx: Math.round(pinched.scrollY - before.scrollY) },
-  }
-  return { ...result, pass: scrolled > 0 && !result.swipe.drawingMoved && result.pinch.zoomAfter > result.pinch.zoomBefore && result.pinch.pageScrolledPx === 0 }
+  return tab.evaluate((...args: Parameters<QaPage["touchResult"]>) => window.__ltqa.touchResult(...args), start.label, up ? -distance : distance, before, pinched, swiped)
 }
-
-type TouchResult = NonNullable<Awaited<ReturnType<typeof checkTouch>>>
-
-/** checkTouch in a tab of its own: Chrome drops touch input in a tab that has already loaded a page now and then (measured in Chrome 158), never in a fresh one. */
-async function touchInFreshTab(cdp: Cdp, viewport: Viewport, url: string) {
-  const tab = await Tab.open(cdp)
-  try {
-    await tab.configure(viewport)
-    await tab.load(url)
-    return await checkTouch(tab)
-  } finally {
-    await cdp.send("Target.closeTarget", { targetId: tab.targetId })
-  }
-}
-
-const problemCount = (problems: Problems) => problems.consoleErrors.length + problems.exceptions.length + problems.failedRequests.length
 
 interface Session {
   base: string
@@ -973,20 +579,7 @@ async function openSession(dir: string, only: string | undefined): Promise<Sessi
 
 const hashFor = (review: ManifestReview, route: string) => "#/" + [review.base, route].filter(Boolean).join("/")
 
-interface Report {
-  startedAt: string
-  base: string
-  out: string
-  chrome: string
-  standalone: string | null
-  reviews: string[]
-  pages: Capture[]
-  interactions: Capture[]
-  summary?: Record<string, unknown>
-  pass?: boolean
-}
-
-interface Capture {
+interface Capture extends Partial<Omit<PageResult, "problems">> {
   config: string
   review: string | null
   route?: string
@@ -995,231 +588,174 @@ interface Capture {
   truncated?: boolean
   error?: string
   result?: StateResult
-  problems: Problems
-  overflow: ReturnType<typeof checkOverflow>
+  diagnostics: Problems
+  problems: string[]
+  overflow: ReturnType<QaPage["checkCommon"]>["overflow"]
   contrast: ContrastResult
-  canvas?: CanvasResult
-  fit?: FitResult
-  brokenImages?: string[]
-  /** Tabs and segments cut off by their strip. */
   stripsCut: string[]
-  /** Counts of one with a plural noun. */
   pluralCounts: string[]
-  /** Phones only: touch on the first canvas in view. */
-  touch?: TouchResult | null
-  /** The brief only: where the verdict ends and the example begins, and the most each may. */
-  fold?: { verdictBottom: number; verdictLimit: number; exampleTop: number | null; exampleLimit: number; pass: boolean } | null
+  touch?: Awaited<ReturnType<typeof checkTouch>>
   pass: boolean
 }
 
-/**
- * Checks every capture takes after its screenshot, a page and a state alike.
- * On a phone, the first capture of each route that shows a canvas also tries
- * touch on that route at rest.
- */
-async function commonChecks(tab: Tab, viewport: Viewport, url: string, touched: Set<string>) {
-  const checks = { overflow: await tab.evaluate(checkOverflow, viewport.width), stripsCut: await tab.evaluate(checkStrips), pluralCounts: await tab.evaluate(checkCounts) }
-  if (!viewport.mobile || touched.has(url) || !(await tab.evaluate(() => [...document.querySelectorAll(".lt-canvas")].some((el) => el.getClientRects().length)))) return checks
-  touched.add(url)
-  return { ...checks, touch: await touchInFreshTab(tab.cdp, viewport, url) }
-}
-
-const FLAGS = ["drawerOpen", "popoverOpen", "markersShown", "lightbox", "palette", "switcher", "expected", "receipt", "excerptMarked", "revealed", "quizOpen"]
-
-/** Each gate a capture fails, with the element or value that fails it. */
-function reasons(capture: Capture): string[] {
-  const { problems, overflow, contrast, result } = capture
-  const out: string[] = []
-  if (capture.error) out.push(`error: ${capture.error}`)
-  out.push(...problems.exceptions.map((text) => `exception: ${text}`), ...problems.consoleErrors.map((text) => `console error: ${text}`), ...problems.failedRequests.map((text) => `failed request: ${text}`))
-  if (!overflow.pass) {
-    const widened = overflow.innerWidth > overflow.viewportWidth ? `, which Chrome widened to ${overflow.innerWidth}px` : ""
-    out.push(`overflow: page ${overflow.scrollWidth}px wide in a ${overflow.viewportWidth}px viewport${widened}${overflow.offenders[0] ? `, ${overflow.offenders[0]}` : ""}`)
-  }
-  if (!contrast.pass) {
-    out.push(...contrast.violations.slice(0, 3).map((v) => `contrast: ${v.selector} "${v.text}" ${v.ratio}:1, needs ${v.needed}:1`))
-    if (contrast.violationCount > 3) out.push(`contrast: ${contrast.violationCount - 3} more`)
-  }
-  out.push(...(capture.brokenImages ?? result?.brokenImages ?? []).map((src) => `broken image: ${src}`))
-  const canvas = capture.canvas ?? result?.canvas
-  if (canvas) {
-    out.push(
-      ...canvas.labelOverlaps.map((text) => `edge labels overlap: ${text}`),
-      ...canvas.labelsOnNodes.map((text) => `edge label on a node: ${text}`),
-      ...canvas.unmaskedLabels.map((text) => `edge label without a background: ${text}`),
-      ...canvas.nodeOverlaps.map((text) => `nodes overlap: ${text}`),
-      ...canvas.edgesThroughNodes.map((text) => `edge through a node: ${text}`),
-      ...canvas.markerOverlaps.map((text) => `markers overlap: ${text}`),
-    )
-  }
-  const fit = capture.fit ?? result?.fit
-  if (fit) out.push(...fitProblems(fit).map((text) => `fit: ${text}`))
-  const selection = result?.selection
-  if (selection && !selection.pass) {
-    if (!selection.selected) out.push("selection: no canvas node is selected")
-    if (selection.underInspector) out.push(`selection: ${selection.selected} sits under its inspector`)
-    if (selection.pushedOut.length) out.push(`selection: selecting ${selection.selected} pushed out of the frame ${selection.pushedOut.join(", ")}`)
-  }
-  const fold = capture.fold
-  if (fold && fold.verdictBottom > fold.verdictLimit) out.push(`fold: the verdict ends ${fold.verdictBottom}px down the page, past the ${fold.verdictLimit}px a reader sees before scrolling`)
-  if (fold && fold.exampleTop !== null && fold.exampleTop > fold.exampleLimit) out.push(`fold: the example begins ${fold.exampleTop}px down the page, past ${fold.exampleLimit}px`)
-  for (const visual of result?.visuals ?? []) {
-    if (!visual.pass) out.push(`visual: ${visual.slot} renders ${visual.width}x${visual.height}px${visual.overflowPx > 0 ? ` and runs ${visual.overflowPx}px past its frame` : ""}`)
-  }
-  for (const diagram of result?.diagrams ?? []) {
-    if (diagram.error) out.push(`diagram ${diagram.id} shows a render error`)
-    else if (!diagram.svg) out.push(`diagram ${diagram.id} draws no SVG`)
-    if (diagram.svg && diagram.nodes === 0) out.push(`diagram ${diagram.id} draws no node`)
-    if (diagram.overflowPx > 0.5) out.push(`diagram ${diagram.id} runs ${diagram.overflowPx}px past its frame`)
-  }
-  if (result?.nodeLink && !result.nodeLink.opened) out.push(`diagram ${result.nodeLink.diagram} node "${result.nodeLink.node}" opens nothing`)
-  out.push(...capture.stripsCut.map((label) => `strip: "${label}" is cut off by its strip`))
-  out.push(...capture.pluralCounts.map((text) => `count: "${text}"`))
-  const touch = capture.touch
-  if (touch && !touch.pass) {
-    if (touch.swipe.pageScrolledPx <= 0) out.push(`touch: a finger swiped ${Math.abs(touch.swipe.fingerPx)}px on ${touch.canvas} and the page did not scroll`)
-    if (touch.swipe.drawingMoved) out.push(`touch: a one-finger swipe moved the drawing of ${touch.canvas}`)
-    if (touch.pinch.zoomAfter <= touch.pinch.zoomBefore) out.push(`touch: two fingers spread on ${touch.canvas} and its zoom stayed ${touch.pinch.zoomBefore}`)
-    if (touch.pinch.pageScrolledPx !== 0) out.push(`touch: two fingers on ${touch.canvas} scrolled the page ${touch.pinch.pageScrolledPx}px`)
-  }
-  if (result && capture.id === "code-note" && result.pass === false) {
-    out.push(`code rows: ${result.rows} rows, heights ${result.rowHeights?.join("/")}px, max shift ${result.maxShiftPx}px (at most ${SHIFT_TOLERANCE}px)`)
-  }
-  out.push(...FLAGS.filter((key) => result && key in result && result[key] === false).map((key) => `state: ${key} is false`))
-  if (!out.length && result?.pass === false) out.push("state: its own check failed")
-  if (!out.length && !result && capture.id) out.push("state: it returned no result")
-  return out
-}
-
-function logCapture(capture: Capture, viewport: Viewport, label: string, detail: string) {
-  const text = capture.pass ? detail : reasons(capture).join("; ")
-  console.log(`${capture.pass ? "PASS" : "FAIL"}  ${viewport.id.padEnd(13)} ${label}  ${text}`.trimEnd())
-}
-
-const commonPass = (checks: { overflow: { pass: boolean }; stripsCut: string[]; pluralCounts: string[]; touch?: TouchResult | null }) =>
-  checks.overflow.pass && !checks.stripsCut.length && !checks.pluralCounts.length && (checks.touch?.pass ?? true)
-
-async function capturePage(tab: Tab, report: Report, touched: Set<string>, { viewport, review, hash, file, url }: { viewport: Viewport; review: string | null; hash: string; file: string; url: string }) {
-  const shot = await tab.screenshot(file, { fullPage: true })
-  const contrast = await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
-  const canvas = await tab.evaluate(checkCanvas)
-  const fit = await tab.evaluate(checkCanvasFit, MIN_FILL)
-  const broken = await tab.evaluate(brokenImages)
-  const measured = await tab.evaluate(briefFold)
-  const form = viewport.mobile ? "mobile" : "desktop"
-  const verdictLimit = viewport.height * VERDICT_SCREENS[form]
-  const exampleLimit = viewport.height * EXAMPLE_SCREENS[form]
-  const fold = measured && {
-    ...measured,
-    verdictLimit,
-    exampleLimit,
-    pass: measured.verdictBottom <= verdictLimit && (measured.exampleTop === null || measured.exampleTop <= exampleLimit),
-  }
-  const checks = await commonChecks(tab, viewport, url, touched)
-  const problems = tab.takeProblems()
-  const pass = problemCount(problems) === 0 && commonPass(checks) && contrast.pass && canvas.pass && fit.pass && broken.length === 0 && (fold?.pass ?? true)
-  const capture: Capture = { config: viewport.id, review, route: hash, screenshot: shot.file, truncated: shot.truncated, problems, contrast, canvas, fit, brokenImages: broken, fold, ...checks, pass }
-  report.pages.push(capture)
-  logCapture(
-    capture,
-    viewport,
-    hash.padEnd(44),
-    `contrast ${contrast.checked - contrast.violationCount}/${contrast.checked}  overflow ${checks.overflow.scrollWidth}/${checks.overflow.viewportWidth}  problems ${problemCount(problems)}${fold ? `  verdict ends ${fold.verdictBottom}/${fold.verdictLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px` : ""}`,
-  )
-}
-
-/** Visits every page and state in every viewport, then writes report.json and prints the summary. Returns whether all passed. */
-async function runLoop(session: Session, out: string): Promise<boolean> {
-  const { base, cdp } = session
-  const report: Report = { startedAt: new Date().toISOString(), base, out, chrome: session.chrome, standalone: null, reviews: [], pages: [], interactions: [] }
-  const railRoutes = new Map<string, string[]>()
-
-  for (const viewport of VIEWPORTS) {
-    const tab = await Tab.open(cdp)
+async function withTab<T>(cdp: Cdp, context: string, viewport: Viewport, run: (tab: Tab) => Promise<T>): Promise<T> {
+  const tab = await Tab.open(cdp, context)
+  try {
+    // A background target can remain hidden and stop receiving animation frames.
+    await tab.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: __QA_PAGE__, runImmediately: true })
     await tab.configure(viewport)
-    await tab.load(base)
-    await tab.evaluate(() => {
-      try {
-        localStorage.clear()
-      } catch {
-        // Ignore restricted storage contexts.
-      }
-    })
-    const manifest = await tab.evaluate(() => (window as unknown as { lighttable?: Manifest }).lighttable ?? null)
-    if (!manifest) throw new Error("The app published no window.lighttable manifest.")
-    report.standalone = manifest.standalone
-    report.reviews = manifest.reviews.map((review) => review.id)
-    tab.takeProblems()
-    const touched = new Set<string>()
+    return await run(tab)
+  } finally {
+    await tab.close()
+  }
+}
 
-    if (!manifest.standalone) {
-      await tab.load(base + "#/")
-      await capturePage(tab, report, touched, { viewport, review: null, hash: "#/", file: path.join(out, `${viewport.id}--hub.png`), url: base + "#/" })
+interface Visit {
+  review: string | null
+  hash: string
+  name: string
+  interaction?: Interaction
+}
+
+/** Read the desktop rail once, before the phone layouts fold it into a drawer. */
+async function plan(tab: Tab, base: string) {
+  await tab.load(base)
+  const manifest = await tab.evaluate(() => (window as unknown as { lighttable?: Manifest }).lighttable ?? null)
+  if (!manifest) throw new Error("The app published no window.lighttable manifest.")
+  const visits: Visit[] = []
+  if (!manifest.standalone) visits.push({ review: null, hash: "#/", name: "hub" })
+  for (const review of manifest.reviews) {
+    const brief = hashFor(review, "")
+    await tab.load(base + brief)
+    const links = await tab.evaluate(() => [...document.querySelectorAll("a.lt-nav-link")].map((link) => link.getAttribute("href") ?? ""))
+    for (const hash of links.length ? links : [brief]) {
+      const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "brief"
+      visits.push({ review: review.id, hash, name: `${review.id}--${id}` })
     }
+    for (const interaction of interactionsFor(review, manifest)) {
+      visits.push({ review: review.id, hash: hashFor(review, interaction.route), name: `${review.id}--state-${interaction.id}`, interaction })
+    }
+  }
+  return { standalone: manifest.standalone, reviews: manifest.reviews.map((review) => review.id), visits }
+}
 
-    for (const review of manifest.reviews) {
-      if (!railRoutes.has(review.id)) {
-        await tab.load(base + hashFor(review, ""))
-        const links = await tab.evaluate(() => [...document.querySelectorAll("a.lt-nav-link")].map((link) => link.getAttribute("href") ?? ""))
-        if (links.length) railRoutes.set(review.id, links)
-        tab.takeProblems()
-      }
-      for (const hash of railRoutes.get(review.id) ?? [hashFor(review, "")]) {
-        const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "brief"
-        await tab.load(base + hash)
-        await capturePage(tab, report, touched, { viewport, review: review.id, hash, file: path.join(out, `${viewport.id}--${review.id}--${id}.png`), url: base + hash })
-      }
-
-      for (const interaction of interactionsFor(review, manifest)) {
-        let result: StateResult | undefined
-        let error: string | undefined
-        await tab.load(base + hashFor(review, interaction.route))
-        tab.takeProblems()
+async function runViewport(session: Session, out: string, visits: Visit[], viewport: Viewport) {
+  const { cdp, base } = session
+  return cdp.withBrowserContext((context) => withTab(cdp, context, viewport, async (tab) => {
+    const touched = new Set<string>()
+    const captures: Capture[] = []
+    for (const { review, hash, name, interaction } of visits) {
+      const url = base + hash
+      await tab.load(url)
+      let result: StateResult | undefined
+      let error: string | undefined
+      if (interaction) {
         try {
           result = await interaction.run(tab, viewport)
+          await waitFor(() => tab.evaluate(() => window.__ltqa.dialogsAtRest()), { what: "the dialog to finish moving" })
         } catch (cause) {
           error = String((cause as Error).message ?? cause)
         }
-        const shot = await tab.screenshot(path.join(out, `${viewport.id}--${review.id}--state-${interaction.id}.png`), { fullPage: Boolean(interaction.fullPage) })
-        const after = await tab.evaluate(checkContrast, WCAG_NORMAL, WCAG_LARGE)
-        const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
-        const checks = await commonChecks(tab, viewport, base + hashFor(review, interaction.route), touched)
-        const problems = tab.takeProblems()
-        const ownPass = result ? result.pass !== false && (!result.canvas || result.canvas.pass) && (!result.fit || result.fit.pass) && !result.brokenImages?.length : false
-        const flagged = FLAGS.some((key) => result && key in result && result[key] === false)
-        const pass = !error && ownPass && !flagged && commonPass(checks) && contrast.pass && problemCount(problems) === 0
-        const capture: Capture = { config: viewport.id, review: review.id, id: interaction.id, screenshot: shot.file, error, result, contrast, problems, ...checks, pass }
-        report.interactions.push(capture)
-        const detail =
-          interaction.id === "code-note" && result
-            ? `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
-            : result?.fit
-              ? `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
-              : result?.visuals
-                ? result.visuals.map((visual) => `${visual.slot} ${visual.width}x${visual.height}px`).join(", ")
-                : result?.diagrams
-                  ? result.diagrams.map((diagram) => `${diagram.id} ${diagram.nodes} nodes ${diagram.width}x${diagram.height}px`).join(", ")
-                  : ""
-        logCapture(capture, viewport, `${review.id} state:${interaction.id.padEnd(28)}`, detail)
+      }
+      const screenshot = path.join(out, `${viewport.id}--${name}.png`)
+      const shot = await tab.screenshot(screenshot, { fullPage: !interaction || Boolean(interaction.fullPage) })
+      const after = await tab.evaluate(() => window.__ltqa.checkContrast())
+      const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
+      const page = interaction ? undefined : await tab.evaluate((v: Viewport) => window.__ltqa.checkPage(v), viewport)
+      const { hasCanvas, problems: common, ...checks } = await tab.evaluate((v: Viewport) => window.__ltqa.checkCommon(v), viewport)
+      const diagnostics = tab.takeProblems()
+      let touch: Capture["touch"]
+      if (hasCanvas && !touched.has(url)) {
+        touched.add(url)
+        // Chrome 158 sometimes dropped touch input after a previous navigation.
+        // Keep the viewport's storage, but give each gesture test a fresh target.
+        touch = await withTab(cdp, context, viewport, async (fresh) => {
+          await fresh.load(url)
+          const measured = await checkTouch(fresh)
+          const extra = fresh.takeProblems()
+          diagnostics.consoleErrors.push(...extra.consoleErrors)
+          diagnostics.exceptions.push(...extra.exceptions)
+          diagnostics.failedRequests.push(...extra.failedRequests)
+          return measured
+        })
+        // Closing the touch target can leave Chrome waiting to paint its sibling.
+        await tab.send("Page.bringToFront")
+      }
+      const problems = [
+        ...(error === undefined ? [] : [`error: ${error}`]),
+        ...diagnostics.exceptions.map((text) => `exception: ${text}`),
+        ...diagnostics.consoleErrors.map((text) => `console error: ${text}`),
+        ...diagnostics.failedRequests.map((text) => `failed request: ${text}`),
+        ...(page?.problems ?? result?.problems ?? []),
+        ...contrast.problems,
+        ...common,
+        ...(touch?.problems ?? []),
+      ]
+      captures.push({
+        config: viewport.id, review, screenshot, contrast, diagnostics, ...checks, touch,
+        ...(interaction ? { id: interaction.id, result, error } : { route: hash, truncated: shot.truncated, ...page }),
+        problems, pass: problems.length === 0,
+      })
+    }
+    return captures
+  }))
+}
+
+function logCapture(capture: Capture) {
+  const { config, review, id, result, route, contrast, overflow, fold, pass, problems } = capture
+  const label = route !== undefined ? route.padEnd(44) : `${review} state:${id!.padEnd(28)}`
+  let detail = ""
+  if (!pass) detail = problems.join("; ")
+  else if (route !== undefined) {
+    detail = `contrast ${contrast.checked}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.viewportWidth}  problems 0`
+    if (fold) detail += `  verdict ends ${fold.verdictBottom}/${fold.verdictLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px`
+  } else if (id === "code-note" && result) {
+    detail = `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
+  } else if (result?.fit) detail = `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
+  else if (result?.visuals) detail = result.visuals.map((visual) => `${visual.slot} ${visual.width}x${visual.height}px`).join(", ")
+  else if (result?.diagrams) detail = result.diagrams.map((diagram) => `${diagram.id} ${diagram.nodes} nodes ${diagram.width}x${diagram.height}px`).join(", ")
+  console.log(`${pass ? "PASS" : "FAIL"}  ${config.padEnd(13)} ${label}  ${detail}`.trimEnd())
+}
+
+async function runLoop(session: Session, out: string): Promise<boolean> {
+  const startedAt = new Date().toISOString()
+  const { base, cdp, chrome } = session
+  const { standalone, reviews, visits } = await cdp.withBrowserContext((context) => withTab(cdp, context, VIEWPORTS[0]!, (tab) => plan(tab, base)))
+  const pages: Capture[] = []
+  const interactions: Capture[] = []
+  // Each viewport needs a renderer plus compositor/PNG work. On two-vCPU CI
+  // and hosts with at most two such pairs, overlap two while Chrome waits for
+  // input and paint. Larger hosts can run the entire viewport matrix at once.
+  const concurrency = process.env.CI || availableParallelism() <= 4 ? 2 : VIEWPORTS.length
+  for (let i = 0; i < VIEWPORTS.length; i += concurrency) {
+    const batch = VIEWPORTS.slice(i, i + concurrency)
+    // Let every context finish disposal before session teardown, even on failure.
+    const results = await Promise.allSettled(batch.map((viewport) => runViewport(session, out, visits, viewport)))
+    for (const result of results) {
+      if (result.status === "rejected") throw result.reason
+      for (const capture of result.value) {
+        if (capture.id === undefined) pages.push(capture)
+        else interactions.push(capture)
+        logCapture(capture)
       }
     }
-    await cdp.send("Target.closeTarget", { targetId: tab.targetId })
   }
 
-  const all = [...report.pages, ...report.interactions]
-  const codeNotes = report.interactions.filter((item) => item.id === "code-note")
+  const all = [...pages, ...interactions]
+  const codeNotes = interactions.filter((item) => item.id === "code-note")
   const canvasOf = (item: Capture) => item.canvas ?? item.result?.canvas
   const fitOf = (item: Capture) => item.fit ?? item.result?.fit
   const sum = (count: (item: Capture) => number) => all.reduce((total, item) => total + count(item), 0)
-  report.summary = {
-    reviews: report.reviews,
-    standalone: report.standalone,
+  const summary = {
+    reviews,
+    standalone,
     screenshots: all.length,
     passed: all.filter((item) => item.pass).length,
     failed: all.filter((item) => !item.pass).map((item) => `${item.config} ${item.route ?? `${item.review} state:${item.id}`}`),
-    consoleErrors: sum((item) => item.problems.consoleErrors.length),
-    exceptions: sum((item) => item.problems.exceptions.length),
-    failedRequests: sum((item) => item.problems.failedRequests.length),
+    consoleErrors: sum((item) => item.diagnostics.consoleErrors.length),
+    exceptions: sum((item) => item.diagnostics.exceptions.length),
+    failedRequests: sum((item) => item.diagnostics.failedRequests.length),
     brokenImages: sum((item) => (item.brokenImages ?? item.result?.brokenImages ?? []).length),
     overflowFailures: all.filter((item) => !item.overflow.pass).length,
     stripsCut: sum((item) => item.stripsCut.length),
@@ -1239,9 +775,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     selectionsPushOut: all.filter((item) => item.result?.selection && !item.result.selection.pass).length,
     touchChecked: all.filter((item) => item.touch).length,
     touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
-    briefsChecked: report.pages.filter((item) => item.fold).length,
-    verdictBelowFold: report.pages.filter((item) => item.fold && item.fold.verdictBottom > item.fold.verdictLimit).length,
-    exampleBelowFold: report.pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
+    briefsChecked: pages.filter((item) => item.fold).length,
+    verdictBelowFold: pages.filter((item) => item.fold && item.fold.verdictBottom > item.fold.verdictLimit).length,
+    exampleBelowFold: pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
     visualsChecked: sum((item) => item.result?.visuals?.length ?? 0),
     visualsBroken: sum((item) => item.result?.visuals?.filter((visual) => !visual.pass).length ?? 0),
     diagramsChecked: sum((item) => item.result?.diagrams?.length ?? 0),
@@ -1249,10 +785,10 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     modelCheckStates: all.filter((item) => item.id === "model-checks-revealed").length,
     quizDrawerStates: all.filter((item) => item.id === "quiz-drawer").length,
   }
-  report.pass = (report.summary.failed as string[]).length === 0
+  const report = { startedAt, base, out, chrome, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))
-  console.log(`\n${report.pass ? "QA PASS" : "QA FAIL"}: ${report.summary.passed}/${report.summary.screenshots} captures pass`)
-  console.log(JSON.stringify({ ...report.summary, failed: (report.summary.failed as string[]).slice(0, 20) }, null, 2))
+  console.log(`\n${report.pass ? "QA PASS" : "QA FAIL"}: ${summary.passed}/${summary.screenshots} captures pass`)
+  console.log(JSON.stringify({ ...summary, failed: summary.failed.slice(0, 20) }, null, 2))
   console.log(`Report: ${path.join(out, "report.json")}`)
   return report.pass
 }

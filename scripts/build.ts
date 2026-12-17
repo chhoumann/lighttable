@@ -6,7 +6,7 @@
     dist/app/dev-annotations.js   the Agentation toolbar only lighttable dev adds
     dist/styles.css, dist/fonts/  every style the kit needs, fonts included
     dist/types/                   declarations for the public API
-    dist/cli.js                   the lighttable command
+    dist/cli.js                   the lighttable command, including the browser QA probes
 
   index.js and app/main.js share their chunks, so a packet importing
   "@chhoumann/lighttable" and the shell rendering it run one copy of the review context.
@@ -66,10 +66,28 @@ await build({
   },
 })
 
+// Build the probes in the browser environment. Embed the script in the CLI so
+// a packed install and a checkout inject exactly the same code.
+const probes = await build({
+  configFile: false,
+  root: ROOT,
+  logLevel: "warn",
+  build: {
+    write: false,
+    target: "es2023",
+    rolldownOptions: {
+      input: path.join(ROOT, "src/cli/qa-page.ts"),
+      output: { format: "iife" },
+    },
+  },
+})
+if (!("output" in probes)) throw new Error("Expected one QA page bundle")
+
 await build({
   configFile: false,
   root: ROOT,
   logLevel: "warn",
+  define: { __QA_PAGE__: JSON.stringify(probes.output[0].code) },
   build: {
     outDir: dist,
     emptyOutDir: false,

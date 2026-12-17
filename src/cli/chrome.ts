@@ -13,6 +13,9 @@ export function chromePath(): string {
 export function startChrome(profile: string, binary = chromePath()) {
   return spawn(binary, [
     "--headless=new",
+    // Concurrent viewport windows overlap. Keep their compositors painting
+    // even when a sibling window completely covers them.
+    "--disable-backgrounding-occluded-windows",
     "--mute-audio",
     "--use-mock-keychain",
     "--password-store=basic",
