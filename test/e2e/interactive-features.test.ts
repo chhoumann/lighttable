@@ -325,7 +325,11 @@ test("browser e2e: reviewed findings, SHA rollover, 0px line-note shift, feedbac
 
     // 5. Open Review Feedback drawer, edit note, POST to feedbackEndpoint, then delete note.
     await tab.click("[data-feedback-button]")
-    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-drawer] [data-feedback-edit]"))), { what: "feedback drawer item" })
+    // While the drawer slides in, Delete can move under the position measured for Edit.
+    await waitFor(() => tab.evaluate(() => {
+      const drawer = document.querySelector("[data-feedback-drawer]")
+      return Boolean(drawer?.querySelector("[data-feedback-edit]") && drawer.getAnimations().every((animation) => animation.playState === "finished"))
+    }), { what: "the feedback drawer to finish opening" })
     await tab.click("[data-feedback-drawer] [data-feedback-edit]")
     await tab.click("[data-feedback-edit-input]")
     await tab.send("Input.insertText", { text: "Discard this." })
