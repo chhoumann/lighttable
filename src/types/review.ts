@@ -1,4 +1,3 @@
-import type { ComponentType } from "react"
 import type {
   ANNOTATION_KINDS,
   ARCHITECTURE_TABS,
@@ -20,7 +19,7 @@ import type {
   TRANSITION_KINDS,
   VERDICT_STATUSES,
   WALKTHROUGH_KINDS,
-} from "./vocab"
+} from "./vocab.js"
 
 /*
   The review data model. Field names follow a packet's data/*.json files
@@ -278,9 +277,9 @@ export interface ConceptPillar {
 }
 
 /** A packet's interactive component that a walkthrough `visual` block renders inline. */
-export interface VisualSlot {
+export interface VisualSlot<Component = unknown> {
   id: string
-  component: ComponentType
+  component: Component
 }
 
 export type FindingSeverity = (typeof FINDING_SEVERITIES)[number]
@@ -827,7 +826,7 @@ export interface QaState {
  * What a packet says: its data/*.json files as fromDataPack parses them, plus what its index.tsx adds. The fields
  * lighttable fills from the packet's folder are not here, so a packet cannot set one that loading would overwrite.
  */
-export interface AuthoredReview {
+export interface AuthoredReview<Component = unknown> {
   meta: ReviewMeta
   ownerContext?: OwnerContext
   brief: Brief
@@ -851,7 +850,7 @@ export interface AuthoredReview {
   specimens?: DataSpecimenItem[]
   hunks?: CodeHunk[]
   /** Interactive components the walkthrough renders inline, by slot id. */
-  visuals?: VisualSlot[]
+  visuals?: VisualSlot<Component>[]
   /** Names and colors for this PR's own file tree `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
   /** Optional HTTP endpoint URL to POST exported reviewer feedback JSON to. */
@@ -860,7 +859,7 @@ export interface AuthoredReview {
 }
 
 /** A review as the app renders it: what the packet authored, plus what lighttable reads from the packet's folder. */
-export interface LoadedReview extends Omit<AuthoredReview, "journeys"> {
+export interface LoadedReview<Component = unknown> extends Omit<AuthoredReview<Component>, "journeys"> {
   /** The packet's folder name in the reviews dir. */
   id: string
   /** The journeys, with each screenshot's URL keyed by its `assetFile` name, from the packet's screens/ folder. */

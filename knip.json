@@ -2,6 +2,8 @@
   "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
   "entry": [
     "src/index.ts",
+    "src/types.ts",
+    "src/projections.ts",
     "src/cli/main.ts",
     "src/app/main.tsx",
     "src/app/dev-annotations.tsx",

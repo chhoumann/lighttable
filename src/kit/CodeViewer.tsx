@@ -6,7 +6,7 @@ import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } fro
 import { githubBlobUrl, parseAnchor, shortSha } from "./code/anchors"
 import { buildRows, rowIndexForLine } from "./code/rows"
 import { NoteComposerBody, type NoteTargetSpec } from "./FeedbackNotePin"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalPacket, useOptionalNotes } from "./ReviewContext"
 import { STRUCTURAL_TAG_META } from "./structural"
 import "./CodeViewer.css"
 
@@ -44,8 +44,8 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
   const rows = useMemo(() => buildRows(hunk), [hunk])
   const anchor = parseAnchor(hunk.anchor)
   const isDiff = hunk.diff !== undefined
-  const reviewCtx = useOptionalReview()
-  const repository = reviewCtx?.review.meta.repository
+  const reviewCtx = useOptionalNotes()
+  const repository = useOptionalPacket()?.review.meta.repository
   const notes = useMemo(
     () =>
       (hunk.annotations ?? [])

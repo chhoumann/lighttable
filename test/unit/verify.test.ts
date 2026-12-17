@@ -1,3 +1,4 @@
+import { fromDataPack } from "../../src/kit/packet.ts"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
@@ -1001,4 +1002,19 @@ test("the probe that passed verify before this gate fails it, naming each defect
   ]) {
     assert.match(result.stdout, expected)
   }
+})
+
+test("packet loader and CLI reject the same malformed fields and verify collects both paths", () => {
+  const packet = cleanPacket()
+  packet.architecture.nodes[0]!.layer = 4 as unknown as string
+  packet.journeys.screens[0]!.pins = null as unknown as never[]
+  const data = JSON.parse(JSON.stringify(packet))
+  assert.throws(() => fromDataPack(data), /architecture\.nodes\[0\]\.layer must be a string/)
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 1)
+  assert.match(result.stdout, /architecture\.nodes\[0\]\.layer must be a string/)
+  assert.match(result.stdout, /journeys\.screens\[0\]\.pins must be an array/)
+  assert.match(result.stdout, /verify acme-shop-pr9: 2 failures/)
+  delete data.architecture
+  assert.throws(() => fromDataPack(data), /journeys\.screens\[0\]\.pins must be an array/)
 })

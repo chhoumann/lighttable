@@ -15,22 +15,13 @@ import yaml from "highlight.js/lib/languages/yaml"
 import type { CodeHunk } from "../../types/review"
 import { excerptLines, languageForPath, parseAnchor, type ParsedAnchor } from "./anchors"
 
-for (const [name, language] of Object.entries({
-  bash,
-  css,
-  diff,
-  graphql,
-  javascript,
-  json,
-  markdown,
-  plaintext,
-  python,
-  sql,
-  typescript,
-  xml,
-  yaml,
-})) {
-  hljs.registerLanguage(name, language)
+let highlighter: typeof hljs | undefined
+function languages() {
+  if (highlighter) return highlighter
+  highlighter = hljs.newInstance()
+  const grammars = { bash, css, diff, graphql, javascript, json, markdown, plaintext, python, sql, typescript, xml, yaml }
+  for (const [name, language] of Object.entries(grammars)) highlighter.registerLanguage(name, language)
+  return highlighter
 }
 
 export type RowKind = "context" | "add" | "del" | "header"
@@ -90,7 +81,7 @@ function splitHighlighted(html: string): string[] {
 
 function highlightSide(rows: CodeRow[], language: string) {
   if (rows.length === 0) return
-  const { value } = hljs.highlight(rows.map((row) => row.text).join("\n"), { language, ignoreIllegals: true })
+  const { value } = languages().highlight(rows.map((row) => row.text).join("\n"), { language, ignoreIllegals: true })
   splitHighlighted(value).forEach((html, index) => {
     const row = rows[index]
     if (row) row.html = html
@@ -103,7 +94,7 @@ function escapeHtml(text: string): string {
 
 export function hunkLanguage(hunk: CodeHunk): string {
   const language = hunk.language ?? languageForPath(parseAnchor(hunk.anchor).path)
-  return hljs.getLanguage(language) ? language : "plaintext"
+  return languages().getLanguage(language) ? language : "plaintext"
 }
 
 export function buildRows(hunk: CodeHunk): CodeRow[] {

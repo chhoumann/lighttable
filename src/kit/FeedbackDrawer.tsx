@@ -4,7 +4,7 @@ import { useMemo, useState } from "react"
 import { useCopy } from "./behaviors/useCopy"
 import type { ReviewerNote } from "../types/review"
 import { countOf } from "./count"
-import { useReview } from "./ReviewContext"
+import { usePacket, useNav, useNotes } from "./ReviewContext"
 import { buildFeedbackPayload, formatFeedbackMarkdown, groupNotes, resolveFeedbackEndpoint } from "./reviewState"
 import { parseRoute } from "./router"
 import "./FeedbackDrawer.css"
@@ -17,7 +17,7 @@ export interface FeedbackDrawerProps {
 }
 
 function NoteEditor({ note, onClose }: { note: ReviewerNote; onClose: () => void }) {
-  const { saveNote } = useReview()
+  const { saveNote } = useNotes()
   const [draft, setDraft] = useState(note.text)
 
   return (
@@ -59,7 +59,7 @@ function NoteItem({
   note: ReviewerNote
   onJump: (note: ReviewerNote) => void
 }) {
-  const { deleteNote } = useReview()
+  const { deleteNote } = useNotes()
   const [editing, setEditing] = useState(false)
 
   const rawLocation =
@@ -118,7 +118,9 @@ function NoteItem({
 }
 
 export function FeedbackDrawer({ open, onOpenChange: setOpen, narrow }: FeedbackDrawerProps) {
-  const { review, notes, clearNotes, navigate, openEvidence } = useReview()
+  const { review } = usePacket()
+  const { go } = useNav()
+  const { notes, clearNotes } = useNotes()
   const { copied, copy } = useCopy()
   const [confirmClear, setConfirmClear] = useState(false)
   const [postStatus, setPostStatus] = useState<"idle" | "sending" | "sent" | "error">("idle")
@@ -166,14 +168,14 @@ export function FeedbackDrawer({ open, onOpenChange: setOpen, narrow }: Feedback
   const handleJump = (note: ReviewerNote) => {
     onOpenChange(false)
     if (note.kind === "code-line" && note.itemId) {
-      openEvidence({ kind: "hunk", id: note.itemId, line: note.line })
+      go({ kind: "hunk", id: note.itemId, line: note.line })
       return
     }
     if (note.routePath !== undefined) {
-      navigate(parseRoute(note.routePath.split("/").filter(Boolean)))
+      go(parseRoute(note.routePath.split("/").filter(Boolean)))
       return
     }
-    if (note.findingId) navigate({ page: "brief", findingId: note.findingId })
+    if (note.findingId) go({ finding: note.findingId })
   }
 
   return (

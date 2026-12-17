@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react"
+import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react"
 import type {
   ArchitectureNode,
   CodeAnchor,
@@ -8,20 +8,13 @@ import type {
   JourneyScreen,
   ProjectionProof,
   Receipt,
-  LoadedReview,
   ReviewerNote,
-} from "../types/review"
-import {
-  deleteReviewerNote,
-  loadReviewedState,
-  loadReviewerNotes,
-  saveReviewedState,
-  saveReviewerNotes,
-  toggleItemInList,
-  upsertReviewerNote,
-  type ReviewedState,
-  type ReviewerNoteDraft,
-} from "./reviewState"
+  LoadedReview,
+  ViewRef,
+} from "../types/ui"
+import { evidenceStore } from "./evidenceStore"
+import { reviewStores } from "./reviewState"
+import type { GoTarget, RefTarget } from "./viewRefs"
 import type { Route } from "./router"
 
 /** What the evidence drawer shows. Any finding, citation, node or specimen can open one. */
@@ -44,29 +37,28 @@ export interface ReviewIndex {
   projections: Map<string, ProjectionProof>
 }
 
-interface ReviewContextValue {
+interface Packet {
   review: LoadedReview
   index: ReviewIndex
+  files: ReturnType<typeof evidenceStore>
+}
+
+export interface ReviewNav {
   route: Route
-  /** The href of a page in this review. */
   href: (route: Route) => string
+  go: (target: GoTarget, anchorEl?: Element, options?: { replace?: boolean }) => void
+  resolve: (ref: ViewRef, finding?: Finding) => RefTarget | null
   navigate: (route: Route, options?: { replace?: boolean }) => void
   showSection: (anchor: string) => void
-  openEvidence: (target: EvidenceTarget) => void
-  /** Multi-sitting reviewed marks on findings, scoped to review.id + review.meta.head. */
-  reviewedCount: number
-  isFindingReviewed: (findingId: string) => boolean
-  toggleFindingReviewed: (findingId: string) => void
-  /** Inline reviewer feedback notes, scoped to review.id + review.meta.head. */
-  notes: readonly ReviewerNote[]
-  noteForTarget: (targetKey: string) => ReviewerNote | undefined
-  saveNote: (draft: ReviewerNoteDraft) => void
-  deleteNote: (noteId: string) => void
-  clearNotes: () => void
+  openEvidence: (target: EvidenceTarget, anchorEl?: Element) => void
   openFeedback: () => void
 }
 
-const ReviewContext = createContext<ReviewContextValue | null>(null)
+type Stores = ReturnType<typeof reviewStores>
+const ReviewPacketContext = createContext<Packet | null>(null)
+const ReviewNavContext = createContext<ReviewNav | null>(null)
+const ReviewedFindingsContext = createContext<ReturnType<typeof useReviewedValue> | null>(null)
+const ReviewerNotesContext = createContext<ReturnType<typeof useNotesValue> | null>(null)
 
 function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<string, T> {
   return new Map((items ?? []).map((item) => [item.id, item]))
@@ -84,127 +76,72 @@ export function buildIndex(review: LoadedReview): ReviewIndex {
   }
 }
 
-interface ReviewProviderProps {
-  review: LoadedReview
-  route: Route
-  href: (route: Route) => string
-  navigate: (route: Route, options?: { replace?: boolean }) => void
-  showSection: (anchor: string) => void
-  openEvidence: (target: EvidenceTarget) => void
-  onOpenFeedback?: () => void
-  children: ReactNode
+export function ReviewProvider({ packet, nav, children }: { packet: Packet; nav: ReviewNav; children: ReactNode }) {
+  const { id, meta } = packet.review
+  const stores = useMemo(() => reviewStores(id, meta.head), [id, meta.head])
+  const reviewed = useReviewedValue(stores.reviewed, packet.index)
+  const notes = useNotesValue(stores.notes)
+  return (
+    <ReviewPacketContext value={packet}>
+      <ReviewNavContext value={nav}>
+        <ReviewedFindingsContext value={reviewed}>
+          <ReviewerNotesContext value={notes}>{children}</ReviewerNotesContext>
+        </ReviewedFindingsContext>
+      </ReviewNavContext>
+    </ReviewPacketContext>
+  )
 }
 
-export function ReviewProvider({
-  review,
-  route,
-  href,
-  navigate,
-  showSection,
-  openEvidence,
-  onOpenFeedback,
-  children,
-}: ReviewProviderProps) {
-  const index = useMemo(() => buildIndex(review), [review])
-  const reviewId = review.id
-  const headSha = review.meta.head
-
-  const [reviewed, setReviewed] = useState<ReviewedState>(() => loadReviewedState(reviewId, headSha))
-  const [notes, setNotes] = useState<ReviewerNote[]>(() => loadReviewerNotes(reviewId, headSha))
-
-  const reviewedFindings = useMemo(() => new Set(reviewed.findings.filter((id) => index.findings.has(id))), [reviewed.findings, index])
-  const reviewedCount = reviewedFindings.size
-
-  const toggleFindingReviewed = useCallback(
-    (findingId: string) => {
-      setReviewed((prev) => {
-        const next: ReviewedState = { findings: toggleItemInList(prev.findings, findingId), updatedAt: new Date().toISOString() }
-        saveReviewedState(reviewId, headSha, next)
-        return next
-      })
-    },
-    [reviewId, headSha],
-  )
-  const isFindingReviewed = useCallback((findingId: string) => reviewedFindings.has(findingId), [reviewedFindings])
-
-  const notesByTarget = useMemo(() => new Map(notes.map((note) => [note.targetKey, note])), [notes])
-  const noteForTarget = useCallback((targetKey: string) => notesByTarget.get(targetKey), [notesByTarget])
-
-  const saveNote = useCallback(
-    (draft: ReviewerNoteDraft) => {
-      setNotes((prev) => {
-        const next = upsertReviewerNote(prev, draft)
-        saveReviewerNotes(reviewId, headSha, next)
-        return next
-      })
-    },
-    [reviewId, headSha],
-  )
-
-  const deleteNote = useCallback(
-    (noteId: string) => {
-      setNotes((prev) => {
-        const next = deleteReviewerNote(prev, noteId)
-        saveReviewerNotes(reviewId, headSha, next)
-        return next
-      })
-    },
-    [reviewId, headSha],
-  )
-
-  const clearNotes = useCallback(() => {
-    setNotes([])
-    saveReviewerNotes(reviewId, headSha, [])
-  }, [reviewId, headSha])
-
-  const openFeedback = useCallback(() => {
-    onOpenFeedback?.()
-  }, [onOpenFeedback])
-
-  const value = useMemo<ReviewContextValue>(
-    () => ({
-      review,
-      index,
-      route,
-      href,
-      navigate,
-      showSection,
-      openEvidence,
-      reviewedCount,
-      isFindingReviewed,
-      toggleFindingReviewed,
-      notes,
-      noteForTarget,
-      saveNote,
-      deleteNote,
-      clearNotes,
-      openFeedback,
-    }),
-    [
-      review,
-      index,
-      route,
-      href,
-      navigate,
-      showSection,
-      openEvidence,
-      reviewedCount,
-      isFindingReviewed,
-      toggleFindingReviewed,
-      notes,
-      noteForTarget,
-      saveNote,
-      deleteNote,
-      clearNotes,
-      openFeedback,
-    ],
-  )
-  return <ReviewContext.Provider value={value}>{children}</ReviewContext.Provider>
+function required<T>(value: T | null): T {
+  if (!value) throw new Error("useReview() needs a <ReviewShell> or <ReviewProvider> above it.")
+  return value
 }
 
-/** For kit parts that also work outside a review shell, like a CodeViewer in a custom page. */
-export function useOptionalReview(): ReviewContextValue | null {
-  return useContext(ReviewContext)
+export const useOptionalPacket = () => useContext(ReviewPacketContext)
+export const usePacket = () => required(useOptionalPacket())
+export const useOptionalNav = () => useContext(ReviewNavContext)
+export const useNav = () => required(useOptionalNav())
+
+function useReviewedValue(store: Stores["reviewed"], index: ReviewIndex) {
+  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  return useMemo(() => {
+    const reviewed = new Set(state.findings.filter((id) => index.findings.has(id)))
+    return {
+      reviewedCount: reviewed.size,
+      isFindingReviewed: (id: string) => reviewed.has(id),
+      toggleFindingReviewed: store.toggleFindingReviewed,
+    }
+  }, [store, state, index])
+}
+
+export const useReviewed = () => required(useContext(ReviewedFindingsContext))
+
+function useNotesValue(store: Stores["notes"]) {
+  const notes: readonly ReviewerNote[] = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
+  return useMemo(() => {
+    const byTarget = new Map(notes.map((note) => [note.targetKey, note]))
+    return {
+      notes,
+      noteForTarget: (key: string) => byTarget.get(key),
+      saveNote: store.saveNote,
+      deleteNote: store.deleteNote,
+      clearNotes: store.clearNotes,
+    }
+  }, [notes, store])
+}
+
+export const useOptionalNotes = () => useContext(ReviewerNotesContext)
+export const useNotes = () => required(useOptionalNotes())
+
+/** For packet visuals that can also render outside a review. */
+export function useOptionalReview() {
+  const packet = useOptionalPacket()
+  const nav = useOptionalNav()
+  const reviewed = useContext(ReviewedFindingsContext)
+  const notes = useOptionalNotes()
+  return useMemo(() => packet && nav && reviewed && notes && {
+    review: packet.review, index: packet.index, ...nav, ...reviewed, ...notes,
+  }, [packet, nav, reviewed, notes])
 }
 
 /**
@@ -214,8 +151,6 @@ export function useOptionalReview(): ReviewContextValue | null {
  * (#/r/<slug>/...) and a standalone build (#/...). `navigate(route)` goes there, and
  * `openEvidence(target)` opens the evidence drawer, as `Cite` does.
  */
-export function useReview(): ReviewContextValue {
-  const value = useContext(ReviewContext)
-  if (!value) throw new Error("useReview() needs a <ReviewShell> or <ReviewProvider> above it.")
-  return value
+export function useReview() {
+  return required(useOptionalReview())
 }

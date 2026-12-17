@@ -7,7 +7,7 @@ import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { ProjectionSource } from "./ProjectionEvidence"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
 
@@ -169,7 +169,8 @@ function Inspector({
   mode: ArchitectureMode
   selectedId: string | undefined
 }) {
-  const review = useOptionalReview()
+  const review = useOptionalNav()
+  const packet = useOptionalPacket()
   const node = graph.nodes.find((item) => item.id === selectedId)
   const edge = graph.edges.find((item) => item.id === selectedId)
   const nodeLabel = (id: string) => graph.nodes.find((item) => item.id === id)?.label ?? id
@@ -212,7 +213,7 @@ function Inspector({
             <button
               type="button"
               className="lt-button"
-              onClick={() => review.openEvidence({ kind: "anchors", title: node.label, anchors: node.anchors ?? [] })}
+              onClick={(event) => review.openEvidence({ kind: "anchors", title: node.label, anchors: node.anchors ?? [] }, event.currentTarget)}
             >
               <FileCode2 aria-hidden="true" />
               Code ({node.anchors?.length})
@@ -257,8 +258,8 @@ function Inspector({
           </section>
         )}
         <div className="am-inspector-actions">
-          {edge.specimenId && review?.index.specimens.has(edge.specimenId) && (
-            <button type="button" className="lt-button" onClick={() => review.openEvidence({ kind: "specimen", id: edge.specimenId ?? "" })}>
+          {edge.specimenId && review && packet?.index.specimens.has(edge.specimenId) && (
+            <button type="button" className="lt-button" onClick={(event) => review.openEvidence({ kind: "specimen", id: edge.specimenId ?? "" }, event.currentTarget)}>
               <Database aria-hidden="true" />
               Data example
             </button>

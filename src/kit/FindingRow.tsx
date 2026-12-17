@@ -1,12 +1,11 @@
 import { Check, ChevronRight, ExternalLink, FileCode2, Network, ScrollText } from "lucide-react"
-import { useEffect, useRef } from "react"
 import type { Finding, Proof, Receipt, Recommendation } from "../types/review"
 import { anchorLabel, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
 import { FeedbackNotePin } from "./FeedbackNotePin"
 import { inlineCode } from "./inlineCode"
 import { RefLinks } from "./narrative/RichText"
 import { countsText } from "./ProjectionEvidence"
-import { useReview } from "./ReviewContext"
+import { usePacket, useNav, useReviewed } from "./ReviewContext"
 
 /*
   One finding as a row of the brief's decision table: its title, how it was
@@ -55,7 +54,8 @@ function sideOf(receipt: Receipt, base: string): string {
 }
 
 function ProofView({ finding }: { finding: Finding }) {
-  const { review, index, openEvidence } = useReview()
+  const { review, index } = usePacket()
+  const { openEvidence } = useNav()
   const proof = finding.proof
   switch (proof.kind) {
     case "executed": {
@@ -70,7 +70,7 @@ function ProofView({ finding }: { finding: Finding }) {
             </span>
           </p>
           <pre className="br-excerpt">{receipt.excerpt}</pre>
-          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "receipt", id: receipt.id })} data-open-receipt={receipt.id}>
+          <button type="button" className="lt-link-button" onClick={(event) => openEvidence({ kind: "receipt", id: receipt.id }, event.currentTarget)} data-open-receipt={receipt.id}>
             <ScrollText aria-hidden="true" />
             Full log
           </button>
@@ -84,7 +84,7 @@ function ProofView({ finding }: { finding: Finding }) {
             <span className="br-proof-meta">{anchorLabel(parseAnchor(proof.anchor))}</span>
           </p>
           <pre className="br-excerpt">{proof.quote}</pre>
-          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "anchors", title: finding.title, anchors: [proof.anchor] })} data-open-witness="">
+          <button type="button" className="lt-link-button" onClick={(event) => openEvidence({ kind: "anchors", title: finding.title, anchors: [proof.anchor] }, event.currentTarget)} data-open-witness="">
             <FileCode2 aria-hidden="true" />
             Open the code
           </button>
@@ -133,7 +133,7 @@ function ProofView({ finding }: { finding: Finding }) {
               {proof.enforce.status === "fail" && proof.enforce.summary && <span className="br-proof-meta">{proof.enforce.summary}</span>}
             </p>
           )}
-          <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "projection", id: proof.id })} data-open-projection={proof.id}>
+          <button type="button" className="lt-link-button" onClick={(event) => openEvidence({ kind: "projection", id: proof.id }, event.currentTarget)} data-open-projection={proof.id}>
             <Network aria-hidden="true" />
             Extracted changes
           </button>
@@ -145,19 +145,13 @@ function ProofView({ finding }: { finding: Finding }) {
   }
 }
 
-/** `focused` scrolls the row into view, as when a #/finding/<id> link opens it. */
-export function FindingRow({ finding, open, focused, onToggle }: { finding: Finding; open: boolean; focused: boolean; onToggle: () => void }) {
-  const { isFindingReviewed, toggleFindingReviewed } = useReview()
-  const row = useRef<HTMLLIElement>(null)
+export function FindingRow({ finding, open, onToggle }: { finding: Finding; open: boolean; onToggle: () => void }) {
+  const { isFindingReviewed, toggleFindingReviewed } = useReviewed()
   const reviewed = isFindingReviewed(finding.id)
   const bodyId = `br-finding-${finding.id}`
 
-  useEffect(() => {
-    if (focused) row.current?.scrollIntoView({ block: "start" })
-  }, [focused])
-
   return (
-    <li ref={row} className="br-finding" data-finding={finding.id} data-severity={finding.severity} data-open={open ? "" : undefined} data-reviewed={reviewed ? "" : undefined}>
+    <li id={`finding-${finding.id}`} className="br-finding" data-finding={finding.id} data-severity={finding.severity} data-open={open ? "" : undefined} data-reviewed={reviewed ? "" : undefined}>
       <div className="br-finding-row">
         <button type="button" className="br-finding-toggle" aria-expanded={open} aria-controls={bodyId} onClick={onToggle} data-finding-toggle={finding.id}>
           <ChevronRight className="br-chevron" aria-hidden="true" />

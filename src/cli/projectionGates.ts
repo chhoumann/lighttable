@@ -6,8 +6,9 @@ import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeRefs } from "../kit/narrative/inline"
 import { comparisonFacts, parseComparison, revisionCommit, schemaOf, type ComparisonDocument } from "../projections/comparison"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd } from "../projections/mappers"
-import { ENFORCE_STATUSES } from "../types/vocab"
-import { filled, list, type Data, type Report } from "./check"
+import type { ArchitectureGraph, ArchitectureNode, DatabaseSchemaDiff, ProjectionProof, ProjectionEnforce, ReviewMeta } from "../types/review"
+import type { PacketFinding } from "../schema/packet"
+import { filled, list, type Report } from "./check"
 import { storedProjections, type ReviewData } from "./gates"
 
 /*
@@ -62,7 +63,7 @@ function loadComparison(r: Report, packetDir: string, at: string, file: string, 
 }
 
 /** The file compared the pinned base with the pinned head. */
-function checkPinned(r: Report, at: string, file: string, doc: ComparisonDocument, meta: Data): void {
+function checkPinned(r: Report, at: string, file: string, doc: ComparisonDocument, meta: ReviewMeta): void {
   for (const [side, pin] of [
     ["before", meta.base],
     ["after", meta.head],
@@ -73,7 +74,7 @@ function checkPinned(r: Report, at: string, file: string, doc: ComparisonDocumen
 }
 
 /** The proof says what the file says. */
-function checkProof(r: Report, at: string, proof: Data, doc: ComparisonDocument): void {
+function checkProof(r: Report, at: string, proof: ProjectionProof, doc: ComparisonDocument): void {
   const actual = comparisonFacts(doc)
   for (const key of ["projectionId", "schema", "comparator", "toolchain", "counts"] as const) {
     // toolchain and counts are optional; a proof that states one states what the file says.
@@ -81,18 +82,18 @@ function checkProof(r: Report, at: string, proof: Data, doc: ComparisonDocument)
     r.require(same(proof[key], actual[key]), `${at}: ${key} is ${JSON.stringify(proof[key])}, but ${proof.file} says ${JSON.stringify(actual[key])}`)
   }
   if (actual.enforce) {
-    const verdict = (result: Data) => ({ status: result?.status, rulesChecked: result?.rulesChecked, violations: result?.violations })
+    const verdict = (result: ProjectionEnforce | undefined) => ({ status: result?.status, rulesChecked: result?.rulesChecked, violations: result?.violations })
     r.require(same(verdict(proof.enforce), verdict(actual.enforce)), `${at}: enforce is ${JSON.stringify(proof.enforce ?? null)}, but ${proof.file} recorded ${JSON.stringify(verdict(actual.enforce))}`)
   } else r.require(proof.enforce === undefined, `${at} states an enforce result, but ${proof.file} recorded none; pass --enforce to lighttable extract`)
 }
 
 /** Every stored comparison a citation or a drawing names by id, with where it does. A proof is checked on its own. */
-function projectionRefs(review: ReviewData, findings: Map<string, Data>): { where: string; id: string; drawing?: true }[] {
+function projectionRefs(review: ReviewData, findings: Map<string, PacketFinding>): { where: string; id: string; drawing?: true }[] {
   const refs = [
     ...[...findings.values()].flatMap((finding) => list(finding.see).map((ref, i) => ({ where: `finding ${finding.id} see[${i}]`, ref }))),
     ...narrativeRefs(review.walkthrough?.sections, review.walkthrough?.conceptMap),
   ]
-  const out: { where: string; id: string; drawing?: true }[] = refs.flatMap(({ where, ref }) => ((ref as Data)?.kind === "projection" && typeof (ref as Data).id === "string" ? [{ where, id: (ref as Data).id as string }] : []))
+  const out: { where: string; id: string; drawing?: true }[] = refs.flatMap(({ where, ref }) => (ref.kind === "projection" ? [{ where, id: ref.id }] : []))
   for (const [file, drawing] of [
     [PACKET_DATA_FILES.architecture, review.architecture],
     [PACKET_DATA_FILES.databaseSchema, review.databaseSchema],
@@ -103,9 +104,9 @@ function projectionRefs(review: ReviewData, findings: Map<string, Data>): { wher
 }
 
 /** The authored database schema and the extraction agree on which tables changed and how. */
-function checkDatabaseAgreement(r: Report, id: string, doc: ComparisonDocument, schema: Data): void {
+function checkDatabaseAgreement(r: Report, id: string, doc: ComparisonDocument, schema: DatabaseSchemaDiff): void {
   const extracted = mapDatabaseComparisonToErd(doc).tables.filter((table) => table.status !== "unchanged")
-  const authored = list(schema.tables)
+  const authored = schema.tables
   for (const table of extracted) {
     const drawn = authored.find((item) => sameName(item.name, table.name) || sameName(item.id, table.name))
     if (!drawn) r.fail(`projection ${id} ${table.status === "added" ? "adds" : table.status === "removed" ? "removes" : "changes"} table ${table.name}, but ${PACKET_DATA_FILES.databaseSchema} does not show it`)
@@ -119,12 +120,12 @@ function checkDatabaseAgreement(r: Report, id: string, doc: ComparisonDocument, 
 }
 
 /** The authored system map and the extraction agree on which components changed and how. Folded leaf groups may be drawn or left out. */
-function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocument, architecture: Data): void {
+function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocument, architecture: ArchitectureGraph): void {
   const mapped = mapArchitectureComparisonToGraph(doc)
   const entityLabels = new Set([...doc.before.extraction.entities, ...doc.after.extraction.entities].map((entity) => (entity.label ?? entity.id).toLowerCase()))
   const extracted = mapped.nodes.filter((node) => node.status !== "unchanged")
-  const authored = list(architecture.nodes)
-  const matches = (drawn: Data, node: { id: string; label: string }) => drawn.id === node.id || sameName(drawn.label, node.label)
+  const authored = architecture.nodes
+  const matches = (drawn: ArchitectureNode, node: { id: string; label: string }) => drawn.id === node.id || sameName(drawn.label, node.label)
   for (const node of extracted) {
     if (!entityLabels.has(node.label.toLowerCase())) continue
     const drawn = authored.find((item) => matches(item, node))
@@ -140,27 +141,25 @@ function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocume
   }
 }
 
-export function checkProjections(r: Report, review: ReviewData, findings: Map<string, Data>): ProjectionSummary | null {
+export function checkProjections(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): ProjectionSummary | null {
   const stored = storedProjections(review.packetDir)
-  const cited = [...findings.values()].filter((finding) => finding.proof?.kind === "projection")
+  const cited = [...findings.values()].flatMap(({ id, severity, proof }) => proof?.kind === "projection" ? [{ id, severity, proof }] : [])
   const refs = projectionRefs(review, findings)
   if (cited.length === 0 && refs.length === 0 && stored.length === 0) return null
 
-  const meta = review.core.meta ?? {}
+  const meta = review.core.meta
   // Each stored file loads once, and one that fails to load fails once, whoever else cites it.
   const docs = new Map<string, ComparisonDocument | null>()
   for (const finding of cited) {
     const proof = finding.proof
     const at = `finding ${finding.id}`
     const shapeOk =
-      typeof proof.id === "string" &&
       ID.test(proof.id) &&
       proof.file === `projections/${proof.id}.json` &&
-      SHA256.test(proof.sha256 ?? "") &&
+      SHA256.test(proof.sha256) &&
       filled(proof.projectionId) &&
       filled(proof.schema) &&
-      filled(proof.comparator) &&
-      (proof.enforce === undefined || (ENFORCE_STATUSES as readonly string[]).includes(proof.enforce?.status))
+      filled(proof.comparator)
     if (!shapeOk) {
       r.fail(`${at}: a projection proof needs an id, file projections/<id>.json, a sha256, projectionId, schema and comparator, and an enforce status of pass or fail`)
       continue

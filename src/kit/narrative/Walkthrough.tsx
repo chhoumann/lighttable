@@ -3,8 +3,7 @@ import { useId, useState } from "react"
 import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { PeleDiagram } from "../PeleDiagram"
-import { useReview } from "../ReviewContext"
-import { refTarget } from "../viewRefs"
+import { usePacket, useNav } from "../ReviewContext"
 import { RefLinks, RichText } from "./RichText"
 import "./walkthrough.css"
 
@@ -35,7 +34,8 @@ const CHECK_LABEL: Record<ModelCheckKind, string> = {
 }
 
 function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
-  const { review, index, navigate, openEvidence } = useReview()
+  const { review, index } = usePacket()
+  const { go } = useNav()
   switch (block.kind) {
     case "prose":
       return (
@@ -119,12 +119,9 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
     case "diagram": {
       const links = block.nodeLinks ?? {}
       // A node opens what its ref cites, the way an inline citation does.
-      const open = (id: string) => {
+      const open = (id: string, anchor: Element) => {
         const ref = links[id]
-        const target = ref && refTarget(ref, review, index)
-        if (!target) return
-        if ("route" in target) navigate(target.route)
-        else openEvidence(target.evidence)
+        if (ref) go(ref, anchor)
       }
       return (
         <figure className="wt-figure" data-block="diagram" data-diagram={at}>

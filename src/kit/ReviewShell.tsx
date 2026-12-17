@@ -3,19 +3,20 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/r
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
 import { Check, ChevronsUpDown, FileCode2, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
-import type { LoadedReview } from "../types/review"
+import type { LoadedReview } from "../types/ui"
 import { useMediaQuery } from "./behaviors/useTheme"
 import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
+import { evidenceStore } from "./evidenceStore"
 import { EvidenceDrawer } from "./EvidenceDrawer"
 import { FeedbackDrawer } from "./FeedbackDrawer"
 import { sectionAnchor } from "./narrative/Walkthrough"
 import { QuizDrawer } from "./QuizDrawer"
 import { BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage } from "./pages/DefaultPages"
-import { ReviewProvider, useReview, type EvidenceTarget } from "./ReviewContext"
+import { buildIndex, ReviewProvider, useNav, useNotes, usePacket, type EvidenceTarget, type ReviewNav } from "./ReviewContext"
 import { goTo, HUB_HREF, reviewBase, routeHref, type Route } from "./router"
-import { citedPages, evidenceCount, type DeeperPage } from "./viewRefs"
+import { citedPages, evidenceCount, refTarget, resolveTarget, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
 import "./ReviewShell.css"
 import { shortSha } from "./code/anchors"
@@ -73,7 +74,8 @@ function useActiveAnchor(anchors: string[], enabled: boolean): string | null {
 
 /** The brief's walkthrough sections and its findings, nested under Brief in the rail, with the one in view marked. */
 function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
-  const { review, route, href } = useReview()
+  const { review } = usePacket()
+  const { route, href } = useNav()
   const sections = review.walkthrough ?? []
   const entries = useMemo(
     () => [
@@ -124,7 +126,7 @@ function NavLink({
   trailing?: ReactNode
   onNavigate?: () => void
 }) {
-  const { route, href } = useReview()
+  const { route, href } = useNav()
   // In-page selection, such as an open finding or a map node, stays the same page.
   const current = route.page === to.page
   return (
@@ -140,7 +142,7 @@ const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> 
 
 /** The brief and its contents, then only the pages the brief or a finding cites. */
 function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anchor: string) => void }) {
-  const { review, index } = useReview()
+  const { review, index } = usePacket()
   const pages = useMemo(() => citedPages(review, index), [review, index])
   // One rail entry per page: the architecture page holds every map tab.
   const entries = pages.filter((page, i) => page.kind !== "architecture" || pages.findIndex((other) => other.kind === "architecture") === i)
@@ -185,7 +187,7 @@ function ReviewName({ review }: { review: LoadedReview }) {
 
 /** Every review in a hub build, as links, so a modifier click opens one beside this one. */
 function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
-  const { review } = useReview()
+  const { review } = usePacket()
   const [open, setOpen] = useState(false)
   const close = () => setOpen(false)
   return (
@@ -232,7 +234,7 @@ function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
 
 /** The review's name, or in a hub build the switcher between reviews. */
 function RailHeader({ reviews }: { reviews: LoadedReview[] | null }) {
-  const { review } = useReview()
+  const { review } = usePacket()
   return (
     <div className="lt-rail-head">
       {reviews ? (
@@ -273,6 +275,30 @@ function MobileNav({ reviews, onJump }: { reviews: LoadedReview[] | null; onJump
   )
 }
 
+function FeedbackButton({ feedbackOpen, onFeedback, narrow }: { feedbackOpen: boolean; onFeedback: () => void; narrow: boolean }) {
+  const noteCount = useNotes().notes.length
+  return (
+    <button
+      type="button"
+      className="lt-button"
+      data-variant={feedbackOpen ? "solid" : noteCount > 0 ? undefined : "ghost"}
+      data-icon-only={noteCount === 0 ? "" : undefined}
+      onClick={onFeedback}
+      aria-pressed={feedbackOpen}
+      data-feedback-button=""
+      aria-label={noteCount > 0 ? `Review feedback, ${countOf(noteCount, "note")}` : "Review feedback"}
+    >
+      {noteCount > 0 ? <MessageSquareText aria-hidden="true" /> : <MessageSquarePlus aria-hidden="true" />}
+      {noteCount > 0 && !narrow && <span>Feedback</span>}
+      {noteCount > 0 && (
+        <span className="lt-count" data-feedback-count="">
+          {noteCount}
+        </span>
+      )}
+    </button>
+  )
+}
+
 function TopBar({
   narrow,
   reviews,
@@ -294,10 +320,9 @@ function TopBar({
   quizOpen: boolean
   onQuiz: () => void
 }) {
-  const { review, notes } = useReview()
+  const { review } = usePacket()
   // Code, runs and data examples: what the drawer's index lists. Reviewer notes have their own button.
   const evidence = evidenceCount(review)
-  const noteCount = notes.length
   const head = shortSha(review.meta.head)
   return (
     <header className="lt-topbar">
@@ -327,24 +352,7 @@ function TopBar({
             {!narrow && <span>Quiz me</span>}
           </button>
         )}
-        <button
-          type="button"
-          className="lt-button"
-          data-variant={feedbackOpen ? "solid" : noteCount > 0 ? undefined : "ghost"}
-          data-icon-only={noteCount === 0 ? "" : undefined}
-          onClick={onFeedback}
-          aria-pressed={feedbackOpen}
-          data-feedback-button=""
-          aria-label={noteCount > 0 ? `Review feedback, ${countOf(noteCount, "note")}` : "Review feedback"}
-        >
-          {noteCount > 0 ? <MessageSquareText aria-hidden="true" /> : <MessageSquarePlus aria-hidden="true" />}
-          {noteCount > 0 && !narrow && <span>Feedback</span>}
-          {noteCount > 0 && (
-            <span className="lt-count" data-feedback-count="">
-              {noteCount}
-            </span>
-          )}
-        </button>
+        <FeedbackButton feedbackOpen={feedbackOpen} onFeedback={onFeedback} narrow={narrow} />
         {evidence > 0 && (
           <button
             type="button"
@@ -369,7 +377,7 @@ function TopBar({
 }
 
 function CurrentPage() {
-  const { route } = useReview()
+  const { route } = useNav()
   switch (route.page) {
     case "brief":
       return <BriefPage />
@@ -399,7 +407,7 @@ interface ReviewShellProps {
  */
 export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) {
   const href = useCallback((to: Route) => routeHref(base, to), [base])
-  const navigate = useCallback((to: Route, options?: { replace?: boolean }) => goTo(routeHref(base, to), options), [base])
+  const packet = useMemo(() => ({ review, index: buildIndex(review), files: evidenceStore(review) }), [review])
   const narrow = useMediaQuery(NARROW)
   const [evidence, setEvidence] = useState<EvidenceTarget | null>(null)
   const [feedbackOpen, setFeedbackOpen] = useState(false)
@@ -407,24 +415,26 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
 
-  // A contents link from another page opens the brief at its section; a #/finding/<id> link scrolls to its finding instead (FindingRow).
   const pendingAnchor = useRef<string | null>(null)
-  const toFinding = route.page === "brief" && route.findingId !== undefined
+  const keepPlace = useRef(false)
+  const findingId = route.page === "brief" ? route.findingId : undefined
   useEffect(() => {
-    const anchor = pendingAnchor.current
+    const section = pendingAnchor.current
     pendingAnchor.current = null
+    const anchor = section ?? (findingId && `finding-${findingId}`)
     if (!anchor) {
-      if (!toFinding) window.scrollTo(0, 0)
+      if (!keepPlace.current) window.scrollTo(0, 0)
+      keepPlace.current = false
       return
     }
-    scrollToAnchor(anchor)
+    if (section) scrollToAnchor(section)
+    else document.getElementById(anchor)?.scrollIntoView({ block: "start" })
     // Lazy diagrams above the target can grow after mount; keep the target pinned until layout settles or the reader interacts.
     const main = document.getElementById("main")
     if (!main || typeof ResizeObserver === "undefined") return
     let lastHeight = main.scrollHeight
     const stop = () => {
       observer.disconnect()
-      clearTimeout(timer)
       for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.removeEventListener(name, stop)
     }
     const observer = new ResizeObserver(() => {
@@ -434,18 +444,8 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     })
     observer.observe(main)
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.addEventListener(name, stop, { passive: true, once: true })
-    const timer = window.setTimeout(stop, 1000)
     return stop
-  }, [route.page, toFinding])
-  const onBrief = route.page === "brief"
-  const jump = useCallback(
-    (anchor: string) => {
-      if (onBrief) return scrollToAnchor(anchor)
-      pendingAnchor.current = anchor
-      navigate({ page: "brief" })
-    },
-    [onBrief, navigate],
-  )
+  }, [route.page, findingId])
 
   useEffect(() => {
     document.title = `${review.meta.title} · Review`
@@ -459,11 +459,13 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const trigger = useRef<Element | null>(null)
   const held = useRef<{ anchor: Element; top: number } | null>(null)
   const changeEvidence = useCallback(
-    (next: EvidenceTarget | null) => {
+    (next: EvidenceTarget | null, anchorEl?: Element) => {
       const main = document.getElementById("main")
       if (!narrow && main && (next !== null) !== docked.current) {
-        // window.event is the click (or Enter on a button) being handled; its target opened the drawer.
-        if (next) trigger.current = window.event?.target instanceof Element && main.contains(window.event.target) ? window.event.target : null
+        if (next) {
+          const opener = anchorEl ?? document.activeElement
+          trigger.current = main.contains(opener) ? opener : null
+        }
         const shown = trigger.current?.isConnected ? trigger.current.getBoundingClientRect() : null
         const column = main.getBoundingClientRect()
         const anchor = shown && shown.bottom > 0 && shown.top < window.innerHeight ? trigger.current : document.elementFromPoint(column.left + column.width / 2, window.innerHeight / 2)
@@ -482,16 +484,45 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     if (place?.anchor.isConnected) window.scrollBy(0, place.anchor.getBoundingClientRect().top - place.top)
   }, [evidence === null, narrow, resizer])
 
-  const openFeedback = useCallback(() => setFeedbackOpen(true), [])
+  const nav = useMemo<ReviewNav>(() => {
+    const resolve: ReviewNav["resolve"] = (ref, finding) => refTarget(ref, review, packet.index, finding)
+    const go: ReviewNav["go"] = (target, anchorEl, options) => {
+      const destination = resolveTarget(target, resolve)
+      if (!destination) return
+      if ("evidence" in destination) return changeEvidence(destination.evidence, anchorEl)
+      if ("section" in destination) {
+        const id = destination.section
+        const anchor = review.walkthrough?.some((section) => section.id === id) ? sectionAnchor(id) : id
+        if (route.page === "brief") return scrollToAnchor(anchor)
+        pendingAnchor.current = anchor
+        goTo(href({ page: "brief" }))
+        return
+      }
+      const to = destination.route
+      if (to.page === "brief" && to.findingId && to.findingId === findingId) {
+        document.getElementById(`finding-${findingId}`)?.scrollIntoView({ block: "start" })
+      }
+      // Collapsing a routed row clears its hash in place.
+      keepPlace.current = Boolean(options?.replace && findingId && to.page === "brief" && !to.findingId)
+      goTo(href(to), options)
+    }
+    return {
+      route, href, go, resolve,
+      navigate: (to, options) => go(to, undefined, options),
+      showSection: (section) => go({ section }),
+      openEvidence: (evidence, anchorEl) => go({ evidence }, anchorEl),
+      openFeedback: () => setFeedbackOpen(true),
+    }
+  }, [review, packet, route, href, findingId, changeEvidence])
 
   return (
-    <ReviewProvider review={review} route={route} href={href} navigate={navigate} showSection={jump} openEvidence={changeEvidence} onOpenFeedback={openFeedback}>
+    <ReviewProvider packet={packet} nav={nav}>
       <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
         {!narrow && (
           <aside className="lt-rail">
             <div className="lt-rail-inner">
               <RailHeader reviews={reviews} />
-              <NavRail onJump={jump} />
+              <NavRail onJump={nav.showSection} />
             </div>
           </aside>
         )}
@@ -499,7 +530,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
           <TopBar
             narrow={narrow}
             reviews={reviews}
-            onJump={jump}
+            onJump={nav.showSection}
             evidenceOpen={evidence !== null}
             onEvidence={() => changeEvidence(evidence ? null : { kind: "index" })}
             feedbackOpen={feedbackOpen}

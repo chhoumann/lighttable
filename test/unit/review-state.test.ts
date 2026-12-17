@@ -9,6 +9,7 @@ import {
   notesStorageKey,
   resolveFeedbackEndpoint,
   reviewedStorageKey,
+  reviewStores,
   saveReviewedState,
   saveReviewerNotes,
   upsertReviewerNote,
@@ -183,4 +184,31 @@ test("reviewer notes support create, edit, delete and structured Markdown export
   const afterDelete = deleteReviewerNote(notes, firstId)
   assert.equal(afterDelete.length, 1)
   assert.equal(afterDelete[0]!.itemId, "n-uow")
+})
+
+test("reviewed and note subscribers observe only their own writes, scoped to the pinned head", () => {
+  const storage = memoryStorage()
+  const { reviewed, notes } = reviewStores("shop", "head", storage)
+  const changes: string[] = []
+  const stop = reviewed.subscribe(() => changes.push("reviewed"))
+  notes.subscribe(() => changes.push("notes"))
+  const original = notes.getSnapshot()
+  reviewed.toggleFindingReviewed("refund")
+  assert.equal(notes.getSnapshot(), original)
+  assert.deepEqual(changes, ["reviewed"])
+  const marks = reviewed.getSnapshot()
+  notes.saveNote({ targetKey: "finding:refund", kind: "finding", label: "Refund", text: "Check retries" })
+  assert.equal(reviewed.getSnapshot(), marks)
+  assert.deepEqual(changes, ["reviewed", "notes"])
+  const reopened = reviewStores("shop", "head", storage)
+  assert.deepEqual(reopened.reviewed.getSnapshot().findings, ["refund"])
+  assert.equal(reopened.notes.getSnapshot()[0]?.text, "Check retries")
+  const next = reviewStores("shop", "next", storage)
+  assert.deepEqual(next.reviewed.getSnapshot().findings, [])
+  assert.deepEqual(next.notes.getSnapshot(), [])
+  stop()
+  reviewed.toggleFindingReviewed("refund")
+  notes.clearNotes()
+  assert.deepEqual(changes, ["reviewed", "notes", "notes"])
+  assert.deepEqual(storage.keys(), [])
 })

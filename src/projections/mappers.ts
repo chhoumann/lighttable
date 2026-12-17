@@ -1,4 +1,4 @@
-import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus, DatabaseSchemaDiff, ErdColumn, ErdIndex, ErdRelation, ErdTable } from "../types/review"
+import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus, DatabaseSchemaDiff, ErdColumn, ErdIndex, ErdRelation, ErdTable } from "../types.js"
 import { countOf } from "../kit/count.ts"
 import {
   changeRows,

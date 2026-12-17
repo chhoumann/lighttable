@@ -1,10 +1,11 @@
 import { ChevronRight, Layers } from "lucide-react"
-import { useEffect, useState } from "react"
-import { changeRows, comparisonFacts, parseComparison, revisionCommit, showValue, type ComparisonDocument, type EnforceRule } from "../projections/comparison"
+import { useState } from "react"
+import { changeRows, comparisonFacts, revisionCommit, showValue, type ComparisonDocument, type EnforceRule } from "../projections/comparison"
 import { mapApiComparisonToTable, type ApiChangeRow } from "../projections/mappers"
 import type { ProjectionProof } from "../types/review"
+import { useEvidence } from "./evidenceStore"
 import { inlineCode } from "./inlineCode"
-import { useOptionalReview, useReview } from "./ReviewContext"
+import { usePacket, useOptionalNav } from "./ReviewContext"
 import { StatusMark } from "./Typography"
 import { shortSha } from "./code/anchors"
 
@@ -27,10 +28,10 @@ export const PREVIEW_ROWS = 50
 
 /** A drawing's link to the stored comparison `lighttable extract` mapped it from. Outside a review there is no drawer, so it shows nothing. */
 export function ProjectionSource({ id }: { id: string | undefined }) {
-  const review = useOptionalReview()
+  const review = useOptionalNav()
   if (!id || !review) return null
   return (
-    <button type="button" className="lt-link-button" onClick={() => review.openEvidence({ kind: "projection", id })} data-source-projection={id}>
+    <button type="button" className="lt-link-button" onClick={(event) => review.openEvidence({ kind: "projection", id }, event.currentTarget)} data-source-projection={id}>
       <Layers aria-hidden="true" />
       Extracted from <span className="lt-mono">{id}</span>
     </button>
@@ -118,21 +119,8 @@ function ChangeList({ id, file, doc }: { id: string; file: string; doc: Comparis
 }
 
 export function ProjectionEvidence({ id, proof }: { id: string; proof?: ProjectionProof }) {
-  const { review } = useReview()
-  const url = review.projectionFiles?.[id]
-  const [doc, setDoc] = useState<ComparisonDocument | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!url) return
-    let live = true
-    fetch(url)
-      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
-      .then((json) => live && setDoc(parseComparison(json)))
-      .catch(() => live && setFailed(true))
-    return () => {
-      live = false
-    }
-  }, [url])
+  const { review, files } = usePacket()
+  const { value: doc, failed } = useEvidence(files.projection(review.projectionFiles?.[id]))
   const commits = doc && ([revisionCommit(doc, "before"), revisionCommit(doc, "after")] as const)
   const facts = proof ?? (doc && comparisonFacts(doc))
   const rules = doc?.lighttable?.enforce?.rules
@@ -185,7 +173,7 @@ export function ProjectionEvidence({ id, proof }: { id: string; proof?: Projecti
           Extracted at base <span className="lt-mono">{shortSha(commits[0])}</span> and head <span className="lt-mono">{shortSha(commits[1])}</span>.
         </p>
       )}
-      {doc ? <ChangeList id={id} file={file} doc={doc} /> : <p className="ev-missing">{failed || !url ? "The comparison could not be loaded." : "Loading the comparison..."}</p>}
+      {doc ? <ChangeList id={id} file={file} doc={doc} /> : <p className="ev-missing">{failed ? "The comparison could not be loaded." : "Loading the comparison..."}</p>}
     </div>
   )
 }

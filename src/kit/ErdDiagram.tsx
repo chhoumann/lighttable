@@ -7,7 +7,7 @@ import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { cardHeight, cardRows, layoutSchema, relationLabel, routeRelations, ruleChanged, VISIBLE, type ErdMode } from "./erd/layout"
 import { FeedbackNotePin } from "./FeedbackNotePin"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { countOf, StatusMark, STATUS_LABEL } from "./Typography"
 import "./ArchitectureMap.css"
 import "./ErdDiagram.css"
@@ -187,11 +187,12 @@ function Details({ parts }: { parts: (string | false | undefined)[] }) {
 }
 
 function TableInspector({ schema, table, mode, onPickMigration }: { schema: DatabaseSchemaDiff; table: ErdTable; mode: ErdMode; onPickMigration?: (id: string) => void }) {
-  const review = useOptionalReview()
+  const review = useOptionalNav()
+  const packet = useOptionalPacket()
   const columns = table.columns.filter((column) => VISIBLE[mode].has(column.status))
   const indexes = (table.indexes ?? []).filter((index) => VISIBLE[mode].has(index.status))
   const triggers = (table.triggers ?? []).filter((trigger) => VISIBLE[mode].has(trigger.status))
-  const hunk = table.hunkId ? review?.index.hunks.get(table.hunkId) : undefined
+  const hunk = table.hunkId ? packet?.index.hunks.get(table.hunkId) : undefined
   return (
     <div className="am-inspector-body" data-inspector-kind="table">
       <p className="lt-eyebrow">{table.group ? `${table.group} table` : "Table"}</p>
@@ -276,7 +277,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
                 <Details parts={[trigger.status !== "unchanged" && STATUS_LABEL[trigger.status], trigger.timing]} />
                 <span className="erd-inspector-note">{trigger.summary}</span>
                 {(trigger.anchors?.length ?? 0) > 0 && review && (
-                  <button type="button" className="lt-link-button" onClick={() => review.openEvidence({ kind: "anchors", title: trigger.name, anchors: trigger.anchors ?? [] })}>
+                  <button type="button" className="lt-link-button" onClick={(event) => review.openEvidence({ kind: "anchors", title: trigger.name, anchors: trigger.anchors ?? [] }, event.currentTarget)}>
                     <FileCode2 aria-hidden="true" />
                     View in code
                   </button>
@@ -294,7 +295,7 @@ function TableInspector({ schema, table, mode, onPickMigration }: { schema: Data
               type="button"
               className="lt-button"
               data-erd-cite=""
-              onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: table.name, anchors: table.anchors ?? [] })}
+              onClick={(event) => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: table.name, anchors: table.anchors ?? [] }, event.currentTarget)}
             >
               <FileCode2 aria-hidden="true" />
               View in code

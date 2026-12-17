@@ -3,7 +3,7 @@ import type { ArchitectureTab } from "../../types/review"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { FileTreeDiff } from "../FileTreeDiff"
-import { useReview } from "../ReviewContext"
+import { usePacket, useNav } from "../ReviewContext"
 import { PageHeader } from "../Typography"
 import { UserJourneyCanvas } from "../UserJourneyCanvas"
 import { architectureTabs } from "./architectureTabs"
@@ -16,7 +16,8 @@ import "./pages.css"
 */
 
 export function ArchitecturePage() {
-  const { review, route, navigate } = useReview()
+  const { review } = usePacket()
+  const { route, navigate } = useNav()
   const tabs = architectureTabs(review)
   const firstTab = tabs[0]
   if (!firstTab) return null
@@ -80,7 +81,8 @@ export function ArchitecturePage() {
 }
 
 export function JourneysPage() {
-  const { review, route, navigate } = useReview()
+  const { review } = usePacket()
+  const { route, navigate } = useNav()
   if (!review.journeys?.screens.length) return null
   return (
     <div className="lt-page">

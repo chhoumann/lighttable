@@ -1,10 +1,10 @@
 import { ArrowRight, ChevronRight, ScrollText } from "lucide-react"
-import { useEffect, useMemo, useState, type ReactNode } from "react"
+import { useMemo, useState, type ReactNode } from "react"
 import type { Finding, FindingSeverity, JourneyScreen, LoadedReview, VerdictStatus } from "../../types/review"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { FindingRow, RunName } from "../FindingRow"
 import { inlineCode } from "../inlineCode"
-import { useReview } from "../ReviewContext"
+import { usePacket, useNav, useReviewed } from "../ReviewContext"
 import { countOf, formatNumber, VERDICT_TONE } from "../Typography"
 import { ScreenLightbox, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
 import { citedPages } from "../viewRefs"
@@ -61,7 +61,7 @@ function MetaStrip({ review }: { review: LoadedReview }) {
 }
 
 function Screen({ screen, label }: { screen: JourneyScreen; label: string }) {
-  const { review } = useReview()
+  const { review } = usePacket()
   const [zoomed, setZoomed] = useState(false)
   const graph = review.journeys!
   return (
@@ -78,7 +78,8 @@ function Screen({ screen, label }: { screen: JourneyScreen; label: string }) {
 }
 
 function Example() {
-  const { review, index, openEvidence } = useReview()
+  const { review, index } = usePacket()
+  const { openEvidence } = useNav()
   const example = review.brief.example
   let body: ReactNode = null
   let wide = false
@@ -118,7 +119,7 @@ function Example() {
                   </figcaption>
                   <RunName receipt={receipt} />
                   <pre className="br-excerpt">{receipt.excerpt}</pre>
-                  <button type="button" className="lt-link-button" onClick={() => openEvidence({ kind: "receipt", id: receipt.id })}>
+                  <button type="button" className="lt-link-button" onClick={(event) => openEvidence({ kind: "receipt", id: receipt.id }, event.currentTarget)}>
                     <ScrollText aria-hidden="true" />
                     Full log
                   </button>
@@ -138,32 +139,44 @@ function Example() {
 }
 
 function Findings({ openId }: { openId: string | undefined }) {
-  const { review, reviewedCount } = useReview()
-  const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set(openId ? [openId] : []))
-  const opened = review.findings.find((finding) => finding.id === openId)
-  const [checksShown, setChecksShown] = useState(opened?.severity === "confirmed")
-  useEffect(() => {
-    if (!openId) return
-    setOpen((prev) => new Set([...prev, openId]))
-    if (review.findings.find((finding) => finding.id === openId)?.severity === "confirmed") setChecksShown(true)
-  }, [openId, review.findings])
-  const toggle = (id: string) =>
-    setOpen((prev) => {
+  const { review } = usePacket()
+  const { reviewedCount } = useReviewed()
+  const { navigate } = useNav()
+  const [toggled, setToggled] = useState<ReadonlySet<string>>(() => new Set())
+  const routedCheck = review.findings.some((finding) => finding.id === openId && finding.severity === "confirmed")
+  const [checksShown, setChecksShown] = useState(false)
+  const clearFocus = () => navigate({ page: "brief" }, { replace: true })
+  const toggle = (id: string) => {
+    if (id === openId) {
+      if (routedCheck) setChecksShown(true)
+      clearFocus()
+    }
+    setToggled((prev) => {
       const next = new Set(prev)
-      if (!next.delete(id)) next.add(id)
+      if (!next.delete(id) && id !== openId) next.add(id)
       return next
     })
+  }
   return (
     <section className="br-findings" id="br-findings" aria-label="Findings">
       {GROUPS.map(({ severity, title }) => {
         const items = review.findings.filter((finding) => finding.severity === severity)
         if (items.length === 0) return null
-        const folded = severity === "confirmed" && !checksShown
+        const folded = severity === "confirmed" && !checksShown && !routedCheck
         return (
           <div key={severity} className="br-group" data-group={severity}>
             <h2 className="br-group-head">
               {severity === "confirmed" ? (
-                <button type="button" className="br-group-toggle" aria-expanded={!folded} onClick={() => setChecksShown((shown) => !shown)} data-checks-toggle="">
+                <button
+                  type="button"
+                  className="br-group-toggle"
+                  aria-expanded={!folded}
+                  onClick={() => {
+                    if (routedCheck) clearFocus()
+                    setChecksShown(folded)
+                  }}
+                  data-checks-toggle=""
+                >
                   <ChevronRight className="br-chevron" aria-hidden="true" />
                   {title} <span className="br-group-count">{items.length}</span>
                 </button>
@@ -176,7 +189,7 @@ function Findings({ openId }: { openId: string | undefined }) {
             {!folded && (
               <ul className="br-list">
                 {items.map((finding) => (
-                  <FindingRow key={finding.id} finding={finding} open={open.has(finding.id)} focused={finding.id === openId} onToggle={() => toggle(finding.id)} />
+                  <FindingRow key={finding.id} finding={finding} open={toggled.has(finding.id) || finding.id === openId} onToggle={() => toggle(finding.id)} />
                 ))}
               </ul>
             )}
@@ -251,7 +264,8 @@ function Areas({ review }: { review: LoadedReview }) {
 }
 
 export function BriefPage() {
-  const { review, index, route, href } = useReview()
+  const { review, index } = usePacket()
+  const { route, href } = useNav()
   const { brief, meta } = review
   const walkthrough = review.walkthrough ?? []
   const pages = useMemo(() => citedPages(review, index), [review, index])

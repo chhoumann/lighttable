@@ -249,3 +249,41 @@ export function buildFeedbackPayload(
     exportedAt,
   }
 }
+
+function persisted<T>(initial: T, save: (value: T) => void) {
+  let snapshot = initial
+  const listeners = new Set<() => void>()
+  return {
+    getSnapshot: () => snapshot,
+    subscribe(listener: () => void) {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    update(next: T) {
+      snapshot = next
+      save(next)
+      for (const listener of listeners) listener()
+    },
+  }
+}
+
+export function reviewStores(id: string, head: string, storage = defaultStorage()) {
+  const reviewed = persisted(loadReviewedState(id, head, storage), (state) => saveReviewedState(id, head, state, storage))
+  const notes = persisted(loadReviewerNotes(id, head, storage), (state) => saveReviewerNotes(id, head, state, storage))
+  return {
+    reviewed: {
+      subscribe: reviewed.subscribe,
+      getSnapshot: reviewed.getSnapshot,
+      toggleFindingReviewed(findingId: string) {
+        reviewed.update({ findings: toggleItemInList(reviewed.getSnapshot().findings, findingId), updatedAt: new Date().toISOString() })
+      },
+    },
+    notes: {
+      subscribe: notes.subscribe,
+      getSnapshot: notes.getSnapshot,
+      saveNote: (draft: ReviewerNoteDraft) => notes.update(upsertReviewerNote(notes.getSnapshot(), draft)),
+      deleteNote: (noteId: string) => notes.update(deleteReviewerNote(notes.getSnapshot(), noteId)),
+      clearNotes: () => notes.update([]),
+    },
+  }
+}

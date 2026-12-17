@@ -1,12 +1,13 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useRef, useState, type ReactNode } from "react"
 import type { CodeAnchor, Receipt } from "../types/review"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
+import { evidenceKey, useEvidence } from "./evidenceStore"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
 import { countsText, ProjectionEvidence } from "./ProjectionEvidence"
-import { useReview, type EvidenceTarget } from "./ReviewContext"
+import { usePacket, type EvidenceTarget } from "./ReviewContext"
 import "./EvidenceDrawer.css"
 
 /*
@@ -22,7 +23,7 @@ export interface EvidenceDrawerProps {
   presentation: "docked" | "sheet"
 }
 
-function titleFor(target: EvidenceTarget, review: ReturnType<typeof useReview>): string {
+function titleFor(target: EvidenceTarget, review: ReturnType<typeof usePacket>): string {
   switch (target.kind) {
     case "index":
       return "Evidence"
@@ -66,17 +67,12 @@ function Fold({ what, detail, onOpen, children, ...data }: { what: string; detai
 
 /** A probe copied into the export, by the name the command uses, its source loaded when opened. */
 function ProbeSource({ receipt, file }: { receipt: Receipt; file: string }) {
-  const { review } = useReview()
-  const load = review.probeSources?.[file]
-  const [source, setSource] = useState<string | null>(null)
-  const [failed, setFailed] = useState(!load)
+  const { review, files } = usePacket()
+  const [opened, setOpened] = useState(false)
+  const { value: source, failed } = useEvidence(files.probe(opened && review.probeSources?.[file] ? file : undefined))
   const name = file.slice(file.lastIndexOf("/") + 1).replace(`${receipt.id}-`, "")
-  const fetchSource = () => {
-    if (!load || source !== null) return
-    load().then(setSource, () => setFailed(true))
-  }
   return (
-    <Fold what="probe source" detail={name} onOpen={fetchSource} data-probe-source={file}>
+    <Fold what="probe source" detail={name} onOpen={() => setOpened(true)} data-probe-source={file}>
       {source !== null ? <pre className="ev-log">{source}</pre> : <p className="ev-missing">{failed ? "The probe could not be loaded." : "Loading the probe..."}</p>}
     </Fold>
   )
@@ -84,21 +80,8 @@ function ProbeSource({ receipt, file }: { receipt: Receipt; file: string }) {
 
 /** A run's command, where and how it ended, and its whole log with the excerpt the finding quotes marked. */
 function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
-  const { review } = useReview()
-  const url = review.receiptLogs?.[receipt.id]
-  const [log, setLog] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
-  useEffect(() => {
-    if (!url) return
-    let live = true
-    fetch(url)
-      .then((response) => (response.ok ? response.text() : Promise.reject(new Error(String(response.status)))))
-      .then((text) => live && setLog(text))
-      .catch(() => live && setFailed(true))
-    return () => {
-      live = false
-    }
-  }, [url])
+  const { review, files } = usePacket()
+  const { value: log, failed } = useEvidence(files.log(review.receiptLogs?.[receipt.id]))
   const at = log?.indexOf(receipt.excerpt) ?? -1
   const side = matchesCommit(receipt.sha, review.meta.base) ? "base" : "head"
   const foldSetup = receipt.setup !== undefined && (receipt.setup.length > SETUP_INLINE_CHARS || receipt.setup.includes("\n"))
@@ -131,7 +114,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
         <ProbeSource key={file} receipt={receipt} file={file} />
       ))}
       {log === null ? (
-        <p className="ev-missing">{failed || !url ? "The log could not be loaded." : "Loading the log..."}</p>
+        <p className="ev-missing">{failed ? "The log could not be loaded." : "Loading the log..."}</p>
       ) : (
         <pre className="ev-log">
           {at === -1 ? (
@@ -150,7 +133,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
 }
 
 function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
-  const { review } = useReview()
+  const { review } = usePacket()
   const parsed = parseAnchor(anchor)
   const hunk = hunkForAnchor(review.hunks ?? [], anchor)
   if (hunk) return <CodeViewer hunk={hunk} focusRange={{ start: parsed.start, end: parsed.end }} />
@@ -196,7 +179,7 @@ function IndexGroup({ title, items, onOpen }: { title: string; items: IndexItem[
 }
 
 function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void }) {
-  const { review, index } = useReview()
+  const { review, index } = usePacket()
   return (
     <div className="ev-index">
       <IndexGroup
@@ -228,7 +211,7 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
 }
 
 function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (target: EvidenceTarget) => void }) {
-  const { review, index } = useReview()
+  const { review, index } = usePacket()
   switch (target.kind) {
     case "index":
       return <EvidenceIndex onOpen={onOpen} />
@@ -295,13 +278,13 @@ function Chrome({
 }
 
 export function EvidenceDrawer({ target, onTargetChange, presentation }: EvidenceDrawerProps) {
-  const review = useReview()
+  const review = usePacket()
   const last = useRef<EvidenceTarget>({ kind: "index" })
   if (target) last.current = target
   const shown = target ?? last.current
   const title = titleFor(shown, review)
   const back = shown.kind === "index" ? undefined : () => onTargetChange({ kind: "index" })
-  const body = <EvidenceBody key={JSON.stringify(shown)} target={shown} onOpen={onTargetChange} />
+  const body = <EvidenceBody key={evidenceKey(shown)} target={shown} onOpen={onTargetChange} />
 
   if (presentation === "docked") {
     if (!target) return null

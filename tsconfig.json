@@ -19,7 +19,8 @@
     "noEmit": true,
     "types": ["vite/client", "node"],
     "paths": {
-      "@chhoumann/lighttable": ["./src/index.ts"]
+      "@chhoumann/lighttable": ["./src/index.ts"],
+      "@chhoumann/lighttable/types": ["./src/types.ts"]
     }
   },
   "include": ["src", "scripts", "test", "examples"]

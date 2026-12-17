@@ -1,6 +1,6 @@
 declare module "virtual:lighttable/packets" {
   import type { DataPack, PacketOptions } from "../kit/packet"
-  import type { AuthoredReview } from "../types/review"
+  import type { AuthoredReview } from "../types/ui"
 
   /** The packet slug of a standalone build, or null in a hub build. */
   export const standalone: string | null

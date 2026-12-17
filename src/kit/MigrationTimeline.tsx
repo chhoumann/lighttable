@@ -2,7 +2,7 @@ import { ArrowLeft, ArrowRight, FileCode2 } from "lucide-react"
 import type { DatabaseSchemaDiff, DataSpecimenItem, Json, MigrationOperationKind, RiskRating, RollbackDoor, SchemaMigrationStep, ToneName } from "../types/review"
 import { DataSpecimen } from "./DataSpecimen"
 import { FeedbackNotePin } from "./FeedbackNotePin"
-import { useOptionalReview } from "./ReviewContext"
+import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { Tone } from "./Typography"
 import "./MigrationTimeline.css"
 
@@ -61,8 +61,9 @@ function MigrationDetail({
   total: number
   onSelectTable?: (tableId: string) => void
 }) {
-  const review = useOptionalReview()
-  const hunk = migration.hunkId ? review?.index.hunks.get(migration.hunkId) : undefined
+  const review = useOptionalNav()
+  const packet = useOptionalPacket()
+  const hunk = migration.hunkId ? packet?.index.hunks.get(migration.hunkId) : undefined
   const anchors = migration.anchors ?? []
   const specimen = backfillSpecimen(migration)
   const tableName = (id: string) => schema.tables.find((table) => table.id === id)?.name ?? id
@@ -93,7 +94,7 @@ function MigrationDetail({
               className="lt-button"
               data-variant="solid"
               data-migration-inspect=""
-              onClick={() => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: migration.title, anchors })}
+              onClick={(event) => review.openEvidence(hunk ? { kind: "hunk", id: hunk.id } : { kind: "anchors", title: migration.title, anchors }, event.currentTarget)}
             >
               <FileCode2 aria-hidden="true" />
               Inspect {fileName(migration.path)}

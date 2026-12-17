@@ -2,23 +2,13 @@ import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { BUDGET_SECONDS, countWords, FINDING_TITLE_CHARS, readingSeconds, wordBudget } from "../types/budgets"
-import {
-  ARCHITECTURE_TABS,
-  BRIEF_EXAMPLE_KINDS,
-  CI_CONCLUSIONS,
-  FINDING_SEVERITIES,
-  PROOF_KINDS,
-  RECOMMENDATIONS,
-  SPECIMEN_VIEW_KINDS,
-  TABLE_ROW_CHANGES,
-  VERDICT_STATUSES,
-  VIEW_REF_KINDS,
-} from "../types/vocab"
+import type { PacketData, PacketFinding, PacketReceipt } from "../schema/packet"
+import type { CodeHunk, DataSpecimenItem, JourneyScreen, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
-import { filled, list, type Data, type Report } from "./check"
+import { filled, list, type Report } from "./check"
 
 /*
   The gates that make a packet a review instead of a form: a plain-words
@@ -28,33 +18,23 @@ import { filled, list, type Data, type Report } from "./check"
   own gates are in walkthrough.ts.
 */
 
-export interface ReviewData {
+export interface ReviewData extends PacketData {
   packetDir: string
-  core: Data
-  receipts: Data[]
-  architecture: Data | null
-  specimens: Data | null
-  fileTree: Data | null
-  journeys: Data | null
-  databaseSchema: Data | null
-  walkthrough: Data | null
-  /** data/structural.json, which only lighttable classify --write writes. */
-  structural: Data | null
-  /** Visual slot ids, read from index.tsx. */
   visuals: string[]
 }
 
 export interface Index {
-  hunks: Map<string, Data>
-  specimens: Map<string, Data>
-  screens: Map<string, Data>
-  receipts: Map<string, Data>
+  hunks: Map<string, CodeHunk>
+  specimens: Map<string, DataSpecimenItem>
+  screens: Map<string, JourneyScreen>
+  receipts: Map<string, PacketReceipt>
   /** The ids a view ref may focus, per architecture tab the packet has. */
   views: Map<string, Set<string>>
   /** The ids of the stored comparisons in projections/. */
   projections: Set<string>
 }
 
+const BRIEF_FIELDS = ["context", "problem", "change"] as const
 const HTTPS = /^https:\/\/\S+$/
 /** Words that turn a finding into a guess. */
 const HEDGE = /\b(could|might|may|potentially|possibly|presumably|probably|perhaps|likely|appears? to|seems? to|in theory|should work)\b/i
@@ -92,23 +72,16 @@ export function storedProjections(packetDir: string): string[] {
 export function buildIndex(r: Report, review: ReviewData): Index {
   const { core, architecture, fileTree, databaseSchema } = review
   const views = new Map<string, Set<string>>()
-  if (list(architecture?.nodes).length) views.set("system", new Set(list(architecture.nodes).map((node) => node.id)))
+  if (architecture?.nodes.length) views.set("system", new Set(architecture.nodes.map((node) => node.id)))
   if (fileTree) views.set("file-tree", new Set())
-  if (databaseSchema) views.set("database", new Set([...list(databaseSchema.tables), ...list(databaseSchema.relations), ...list(databaseSchema.migrations)].map((item) => item.id)))
+  if (databaseSchema) views.set("database", new Set([...databaseSchema.tables, ...databaseSchema.relations, ...databaseSchema.migrations].map((item) => item.id)))
   return {
     hunks: r.index(core.hunks, "hunks"),
     specimens: r.index(review.specimens?.specimens, "specimens"),
     screens: r.index(review.journeys?.screens, "journeys.screens"),
-    receipts: r.index(review.receipts, "receipts"),
+    receipts: r.index(review.receipts?.receipts, "receipts"),
     views,
     projections: new Set(storedProjections(review.packetDir)),
-  }
-}
-
-export function checkSpecimenView(r: Report, view: Data, where: string): void {
-  r.oneOf(SPECIMEN_VIEW_KINDS, view?.kind, `${where}.kind`)
-  if (view?.kind === "table") {
-    for (const [i, row] of list(view.rows).entries()) r.oneOf(TABLE_ROW_CHANGES, row?.change, `${where}.rows[${i}].change`)
   }
 }
 
@@ -116,14 +89,12 @@ export function checkSpecimenView(r: Report, view: Data, where: string): void {
 
 /** Every receipt names a command that ran at a pinned SHA, and its log is on disk, matches its digest and holds its excerpt, and its probe snapshots match theirs. */
 export function checkReceipts(r: Report, review: ReviewData, index: Index): void {
-  const meta = review.core.meta ?? {}
+  const meta = review.core.meta
   for (const [id, receipt] of index.receipts) {
     const at = `receipt ${id}`
     r.require(filled(receipt.command), `${at} names no command`)
-    r.require(Number.isInteger(receipt.exitCode), `${at} has no integer exitCode`)
-    r.require(Number.isInteger(receipt.durationMs) && receipt.durationMs >= 0, `${at} has no durationMs`)
-    const sha = receipt.sha ?? ""
-    r.require(sha.length === 40 && (matchesCommit(sha, meta.head) || matchesCommit(sha, meta.base)), `${at} ran at "${sha}", which is neither meta.base nor meta.head`)
+    const sha = receipt.sha
+    if (sha !== undefined) r.require(sha.length === 40 && (matchesCommit(sha, meta.head) || matchesCommit(sha, meta.base)), `${at} ran at "${sha}", which is neither meta.base nor meta.head`)
     const log = `receipts/${id}.log`
     if (receipt.log !== log) {
       r.fail(`${at}: log must be ${log}`)
@@ -135,15 +106,15 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
       continue
     }
     const bytes = readFileSync(file)
-    r.require(createHash("sha256").update(bytes).digest("hex") === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
-    r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
+    if (receipt.logSha256 !== undefined) r.require(createHash("sha256").update(bytes).digest("hex") === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
+    if (receipt.excerpt !== undefined) r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
     const probes = list(receipt.probeFiles)
     // Receipts from before 0.4 carry no digests; one that has them must match every snapshot.
-    const digests = receipt.probeSha256 === undefined ? undefined : list(receipt.probeSha256)
+    const digests = receipt.probeSha256
     r.require(digests === undefined || digests.length === probes.length, `${at}: probeSha256 has ${countOf(digests?.length ?? 0, "digest")} for ${countOf(probes.length, "probe snapshot")}`)
     for (const [i, probe] of probes.entries()) {
-      const snapshot = path.join(review.packetDir, String(probe))
-      if (!(typeof probe === "string" && probe.startsWith("receipts/probes/") && existsSync(snapshot))) {
+      const snapshot = path.join(review.packetDir, probe)
+      if (!(probe.startsWith("receipts/probes/") && existsSync(snapshot))) {
         r.fail(`${at}: probe snapshot ${probe} does not exist; rerun lighttable prove with --with`)
         continue
       }
@@ -156,31 +127,25 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
 
 export function checkBrief(r: Report, review: ReviewData, index: Index): void {
   const { brief, meta } = review.core
-  r.oneOf(VERDICT_STATUSES, meta?.verdict?.status, "meta.verdict.status")
-  r.require(filled(meta?.verdict?.title), "meta.verdict.title is empty; name the smallest action in one or two sentences")
-  if (!brief || typeof brief !== "object") {
-    r.fail("brief is missing; write brief.context, brief.problem, brief.change and brief.example")
-    return
-  }
-  for (const key of ["context", "problem", "change"]) r.require(filled(brief[key]), `brief.${key} is empty`)
+  r.require(filled(meta.verdict.title), "meta.verdict.title is empty; name the smallest action in one or two sentences")
+  for (const key of BRIEF_FIELDS) r.require(filled(brief[key]), `brief.${key} is empty`)
   const example = brief.example
-  r.oneOf(BRIEF_EXAMPLE_KINDS, example?.kind, "brief.example.kind")
-  const points = (id: unknown, target: Map<string, Data>) => r.require(target.has(id as string), `brief.example points at "${id}", which does not exist`)
-  if (example?.kind === "specimen") {
+  const points = (id: string, target: ReadonlyMap<string, unknown>) => r.require(target.has(id), `brief.example points at "${id}", which does not exist`)
+  if (example.kind === "specimen") {
     points(example.specimenId, index.specimens)
     const specimen = index.specimens.get(example.specimenId)
     if (specimen && example.scenarioId !== undefined) {
-      r.require(list(specimen.scenarios).some((scenario) => scenario.id === example.scenarioId), `brief.example points at scenario "${example.scenarioId}", which specimen ${example.specimenId} does not have`)
+      r.require(specimen.scenarios.some((scenario) => scenario.id === example.scenarioId), `brief.example points at scenario "${example.scenarioId}", which specimen ${example.specimenId} does not have`)
     }
-  } else if (example?.kind === "screens") {
+  } else if (example.kind === "screens") {
     points(example.beforeScreenId, index.screens)
     points(example.afterScreenId, index.screens)
-  } else if (example?.kind === "receipts") {
+  } else if (example.kind === "receipts") {
     points(example.baseReceiptId, index.receipts)
     points(example.headReceiptId, index.receipts)
     const ranAt = (id: string, sha: string, side: string) => {
       const receipt = index.receipts.get(id)
-      if (receipt) r.require(matchesCommit(receipt.sha, sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
+      if (receipt?.sha) r.require(matchesCommit(receipt.sha, sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
     }
     ranAt(example.baseReceiptId, meta?.base, "base")
     ranAt(example.headReceiptId, meta?.head, "head")
@@ -188,49 +153,31 @@ export function checkBrief(r: Report, review: ReviewData, index: Index): void {
   const owner = review.core.ownerContext
   if (owner !== undefined) {
     r.require(filled(owner?.deploy) && filled(owner?.audience), "ownerContext needs deploy and audience")
-    r.require(owner?.rules === undefined || (Array.isArray(owner.rules) && owner.rules.every(filled)), "ownerContext.rules must list non-empty rules")
+    r.require(owner.rules === undefined || owner.rules.every(filled), "ownerContext.rules must list non-empty rules")
   }
-  r.require(review.core.unchecked === undefined || (Array.isArray(review.core.unchecked) && review.core.unchecked.every(filled)), "unchecked must list non-empty facts")
+  r.require(review.core.unchecked === undefined || review.core.unchecked.every(filled), "unchecked must list non-empty facts")
   r.require(review.core.history === undefined || filled(review.core.history), "history must be a non-empty note")
 }
 
 /* Findings: P1, P4-P6, earned severity, decisions, see refs */
 
-export function checkFindings(r: Report, review: ReviewData, index: Index): Map<string, Data> {
+export function checkFindings(r: Report, review: ReviewData, index: Index): Map<string, PacketFinding> {
   const { core } = review
-  const meta = core.meta ?? {}
+  const meta = core.meta
   const findings = r.index(core.findings, "findings")
   for (const [id, finding] of findings) {
     const at = `finding ${id}`
-    r.oneOf(FINDING_SEVERITIES, finding.severity, `${at} severity`)
     r.require(filled(finding.title), `${at} has no title`)
     r.require(filled(finding.claim), `${at} has no claim`)
     const proof = finding.proof
-    if (!proof || !(PROOF_KINDS as readonly string[]).includes(proof.kind)) r.fail(`${at} has no proof`)
-    else if (proof.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which ${PACKET_DATA_FILES.receipts} does not have`)
-    else if (proof.kind === "static-witness") r.require(tryParseAnchor(proof.anchor) && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
-    else if (proof.kind === "ci-check") {
-      r.require(filled(proof.name) && HTTPS.test(proof.url ?? "") && (CI_CONCLUSIONS as readonly string[]).includes(proof.conclusion), `${at}: a CI check needs a name, an https url and a conclusion of success or failure`)
+    if (proof?.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which ${PACKET_DATA_FILES.receipts} does not have`)
+    else if (proof?.kind === "static-witness") r.require(tryParseAnchor(proof.anchor) && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
+    else if (proof?.kind === "ci-check") {
+      r.require(filled(proof.name) && HTTPS.test(proof.url ?? ""), `${at}: a CI check needs a name, an https url and a conclusion of success or failure`)
       r.require(matchesCommit(proof.headSha, meta.head), `${at}: CI ran at ${proof.headSha}, not the pinned head`)
-    } else if (proof.kind === "doc-citation") r.require(HTTPS.test(proof.url ?? "") && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
+    } else if (proof?.kind === "doc-citation") r.require(HTTPS.test(proof.url ?? "") && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
     if (finding.severity === "confirmed") {
       r.require(proof?.kind !== "static-witness", `${at} says it holds but nothing ran; prove it with a receipt or CI, or drop it`)
-      const asks = ["recommendation", "reason", "impact", "productionEngineerCheck"].filter((key) => finding[key] !== undefined)
-      r.require(asks.length === 0, `${at} is confirmed, so it holds and asks for nothing; delete ${asks.join(", ")}, or make it a concern`)
-    } else {
-      r.require((RECOMMENDATIONS as readonly string[]).includes(finding.recommendation) && filled(finding.reason), `${at} needs a recommendation (fix-now, known-limit or drop) and a one-line reason`)
-    }
-    if (finding.severity === "blocker") {
-      const missing = [
-        ...["whoIsHurt", "how", "likelihood"].filter((key) => !filled(finding.impact?.[key])).map((key) => `impact.${key}`),
-        ...(filled(finding.productionEngineerCheck) ? [] : ["productionEngineerCheck"]),
-      ]
-      r.require(missing.length === 0, `blocker ${id} does not earn its severity: state ${missing.join(", ")}`)
-      r.require(finding.recommendation === undefined || finding.recommendation === "fix-now", `blocker ${id} is recommended "${finding.recommendation}"; a blocker is fixed now, or it is a concern`)
-    }
-    if (finding.severity === "concern") {
-      const blockerOnly = ["impact", "productionEngineerCheck"].filter((key) => finding[key] !== undefined)
-      r.require(blockerOnly.length === 0, `${at} is a concern with ${blockerOnly.join(" and ")}, which only a blocker states; make it a blocker, or delete them`)
     }
     for (const [i, ref] of list(finding.see).entries()) checkViewRef(r, ref, index, `${at} see[${i}]`)
   }
@@ -248,21 +195,16 @@ export function checkFindings(r: Report, review: ReviewData, index: Index): Map<
   return findings
 }
 
-export function checkViewRef(r: Report, ref: Data, index: Index, at: string): void {
-  if (!(VIEW_REF_KINDS as readonly string[]).includes(ref?.kind)) {
-    r.fail(`${at}: "${ref?.kind}" is not one of ${VIEW_REF_KINDS.join(", ")}`)
-    return
-  }
+export function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
   r.require(ref.label === undefined || filled(ref.label), `${at} has an empty label`)
-  const exists = (target: Map<string, Data> | Set<string>, name: string) => r.require(target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
+  const exists = (target: ReadonlyMap<string, unknown> | Set<string>, name: string) => r.require(ref.id !== undefined && target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
   if (ref.kind === "hunk") exists(index.hunks, "hunk")
   else if (ref.kind === "specimen") exists(index.specimens, "specimen")
   else if (ref.kind === "screen") exists(index.screens, "screen")
   else if (ref.kind === "receipt") exists(index.receipts, "receipt")
   else if (ref.kind === "projection") r.require(index.projections.has(ref.id), `${at} points at projection "${ref.id}", but projections/${ref.id}.json does not exist; run lighttable extract`)
   else if (ref.kind === "view") {
-    if (!(ARCHITECTURE_TABS as readonly string[]).includes(ref.view)) r.fail(`${at}: view "${ref.view}" is not one of ${ARCHITECTURE_TABS.join(", ")}`)
-    else if (!index.views.has(ref.view)) r.fail(`${at} points at the ${ref.view} view, which this packet does not have`)
+    if (!index.views.has(ref.view)) r.fail(`${at} points at the ${ref.view} view, which this packet does not have`)
     else if (ref.id !== undefined) r.require(index.views.get(ref.view)!.has(ref.id), `${at} points at "${ref.id}" in the ${ref.view} view, which does not exist`)
   }
 }
@@ -280,19 +222,19 @@ interface ProseField {
 }
 
 /** Every string on the reading path, each with the lints it answers to. */
-function readingPath(core: Data, findings: Map<string, Data>): ProseField[] {
+function readingPath(core: PacketData["core"], findings: Map<string, PacketFinding>): ProseField[] {
   const fields: ProseField[] = []
   const add = (where: string, text: unknown, lints: Omit<ProseField, "where" | "text"> = {}) => {
     if (typeof text === "string") fields.push({ where, text, ...lints })
   }
-  for (const key of ["context", "problem", "change"]) add(`brief.${key}`, core.brief?.[key], { hedge: true, symbols: true })
-  add("meta.verdict.title", core.meta?.verdict?.title, { hedge: true, symbols: true })
+  for (const key of BRIEF_FIELDS) add(`brief.${key}`, core.brief[key], { hedge: true, symbols: true })
+  add("meta.verdict.title", core.meta.verdict.title, { hedge: true, symbols: true })
   for (const [id, finding] of findings) {
     const runtime = finding.proof?.kind === "static-witness"
     add(`finding ${id} title`, finding.title, { hedge: true, runtime, filler: true, symbols: true })
     add(`finding ${id} claim`, finding.claim, { hedge: true, runtime, filler: true })
-    for (const key of ["ask", "reason", "productionEngineerCheck", "disproveNote"]) add(`finding ${id} ${key}`, finding[key])
-    for (const key of ["whoIsHurt", "how", "likelihood"]) add(`finding ${id} impact.${key}`, finding.impact?.[key])
+    for (const key of ["ask", "reason", "productionEngineerCheck", "disproveNote"] as const) add(`finding ${id} ${key}`, finding[key])
+    for (const key of IMPACT) add(`finding ${id} impact.${key}`, finding.impact?.[key])
   }
   for (const [i, line] of list(core.unchecked).entries()) add(`unchecked[${i}]`, line, { hedge: true })
   add("ownerContext.deploy", core.ownerContext?.deploy)
@@ -309,7 +251,7 @@ function firstSymbol(text: string, codeWords: ReadonlySet<string>): string | nul
   return text.match(CAMEL)?.find((word) => codeWords.has(word)) ?? null
 }
 
-export function checkProse(r: Report, review: ReviewData, findings: Map<string, Data>): void {
+export function checkProse(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): void {
   const { core } = review
   const codeWords = new Set<string>()
   for (const hunk of list(core.hunks)) for (const text of [hunk.code, hunk.diff, hunk.anchor]) if (typeof text === "string") for (const word of text.match(CAMEL) ?? []) codeWords.add(word)
@@ -370,10 +312,10 @@ export interface Spend {
   offPathWords: number
 }
 
-export function checkBudget(r: Report, review: ReviewData, findings: Map<string, Data>): Spend {
+export function checkBudget(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): Spend {
   const { core } = review
   const words = (text: unknown) => (typeof text === "string" ? countWords(text) : 0)
-  const briefParts = [...["context", "problem", "change"].map((key) => [key, words(core.brief?.[key])] as const), ["verdict.title", words(core.meta?.verdict?.title)] as const]
+  const briefParts = [...BRIEF_FIELDS.map((key) => [key, words(core.brief[key])] as const), ["verdict.title", words(core.meta.verdict.title)] as const]
   const briefWords = briefParts.reduce((sum, [, count]) => sum + count, 0)
   const briefBudget = wordBudget(BUDGET_SECONDS.brief)
   r.require(briefWords <= briefBudget, `brief is ${briefWords} of ${briefBudget} words (${BUDGET_SECONDS.brief} s): ${tally(briefParts)}; cut ${briefWords - briefBudget}, keeping what changed for a user`)
@@ -419,15 +361,15 @@ export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): str
 /* Citations: B6 */
 
 /** Every view, hunk, specimen, screen, receipt and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
-export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, Data>): number {
+export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, PacketFinding>): number {
   const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>() }
   const example = review.core.brief?.example
-  if (example?.kind === "specimen") cited.specimen.add(example.specimenId)
-  if (example?.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => cited.screen.add(id))
-  if (example?.kind === "receipts") [example.baseReceiptId, example.headReceiptId].forEach((id) => cited.receipt.add(id))
-  const cite = (ref: Data) => {
+  if (example.kind === "specimen") cited.specimen.add(example.specimenId)
+  if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => cited.screen.add(id))
+  if (example.kind === "receipts") [example.baseReceiptId, example.headReceiptId].forEach((id) => cited.receipt.add(id))
+  const cite = (ref: ViewRef) => {
     if (ref?.kind === "view") cited.view.add(ref.view)
-    else if (ref?.kind in cited) cited[ref.kind as keyof typeof cited].add(ref.id)
+    else if (ref.kind !== "projection") cited[ref.kind].add(ref.id)
   }
   for (const finding of findings.values()) {
     const proof = finding.proof
@@ -464,14 +406,15 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
 
 /* Against the target repo: P3 and the stored-data gate */
 
-export function staticWitnesses(core: Data): { id: string; anchor: string; quote: string }[] {
-  return list(core.findings)
-    .filter((finding) => finding?.proof?.kind === "static-witness" && tryParseAnchor(finding.proof.anchor) && filled(finding.proof.quote))
-    .map((finding) => ({ id: finding.id, anchor: finding.proof.anchor, quote: finding.proof.quote }))
+export function staticWitnesses(core: PacketData["core"]): { id: string; anchor: string; quote: string }[] {
+  return core.findings.flatMap(({ id, proof }) =>
+    proof?.kind === "static-witness" && tryParseAnchor(proof.anchor) && filled(proof.quote)
+      ? [{ id, anchor: proof.anchor, quote: proof.quote }] : [],
+  )
 }
 
 /** A diff that changes migrations or a schema file must show the schema, and a finding must cite it. */
-export function checkSchemaShown(r: Report, index: Index, findings: Map<string, Data>, changedPaths: string[]): void {
+export function checkSchemaShown(r: Report, index: Index, findings: Map<string, PacketFinding>, changedPaths: string[]): void {
   const schemaFile = changedPaths.find((file) => SCHEMA_PATH.test(file))
   if (!schemaFile) return
   const cited = [...findings.values()].some((finding) => list(finding.see).some((ref) => ref?.kind === "view" && ref.view === "database"))

@@ -14,7 +14,7 @@ import { Box, CircleDot, Database, FileCode2, FolderTree, Image, LayoutDashboard
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { countOf } from "./count"
-import { useReview, type EvidenceTarget } from "./ReviewContext"
+import { usePacket, useNav, type EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { PROOF_LABEL } from "./FindingRow"
 import "./CommandPalette.css"
@@ -35,7 +35,8 @@ interface PaletteGroup {
 
 /** Every finding, page, architecture node, table, screen, data example, run and code hunk, one keystroke away. */
 export function CommandPalette() {
-  const { review, navigate, openEvidence } = useReview()
+  const { review } = usePacket()
+  const { navigate, openEvidence } = useNav()
   const [open, setOpen] = useState(false)
 
   const groups = useMemo<PaletteGroup[]>(() => {
