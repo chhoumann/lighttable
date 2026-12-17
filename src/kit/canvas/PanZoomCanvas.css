@@ -47,9 +47,11 @@
   color: var(--ink-2);
 }
 
-.lt-canvas-tool:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .lt-canvas-tool:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .lt-canvas-tool svg {
@@ -107,10 +109,16 @@ button.lt-edge-label {
   cursor: pointer;
 }
 
-button.lt-edge-label:hover,
 .lt-edge-label[data-selected] {
   color: var(--ink);
   border-width: 1.5px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  button.lt-edge-label:hover {
+    color: var(--ink);
+    border-width: 1.5px;
+  }
 }
 
 /* A canvas with a floating inspector. The inspector shows only while something is selected; narrow containers put it under the canvas. */

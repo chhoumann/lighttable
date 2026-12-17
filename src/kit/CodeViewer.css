@@ -68,8 +68,10 @@
   color: var(--ink-3);
 }
 
-.cv-actions .lt-button:hover {
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .cv-actions .lt-button:hover {
+    color: var(--ink);
+  }
 }
 
 .cv-struct-bar {
@@ -234,30 +236,6 @@
   user-select: none;
 }
 
-.cv-num-btn {
-  display: inline-block;
-  height: var(--code-row);
-  padding: 0 8px 0 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  line-height: var(--code-row);
-}
-
-.cv-num-btn:hover,
-.cv-num-btn:focus-visible {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.cv-num-btn[data-has-review-note] {
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-weight: 600;
-}
-
 .cv-note-slot {
   display: grid;
   place-items: center;
@@ -337,10 +315,16 @@
   text-align: left;
 }
 
-.cv-note:hover,
 .cv-note[data-active] {
   background: var(--surface-2);
   color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cv-note:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .cv-note-number {

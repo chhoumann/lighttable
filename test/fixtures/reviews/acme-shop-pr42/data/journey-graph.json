@@ -109,8 +109,7 @@
           "label": "Reason",
           "explanation": "The provider's decline reason, shown as is."
         }
-      ],
-      "scenario": "The card's charge is older than the provider allows"
+      ]
     }
   ],
   "transitions": [

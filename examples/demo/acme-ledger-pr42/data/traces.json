@@ -1,0 +1,13 @@
+{
+  "traces": [
+    {
+      "id": "mirror-choice",
+      "title": "Choosing a mirror entry over deleting",
+      "sourceLabel": "Stand-in session excerpt",
+      "timestamp": "2026-12-02T10:14:00Z",
+      "file": "traces/mirror-choice.jsonl",
+      "sha256": "8e37cf80f9e12c6383a315c2b5bafd41a67273e06f6369609b4279f0f708a54e",
+      "excerpt": "I will post a mirror entry with debit and credit swapped and link it to the original instead."
+    }
+  ]
+}

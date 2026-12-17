@@ -1,0 +1,478 @@
+/*
+  Decisions. A judgment call is one solid card with a hairline edge; its
+  model check, when it has one, follows it in the column rather than nesting
+  inside. Routine calls fold into a list of one-liners under a hairline.
+*/
+
+.dcs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 28px;
+  min-width: 0;
+}
+
+.dcs-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.dc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  scroll-margin-top: 12px;
+}
+
+.dc-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 24px 28px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.dc-title {
+  color: var(--ink);
+  font-size: var(--text-h3);
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.dc-summary {
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.dc-facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin: 0;
+}
+
+.dc-facts > div {
+  display: grid;
+  grid-template-columns: 132px minmax(0, 1fr);
+  gap: 2px 16px;
+}
+
+.dc-facts dt {
+  padding-top: 1px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.dc-facts dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.dc-alternatives {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.dc .lt-inline-code,
+.dc-routine .lt-inline-code {
+  padding: 1px 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 0.86em;
+  overflow-wrap: anywhere;
+}
+
+/* Routine calls */
+
+.dcs-routine {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  border-top: 1px solid var(--line);
+}
+
+.dcs-routine-toggle,
+.dc-routine-toggle {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
+  padding: 14px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-ui);
+  font-weight: 500;
+  line-height: 1.5;
+  text-align: left;
+  list-style: none;
+  cursor: pointer;
+}
+
+.dcs-routine-toggle::-webkit-details-marker,
+.dc-routine-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.dcs-routine-toggle .br-chevron,
+.dc-routine-toggle .br-chevron {
+  margin-top: 2px;
+}
+
+.dcs-routine[open] > .dcs-routine-toggle > .br-chevron,
+.dc-routine[open] > .dc-routine-toggle > .br-chevron {
+  transform: rotate(90deg);
+}
+
+.dcs-routine-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--line);
+}
+
+.dc-routine {
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: 12px;
+}
+
+.dc-routine-toggle {
+  padding: 12px 0;
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+.dc-routine-title {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.dc-routine-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 0 0 16px 24px;
+}
+
+@media (max-width: 640px) {
+  .dc-card {
+    padding: 18px;
+  }
+
+  .dc-facts > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dc-routine-body {
+    padding-left: 0;
+  }
+}
+
+/*
+  Options. Side by side under the card, stacked on a phone. A pick changes
+  only an inset ring and a faint wash, so nothing around it moves; no thick
+  edge marks it. Trade-offs wait behind a disclosure, and a note field opens
+  only on the picked option.
+*/
+
+/* Side by side, the cards share one height, and each card's trade-offs and note sit on its bottom edge. */
+.dco-group {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: stretch;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dco {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    box-shadow 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
+    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dco[data-picked] {
+  background: color-mix(in srgb, var(--accent) 5%, var(--surface));
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* A press scales the card a touch under a pointer; a key press picks with no motion. */
+.dco:has(> .dco-pick:active:not(:focus-visible)) {
+  transform: scale(0.98);
+}
+
+.dco:has(> .dco-pick:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.dco-pick {
+  display: grid;
+  gap: 6px;
+  padding: 0 28px 0 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dco-pick:focus-visible {
+  outline: none;
+}
+
+.dco-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.dco-label {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.dco-pill {
+  padding: 0 7px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.dco-summary {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.dco-indicator {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+  color: var(--ink-inverse);
+  transition: background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dco[data-picked] .dco-indicator {
+  background: var(--accent);
+  box-shadow: none;
+}
+
+.dco-indicator svg {
+  width: 12px;
+  height: 12px;
+  stroke-width: 3;
+}
+
+/* Every option's media shares one frame shape, so a late image or a recording never moves its neighbors. */
+.dco-media {
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.dco-media img,
+.dco-media video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.dco-specimen {
+  min-width: 0;
+}
+
+/* A narrow card fits more of a specimen's columns with tighter cells; the rest scroll, under the frame's fade. */
+.dco .ds-table caption,
+.dco .ds-table th,
+.dco .ds-table td {
+  padding: 8px 10px;
+}
+
+.dco-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: auto;
+}
+
+.dco-foot:empty {
+  display: none;
+}
+
+.dco-tradeoffs summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  list-style: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dco-tradeoffs summary::-webkit-details-marker {
+  display: none;
+}
+
+.dco-chevron {
+  width: 14px;
+  height: 14px;
+  transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.dco-tradeoffs[open] .dco-chevron {
+  transform: rotate(90deg);
+}
+
+.dco-tradeoff-list {
+  display: grid;
+  gap: 6px;
+  margin: 6px 0 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  list-style: none;
+}
+
+.dco-tradeoff-list li {
+  display: grid;
+  grid-template-columns: 14px minmax(0, 1fr);
+  gap: 6px;
+}
+
+.dco-tradeoff-sign {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.dco-add-note {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dco-add-note svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dco-note {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: none;
+}
+
+.dco-note::placeholder {
+  color: var(--ink-3);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dco:not([data-picked]):hover {
+    box-shadow: inset 0 0 0 1px var(--line-strong);
+  }
+
+  .dco-tradeoffs summary:hover,
+  .dco-add-note:hover {
+    color: var(--ink);
+  }
+}
+
+@media (pointer: coarse) {
+  .dco-note {
+    font-size: 16px;
+  }
+
+  .dco-tradeoffs summary,
+  .dco-add-note {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 640px) {
+  .dco-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dco,
+  .dco-indicator,
+  .dco-chevron {
+    transition: none;
+  }
+
+  .dco:has(> .dco-pick:active:not(:focus-visible)) {
+    transform: none;
+  }
+}

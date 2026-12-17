@@ -1,13 +1,13 @@
 import react from "@vitejs/plugin-react"
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { normalizePath, type InlineConfig, type Plugin, type ViteDevServer } from "vite"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError } from "./args"
-import { EXPLICIT_ENTRY, selectPackets } from "./reviews"
+import { selectPackets } from "./reviews"
 
 /*
   The Vite app the CLI runs, with no config in the reviews dir. Vite's root
@@ -24,7 +24,8 @@ export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.
 const APP_ROOT = path.join(PACKAGE_ROOT, "dist", "app")
 const VIRTUAL = "virtual:lighttable/packets"
 const RESOLVED = `\0${VIRTUAL}`
-const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg)$/i
+/** Screenshots and short recordings a journey screen, the brief or a walkthrough media block shows. */
+const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg|mp4|webm)$/i
 const LOG = /\.log$/
 const PROJECTION = /\.json$/
 /** Imports a packet may make that must resolve to the copy the shell uses. */
@@ -32,18 +33,15 @@ const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-r
 
 /**
  * The virtual module's source, as imports: each packet's data/*.json files, its index.tsx when it has one, its
- * screens/ images, its receipts/ logs and probe snapshots and its projections/ comparisons. An index.tsx that
- * exports a whole `review` loads its own data, so its data files are not imported here.
+ * screens/ images and recordings, its receipts/ logs and probe snapshots, its projections/ comparisons and its
+ * traces/ excerpts.
  */
 function packetsModule(dir: string, only: string | undefined): string {
   const lines: string[] = []
   const entries: string[] = []
   selectPackets(dir, only).forEach((packet, i) => {
     if (packet.entry) lines.push(`import * as p${i} from ${JSON.stringify(packet.entry)}`)
-    const explicit = packet.entry !== null && EXPLICIT_ENTRY.test(readFileSync(packet.entry, "utf8"))
-    const data = explicit
-      ? []
-      : Object.entries(PACKET_DATA_FILES).filter(([, file]) => existsSync(path.join(packet.dir, "data", file)))
+    const data = Object.entries(PACKET_DATA_FILES).filter(([, file]) => existsSync(path.join(packet.dir, "data", file)))
     data.forEach(([key, file]) => lines.push(`import p${i}d_${key} from ${JSON.stringify(path.join(packet.dir, "data", file))}`))
     const dataFields = data.map(([key]) => `${key}: p${i}d_${key}`).join(", ")
     const screensDir = path.join(packet.dir, "screens")
@@ -64,14 +62,19 @@ function packetsModule(dir: string, only: string | undefined): string {
     // A stripped comparison is fetched when its drawer opens, like a log.
     comparisons.forEach((file, j) => lines.push(`import p${i}x${j} from ${JSON.stringify(`${path.join(projectionsDir, file)}?url`)}`))
     const projectionUrls = comparisons.map((file, j) => `${JSON.stringify(file.replace(PROJECTION, ""))}: p${i}x${j}`).join(", ")
+    const tracesDir = path.join(packet.dir, "traces")
+    const traces = existsSync(tracesDir) ? readdirSync(tracesDir).sort() : []
+    // A trace excerpt is fetched when its drawer opens, like a log.
+    traces.forEach((file, j) => lines.push(`import p${i}t${j} from ${JSON.stringify(`${path.join(tracesDir, file)}?url`)}`))
+    const traceUrls = traces.map((file, j) => `${JSON.stringify(`traces/${file}`)}: p${i}t${j}`).join(", ")
     entries.push(
-      `{ id: ${JSON.stringify(packet.slug)}, module: ${packet.entry ? `p${i}` : "null"}, data: { ${dataFields} }, screens: { ${urls} }, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} } }`,
+      `{ id: ${JSON.stringify(packet.slug)}, module: ${packet.entry ? `p${i}` : "null"}, data: { ${dataFields} }, screens: { ${urls} }, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} }, traces: { ${traceUrls} } }`,
     )
   })
   return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
 }
 
-/** Serves the packet list, and in dev rebuilds it when a packet, an index.tsx, a data file or a screen comes or goes. */
+/** Serves the packet list, and in dev rebuilds it when a packet, an index.tsx, a data file, a screen or an evidence file comes or goes. */
 function packetsPlugin(dir: string, only: string | undefined): Plugin {
   return {
     name: "lighttable:packets",
@@ -85,7 +88,7 @@ function packetsPlugin(dir: string, only: string | undefined): Plugin {
         const listed =
           parts.length === 1 ||
           (parts.length === 2 && (parts[1] === "index.tsx" || parts[1] === "data")) ||
-          (parts.length === 3 && (parts[1] === "data" || parts[1] === "screens" || parts[1] === "receipts" || parts[1] === "projections")) ||
+          (parts.length === 3 && ["data", "screens", "receipts", "projections", "traces"].includes(parts[1]!)) ||
           (parts.length === 4 && parts[1] === "receipts" && parts[2] === "probes")
         if (!listed) return
         const module = server.moduleGraph.getModuleById(RESOLVED)

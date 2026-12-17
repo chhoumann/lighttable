@@ -30,6 +30,7 @@ try {
   assert.deepEqual(pkg.exports, {
     ".": { types: pkg.types, import: "./dist/index.js" },
     "./projections": { types: "./dist/types/projections.d.ts", import: "./dist/projections.js" },
+    "./feedback": { types: "./dist/types/feedback.d.ts", import: "./dist/feedback.js" },
     "./types": { types: "./dist/types/types.d.ts" },
     "./styles.css": "./dist/styles.css",
     "./skill": "./skills/lighttable/SKILL.md",
@@ -41,10 +42,13 @@ try {
   }
   // Package self-references in the extracted archive have no installed UI dependencies.
   execFileSync(process.execPath, ["--input-type=module", "-e", 'import { fieldDiff } from "@chhoumann/lighttable/projections"; fieldDiff({}, {})'], { cwd: root })
+  execFileSync(process.execPath, ["--input-type=module", "-e", 'import { toStashFeedbackBatch } from "@chhoumann/lighttable/feedback"; toStashFeedbackBatch({ bundleId: "b", items: [] }, "r")'], { cwd: root })
   writeFileSync(join(root, "consumer.ts"), `
-    import type { AuthoredReview, Finding } from "@chhoumann/lighttable/types"
+    import type { AuthoredReview, DecisionItem } from "@chhoumann/lighttable/types"
     import { fieldDiff } from "@chhoumann/lighttable/projections"
-    export const diff = (review: AuthoredReview, finding: Finding) => fieldDiff(review.findings[0], finding)
+    import { toStashFeedbackBatch, type FeedbackBundle } from "@chhoumann/lighttable/feedback"
+    export const diff = (review: AuthoredReview, decision: DecisionItem) => fieldDiff(review.decisions?.[0], decision)
+    export const batch = (bundle: FeedbackBundle) => toStashFeedbackBatch(bundle, "rev").body.items
   `)
   writeFileSync(join(root, "tsconfig.json"), JSON.stringify({
     compilerOptions: { strict: true, noEmit: true, module: "NodeNext", lib: ["ES2023"], types: [] },

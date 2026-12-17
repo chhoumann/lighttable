@@ -1,5 +1,7 @@
 import { mountAsync, type Mounted } from "pele/lazy"
 import { useEffect, useRef, useState } from "react"
+import type { DiagramNodeAnchor } from "../types/feedback"
+import { ltAnchor, nodeLine } from "./anchors"
 import "./PeleDiagram.css"
 
 export interface PeleDiagramProps {
@@ -11,6 +13,13 @@ export interface PeleDiagramProps {
   onNodeClick?: (id: string, anchor: Element) => void
   /** The node ids onNodeClick serves. Only they act as links; without it, every node does. */
   linked?: readonly string[]
+  /** The diagram's id in its review. Each node then carries `data-lt-anchor="diagram:<id>:node:<nodeId>"`. */
+  anchorId?: string
+  /**
+   * Called to pin a note to a node: on a plain click of a node that links nowhere, or an Alt- or Shift-click (or
+   * Alt- or Shift-Enter) of one that does, so a citation still opens on a plain click. Needs anchorId.
+   */
+  onNodeAnnotate?: (node: DiagramNodeAnchor, anchor: Element) => void
 }
 
 /*
@@ -19,11 +28,13 @@ export interface PeleDiagramProps {
   --pele-* tokens in tokens.css, so a theme switch repaints a diagram without
   laying it out again.
 */
-export function PeleDiagram({ source, title, caption, onNodeClick, linked }: PeleDiagramProps) {
+export function PeleDiagram({ source, title, caption, onNodeClick, linked, anchorId, onNodeAnnotate }: PeleDiagramProps) {
   const host = useRef<HTMLDivElement>(null)
   const [error, setError] = useState<string | null>(null)
   const clicks = useRef(onNodeClick)
   clicks.current = onNodeClick
+  const annotates = useRef(onNodeAnnotate)
+  annotates.current = onNodeAnnotate
   const interactive = Boolean(onNodeClick) && (linked === undefined || linked.length > 0)
   const linkedKey = linked?.join("\n")
 
@@ -41,19 +52,35 @@ export function PeleDiagram({ source, title, caption, onNodeClick, linked }: Pel
       monospace: ["attributes", "messages", "members", "files"],
       onError: (cause) => setError(cause instanceof Error ? cause.message : String(cause)),
       onRender: () => {
-        if (!clicks.current) return
         for (const node of el.querySelectorAll<SVGGElement>(".pele-node[data-id]")) {
           const id = node.dataset.id ?? ""
-          if (only && !only.has(id)) continue
-          node.style.cursor = "pointer"
-          node.setAttribute("tabindex", "0")
-          node.setAttribute("role", "link")
-          node.setAttribute("aria-label", node.textContent?.trim() || id)
-          node.addEventListener("click", () => clicks.current?.(id, node))
+          const name = anchorId === undefined ? null : ltAnchor.node(anchorId, id)
+          const line = name ? nodeLine(source, id) : undefined
+          if (name) {
+            node.setAttribute("data-lt-anchor", name)
+            node.setAttribute("data-lt-node-id", id)
+            if (line !== undefined) node.setAttribute("data-lt-line", String(line))
+          }
+          const links = Boolean(clicks.current) && (!only || only.has(id))
+          const annotate = (event: { altKey: boolean; shiftKey: boolean }) => {
+            if (!name || !annotates.current || (links && !event.altKey && !event.shiftKey)) return false
+            annotates.current({ diagramId: anchorId!, nodeId: id, ...(line !== undefined && { line }) }, node)
+            return true
+          }
+          if (links) {
+            node.style.cursor = "pointer"
+            node.setAttribute("tabindex", "0")
+            node.setAttribute("role", "link")
+            node.setAttribute("aria-label", node.textContent?.trim() || id)
+          } else if (name && annotates.current) node.classList.add("pd-annotatable")
+          if (!links && !(name && annotates.current)) continue
+          node.addEventListener("click", (event) => {
+            if (!annotate(event) && links) clicks.current?.(id, node)
+          })
           node.addEventListener("keydown", (event) => {
             if (event.key !== "Enter" && event.key !== " ") return
             event.preventDefault()
-            clicks.current?.(id, node)
+            if (!annotate(event) && links) clicks.current?.(id, node)
           })
         }
       },
@@ -67,7 +94,7 @@ export function PeleDiagram({ source, title, caption, onNodeClick, linked }: Pel
       alive = false
       mounted?.destroy()
     }
-  }, [source, linkedKey])
+  }, [source, linkedKey, anchorId])
 
   const label = title ?? caption ?? "Diagram"
   return (

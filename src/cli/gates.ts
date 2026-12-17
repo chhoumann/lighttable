@@ -1,48 +1,56 @@
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync, readFileSync } from "node:fs"
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import { BUDGET_SECONDS, countWords, FINDING_TITLE_CHARS, readingSeconds, wordBudget } from "../types/budgets"
-import type { PacketData, PacketFinding, PacketReceipt } from "../schema/packet"
-import type { CodeHunk, DataSpecimenItem, JourneyScreen, ViewRef } from "../types/review"
+import { BRIEF_WORDS, BUDGET_SECONDS, countWords, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
+import type { PacketData } from "../schema/packet"
+import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
-import { narrativeRefs, narrativeVisuals } from "../kit/narrative/inline"
+import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, type Narrative } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 
 /*
   The gates that make a packet a review instead of a form: a plain-words
-  brief with one real example, findings that each rest on a proof, receipts
-  that match their logs, prose that states what is true, a reading path
-  inside its time budget, and no view that nothing cites. The walkthrough's
-  own gates are in walkthrough.ts.
+  change brief with one real example, open questions that rest on a proof
+  when they claim one, decisions that each point at what shows them,
+  receipts and trace excerpts that match their files, prose that states
+  what is true, a reading path inside its time budget, and no view that
+  nothing cites. The prose and pacing gates of the reading flow are in
+  narrative.ts.
 */
 
 export interface ReviewData extends PacketData {
   packetDir: string
   visuals: string[]
+  /** The file names in the packet's screens/ folder. */
+  screenFiles: Set<string>
 }
 
 export interface Index {
-  hunks: Map<string, CodeHunk>
+  hunks: Map<string, AuthoredCodeHunk>
   specimens: Map<string, DataSpecimenItem>
   screens: Map<string, JourneyScreen>
-  receipts: Map<string, PacketReceipt>
+  receipts: Map<string, Receipt>
+  traces: Map<string, TraceExcerpt>
+  primers: Set<string>
+  decisions: Map<string, DecisionItem>
+  questions: Map<string, OpenQuestion>
   /** The ids a view ref may focus, per architecture tab the packet has. */
   views: Map<string, Set<string>>
-  /** The ids of the stored comparisons in projections/. */
+  /** The ids of the comparisons in projections/. */
   projections: Set<string>
 }
 
-const BRIEF_FIELDS = ["context", "problem", "change"] as const
+const BRIEF_FIELDS = ["touches", "before", "after", "judgment"] as const
 const HTTPS = /^https:\/\/\S+$/
-/** Words that turn a finding into a guess. */
+/** Words that turn a claim into a guess. */
 const HEDGE = /\b(could|might|may|potentially|possibly|presumably|probably|perhaps|likely|appears? to|seems? to|in theory|should work)\b/i
 /** Behavior only running the code can show. */
 const RUNTIME = /\b(crash(?:es|ed|ing)?|races?|racing|deadlocks?|hangs?|hanging|leaks?|leaking|OOM|out of memory|time(?:s|d)? out|timeouts?|slow(?:er|ly|s)?|under load|in production)\b/i
-/** A finding that reports nothing. */
+/** A question that asks nothing. */
 const FILLER = /\b(no issues?|nothing to report|none found|n\/a|as expected|looks good|works as intended)\b/i
-/** Internal finding and claim codes such as T01, R01, H1, C1. */
+/** Internal claim codes such as T01, R01, H1, C1. */
 export const CODE = /\b[A-Z]\d{1,2}\b/
 /** Process tallies such as "124/124 captures" or "10,000 contrast checks". */
 export const TALLY = /\b\d[\d,]*\s*\/\s*\d[\d,]*\s+[a-z]+|\b\d[\d,]*\s+(?:captures?|screenshots?|contrast checks?)\b/i
@@ -62,11 +70,23 @@ const TAB_FILES: Record<string, string> = {
 }
 /** Diff paths that change stored data, so the packet must show the schema. */
 const SCHEMA_PATH = /(?:^|\/)migrations?\/|\.sql$|(?:^|\/)schema\.prisma$|(?:^|\/)drizzle\//
+const ID = /^[a-z0-9][a-z0-9-]*$/
+const SHA256 = /^[0-9a-f]{64}$/
+/**
+ * A trace file is an excerpt, not a session log: a few screens of context around one quote is a few KB, and 256 KB
+ * holds hundreds of pages of text. A raw agent session log runs to megabytes and ships to every reader of the site.
+ */
+export const TRACE_MAX_BYTES = 256 * 1024
 
 /** The ids of the comparisons `lighttable extract` stored in a packet's projections/ folder. */
 export function storedProjections(packetDir: string): string[] {
   const dir = path.join(packetDir, "projections")
   return existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".json")).map((name) => name.slice(0, -".json".length)) : []
+}
+
+/** The reading flow's parts, as the shared narrative walker reads them. */
+export function narrativeOf(review: Pick<ReviewData, "core" | "walkthrough" | "primers" | "decisions">): Narrative {
+  return { walkthrough: review.walkthrough?.sections, primers: review.primers?.primers, decisions: review.decisions?.decisions, openQuestions: review.core.openQuestions }
 }
 
 export function buildIndex(r: Report, review: ReviewData): Index {
@@ -80,12 +100,18 @@ export function buildIndex(r: Report, review: ReviewData): Index {
     specimens: r.index(review.specimens?.specimens, "specimens"),
     screens: r.index(review.journeys?.screens, "journeys.screens"),
     receipts: r.index(review.receipts?.receipts, "receipts"),
+    traces: r.index(review.traces?.traces, "traces"),
+    primers: new Set(r.index(review.primers?.primers, "primers").keys()),
+    decisions: r.index(review.decisions?.decisions, "decisions"),
+    questions: r.index(core.openQuestions, "openQuestions"),
     views,
     projections: new Set(storedProjections(review.packetDir)),
   }
 }
 
-/* Receipts: P2 */
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
+
+/* Receipts */
 
 /** Every receipt names a command that ran at a pinned SHA, and its log is on disk, matches its digest and holds its excerpt, and its probe snapshots match theirs. */
 export function checkReceipts(r: Report, review: ReviewData, index: Index): void {
@@ -93,8 +119,7 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
   for (const [id, receipt] of index.receipts) {
     const at = `receipt ${id}`
     r.require(filled(receipt.command), `${at} names no command`)
-    const sha = receipt.sha
-    if (sha !== undefined) r.require(sha.length === 40 && (matchesCommit(sha, meta.head) || matchesCommit(sha, meta.base)), `${at} ran at "${sha}", which is neither meta.base nor meta.head`)
+    r.require(receipt.sha.length === 40 && (matchesCommit(receipt.sha, meta.head) || matchesCommit(receipt.sha, meta.base)), `${at} ran at "${receipt.sha}", which is neither meta.base nor meta.head`)
     const log = `receipts/${id}.log`
     if (receipt.log !== log) {
       r.fail(`${at}: log must be ${log}`)
@@ -106,28 +131,63 @@ export function checkReceipts(r: Report, review: ReviewData, index: Index): void
       continue
     }
     const bytes = readFileSync(file)
-    if (receipt.logSha256 !== undefined) r.require(createHash("sha256").update(bytes).digest("hex") === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
-    if (receipt.excerpt !== undefined) r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
+    r.require(digest(bytes) === receipt.logSha256, `${at}: ${log} does not match its logSha256`)
+    r.require(filled(receipt.excerpt) && bytes.toString("utf8").includes(receipt.excerpt), `${at}: excerpt is not in ${log}`)
     const probes = list(receipt.probeFiles)
-    // Receipts from before 0.4 carry no digests; one that has them must match every snapshot.
-    const digests = receipt.probeSha256
-    r.require(digests === undefined || digests.length === probes.length, `${at}: probeSha256 has ${countOf(digests?.length ?? 0, "digest")} for ${countOf(probes.length, "probe snapshot")}`)
+    const digests = list(receipt.probeSha256)
+    r.require(digests.length === probes.length, `${at}: probeSha256 has ${countOf(digests.length, "digest")} for ${countOf(probes.length, "probe snapshot")}`)
     for (const [i, probe] of probes.entries()) {
       const snapshot = path.join(review.packetDir, probe)
       if (!(probe.startsWith("receipts/probes/") && existsSync(snapshot))) {
         r.fail(`${at}: probe snapshot ${probe} does not exist; rerun lighttable prove with --with`)
         continue
       }
-      if (digests !== undefined) r.require(digests[i] === createHash("sha256").update(readFileSync(snapshot)).digest("hex"), `${at}: probe snapshot ${probe} does not match its probeSha256; rerun lighttable prove with --with`)
+      if (digests[i] !== undefined) r.require(digests[i] === digest(readFileSync(snapshot)), `${at}: probe snapshot ${probe} does not match its probeSha256; rerun lighttable prove with --with`)
     }
   }
 }
 
-/* The brief: C1 */
+/* Trace excerpts */
+
+/** Each excerpt is a small file under traces/, named for its id, that matches its digest and holds its quote verbatim; no file there goes unlisted. */
+export function checkTraces(r: Report, review: ReviewData, index: Index): number {
+  const listed = new Set<string>()
+  for (const [id, trace] of index.traces) {
+    const at = `trace ${id}`
+    r.require(ID.test(id), `${at}: an id is lowercase letters, digits and dashes`)
+    r.require(filled(trace.title), `${at} has no title`)
+    r.require(trace.timestamp === undefined || !Number.isNaN(Date.parse(trace.timestamp)), `${at}: timestamp "${trace.timestamp}" is not an ISO 8601 time`)
+    const expected = new RegExp(`^traces/${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\.[a-z0-9]+$`)
+    if (!expected.test(trace.file)) {
+      r.fail(`${at}: file must be traces/${id}.<ext>, as lighttable trace writes it`)
+      continue
+    }
+    listed.add(trace.file)
+    const file = path.join(review.packetDir, trace.file)
+    if (!existsSync(file)) {
+      r.fail(`${at}: ${trace.file} does not exist`)
+      continue
+    }
+    const size = statSync(file).size
+    if (size > TRACE_MAX_BYTES) {
+      r.fail(`${at}: ${trace.file} is ${Math.ceil(size / 1024)} KB, over the ${TRACE_MAX_BYTES / 1024} KB a trace excerpt may take; keep only the lines around the excerpt`)
+      continue
+    }
+    const bytes = readFileSync(file)
+    r.require(SHA256.test(trace.sha256) && digest(bytes) === trace.sha256, `${at}: ${trace.file} does not match its sha256; rerun lighttable trace`)
+    r.require(filled(trace.excerpt) && bytes.toString("utf8").includes(trace.excerpt), `${at}: excerpt is not in ${trace.file}`)
+  }
+  const dir = path.join(review.packetDir, "traces")
+  for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+    r.require(listed.has(`traces/${name}`), `traces/${name} is in no ${PACKET_DATA_FILES.traces} entry; add it with lighttable trace, or delete it`)
+  }
+  return index.traces.size
+}
+
+/* The change brief */
 
 export function checkBrief(r: Report, review: ReviewData, index: Index): void {
   const { brief, meta } = review.core
-  r.require(filled(meta.verdict.title), "meta.verdict.title is empty; name the smallest action in one or two sentences")
   for (const key of BRIEF_FIELDS) r.require(filled(brief[key]), `brief.${key} is empty`)
   const example = brief.example
   const points = (id: string, target: ReadonlyMap<string, unknown>) => r.require(target.has(id), `brief.example points at "${id}", which does not exist`)
@@ -140,68 +200,98 @@ export function checkBrief(r: Report, review: ReviewData, index: Index): void {
   } else if (example.kind === "screens") {
     points(example.beforeScreenId, index.screens)
     points(example.afterScreenId, index.screens)
-  } else if (example.kind === "receipts") {
+  } else {
     points(example.baseReceiptId, index.receipts)
     points(example.headReceiptId, index.receipts)
     const ranAt = (id: string, sha: string, side: string) => {
       const receipt = index.receipts.get(id)
-      if (receipt?.sha) r.require(matchesCommit(receipt.sha, sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
+      if (receipt) r.require(matchesCommit(receipt.sha, sha), `brief.example ${side} receipt ${id} did not run at meta.${side}`)
     }
-    ranAt(example.baseReceiptId, meta?.base, "base")
-    ranAt(example.headReceiptId, meta?.head, "head")
-  }
-  const owner = review.core.ownerContext
-  if (owner !== undefined) {
-    r.require(filled(owner?.deploy) && filled(owner?.audience), "ownerContext needs deploy and audience")
-    r.require(owner.rules === undefined || owner.rules.every(filled), "ownerContext.rules must list non-empty rules")
+    ranAt(example.baseReceiptId, meta.base, "base")
+    ranAt(example.headReceiptId, meta.head, "head")
   }
   r.require(review.core.unchecked === undefined || review.core.unchecked.every(filled), "unchecked must list non-empty facts")
-  r.require(review.core.history === undefined || filled(review.core.history), "history must be a non-empty note")
 }
 
-/* Findings: P1, P4-P6, earned severity, decisions, see refs */
+/* Open questions, decisions and primers */
 
-export function checkFindings(r: Report, review: ReviewData, index: Index): Map<string, PacketFinding> {
-  const { core } = review
-  const meta = core.meta
-  const findings = r.index(core.findings, "findings")
-  for (const [id, finding] of findings) {
-    const at = `finding ${id}`
-    r.require(filled(finding.title), `${at} has no title`)
-    r.require(filled(finding.claim), `${at} has no claim`)
-    const proof = finding.proof
-    if (proof?.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which ${PACKET_DATA_FILES.receipts} does not have`)
-    else if (proof?.kind === "static-witness") r.require(tryParseAnchor(proof.anchor) && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
-    else if (proof?.kind === "ci-check") {
-      r.require(filled(proof.name) && HTTPS.test(proof.url ?? ""), `${at}: a CI check needs a name, an https url and a conclusion of success or failure`)
-      r.require(matchesCommit(proof.headSha, meta.head), `${at}: CI ran at ${proof.headSha}, not the pinned head`)
-    } else if (proof?.kind === "doc-citation") r.require(HTTPS.test(proof.url ?? "") && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
-    if (finding.severity === "confirmed") {
-      r.require(proof?.kind !== "static-witness", `${at} says it holds but nothing ran; prove it with a receipt or CI, or drop it`)
+function checkProof(r: Report, proof: Proof, at: string, index: Index, head: string): void {
+  if (proof.kind === "executed") r.require(index.receipts.has(proof.receiptId), `${at} cites receipt "${proof.receiptId}", which ${PACKET_DATA_FILES.receipts} does not have`)
+  else if (proof.kind === "static-witness") r.require(tryParseAnchor(proof.anchor) && filled(proof.quote), `${at}: a static witness needs a <sha>:<path>:<start>-<end> anchor and a quote`)
+  else if (proof.kind === "ci-check") {
+    r.require(filled(proof.name) && HTTPS.test(proof.url), `${at}: a CI check needs a name, an https url and a conclusion of success or failure`)
+    r.require(matchesCommit(proof.headSha, head), `${at}: CI ran at ${proof.headSha}, not the pinned head`)
+  } else if (proof.kind === "doc-citation") r.require(HTTPS.test(proof.url) && filled(proof.quote), `${at}: a doc citation needs an https url and a quote`)
+}
+
+/** A judgment call's options: two or more, each with a label and a summary, at most one recommended, and its media on disk. */
+function checkOptions(r: Report, review: ReviewData, decision: DecisionItem, at: string): void {
+  const options = decision.options ?? []
+  if (decision.kind !== "judgment") return r.fail(`${at} is a routine call, which offers the reviewer no choice; move its options to a judgment call`)
+  r.require(options.length >= 2, `${at} offers ${countOf(options.length, "option")}; offer two or more, or none`)
+  r.index(options, `${at} options`)
+  const recommended = options.filter((option) => option.recommended).map((option) => option.id)
+  r.require(recommended.length <= 1, `${at} recommends ${recommended.join(" and ")}; recommend one option at most`)
+  for (const option of options) {
+    const where = `${at} option ${option.id}`
+    r.require(ID.test(option.id), `${where}: an id is lowercase letters, digits and dashes`)
+    r.require(filled(option.label) && filled(option.summary), `${where} needs a label and a summary`)
+    r.require([...list(option.pros), ...list(option.cons)].every(filled), `${where} lists an empty pro or con`)
+    if (option.media) {
+      const { src, alt } = option.media
+      r.require(filled(alt), `${where} media needs alt text that says what it shows`)
+      r.require(/^[\w.-]+\.(?:webp|png|jpe?g|avif|gif|svg|mp4|webm)$/i.test(src) && review.screenFiles.has(src), `${where} shows screens/${src}, which does not exist`)
     }
-    for (const [i, ref] of list(finding.see).entries()) checkViewRef(r, ref, index, `${at} see[${i}]`)
   }
+}
 
-  const status = meta.verdict?.status
-  const all = [...findings.values()]
-  const blockers = all.filter((finding) => finding.severity === "blocker")
-  const fixNow = all.filter((finding) => finding.severity !== "confirmed" && finding.recommendation === "fix-now")
-  if (status === "APPROVE") {
-    for (const finding of blockers) r.fail(`verdict APPROVE, but finding ${finding.id} is a blocker`)
-    for (const finding of fixNow.filter((item) => item.severity !== "blocker")) r.fail(`verdict APPROVE, but finding ${finding.id} is marked fix-now`)
+/** Ids a feedback anchor is built from stay lowercase letters, digits and dashes, so every `data-lt-anchor` drops into a selector as it is. */
+export function checkAnchorIds(r: Report, review: ReviewData): void {
+  const ids: [string, { id: string }[] | undefined][] = [
+    ["primer", review.primers?.primers],
+    ["decision", review.decisions?.decisions],
+    ["open question", review.core.openQuestions],
+    ["walkthrough section", review.walkthrough?.sections],
+    ["screen", review.journeys?.screens],
+  ]
+  for (const [kind, items] of ids) for (const { id } of list(items)) r.require(ID.test(id), `${kind} ${id}: an id is lowercase letters, digits and dashes`)
+}
+
+export function checkClaims(r: Report, review: ReviewData, index: Index): void {
+  const head = review.core.meta.head
+  for (const [id, question] of index.questions) {
+    const at = `open question ${id}`
+    r.require(filled(question.title) && filled(question.summary), `${at} needs a title and a summary`)
+    r.require(question.question === undefined || filled(question.question), `${at} has an empty question`)
+    if (question.proof) checkProof(r, question.proof, at, index, head)
   }
-  if (status === "HOLD") r.require(fixNow.length > 0, "verdict HOLD needs a blocker or concern marked fix-now")
-  if (status === "BLOCK") r.require(blockers.length > 0, "verdict BLOCK needs a blocker finding")
-  return findings
+  for (const [id, decision] of index.decisions) {
+    const at = `decision ${id}`
+    const missing = (["title", "summary", "choice", "why"] as const).filter((key) => !filled(decision[key]))
+    r.require(missing.length === 0, `${at} needs ${missing.join(", ")}`)
+    r.require(decision.evidence.length > 0, `${at} cites no evidence; point at the code, a run or a trace excerpt that shows the choice`)
+    r.require(list(decision.alternatives).every(filled), `${at} lists an empty alternative`)
+    r.require(decision.kind === "judgment" || decision.checks === undefined, `${at} is a routine call, which folds away on record and teaches nothing; move its model check to a judgment call or the walkthrough`)
+    if (decision.options) checkOptions(r, review, decision, at)
+  }
+  for (const primer of list(review.primers?.primers)) {
+    const at = `primer ${primer.id}`
+    const missing = (["title", "summary", "explanation", "whyItMatters"] as const).filter((key) => !filled(primer[key]))
+    r.require(missing.length === 0, `${at} needs ${missing.join(", ")}`)
+    if (primer.scenario) r.require(filled(primer.scenario.setup) && primer.scenario.steps.length > 0 && primer.scenario.steps.every(filled), `${at}: a scenario needs a setup and at least one step`)
+  }
 }
 
 export function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
   r.require(ref.label === undefined || filled(ref.label), `${at} has an empty label`)
-  const exists = (target: ReadonlyMap<string, unknown> | Set<string>, name: string) => r.require(ref.id !== undefined && target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
+  const exists = (target: { has: (id: string) => boolean }, name: string) => r.require(ref.id !== undefined && target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
   if (ref.kind === "hunk") exists(index.hunks, "hunk")
   else if (ref.kind === "specimen") exists(index.specimens, "specimen")
   else if (ref.kind === "screen") exists(index.screens, "screen")
   else if (ref.kind === "receipt") exists(index.receipts, "receipt")
+  else if (ref.kind === "trace") exists(index.traces, "trace")
+  else if (ref.kind === "primer") exists(index.primers, "primer")
+  else if (ref.kind === "decision") exists(index.decisions, "decision")
   else if (ref.kind === "projection") r.require(index.projections.has(ref.id), `${at} points at projection "${ref.id}", but projections/${ref.id}.json does not exist; run lighttable extract`)
   else if (ref.kind === "view") {
     if (!index.views.has(ref.view)) r.fail(`${at} points at the ${ref.view} view, which this packet does not have`)
@@ -209,37 +299,58 @@ export function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string):
   }
 }
 
-/* Prose: P7, P8, B5, internal codes, tallies, C2 */
+/** Every ref the reading flow and the open questions' proofs cite, each checked against what the packet holds. */
+export function checkRefs(r: Report, review: ReviewData, index: Index): void {
+  for (const { where, ref } of narrativeRefs(narrativeOf(review))) checkViewRef(r, ref, index, where)
+  for (const { where, journeyId } of narrativeJourneys(review.walkthrough?.sections)) {
+    r.require(list(review.journeys?.journeys).some((journey) => journey.id === journeyId), `${where} draws journey "${journeyId}", which ${PACKET_DATA_FILES.journeys} does not have`)
+  }
+}
+
+/* Prose */
 
 interface ProseField {
-  /** How a failure names the field, e.g. `finding webhook-key claim`. */
+  /** How a failure names the field, e.g. `open question key-default summary`. */
   where: string
   text: string
   hedge?: boolean
   runtime?: boolean
   filler?: boolean
   symbols?: boolean
+  /** Rich text the narrative gates already read for internal codes and tallies. */
+  narrative?: boolean
 }
 
-/** Every string on the reading path, each with the lints it answers to. */
-function readingPath(core: PacketData["core"], findings: Map<string, PacketFinding>): ProseField[] {
+/** Every plain-words string a reviewer reads to judge, each with the lints it answers to. */
+function plainFields(review: ReviewData): ProseField[] {
+  const { core } = review
   const fields: ProseField[] = []
-  const add = (where: string, text: unknown, lints: Omit<ProseField, "where" | "text"> = {}) => {
-    if (typeof text === "string") fields.push({ where, text, ...lints })
+  const add = (where: string, text: unknown, lints: Omit<ProseField, "where" | "text">) => {
+    if (typeof text === "string") fields.push({ where, text: plainText(text), ...lints })
   }
   for (const key of BRIEF_FIELDS) add(`brief.${key}`, core.brief[key], { hedge: true, symbols: true })
-  add("meta.verdict.title", core.meta.verdict.title, { hedge: true, symbols: true })
-  for (const [id, finding] of findings) {
-    const runtime = finding.proof?.kind === "static-witness"
-    add(`finding ${id} title`, finding.title, { hedge: true, runtime, filler: true, symbols: true })
-    add(`finding ${id} claim`, finding.claim, { hedge: true, runtime, filler: true })
-    for (const key of ["ask", "reason", "productionEngineerCheck", "disproveNote"] as const) add(`finding ${id} ${key}`, finding[key])
-    for (const key of IMPACT) add(`finding ${id} impact.${key}`, finding.impact?.[key])
-  }
   for (const [i, line] of list(core.unchecked).entries()) add(`unchecked[${i}]`, line, { hedge: true })
-  add("ownerContext.deploy", core.ownerContext?.deploy)
-  add("ownerContext.audience", core.ownerContext?.audience)
-  for (const [i, rule] of list(core.ownerContext?.rules).entries()) add(`ownerContext.rules[${i}]`, rule)
+  for (const question of list(core.openQuestions)) {
+    const runtime = question.proof?.kind === "static-witness"
+    add(`open question ${question.id} title`, question.title, { hedge: true, runtime, filler: true, symbols: true })
+    add(`open question ${question.id} summary`, question.summary, { hedge: true, runtime, filler: true, narrative: true })
+  }
+  for (const decision of list(review.decisions?.decisions)) {
+    add(`decision ${decision.id} title`, decision.title, { hedge: true, symbols: true })
+    add(`decision ${decision.id} summary`, decision.summary, { hedge: true, symbols: true, narrative: true })
+    add(`decision ${decision.id} choice`, decision.choice, { hedge: true, narrative: true })
+    for (const option of list(decision.options)) {
+      const at = `decision ${decision.id} option ${option.id}`
+      add(`${at} label`, option.label, { hedge: true, symbols: true })
+      add(`${at} summary`, option.summary, { hedge: true, symbols: true, narrative: true })
+      for (const [i, text] of [...list(option.pros), ...list(option.cons)].entries()) add(`${at} trade-off ${i + 1}`, text, { hedge: true, narrative: true })
+    }
+  }
+  for (const primer of list(review.primers?.primers)) {
+    add(`primer ${primer.id} title`, primer.title, { hedge: true, symbols: true })
+    add(`primer ${primer.id} summary`, primer.summary, { hedge: true, symbols: true, narrative: true })
+  }
+  for (const trace of list(review.traces?.traces)) add(`trace ${trace.id} title`, trace.title, { symbols: true })
   return fields
 }
 
@@ -251,43 +362,43 @@ function firstSymbol(text: string, codeWords: ReadonlySet<string>): string | nul
   return text.match(CAMEL)?.find((word) => codeWords.has(word)) ?? null
 }
 
-export function checkProse(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): void {
-  const { core } = review
+export function checkProse(r: Report, review: ReviewData): void {
   const codeWords = new Set<string>()
-  for (const hunk of list(core.hunks)) for (const text of [hunk.code, hunk.diff, hunk.anchor]) if (typeof text === "string") for (const word of text.match(CAMEL) ?? []) codeWords.add(word)
-  const fields: ProseField[] = [...readingPath(core, findings), ...(typeof core.history === "string" ? [{ where: "history", text: core.history }] : [])]
-  for (const field of fields) {
+  for (const hunk of list(review.core.hunks)) for (const text of [hunk.code, hunk.diff, hunk.anchor]) if (typeof text === "string") for (const word of text.match(CAMEL) ?? []) codeWords.add(word)
+  for (const field of plainFields(review)) {
     const { where, text } = field
     const hedge = field.hedge && HEDGE.exec(text)
     if (hedge) r.fail(`${where} hedges ("${hedge[0]}"); prove it, or move it to unchecked as a fact about what was not tested`)
     const runtime = field.runtime && RUNTIME.exec(text)
     if (runtime) r.fail(`${where} claims runtime behavior ("${runtime[0]}") on a static witness; run it with lighttable prove`)
     const filler = field.filler && FILLER.exec(text)
-    if (filler) r.fail(`${where} reports nothing ("${filler[0]}"); delete the finding`)
-    const code = CODE.exec(text)
+    if (filler) r.fail(`${where} reports nothing ("${filler[0]}"); delete the question`)
+    const code = !field.narrative && CODE.exec(text)
     if (code) r.fail(`${where} names an internal code ("${code[0]}"); say what it is in words`)
-    const tally = TALLY.exec(text)
+    const tally = !field.narrative && TALLY.exec(text)
     if (tally) r.fail(`${where} holds a process tally ("${tally[0]}"); counts belong in a receipt`)
     const symbol = field.symbols && firstSymbol(text, codeWords)
-    if (symbol) r.fail(`${where} names a code symbol ("${symbol}"); use plain words, and keep symbols for the claim`)
+    if (symbol) r.fail(`${where} names a code symbol ("${symbol}"); use plain words, and keep symbols for the detail`)
   }
-  for (const [id, finding] of findings) {
-    if (typeof finding.title === "string" && finding.title.length > FINDING_TITLE_CHARS) r.fail(`finding ${id} title is ${finding.title.length} of ${FINDING_TITLE_CHARS} characters; cut ${finding.title.length - FINDING_TITLE_CHARS}`)
+  const titles = [
+    ...list(review.core.openQuestions).map((item) => [`open question ${item.id}`, item.title] as const),
+    ...list(review.decisions?.decisions).map((item) => [`decision ${item.id}`, item.title] as const),
+    ...list(review.primers?.primers).map((item) => [`primer ${item.id}`, item.title] as const),
+  ]
+  for (const [where, title] of titles) {
+    if (typeof title === "string" && title.length > TITLE_CHARS) r.fail(`${where} title is ${title.length} of ${TITLE_CHARS} characters; cut ${title.length - TITLE_CHARS}`)
   }
 }
 
-/* Budgets: B1-B4 */
-
-const FINDING_BODY = ["claim", "ask", "reason", "productionEngineerCheck", "disproveNote"] as const
-const IMPACT = ["whoIsHurt", "how", "likelihood"] as const
+/* Budgets */
 
 /** Keys whose strings are identifiers, verbatim source or data, not prose a reader reads. */
 const NOT_PROSE = new Set([
   "id", "anchor", "anchors", "code", "diff", "language", "kind", "status", "tone", "layer", "source", "target", "path", "paths", "oldPath", "url",
-  "assetFile", "asset2xFile", "assetSha256", "asset2xSha256", "type", "beforeType", "name", "columns", "view", "example", "beforeRow", "afterRow",
+  "assetFile", "asset2xFile", "assetSha256", "asset2xSha256", "mediaKind", "type", "beforeType", "name", "columns", "view", "example", "beforeRow", "afterRow",
   "references", "fromTable", "fromColumn", "toTable", "toColumn", "journeyId", "structuralTags", "structuralSpans",
   "structuralBreakdown", "tag", "route", "lockLevel", "lockRisk", "cardinality", "door", "constraintName", "defaultValue", "onDeleteBefore",
-  "onDeleteAfter", "timing", "position", "layout", "totals", "directCounts", "provenance", "engine", "group",
+  "onDeleteAfter", "timing", "position", "layout", "directCounts", "provenance", "engine", "group",
 ])
 
 function proseWords(value: unknown, key = ""): number {
@@ -300,7 +411,7 @@ function proseWords(value: unknown, key = ""): number {
 
 const minutes = (words: number) => (readingSeconds(words) / 60).toFixed(1)
 
-/** The parts a budget counted, each with its words, largest first when `bySize`: "problem 44 + context 31". */
+/** The parts a budget counted, each with its words, largest first when `bySize`: "before 44 + touches 31". */
 export function tally(parts: readonly (readonly [string, number])[], bySize = false): string {
   const counted = parts.filter(([, words]) => words > 0)
   return (bySize ? [...counted].sort((a, b) => b[1] - a[1]) : counted).map(([name, words]) => `${name} ${words}`).join(" + ")
@@ -312,36 +423,38 @@ export interface Spend {
   offPathWords: number
 }
 
-export function checkBudget(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): Spend {
+export function checkBudget(r: Report, review: ReviewData): Spend {
   const { core } = review
-  const words = (text: unknown) => (typeof text === "string" ? countWords(text) : 0)
-  const briefParts = [...BRIEF_FIELDS.map((key) => [key, words(core.brief[key])] as const), ["verdict.title", words(core.meta.verdict.title)] as const]
+  const words = (text: unknown) => (typeof text === "string" ? countWords(plainText(text)) : 0)
+  const briefParts = BRIEF_FIELDS.map((key) => [key, words(core.brief[key])] as const)
   const briefWords = briefParts.reduce((sum, [, count]) => sum + count, 0)
-  const briefBudget = wordBudget(BUDGET_SECONDS.brief)
-  r.require(briefWords <= briefBudget, `brief is ${briefWords} of ${briefBudget} words (${BUDGET_SECONDS.brief} s): ${tally(briefParts)}; cut ${briefWords - briefBudget}, keeping what changed for a user`)
-  const findingBudget = wordBudget(BUDGET_SECONDS.finding)
-  const findingWords: [string, number][] = []
-  for (const [id, finding] of findings) {
-    const parts = [...FINDING_BODY.map((key) => [key, words(finding[key])] as const), ...IMPACT.map((key) => [`impact.${key}`, words(finding.impact?.[key])] as const)]
-    const body = parts.reduce((sum, [, count]) => sum + count, 0)
-    r.require(
-      body <= findingBudget,
-      `finding ${id} is ${body} of ${findingBudget} words (${BUDGET_SECONDS.finding} s): ${tally(parts)}; cut ${body - findingBudget}, split it, or move detail into its proof (the title has its own ${FINDING_TITLE_CHARS}-character limit)`,
-    )
-    findingWords.push([id, words(finding.title) + body])
+  r.require(briefWords <= BRIEF_WORDS, `brief is ${briefWords} of ${BRIEF_WORDS} words: ${tally(briefParts)}; cut ${briefWords - BRIEF_WORDS}, keeping what changed for a user and the call to make`)
+
+  // What each card, question and primer shows before the reader unfolds anything.
+  const shown = new Map<string, number>()
+  for (const text of narrativeTexts(narrativeOf(review))) {
+    if (text.part === "walkthrough" || text.hidden) continue
+    const key = `${text.part === "question" ? "open question" : text.part} ${text.owner}`
+    shown.set(key, (shown.get(key) ?? 0) + countWords(plainText(text.text)))
   }
+  const card = wordBudget(BUDGET_SECONDS.card)
+  const question = wordBudget(BUDGET_SECONDS.question)
+  for (const [key, count] of shown) {
+    const [budget, seconds] = key.startsWith("open question ") ? [question, BUDGET_SECONDS.question] : [card, BUDGET_SECONDS.card]
+    r.require(count <= budget, `${key} is ${count} of ${budget} words (${seconds} s); cut ${count - budget}, or move detail into the walkthrough or its evidence`)
+  }
+  const partWords = (prefix: string) => [...shown].filter(([key]) => key.startsWith(prefix)).reduce((sum, [, count]) => sum + count, 0)
   const pathParts = [
     ["brief", briefWords],
-    [countOf(findingWords.length, "finding"), findingWords.reduce((sum, [, count]) => sum + count, 0)],
     ["unchecked", list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)],
-    ["ownerContext", words(core.ownerContext?.deploy) + words(core.ownerContext?.audience) + list(core.ownerContext?.rules).reduce((sum: number, rule) => sum + words(rule), 0)],
+    ["primers", partWords("primer ")],
+    ["decisions", partWords("decision ")],
+    ["open questions", partWords("open question ")],
   ] as const
   const pathWords = pathParts.reduce((sum, [, count]) => sum + count, 0)
   const pathBudget = wordBudget(BUDGET_SECONDS.path)
-  r.require(
-    pathWords <= pathBudget,
-    `reading path is ${minutes(pathWords)} of ${minutes(pathBudget)} min (${pathWords} of ${pathBudget} words): ${tally(pathParts)}; cut ${pathWords - pathBudget}, starting with the longest: ${tally([pathParts[0], ...findingWords.map(([id, count]) => [`finding ${id}`, count] as const), pathParts[2], pathParts[3]], true).split(" + ").slice(0, 3).join(", ")}`,
-  )
+  const largest = tally(pathParts, true).split(" + ").slice(0, 3).join(", ")
+  r.require(pathWords <= pathBudget, `reading path is ${minutes(pathWords)} of ${minutes(pathBudget)} min (${pathWords} of ${pathBudget} words): ${tally(pathParts)}; cut ${pathWords - pathBudget}, starting with the largest: ${largest}`)
   const offPathWords =
     proseWords(review.architecture) +
     proseWords(review.specimens) +
@@ -349,30 +462,32 @@ export function checkBudget(r: Report, review: ReviewData, findings: Map<string,
     proseWords(review.journeys) +
     proseWords(review.databaseSchema) +
     proseWords(core.subsystems) +
-    proseWords(list(core.hunks).map((hunk) => hunk.annotations)) +
-    words(core.history)
+    proseWords(list(core.hunks).map((hunk) => hunk.annotations))
   return { briefWords, pathWords, offPathWords }
 }
 
 export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): string {
-  return `budget: brief ${briefWords} of ${wordBudget(BUDGET_SECONDS.brief)} words, reading path ${minutes(pathWords)} of ${minutes(wordBudget(BUDGET_SECONDS.path))} min (${pathWords} of ${wordBudget(BUDGET_SECONDS.path)} words), off-path ${countOf(offPathWords, "word")}`
+  return `budget: brief ${briefWords} of ${BRIEF_WORDS} words, reading path ${minutes(pathWords)} of ${minutes(wordBudget(BUDGET_SECONDS.path))} min (${pathWords} of ${wordBudget(BUDGET_SECONDS.path)} words), off-path ${countOf(offPathWords, "word")}`
 }
 
-/* Citations: B6 */
+/* Citations */
 
-/** Every view, hunk, specimen, screen, receipt and visual is cited by the brief's example, the walkthrough or a finding. Returns how many are. */
-export function checkCited(r: Report, review: ReviewData, index: Index, findings: Map<string, PacketFinding>): number {
-  const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>() }
-  const example = review.core.brief?.example
+/** The views the reading flow cites, by kind and id: what the brief's example shows, every ref, and what a cited view carries. */
+function citedViews(review: ReviewData, index: Index) {
+  const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>(), trace: new Set<string>() }
+  const example = review.core.brief.example
   if (example.kind === "specimen") cited.specimen.add(example.specimenId)
   if (example.kind === "screens") [example.beforeScreenId, example.afterScreenId].forEach((id) => cited.screen.add(id))
   if (example.kind === "receipts") [example.baseReceiptId, example.headReceiptId].forEach((id) => cited.receipt.add(id))
-  const cite = (ref: ViewRef) => {
-    if (ref?.kind === "view") cited.view.add(ref.view)
-    else if (ref.kind !== "projection") cited[ref.kind].add(ref.id)
+  for (const { ref } of narrativeRefs(narrativeOf(review))) {
+    if (ref.kind === "view") cited.view.add(ref.view)
+    else if (ref.kind in cited) cited[ref.kind as keyof typeof cited].add(ref.id)
   }
-  for (const finding of findings.values()) {
-    const proof = finding.proof
+  for (const { journeyId } of narrativeJourneys(review.walkthrough?.sections)) {
+    for (const screen of list(review.journeys?.screens)) if (screen.journeyId === journeyId) cited.screen.add(screen.id)
+  }
+  for (const question of index.questions.values()) {
+    const proof = question.proof
     if (proof?.kind === "executed") cited.receipt.add(proof.receiptId)
     if (proof?.kind === "static-witness") {
       const anchor = tryParseAnchor(proof.anchor)
@@ -383,40 +498,43 @@ export function checkCited(r: Report, review: ReviewData, index: Index, findings
         }
       }
     }
-    list(finding.see).forEach(cite)
   }
-  const walkthrough = review.walkthrough
-  for (const { ref } of narrativeRefs(walkthrough?.sections, walkthrough?.conceptMap)) cite(ref)
-  const shown = new Set(narrativeVisuals(walkthrough?.sections))
   // A cited view carries what it opens: the database view its migrations' code, the system map its edges' data.
   if (cited.view.has("database")) {
     for (const item of [...list(review.databaseSchema?.tables), ...list(review.databaseSchema?.migrations)]) if (item.hunkId) cited.hunk.add(item.hunkId)
   }
   if (cited.view.has("system")) for (const edge of list(review.architecture?.edges)) if (edge.specimenId) cited.specimen.add(edge.specimenId)
+  return cited
+}
 
-  const uncited = (name: string) => r.fail(`nothing cites ${name}; delete it, or cite it from the walkthrough or a finding`)
+/**
+ * Every hunk, specimen, screen, receipt, trace, visual and map is cited by the brief's example or the reading flow.
+ * The file tree is exempt: the brief's "Where the files went" fold always links it. Returns how many are cited.
+ */
+export function checkCited(r: Report, review: ReviewData, index: Index): number {
+  const cited = citedViews(review, index)
+  const shown = new Set(narrativeVisuals(review.walkthrough?.sections))
+  const uncited = (name: string) => r.fail(`nothing cites ${name}; delete it, or cite it from the walkthrough, a primer, a decision or an open question`)
   for (const id of index.hunks.keys()) if (!cited.hunk.has(id)) uncited(`hunk "${id}"`)
   for (const id of index.specimens.keys()) if (!cited.specimen.has(id)) uncited(`specimen "${id}"`)
   for (const id of index.screens.keys()) if (!cited.screen.has(id)) uncited(`screen "${id}"`)
   for (const id of index.receipts.keys()) if (!cited.receipt.has(id)) uncited(`receipt "${id}"`)
+  for (const id of index.traces.keys()) if (!cited.trace.has(id)) uncited(`trace "${id}"`)
   for (const id of review.visuals) if (!shown.has(id)) r.fail(`nothing shows visual "${id}"; delete it, or place it in the walkthrough with a visual block`)
-  for (const tab of index.views.keys()) if (!cited.view.has(tab)) uncited(`data/${TAB_FILES[tab]}`)
-  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + review.visuals.length + index.views.size
+  const maps = [...index.views.keys()].filter((tab) => tab !== "file-tree")
+  for (const tab of maps) if (!cited.view.has(tab)) uncited(`data/${TAB_FILES[tab]}`)
+  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + index.traces.size + review.visuals.length + maps.length
 }
 
-/* Against the target repo: P3 and the stored-data gate */
+/* Against the target repo */
 
 export function staticWitnesses(core: PacketData["core"]): { id: string; anchor: string; quote: string }[] {
-  return core.findings.flatMap(({ id, proof }) =>
-    proof?.kind === "static-witness" && tryParseAnchor(proof.anchor) && filled(proof.quote)
-      ? [{ id, anchor: proof.anchor, quote: proof.quote }] : [],
-  )
+  return list(core.openQuestions).flatMap(({ id, proof }) => (proof?.kind === "static-witness" && tryParseAnchor(proof.anchor) && filled(proof.quote) ? [{ id, anchor: proof.anchor, quote: proof.quote }] : []))
 }
 
-/** A diff that changes migrations or a schema file must show the schema, and a finding must cite it. */
-export function checkSchemaShown(r: Report, index: Index, findings: Map<string, PacketFinding>, changedPaths: string[]): void {
+/** A diff that changes migrations or a schema file must show the schema, cited from anywhere in the reading flow. */
+export function checkSchemaShown(r: Report, review: ReviewData, index: Index, changedPaths: string[]): void {
   const schemaFile = changedPaths.find((file) => SCHEMA_PATH.test(file))
   if (!schemaFile) return
-  const cited = [...findings.values()].some((finding) => list(finding.see).some((ref) => ref?.kind === "view" && ref.view === "database"))
-  r.require(index.views.has("database") && cited, `the diff changes ${schemaFile}, so data/${PACKET_DATA_FILES.databaseSchema} must exist and a finding must cite the database view`)
+  r.require(index.views.has("database") && citedViews(review, index).view.has("database"), `the diff changes ${schemaFile}, so data/${PACKET_DATA_FILES.databaseSchema} must exist and the reading flow must show it; add a walkthrough schema block, or cite view:database`)
 }

@@ -109,7 +109,7 @@ export function cardHeight(rows: CardRows): number {
 export function relationLabel(relation: ErdRelation, mode: ErdMode): string {
   const { onDeleteBefore: before, onDeleteAfter: after } = relation
   const rule = mode === "before" ? before : mode === "after" ? after : before && after && before !== after ? `${before} → ${after}` : (after ?? before)
-  return rule ? `${relation.cardinality} · ${rule}` : relation.cardinality
+  return rule ? `${relation.cardinality}, ${rule}` : relation.cardinality
 }
 
 export function ruleChanged(relation: ErdRelation): boolean {

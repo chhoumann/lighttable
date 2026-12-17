@@ -1,0 +1,25 @@
+{
+  "primers": [
+    {
+      "id": "snapshot-rollback",
+      "title": "How in-memory snapshot rollback undoes failed writes",
+      "summary": "Before a transaction starts, the store clones its state; if the transaction throws, the store switches back to that saved copy.",
+      "explanation": "Rollback does not reverse individual writes inside the mutated object. Instead, it discards the failed object and points the store back at the clean snapshot. Code that asks the store for live state reads the restored copy, while code that cached an earlier reference keeps seeing the aborted writes.",
+      "scenario": {
+        "setup": "A transaction starts, inserts a new journal entry into working state, and throws an error before finishing.",
+        "steps": [
+          "The unit of work restores its state pointer to the pre-transaction snapshot.",
+          "Repositories that fetch live state on every call see zero new entries.",
+          "Any repository that cached the state object at startup still lists the aborted entry."
+        ]
+      },
+      "whyItMatters": "Splitting storage into three repositories keeps rollbacks safe only when every repository fetches live state on each call; [the live-state decision](decision:rollback-holds) verifies all three do.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "kept-state-head"
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,9 @@
-/** Parsers report a bad field at its JSON path. Throw to stop there, or collect and keep visiting siblings. */
+/*
+  Parsers report a bad field at its JSON path. Throw to stop there, or
+  collect and keep visiting siblings. Objects are strict: a key the shape
+  does not name is an issue, so a misspelled or retired field fails loudly
+  instead of loading as nothing.
+*/
 export type Issue = (message: string) => void
 export type Schema<T> = ((raw: unknown, path: string, issue: Issue) => T | undefined) & { readonly output?: () => T }
 export type Infer<S> = S extends { readonly output?: () => infer T } ? T : never
@@ -36,6 +41,9 @@ export function array<T>(schema: Schema<T>): Schema<T[]> {
 export const isObject = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value)
 
+/** A JSON object of `schema` values. With `key`, only keys it accepts, and the record holds any subset of them. */
+export function record<T>(schema: Schema<T>): Schema<Record<string, T>>
+export function record<T, K extends string>(schema: Schema<T>, key: Schema<K>): Schema<Partial<Record<K, T>>>
 export function record<T>(schema: Schema<T>, key?: Schema<string>): Schema<Record<string, T>> {
   return (v, p, issue) => {
     if (!isObject(v)) return invalid(issue, p + " must be an object")
@@ -57,11 +65,18 @@ type Fields<S extends Shape> = {
   [K in keyof S as undefined extends Infer<S[K]> ? K : never]?: Infer<S[K]>
 }
 
-export function object<S extends Shape>(fields: S): Schema<Fields<S>> {
+/** `also` names keys a caller reads itself, such as a tagged variant's `kind`. */
+export function object<S extends Shape>(fields: S, also: readonly string[] = []): Schema<Fields<S>> {
+  const known = new Set([...Object.keys(fields), ...also])
   return (v, p, issue) => {
     if (!isObject(v)) return invalid(issue, p + " must be an object")
     const out: Record<string, unknown> = {}
     let valid = true
+    for (const key of Object.keys(v)) {
+      if (known.has(key)) continue
+      valid = false
+      issue(`${p ? p + "." + key : key} is not a field here; use ${[...known].join(", ")}`)
+    }
     for (const [key, parse] of Object.entries(fields)) {
       const value = parse(v[key], p ? p + "." + key : key, (message) => {
         valid = false
@@ -85,7 +100,7 @@ export function tagged<K extends string, S extends Record<K, Shape>>(kinds: read
     if (!isObject(v)) return invalid(issue, p + " must be an object")
     const kind = kindOf(v.kind, p + ".kind", issue)
     if (!kind) return
-    const fields = object(variants[kind])(v, p, issue)
+    const fields = object(variants[kind], ["kind"])(v, p, issue)
     if (fields) return { kind, ...fields } as Variant<K, S>
   }
 }

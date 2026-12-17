@@ -1,0 +1,41 @@
+{
+  "primers": [
+    {
+      "id": "idempotency-key",
+      "title": "A request id that makes a retry safe",
+      "summary": "The shop sends one id with a refund, and the provider answers a repeat of that id with its first answer.",
+      "explanation": "A network can drop the answer to a request that did go through. Without an id, asking again would refund twice. With one, the provider recognizes the repeat and replays its first answer.",
+      "scenario": {
+        "setup": "Mia, a support agent, refunds 20 euros. The provider refunds it, but her connection drops before the answer arrives.",
+        "steps": [
+          "Mia clicks Refund again.",
+          "The dialog sends the same request id.",
+          "The provider returns the first answer instead of refunding again."
+        ]
+      },
+      "example": {
+        "kind": "compare",
+        "beforeLabel": "First answer",
+        "afterLabel": "Answer to the retry",
+        "before": {
+          "refundId": "re_4f2",
+          "status": "refunded",
+          "amountCents": 2000
+        },
+        "after": {
+          "refundId": "re_4f2",
+          "status": "refunded",
+          "amountCents": 2000,
+          "replayed": true
+        }
+      },
+      "whyItMatters": "The refund button is safe to click twice only because of this id; the [routine call](decision:retry-same-id) keeps it stable.",
+      "evidence": [
+        {
+          "kind": "specimen",
+          "id": "provider-response"
+        }
+      ]
+    }
+  ]
+}

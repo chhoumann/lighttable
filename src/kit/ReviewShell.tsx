@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, DrawerTrigger } from "@ui-sdk/react/drawer"
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@ui-sdk/react/popover"
 import { Resizable, ResizableHandle, ResizablePanel, createResizableController } from "@ui-sdk/react/resizable"
-import { Check, ChevronsUpDown, FileCode2, GraduationCap, Image, LayoutDashboard, LayoutGrid, Menu, MessageSquarePlus, MessageSquareText, Network, X } from "lucide-react"
+import { Check, ChevronsUpDown, FileCode2, Image, LayoutDashboard, LayoutGrid, Menu, Network, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType, type MouseEvent, type ReactNode } from "react"
 import type { LoadedReview } from "../types/ui"
 import { useMediaQuery } from "./behaviors/useTheme"
@@ -9,27 +9,30 @@ import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { evidenceStore } from "./evidenceStore"
 import { EvidenceDrawer } from "./EvidenceDrawer"
-import { FeedbackDrawer } from "./FeedbackDrawer"
-import { sectionAnchor } from "./narrative/Walkthrough"
-import { QuizDrawer } from "./QuizDrawer"
 import { BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage } from "./pages/DefaultPages"
-import { buildIndex, ReviewProvider, useNav, useNotes, usePacket, type EvidenceTarget, type ReviewNav } from "./ReviewContext"
+import { buildIndex, ReviewProvider, useNav, usePacket, type EvidenceTarget, type ReviewNav } from "./ReviewContext"
 import { goTo, HUB_HREF, reviewBase, routeHref, type Route } from "./router"
-import { citedPages, evidenceCount, refTarget, resolveTarget, type DeeperPage } from "./viewRefs"
+import { BRIEF_ANCHORS, citedPages, evidenceCount, refTarget, resolveTarget, sectionAnchor, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
+import { FeedbackProvider } from "./feedback"
+import { FeedbackDock } from "./FeedbackDock"
 import "./ReviewShell.css"
 import { shortSha } from "./code/anchors"
 
 const NARROW = "(max-width: 900px)"
 const DEFAULT_EVIDENCE_WIDTH = 46
 const REDUCED_MOTION = "(prefers-reduced-motion: reduce)"
-/** The findings list's anchor on the brief (BriefPage). */
-const FINDINGS_ANCHOR = "br-findings"
 
-/** Scrolls the brief to a section, smoothly unless the reader asked for less motion. The page's scroll-padding clears the top bar. */
+/**
+ * Scrolls the brief to a section, smoothly unless the reader asked for less
+ * motion. The page's scroll-padding clears the top bar. A target in a fold,
+ * such as a routine call, opens with the folds around it.
+ */
 function scrollToAnchor(anchor: string) {
-  document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: window.matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" })
+  const target = document.getElementById(anchor)
+  for (let fold = target; fold; fold = fold.parentElement) if (fold instanceof HTMLDetailsElement) fold.open = true
+  target?.scrollIntoView({ block: "start", behavior: window.matchMedia(REDUCED_MOTION).matches ? "auto" : "smooth" })
 }
 
 /**
@@ -72,23 +75,26 @@ function useActiveAnchor(anchors: string[], enabled: boolean): string | null {
   return active
 }
 
-/** The brief's walkthrough sections and its findings, nested under Brief in the rail, with the one in view marked. */
+/** The brief's groups and walkthrough sections, nested under Brief in the rail, with the one in view marked. */
 function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
   const { review } = usePacket()
   const { route, href } = useNav()
   const sections = review.walkthrough ?? []
   const entries = useMemo(
     () => [
-      ...sections.map((section) => ({ id: section.id, label: section.title, anchor: sectionAnchor(section.id) })),
-      ...(review.findings.length > 0 ? [{ id: "findings", label: "Findings", anchor: FINDINGS_ANCHOR }] : []),
+      ...(review.primers?.length ? [{ id: "primers", label: "Before you judge", anchor: BRIEF_ANCHORS.primers, depth: 0 }] : []),
+      ...(review.decisions?.length ? [{ id: "decisions", label: "Decisions", anchor: BRIEF_ANCHORS.decisions, depth: 0 }] : []),
+      ...(sections.length ? [{ id: "walkthrough", label: "How it works", anchor: BRIEF_ANCHORS.walkthrough, depth: 0 }] : []),
+      ...sections.map((section) => ({ id: section.id, label: section.title, anchor: sectionAnchor(section.id), depth: 1 })),
+      ...(review.openQuestions?.length ? [{ id: "questions", label: "Open questions", anchor: BRIEF_ANCHORS.questions, depth: 0 }] : []),
     ],
-    [sections, review.findings.length],
+    [review, sections],
   )
   const active = useActiveAnchor(
     entries.map((entry) => entry.anchor),
-    route.page === "brief" && sections.length > 0,
+    route.page === "brief" && entries.length > 0,
   )
-  if (sections.length === 0) return null
+  if (entries.length === 0) return null
   const follow = (event: MouseEvent<HTMLAnchorElement>, anchor: string) => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return
     event.preventDefault()
@@ -97,7 +103,7 @@ function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
   return (
     <ol className="lt-toc" aria-label="On this page" data-contents="">
       {entries.map((entry) => (
-        <li key={entry.id}>
+        <li key={entry.id} data-depth={entry.depth || undefined}>
           <a
             className="lt-toc-link"
             href={href({ page: "brief" })}
@@ -275,53 +281,10 @@ function MobileNav({ reviews, onJump }: { reviews: LoadedReview[] | null; onJump
   )
 }
 
-function FeedbackButton({ feedbackOpen, onFeedback, narrow }: { feedbackOpen: boolean; onFeedback: () => void; narrow: boolean }) {
-  const noteCount = useNotes().notes.length
-  return (
-    <button
-      type="button"
-      className="lt-button"
-      data-variant={feedbackOpen ? "solid" : noteCount > 0 ? undefined : "ghost"}
-      data-icon-only={noteCount === 0 ? "" : undefined}
-      onClick={onFeedback}
-      aria-pressed={feedbackOpen}
-      data-feedback-button=""
-      aria-label={noteCount > 0 ? `Review feedback, ${countOf(noteCount, "note")}` : "Review feedback"}
-    >
-      {noteCount > 0 ? <MessageSquareText aria-hidden="true" /> : <MessageSquarePlus aria-hidden="true" />}
-      {noteCount > 0 && !narrow && <span>Feedback</span>}
-      {noteCount > 0 && (
-        <span className="lt-count" data-feedback-count="">
-          {noteCount}
-        </span>
-      )}
-    </button>
-  )
-}
-
-function TopBar({
-  narrow,
-  reviews,
-  onJump,
-  evidenceOpen,
-  onEvidence,
-  feedbackOpen,
-  onFeedback,
-  quizOpen,
-  onQuiz,
-}: {
-  narrow: boolean
-  reviews: LoadedReview[] | null
-  onJump: (anchor: string) => void
-  evidenceOpen: boolean
-  onEvidence: () => void
-  feedbackOpen: boolean
-  onFeedback: () => void
-  quizOpen: boolean
-  onQuiz: () => void
-}) {
+/** The title and pinned head, then search, the evidence drawer and the theme. */
+function TopBar({ narrow, reviews, onJump, evidenceOpen, onEvidence }: { narrow: boolean; reviews: LoadedReview[] | null; onJump: (anchor: string) => void; evidenceOpen: boolean; onEvidence: () => void }) {
   const { review } = usePacket()
-  // Code, runs and data examples: what the drawer's index lists. Reviewer notes have their own button.
+  // Code, runs, data examples and trace excerpts: what the drawer's index lists.
   const evidence = evidenceCount(review)
   const head = shortSha(review.meta.head)
   return (
@@ -337,22 +300,6 @@ function TopBar({
       </div>
       <div className="lt-topbar-actions">
         <CommandPalette />
-        {(review.conceptMap?.length ?? 0) > 0 && (
-          <button
-            type="button"
-            className="lt-button"
-            data-variant={quizOpen ? "solid" : "ghost"}
-            data-icon-only={narrow ? "" : undefined}
-            onClick={onQuiz}
-            aria-pressed={quizOpen}
-            data-quiz-button=""
-            aria-label="Quiz me on this PR"
-          >
-            <GraduationCap aria-hidden="true" />
-            {!narrow && <span>Quiz me</span>}
-          </button>
-        )}
-        <FeedbackButton feedbackOpen={feedbackOpen} onFeedback={onFeedback} narrow={narrow} />
         {evidence > 0 && (
           <button
             type="button"
@@ -410,26 +357,19 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   const packet = useMemo(() => ({ review, index: buildIndex(review), files: evidenceStore(review) }), [review])
   const narrow = useMediaQuery(NARROW)
   const [evidence, setEvidence] = useState<EvidenceTarget | null>(null)
-  const [feedbackOpen, setFeedbackOpen] = useState(false)
-  const [quizOpen, setQuizOpen] = useState(false)
   const [resizer] = useState(() => createResizableController())
   const evidenceWidth = useRef(DEFAULT_EVIDENCE_WIDTH)
 
   const pendingAnchor = useRef<string | null>(null)
-  const keepPlace = useRef(false)
-  const findingId = route.page === "brief" ? route.findingId : undefined
   useEffect(() => {
-    const section = pendingAnchor.current
+    const anchor = pendingAnchor.current
     pendingAnchor.current = null
-    const anchor = section ?? (findingId && `finding-${findingId}`)
     if (!anchor) {
-      if (!keepPlace.current) window.scrollTo(0, 0)
-      keepPlace.current = false
+      window.scrollTo(0, 0)
       return
     }
-    if (section) scrollToAnchor(section)
-    else document.getElementById(anchor)?.scrollIntoView({ block: "start" })
-    // Lazy diagrams above the target can grow after mount; keep the target pinned until layout settles or the reader interacts.
+    scrollToAnchor(anchor)
+    // Lazy diagrams and maps above the target can grow after mount; keep the target pinned until layout settles or the reader interacts.
     const main = document.getElementById("main")
     if (!main || typeof ResizeObserver === "undefined") return
     let lastHeight = main.scrollHeight
@@ -445,10 +385,10 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     observer.observe(main)
     for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.addEventListener(name, stop, { passive: true, once: true })
     return stop
-  }, [route.page, findingId])
+  }, [route.page])
 
   useEffect(() => {
-    document.title = `${review.meta.title} · Review`
+    document.title = `${review.meta.title} - Review`
   }, [review])
 
   // Docking or closing the drawer reflows the reading column, and closing can clamp the scroll before any effect runs.
@@ -485,91 +425,80 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   }, [evidence === null, narrow, resizer])
 
   const nav = useMemo<ReviewNav>(() => {
-    const resolve: ReviewNav["resolve"] = (ref, finding) => refTarget(ref, review, packet.index, finding)
+    const resolve: ReviewNav["resolve"] = (ref) => refTarget(ref, review, packet.index)
     const go: ReviewNav["go"] = (target, anchorEl, options) => {
       const destination = resolveTarget(target, resolve)
       if (!destination) return
       if ("evidence" in destination) return changeEvidence(destination.evidence, anchorEl)
-      if ("section" in destination) {
-        const id = destination.section
-        const anchor = review.walkthrough?.some((section) => section.id === id) ? sectionAnchor(id) : id
-        if (route.page === "brief") return scrollToAnchor(anchor)
-        pendingAnchor.current = anchor
+      if ("anchor" in destination) {
+        if (route.page === "brief") return scrollToAnchor(destination.anchor)
+        pendingAnchor.current = destination.anchor
         goTo(href({ page: "brief" }))
         return
       }
-      const to = destination.route
-      if (to.page === "brief" && to.findingId && to.findingId === findingId) {
-        document.getElementById(`finding-${findingId}`)?.scrollIntoView({ block: "start" })
-      }
-      // Collapsing a routed row clears its hash in place.
-      keepPlace.current = Boolean(options?.replace && findingId && to.page === "brief" && !to.findingId)
-      goTo(href(to), options)
+      goTo(href(destination.route), options)
     }
     return {
       route, href, go, resolve,
       navigate: (to, options) => go(to, undefined, options),
-      showSection: (section) => go({ section }),
+      showSection: (anchor) => go({ anchor }),
       openEvidence: (evidence, anchorEl) => go({ evidence }, anchorEl),
-      openFeedback: () => setFeedbackOpen(true),
     }
-  }, [review, packet, route, href, findingId, changeEvidence])
+  }, [review, packet, route, href, changeEvidence])
 
   return (
     <ReviewProvider packet={packet} nav={nav}>
-      <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
-        {!narrow && (
-          <aside className="lt-rail">
-            <div className="lt-rail-inner">
-              <RailHeader reviews={reviews} />
-              <NavRail onJump={nav.showSection} />
-            </div>
-          </aside>
-        )}
-        <div className="lt-main">
-          <TopBar
-            narrow={narrow}
-            reviews={reviews}
-            onJump={nav.showSection}
-            evidenceOpen={evidence !== null}
-            onEvidence={() => changeEvidence(evidence ? null : { kind: "index" })}
-            feedbackOpen={feedbackOpen}
-            onFeedback={() => setFeedbackOpen((prev) => !prev)}
-            quizOpen={quizOpen}
-            onQuiz={() => setQuizOpen((prev) => !prev)}
-          />
-          {narrow ? (
-            <>
-              <main className="lt-content" id="main">
-                <CurrentPage />
-              </main>
-              <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="sheet" />
-            </>
-          ) : (
-            <Resizable
-              className="lt-workspace"
-              controller={resizer}
-              data-evidence-open={evidence ? "" : undefined}
-              onLayoutCommit={(layout) => {
-                const width = layout[1] ?? 0
-                if (width > 0) evidenceWidth.current = width
-              }}
-            >
-              <ResizablePanel id="lt-content" defaultSize={100} minSize={35} className="lt-content-panel">
+      <FeedbackProvider key={review.id} review={review}>
+        <div className="lt-shell" data-narrow={narrow ? "" : undefined}>
+          {!narrow && (
+            <aside className="lt-rail">
+              <div className="lt-rail-inner">
+                <RailHeader reviews={reviews} />
+                <NavRail onJump={nav.showSection} />
+              </div>
+            </aside>
+          )}
+          <div className="lt-main">
+            <TopBar
+              narrow={narrow}
+              reviews={reviews}
+              onJump={nav.showSection}
+              evidenceOpen={evidence !== null}
+              onEvidence={() => changeEvidence(evidence ? null : { kind: "index" })}
+            />
+            {narrow ? (
+              <>
                 <main className="lt-content" id="main">
                   <CurrentPage />
+                  <FeedbackDock />
                 </main>
-              </ResizablePanel>
-              <ResizableHandle className="lt-evidence-handle" aria-label="Resize evidence drawer" disabled={!evidence} />
-              <ResizablePanel id="lt-evidence" defaultSize={0} minSize={0} maxSize={65} className="lt-evidence-panel">
-                <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="docked" />
-              </ResizablePanel>
-            </Resizable>
-          )}
-          <FeedbackDrawer open={feedbackOpen} onOpenChange={setFeedbackOpen} narrow={narrow} />
-          {(review.conceptMap?.length ?? 0) > 0 && <QuizDrawer open={quizOpen} onOpenChange={setQuizOpen} narrow={narrow} />}
+                <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="sheet" />
+              </>
+            ) : (
+              <Resizable
+                className="lt-workspace"
+                controller={resizer}
+                data-evidence-open={evidence ? "" : undefined}
+                onLayoutCommit={(layout) => {
+                  const width = layout[1] ?? 0
+                  if (width > 0) evidenceWidth.current = width
+                }}
+              >
+                <ResizablePanel id="lt-content" defaultSize={100} minSize={35} className="lt-content-panel">
+                  <main className="lt-content" id="main">
+                    <CurrentPage />
+                    <FeedbackDock />
+                  </main>
+                </ResizablePanel>
+                <ResizableHandle className="lt-evidence-handle" aria-label="Resize evidence drawer" disabled={!evidence} />
+                <ResizablePanel id="lt-evidence" defaultSize={0} minSize={0} maxSize={65} className="lt-evidence-panel">
+                  <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="docked" />
+                </ResizablePanel>
+              </Resizable>
+            )}
+          </div>
         </div>
-      </div>
+      </FeedbackProvider>
     </ReviewProvider>
   )
 }

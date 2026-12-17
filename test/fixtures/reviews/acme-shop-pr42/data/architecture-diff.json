@@ -145,10 +145,5 @@
       "label": "charge()",
       "status": "unchanged"
     }
-  ],
-  "totals": {
-    "fileCount": 12,
-    "additions": 590,
-    "deletions": 21
-  }
+  ]
 }

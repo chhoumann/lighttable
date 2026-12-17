@@ -1,0 +1,337 @@
+/*
+  The annotation layer. The pill and the popover float over the page
+  without dimming it; on a phone the popover is a sheet along the bottom.
+  Pins are small numbered dots on the spots notes point at.
+*/
+
+[data-anchor-page] {
+  position: relative;
+}
+
+@keyframes ap-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+}
+
+.ap-pill {
+  position: absolute;
+  z-index: 40;
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-pop);
+  animation: ap-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ap-pill button {
+  min-height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ap-pill button + button {
+  box-shadow: -1px 0 0 var(--line);
+}
+
+.ap-popover {
+  position: absolute;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  width: clamp(320px, 28vw, 360px);
+  max-width: calc(100vw - 16px);
+  padding: 12px;
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-pop);
+  animation: ap-in 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  transform-origin: top center;
+}
+
+.ap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ap-prov {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.ap-prov svg {
+  flex: none;
+  width: 12px;
+  height: 12px;
+}
+
+/* A long quote ends in an ellipsis inside the chip, never cut mid-word at its edge. */
+.ap-prov-text {
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ap-prov-line,
+.ap-prov-num {
+  flex: none;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ap-close {
+  flex: none;
+}
+
+/* The two modes switch at once: one surface, no motion between them. */
+.ap-modes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.ap-modes button {
+  min-height: 28px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ap-modes button[aria-pressed="true"] {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line);
+  color: var(--ink);
+}
+
+.ap-field {
+  display: block;
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ap-field::placeholder {
+  color: var(--ink-3);
+}
+
+.ap-result {
+  display: grid;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+}
+
+.ap-answer {
+  white-space: pre-wrap;
+}
+
+.ap-attach {
+  justify-self: start;
+}
+
+.ap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ap-hint {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ap-pins {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.ap-pin {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface);
+  color: var(--ink-inverse);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform: translate(-50%, -50%);
+}
+
+.ap-region {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* A screenshot or recording a reviewer can mark: the wrapper is exactly the media's box. */
+.ap-media {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+
+.ap-annotate {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  box-shadow: 0 0 0 1px var(--line-strong);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ap-annotate svg {
+  width: 13px;
+  height: 13px;
+}
+
+.ap-capture {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.ap-drag {
+  position: absolute;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+/* At rest under a mouse, the annotate control waits for the pointer or focus; on touch it stays in view. */
+@media (hover: hover) and (pointer: fine) {
+  .ap-media:not(:hover, :focus-within, [data-marking]) .ap-annotate {
+    opacity: 0;
+  }
+
+  .ap-pill button:hover,
+  .ap-modes button:not([aria-pressed="true"]):hover {
+    background: var(--surface-2);
+  }
+}
+
+@media (pointer: coarse) {
+  .ap-pill button,
+  .ap-modes button,
+  .ap-annotate {
+    min-height: 44px;
+  }
+
+  .ap-field {
+    font-size: 16px;
+  }
+
+  .ap-hint {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  .ap-popover {
+    position: fixed;
+    top: auto !important;
+    right: 0;
+    bottom: 0;
+    left: 0 !important;
+    width: auto;
+    max-width: none;
+    max-height: 70dvh;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    transform-origin: bottom center;
+  }
+
+  .ap-hint {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ap-pill,
+  .ap-popover {
+    animation: none;
+  }
+
+  .ap-annotate {
+    transition: none;
+  }
+}

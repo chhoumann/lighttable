@@ -2,7 +2,6 @@
   "sections": [
     {
       "id": "one-refund",
-      "kind": "what-changed",
       "title": "One refund, end to end",
       "lead": "A refund takes the order lock, asks the provider, and writes its rows in one transaction.",
       "blocks": [
@@ -22,6 +21,18 @@
           "caption": "Each step with code opens it in the evidence drawer."
         },
         {
+          "kind": "system-map",
+          "title": "Where the refund runs",
+          "focus": [
+            "support-console",
+            "refunds-api",
+            "orders-service",
+            "postgres",
+            "provider"
+          ],
+          "caption": "The refund path, lit; the rest of the shop stays dim."
+        },
+        {
           "kind": "visual",
           "slot": "refund-walkthrough",
           "caption": "The request, the lock it takes, and the rows it writes."
@@ -35,7 +46,6 @@
     },
     {
       "id": "dialog-and-request",
-      "kind": "what-changed",
       "title": "What the dialog and the request do",
       "lead": "The dialog moves through a state for each answer the API gives, and the API takes a fixed path with three ways out.",
       "blocks": [
@@ -53,6 +63,36 @@
             "s2": "hunk:refund-service#33"
           },
           "caption": "Dotted edges are the ways a refund stops before it commits."
+        }
+      ]
+    },
+    {
+      "id": "stored-data",
+      "title": "What the refund stores",
+      "lead": "Three migrations add the refunds table and a running total on each payment.",
+      "blocks": [
+        {
+          "kind": "schema",
+          "title": "Refund tables",
+          "focus": [
+            "refunds",
+            "payments"
+          ],
+          "caption": "The new table and the changed one; [the backfill](view:database/m0043) is the open question below."
+        },
+        {
+          "kind": "journey",
+          "title": "Refunding from the order page",
+          "journeyId": "j1",
+          "screenId": "j1-02",
+          "caption": "The agent opens the dialog, refunds, and sees the provider's answer."
+        },
+        {
+          "kind": "media",
+          "title": "A refund, recorded",
+          "src": "refund-recording.webm",
+          "alt": "A short recording of the refund dialog from opening to the sent message",
+          "caption": "A stand-in recording drawn for the fixture."
         }
       ]
     }

@@ -1,0 +1,28 @@
+{
+  "decisions": [
+    {
+      "id": "bounded-retries",
+      "title": "Stop after five tries and set the email aside for a person",
+      "kind": "judgment",
+      "summary": "A send that keeps failing tries five times, then waits in a list for a person instead of retrying forever.",
+      "choice": "The retry loop stops after its fifth failure and writes the job to `deadLetters`.",
+      "alternatives": [
+        "Retry forever with a capped wait.",
+        "Drop the email after the last try and log it."
+      ],
+      "why": "An invoice that never arrives costs more than a person checking a short list, and an endless retry hides the failure.",
+      "impact": "A provider outage longer than fifteen minutes fills the list, and someone has to resend from it.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "retry-loop",
+          "line": 13
+        },
+        {
+          "kind": "trace",
+          "id": "backoff-choice"
+        }
+      ]
+    }
+  ]
+}

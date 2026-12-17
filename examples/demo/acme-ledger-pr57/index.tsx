@@ -4,9 +4,9 @@ import { RollbackLab } from "./visuals/RollbackLab"
 /*
   Pure backend structural refactor: no database schema changes and no UI
   screens, so those views drop out.
-  The brief's example is the same probe run at base and head, the
-  walkthrough teaches the one subtle part (how rollback swaps the state),
-  and the structural tags, reviewed marks and inline feedback carry the rest.
+  The brief's example is the same probe run at base and head, the primer and
+  walkthrough teach the one subtle part (how rollback swaps the state), and
+  the decisions and structural tags carry the rest.
 */
 export const packet = definePacket({
   visuals: [{ id: "rollback-lab", component: RollbackLab }],
@@ -28,31 +28,6 @@ export const packet = definePacket({
       route: "architecture/file-tree",
       steps: [{ click: '[data-struct-filter="behavioral"]' }, { scrollTo: "[data-structural-panel]" }],
       expect: '[data-struct-filter="behavioral"][aria-pressed="true"]',
-    },
-    {
-      id: "reviewed-toggle",
-      route: "",
-      steps: [{ click: '[data-reviewed-toggle="status-codes-in-core"]' }],
-      expect: '[data-reviewed-toggle="status-codes-in-core"][aria-pressed="true"]',
-    },
-    {
-      id: "inline-note-composer",
-      route: "finding/rollback-holds",
-      steps: [{ click: '[data-see="hunk:h57-uow"]' }, { click: '[data-evidence-drawer] [data-line-pin="22"]' }],
-      expect: "[data-note-composer]",
-    },
-    {
-      id: "feedback-drawer-export",
-      route: "finding/rollback-holds",
-      steps: [
-        { click: '[data-see="hunk:h57-uow"]' },
-        { click: '[data-evidence-drawer] [data-line-pin="22"]' },
-        { fill: "[data-note-input]", value: "Confirm nested ctx.transaction() calls cannot overwrite outer savedSeq." },
-        { click: "[data-note-save]" },
-        { click: '[aria-label="Close evidence"]' },
-        { click: "[data-feedback-button]" },
-      ],
-      expect: "[data-feedback-drawer] [data-feedback-copy]",
     },
   ],
 })

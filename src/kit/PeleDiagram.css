@@ -56,8 +56,19 @@
   stroke: var(--accent);
 }
 
-.pd-host .pele-node[role="link"]:hover > :not(text) {
-  fill: var(--accent-soft);
+@media (hover: hover) and (pointer: fine) {
+  .pd-host .pele-node[role="link"]:hover > :not(text) {
+    fill: var(--accent-soft);
+  }
+
+  .pd-host .pele-node.pd-annotatable:hover > :not(text) {
+    stroke: var(--line-strong);
+  }
+}
+
+/* A node that links nowhere takes a note on a click. */
+.pd-host .pele-node.pd-annotatable {
+  cursor: pointer;
 }
 
 .pd-host .pele-node[role="link"]:focus-visible {

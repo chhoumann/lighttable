@@ -303,11 +303,35 @@
   overflow-wrap: anywhere;
 }
 
+.ds-table-frame {
+  position: relative;
+  min-width: 0;
+}
+
 .ds-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
+}
+
+/* More columns past the right edge: the last visible one fades out instead of ending on a cut. */
+.ds-table-frame::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 40px;
+  border-radius: 0 var(--radius-lg) var(--radius-lg) 0;
+  background: linear-gradient(to right, transparent, var(--surface));
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.ds-table-frame[data-more-right]::after {
+  opacity: 1;
 }
 
 .ds-table {
@@ -394,9 +418,11 @@
   line-height: 1.5;
 }
 
-.ds-takeaways li:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .ds-takeaways li:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .ds-takeaway-path {
@@ -436,5 +462,11 @@
   .ds-http-headers dt {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-table-frame::after {
+    transition: none;
   }
 }

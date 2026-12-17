@@ -9,164 +9,23 @@
     "additions": 590,
     "deletions": 21,
     "pullRequestUrl": "https://github.com/acme/shop/pull/42",
-    "verdict": {
-      "status": "HOLD",
-      "title": "Batch the payments backfill or time it on real data, then ship."
-    },
     "stackContext": {
       "stackName": "Refunds",
       "position": 2,
-      "total": 3,
-      "items": [
-        {
-          "prNumber": 41,
-          "title": "Store manual refunds as rows",
-          "role": "groundwork",
-          "url": "https://github.com/acme/shop/pull/41"
-        },
-        {
-          "prNumber": 42,
-          "title": "Refund part or all of a paid order",
-          "role": "this PR"
-        },
-        {
-          "prNumber": 43,
-          "title": "Reconcile provider refunds nightly",
-          "role": "follow-up",
-          "url": "https://github.com/acme/shop/pull/43"
-        }
-      ]
+      "total": 3
     }
   },
-  "ownerContext": {
-    "deploy": "Weekday deploys; migrations run before the new servers start",
-    "audience": "Every support agent, behind no flag"
-  },
   "brief": {
-    "context": "The shop's support agents look after customers' orders and payments.",
-    "problem": "Agents had no refund button. They refunded by hand in the payment provider's dashboard and left a note on the order.",
-    "change": "The order page gets a Refund button. An agent refunds part or all of a payment, and the shop records it and shows the provider's answer.",
+    "touches": "The shop's support agents look after customers' orders and payments.",
+    "before": "Agents had no refund button. They refunded by hand in the payment provider's dashboard and left a note on the order.",
+    "after": "The order page gets a Refund button. An agent refunds part or all of a payment, and the shop records it and shows the provider's answer.",
     "example": {
       "kind": "screens",
       "beforeScreenId": "j1-01",
       "afterScreenId": "j1-03"
-    }
+    },
+    "judgment": "Decide whether the payments backfill can run in one statement during a weekday deploy, or must be batched first."
   },
-  "findings": [
-    {
-      "id": "backfill-locks",
-      "severity": "blocker",
-      "title": "The payments backfill updates every hand-refunded payment in one statement",
-      "claim": "Migration 0043 adds a NOT NULL column to payments, then copies every manual refund into it with a single UPDATE.",
-      "impact": {
-        "whoIsHurt": "Customers paying while the migration runs.",
-        "how": "Their payment writes wait until the update finishes.",
-        "likelihood": "Every deploy of this migration."
-      },
-      "productionEngineerCheck": "Yes: holding payment rows during checkout is a common deploy outage.",
-      "ask": "Batch the update, or time it on a copy of production data first.",
-      "recommendation": "fix-now",
-      "reason": "Checkout is the revenue path.",
-      "proof": {
-        "kind": "static-witness",
-        "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:4-7",
-        "quote": "UPDATE payments p\nSET refunded_cents = m.amount_cents"
-      },
-      "see": [
-        {
-          "kind": "view",
-          "view": "database",
-          "id": "m0043"
-        },
-        {
-          "kind": "specimen",
-          "id": "payment-backfill"
-        }
-      ]
-    },
-    {
-      "id": "one-refund-wins",
-      "severity": "confirmed",
-      "title": "Two agents refunding the same order at once cannot both go through",
-      "claim": "refundOrder() locks the order row, so a second refund waits and then sees the first. The concurrent refund test passes in CI at the head.",
-      "proof": {
-        "kind": "ci-check",
-        "name": "api tests",
-        "url": "https://ci.acme.example/shop/runs/42",
-        "conclusion": "success",
-        "headSha": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "refund-service",
-          "line": 37
-        },
-        {
-          "kind": "view",
-          "view": "system"
-        },
-        {
-          "kind": "specimen",
-          "id": "refund-request"
-        },
-        {
-          "kind": "specimen",
-          "id": "refund-row"
-        }
-      ]
-    },
-    {
-      "id": "retry-same-id",
-      "severity": "confirmed",
-      "title": "A retried refund reaches the provider with the same request id",
-      "claim": "useRefund() keeps one requestId until a refund succeeds, and the provider documents that a repeated key returns the first answer.",
-      "proof": {
-        "kind": "doc-citation",
-        "url": "https://docs.payments.example/idempotency",
-        "quote": "A request repeated with the same idempotency key returns the original response.",
-        "title": "Idempotent requests"
-      },
-      "see": [
-        {
-          "kind": "hunk",
-          "id": "use-refund",
-          "line": 10
-        },
-        {
-          "kind": "screen",
-          "id": "j1-02"
-        },
-        {
-          "kind": "screen",
-          "id": "j1-04"
-        },
-        {
-          "kind": "specimen",
-          "id": "provider-response"
-        }
-      ]
-    },
-    {
-      "id": "charge-not-awaited",
-      "severity": "concern",
-      "title": "Charges no longer wait inside the client, which callers cannot see",
-      "claim": "charge() now returns the post() promise directly instead of awaiting it.",
-      "recommendation": "drop",
-      "reason": "Same promise and same errors; only one stack frame changes.",
-      "proof": {
-        "kind": "static-witness",
-        "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:packages/payments/src/client.ts:20-20",
-        "quote": "charge(input: ChargeInput): Promise<ChargeResult> {"
-      },
-      "see": [
-        {
-          "kind": "view",
-          "view": "file-tree"
-        }
-      ]
-    }
-  ],
   "unchecked": [
     "The backfill was timed only on staging data."
   ],
@@ -306,6 +165,30 @@
           "line": 15,
           "kind": "note",
           "text": "Refreshing the order is what moves the refunded total on the page behind the dialog."
+        }
+      ]
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "backfill-locks",
+      "title": "The payments backfill updates every hand-refunded payment in one statement",
+      "summary": "Migration 0043 adds a NOT NULL column to payments, then copies every manual refund into it with a single UPDATE. Payment writes wait until it finishes, on every deploy of this migration.",
+      "question": "Batch the update, or time it on a copy of production data first.",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "9d8e7f6a5b4c3d2e1f0a9b8c7d6e5f4a3b2c1d0e:db/migrations/0043_payments_refunded_cents.sql:4-7",
+        "quote": "UPDATE payments p\nSET refunded_cents = m.amount_cents"
+      },
+      "see": [
+        {
+          "kind": "view",
+          "view": "database",
+          "id": "m0043"
+        },
+        {
+          "kind": "specimen",
+          "id": "payment-backfill"
         }
       ]
     }

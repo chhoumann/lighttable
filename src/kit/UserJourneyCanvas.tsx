@@ -4,7 +4,8 @@ import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Toggle } from "@ui-sdk/react/toggle"
 import { ArrowLeft, ArrowRight, CornerDownRight, Expand, LogOut, Play, X } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react"
-import type { JourneyGraph, JourneyScreen, TransitionKind } from "../types/review"
+import type { JourneyGraph, JourneyScreen, MediaKind, TransitionKind } from "../types/review"
+import { ltAnchor } from "./anchors"
 import { boundsOf, measureLabel, routeEdges } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
@@ -25,11 +26,34 @@ const DASHED: ReadonlySet<TransitionKind> = new Set(["error", "recovery", "exit"
 
 export interface UserJourneyCanvasProps {
   graph: JourneyGraph
-  /** Pass with onNavigate to keep the journey and screen in the URL. */
+  /** Pass with onNavigate to keep the journey and screen in the URL. Inline, the one journey shown. */
   journeyId?: string
   screenId?: string
   onNavigate?: (journeyId: string, screenId: string | undefined) => void
   defaultMode?: JourneyMode
+  /** One journey sized for the reading column, with no journey tabs, e.g. in a walkthrough block. */
+  inline?: boolean
+  /** Cap the canvas height in px (default 1400, or 640 inline). */
+  height?: number
+}
+
+const VIDEO = /\.(?:mp4|webm)$/i
+
+/** A screen file's kind: what the packet says, or a recording when its extension is mp4 or webm. */
+export function mediaKindOf(file: string, kind?: MediaKind): MediaKind {
+  return kind ?? (VIDEO.test(file) ? "video" : "image")
+}
+
+/**
+ * A screenshot, or a recording that plays muted and inline. With `controls` a recording shows its player; without,
+ * it is a still of its first frame, as a canvas thumbnail is.
+ */
+export function ScreenMedia({ src, srcSet, file, kind, alt, controls = false }: { src: string; srcSet?: string; file: string; kind?: MediaKind; alt: string; controls?: boolean }) {
+  return mediaKindOf(file, kind) === "video" ? (
+    <video src={src} controls={controls} muted playsInline preload="metadata" aria-label={alt || undefined} data-screen-video="" />
+  ) : (
+    <img src={src} srcSet={srcSet} alt={alt} draggable={false} />
+  )
 }
 
 /** A file missing from `assets` keeps its bare name, so it fails as a request instead of rendering nothing. */
@@ -98,6 +122,7 @@ function SpatialView({
   onSelect,
   onWalkthrough,
   journeyId,
+  maxHeight,
 }: {
   graph: JourneyGraph
   layout: JourneyLayout
@@ -105,6 +130,7 @@ function SpatialView({
   onSelect: (id: string | undefined) => void
   onWalkthrough: (screenId: string) => void
   journeyId: string
+  maxHeight: number
 }) {
   const fontsReady = useFontsReady()
   const markerId = useId().replace(/:/g, "")
@@ -129,7 +155,7 @@ function SpatialView({
         bounds={bounds}
         fitKey={`${journeyId}:${layout.columns}`}
         className="jc-canvas"
-        autoHeight={{ min: 360, max: 1400 }}
+        autoHeight={{ min: 360, max: maxHeight }}
       >
         <svg className="lt-edges" width={bounds.right} height={bounds.bottom} aria-hidden="true">
           <defs>
@@ -175,8 +201,8 @@ function SpatialView({
                 <span className="jc-node-step">{index + 1}</span>
                 <span className="jc-node-title">{screen.title}</span>
               </span>
-              <span className="jc-node-shot">
-                <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt="" draggable={false} />
+              <span className="jc-node-shot" data-lt-anchor={ltAnchor.media(screen.id)}>
+                <ScreenMedia src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} file={screen.assetFile} kind={screen.mediaKind} alt="" />
               </span>
             </button>
           )
@@ -240,7 +266,7 @@ export function ScreenLightbox({ graph, screen, open, onOpenChange }: { graph: J
           </DialogClose>
         </div>
         <div className="jc-lightbox-scroll">
-          <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
+          <ScreenMedia src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} file={screen.assetFile} kind={screen.mediaKind} alt={screen.caption} controls />
         </div>
       </DialogContent>
     </Dialog>
@@ -295,7 +321,8 @@ function Callouts({ screen, markers, activePin, onActive }: { screen: JourneyScr
   )
 }
 
-function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: JourneyGraph; layout: JourneyLayout; screenId: string; onScreen: (id: string) => void }) {
+function WalkthroughView({ graph, layout, screenId, onScreen, scoped }: { graph: JourneyGraph; layout: JourneyLayout; screenId: string; onScreen: (id: string) => void; scoped: boolean }) {
+  const root = useRef<HTMLDivElement>(null)
   const index = Math.max(0, layout.screens.findIndex((screen) => screen.id === screenId))
   const screen = layout.screens[index]
   const [markers, setMarkers] = useState(true)
@@ -309,6 +336,8 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return
       const target = event.target as HTMLElement
       if (target.closest("input, textarea, select, [contenteditable], [role=tablist], [role=radiogroup], [role=toolbar], [role=dialog]")) return
+      // Inline in the reading flow, the arrows step this journey only while focus is inside it, so they still scroll the page.
+      if (scoped && !root.current?.contains(target)) return
       if (event.key === "ArrowLeft" && prev) onScreen(prev.id)
       else if (event.key === "ArrowRight" && next) onScreen(next.id)
       else return
@@ -316,14 +345,14 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [prev, next, onScreen])
+  }, [prev, next, onScreen, scoped])
 
   useEffect(() => setActivePin(null), [screenId])
 
   if (!screen) return null
 
   return (
-    <div className="jc-walk" data-walkthrough="">
+    <div ref={root} className="jc-walk" data-journey-walkthrough="">
       <div className="jc-steps" role="group" aria-label="Steps">
         <button type="button" className="lt-button" data-icon-only="" onClick={() => prev && onScreen(prev.id)} disabled={!prev} aria-label="Previous step">
           <ArrowLeft aria-hidden="true" />
@@ -363,10 +392,14 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
             <p className="jc-caption">{screen.caption}</p>
           </header>
           <div className="jc-shot-frame">
-            <div className="jc-shot">
-              <button type="button" className="jc-shot-zoom" onClick={() => setZoomed(true)} aria-label={`View ${screen.title} at actual size`}>
-                <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
-              </button>
+            <div className="jc-shot" data-lt-anchor={ltAnchor.media(screen.id)}>
+              {mediaKindOf(screen.assetFile, screen.mediaKind) === "video" ? (
+                <ScreenMedia src={screenSrc(graph, screen.assetFile)} file={screen.assetFile} kind="video" alt={screen.caption} controls />
+              ) : (
+                <button type="button" className="jc-shot-zoom" onClick={() => setZoomed(true)} aria-label={`View ${screen.title} at actual size`}>
+                  <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
+                </button>
+              )}
               <Callouts screen={screen} markers={markers} activePin={activePin} onActive={setActivePin} />
             </div>
           </div>
@@ -410,9 +443,9 @@ function WalkthroughView({ graph, layout, screenId, onScreen }: { graph: Journey
   )
 }
 
-export function UserJourneyCanvas({ graph, journeyId, screenId, onNavigate, defaultMode }: UserJourneyCanvasProps) {
+export function UserJourneyCanvas({ graph, journeyId, screenId, onNavigate, defaultMode, inline = false, height }: UserJourneyCanvasProps) {
   const [mode, setMode] = useState<JourneyMode>(defaultMode ?? (screenId ? "walkthrough" : "canvas"))
-  const [own, setOwn] = useState<{ journeyId?: string; screenId?: string }>({})
+  const [own, setOwn] = useState<{ journeyId?: string; screenId?: string }>(inline ? { journeyId, screenId } : {})
   const root = useRef<HTMLDivElement>(null)
   const { width } = useSize(root)
   const columns = columnsFor(width)
@@ -421,10 +454,60 @@ export function UserJourneyCanvas({ graph, journeyId, screenId, onNavigate, defa
     onNavigate ? onNavigate(nextJourney, nextScreen) : setOwn({ journeyId: nextJourney, screenId: nextScreen })
   const journey = graph.journeys.find((item) => item.id === current.journeyId) ?? graph.journeys[0]
   const layouts = useMemo(() => new Map(graph.journeys.map((item) => [item.id, layoutJourney(graph, item, columns)])), [graph, columns])
+  const maxHeight = height ?? (inline ? 640 : 1400)
+
+  const modes = (
+    <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as JourneyMode)} aria-label="Journey view" className="jc-mode">
+      <SegmentedControlIndicator />
+      <SegmentedControlItem value="canvas" data-mode-option="canvas">
+        Spatial canvas
+      </SegmentedControlItem>
+      <SegmentedControlItem value="walkthrough" data-mode-option="walkthrough">
+        Guided walkthrough
+      </SegmentedControlItem>
+    </SegmentedControl>
+  )
+  const panel = (item: (typeof graph.journeys)[number]) => {
+    const layout = layouts.get(item.id)
+    if (!layout) return null
+    const firstScreen = layout.screens[0]?.id ?? ""
+    return (
+      <>
+        {item.summary && (
+          <p className="jc-summary">
+            {item.actors && item.actors.length > 0 && <span className="jc-actors">{item.actors.join(", ")}</span>}
+            {item.summary}
+          </p>
+        )}
+        {mode === "canvas" ? (
+          <SpatialView
+            graph={graph}
+            layout={layout}
+            journeyId={item.id}
+            selectedId={current.screenId}
+            onSelect={(id) => navigate(item.id, id)}
+            onWalkthrough={(id) => {
+              navigate(item.id, id)
+              setMode("walkthrough")
+            }}
+            maxHeight={maxHeight}
+          />
+        ) : (
+          <WalkthroughView graph={graph} layout={layout} screenId={current.screenId ?? firstScreen} onScreen={(id) => navigate(item.id, id)} scoped={inline} />
+        )}
+      </>
+    )
+  }
 
   return (
-    <div ref={root} className="jc" data-journey-canvas="" data-mode={mode}>
-      {journey && width > 0 && (
+    <div ref={root} className="jc" data-journey-canvas="" data-mode={mode} data-inline={inline ? "" : undefined}>
+      {journey && width > 0 && inline && (
+        <div className="jc-panel">
+          <div className="jc-bar">{modes}</div>
+          {panel(journey)}
+        </div>
+      )}
+      {journey && width > 0 && !inline && (
         <Tabs value={journey.id} onValueChange={(value) => value && navigate(value, undefined)} className="jc-tabs">
           <div className="jc-bar">
             <TabsList aria-label="Journeys">
@@ -434,46 +517,13 @@ export function UserJourneyCanvas({ graph, journeyId, screenId, onNavigate, defa
                 </TabsTab>
               ))}
             </TabsList>
-            <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as JourneyMode)} aria-label="Journey view" className="jc-mode">
-              <SegmentedControlIndicator />
-              <SegmentedControlItem value="canvas" data-mode-option="canvas">
-                Spatial canvas
-              </SegmentedControlItem>
-              <SegmentedControlItem value="walkthrough" data-mode-option="walkthrough">
-                Guided walkthrough
-              </SegmentedControlItem>
-            </SegmentedControl>
+            {modes}
           </div>
-          {graph.journeys.map((item) => {
-            const layout = layouts.get(item.id)
-            if (!layout) return null
-            const firstScreen = layout.screens[0]?.id ?? ""
-            return (
-              <TabsPanel key={item.id} value={item.id} className="jc-panel">
-                {item.summary && (
-                  <p className="jc-summary">
-                    {item.actors && item.actors.length > 0 && <span className="jc-actors">{item.actors.join(", ")}</span>}
-                    {item.summary}
-                  </p>
-                )}
-                {mode === "canvas" ? (
-                  <SpatialView
-                    graph={graph}
-                    layout={layout}
-                    journeyId={item.id}
-                    selectedId={current.screenId}
-                    onSelect={(id) => navigate(item.id, id)}
-                    onWalkthrough={(id) => {
-                      navigate(item.id, id)
-                      setMode("walkthrough")
-                    }}
-                  />
-                ) : (
-                  <WalkthroughView graph={graph} layout={layout} screenId={current.screenId ?? firstScreen} onScreen={(id) => navigate(item.id, id)} />
-                )}
-              </TabsPanel>
-            )
-          })}
+          {graph.journeys.map((item) => (
+            <TabsPanel key={item.id} value={item.id} className="jc-panel">
+              {panel(item)}
+            </TabsPanel>
+          ))}
         </Tabs>
       )}
     </div>

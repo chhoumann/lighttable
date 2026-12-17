@@ -119,8 +119,10 @@
   transition: box-shadow 140ms ease, border-color 140ms ease;
 }
 
-.jc-node:hover {
-  border-color: var(--ink-3);
+@media (hover: hover) and (pointer: fine) {
+  .jc-node:hover {
+    border-color: var(--ink-3);
+  }
 }
 
 .jc-node[data-selected] {
@@ -233,8 +235,10 @@
   text-align: left;
 }
 
-button.jc-transition:hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  button.jc-transition:hover {
+    background: var(--surface-2);
+  }
 }
 
 .jc-transition-kind {
@@ -292,9 +296,11 @@ button.jc-transition:hover {
   font-weight: 500;
 }
 
-.jc-step:hover {
-  border-color: var(--ink-3);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .jc-step:hover {
+    border-color: var(--ink-3);
+    color: var(--ink);
+  }
 }
 
 .jc-step[aria-current] {

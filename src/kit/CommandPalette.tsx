@@ -10,13 +10,13 @@ import {
   CommandList,
 } from "@ui-sdk/react/command"
 import { Dialog, DialogBackdrop, DialogContent, DialogShortcut, DialogTitle, DialogTrigger } from "@ui-sdk/react/dialog"
-import { Box, CircleDot, Database, FileCode2, FolderTree, Image, LayoutDashboard, ListOrdered, ScrollText, Search, Table2 } from "lucide-react"
+import { BookOpen, Box, CircleHelp, Database, FileCode2, FolderTree, GitFork, Image, LayoutDashboard, ListOrdered, MessagesSquare, ScrollText, Search, Table2 } from "lucide-react"
 import { useMemo, useState, type ComponentType } from "react"
 import { anchorLabel, parseAnchor } from "./code/anchors"
 import { countOf } from "./count"
 import { usePacket, useNav, type EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
-import { PROOF_LABEL } from "./FindingRow"
+import { decisionAnchor, primerAnchor, questionAnchor } from "./viewRefs"
 import "./CommandPalette.css"
 
 interface PaletteEntry {
@@ -33,10 +33,10 @@ interface PaletteGroup {
   entries: PaletteEntry[]
 }
 
-/** Every finding, page, architecture node, table, screen, data example, run and code hunk, one keystroke away. */
+/** Every decision, primer, open question, map, table, screen, data example, run, trace and code hunk, one keystroke away. */
 export function CommandPalette() {
   const { review } = usePacket()
-  const { navigate, openEvidence } = useNav()
+  const { navigate, openEvidence, showSection } = useNav()
   const [open, setOpen] = useState(false)
 
   const groups = useMemo<PaletteGroup[]>(() => {
@@ -44,22 +44,42 @@ export function CommandPalette() {
     const evidence = (target: EvidenceTarget) => () => openEvidence(target)
     return [
       {
-        label: "Findings",
-        entries: review.findings.map((finding) => ({
-          value: `finding:${finding.id}`,
-          label: finding.title,
-          detail: PROOF_LABEL[finding.proof.kind],
-          keywords: [finding.severity, finding.claim],
-          icon: CircleDot,
-          run: go({ page: "brief", findingId: finding.id }),
+        label: "Decisions",
+        entries: (review.decisions ?? []).map((decision) => ({
+          value: `decision:${decision.id}`,
+          label: decision.title,
+          detail: decision.kind === "judgment" ? "Judgment call" : "Routine call",
+          keywords: [decision.summary],
+          icon: GitFork,
+          run: () => showSection(decisionAnchor(decision.id)),
+        })),
+      },
+      {
+        label: "Primers",
+        entries: (review.primers ?? []).map((primer) => ({
+          value: `primer:${primer.id}`,
+          label: primer.title,
+          keywords: [primer.summary],
+          icon: BookOpen,
+          run: () => showSection(primerAnchor(primer.id)),
+        })),
+      },
+      {
+        label: "Open questions",
+        entries: (review.openQuestions ?? []).map((question) => ({
+          value: `question:${question.id}`,
+          label: question.title,
+          keywords: [question.summary],
+          icon: CircleHelp,
+          run: () => showSection(questionAnchor(question.id)),
         })),
       },
       {
         label: "Pages",
-        entries: [{ value: "page:brief", label: "Brief", icon: LayoutDashboard, keywords: ["verdict", "summary"], run: go({ page: "brief" }) }],
+        entries: [{ value: "page:brief", label: "Brief", icon: LayoutDashboard, keywords: ["judgment", "summary"], run: go({ page: "brief" }) }],
       },
       {
-        label: "Architecture",
+        label: "Maps",
         entries: [
           ...(review.fileTree
             ? [
@@ -129,7 +149,7 @@ export function CommandPalette() {
         })),
       },
       {
-        label: "Data examples",
+        label: "Data",
         entries: (review.specimens ?? []).map((specimen) => ({
           value: `specimen:${specimen.id}`,
           label: specimen.title,
@@ -149,6 +169,17 @@ export function CommandPalette() {
         })),
       },
       {
+        label: "Traces",
+        entries: (review.traces ?? []).map((trace) => ({
+          value: `trace:${trace.id}`,
+          label: trace.title,
+          detail: trace.sourceLabel,
+          keywords: [trace.excerpt],
+          icon: MessagesSquare,
+          run: evidence({ kind: "trace", id: trace.id }),
+        })),
+      },
+      {
         label: "Code",
         entries: (review.hunks ?? []).map((hunk) => {
           const where = anchorLabel(parseAnchor(hunk.anchor))
@@ -163,7 +194,7 @@ export function CommandPalette() {
         }),
       },
     ].filter((group) => group.entries.length > 0)
-  }, [review, navigate, openEvidence])
+  }, [review, navigate, openEvidence, showSection])
 
   const byValue = useMemo(() => new Map(groups.flatMap((group) => group.entries.map((entry) => [entry.value, entry]))), [groups])
 
@@ -187,7 +218,7 @@ export function CommandPalette() {
         >
           <div className="cp-input-row">
             <Search aria-hidden="true" />
-            <CommandInput className="cp-input" aria-label="Search this review" placeholder="Findings, pages, tables, code…" />
+            <CommandInput className="cp-input" aria-label="Search this review" placeholder="Decisions, maps, tables, code…" />
           </div>
           <CommandEmpty className="cp-empty">Nothing matches.</CommandEmpty>
           <CommandList className="cp-list">

@@ -7,18 +7,18 @@ import { narrativeRefs } from "../kit/narrative/inline"
 import { comparisonFacts, parseComparison, revisionCommit, schemaOf, type ComparisonDocument } from "../projections/comparison"
 import { mapArchitectureComparisonToGraph, mapDatabaseComparisonToErd } from "../projections/mappers"
 import type { ArchitectureGraph, ArchitectureNode, DatabaseSchemaDiff, ProjectionProof, ProjectionEnforce, ReviewMeta } from "../types/review"
-import type { PacketFinding } from "../schema/packet"
 import { filled, list, type Report } from "./check"
-import { storedProjections, type ReviewData } from "./gates"
+import { narrativeOf, storedProjections, type ReviewData } from "./gates"
 
 /*
   The gates for projection proofs, which cite a githubnext/projections
   comparison that `lighttable extract` stripped into projections/<id>.json.
   A proof states nothing the file does not: its digest, schema, comparator,
   release, change counts and rules verdict are recomputed from the file, and
-  the file's revisions must be the packet's pinned base and head. A failing
-  rules verdict cannot sit on an approved packet unless a concern or blocker
-  carries it. A `projection:<id>` citation or a drawing's `sourceProjection`
+  the file's revisions must be the packet's pinned base and head. A stored
+  file whose structural rules failed must reach the reader as a judgment
+  call (a decision that defends the exception) or an open question (one that
+  asks about it), either of which cites it. A `projection:<id>` citation or a drawing's `sourceProjection`
   also cites a stored file, whose revisions must be pinned the same way, and
   a stored file nothing cites fails. Where the packet also draws the same structure, the drawing
   and the extraction must agree on what changed: every table (or component)
@@ -88,12 +88,8 @@ function checkProof(r: Report, at: string, proof: ProjectionProof, doc: Comparis
 }
 
 /** Every stored comparison a citation or a drawing names by id, with where it does. A proof is checked on its own. */
-function projectionRefs(review: ReviewData, findings: Map<string, PacketFinding>): { where: string; id: string; drawing?: true }[] {
-  const refs = [
-    ...[...findings.values()].flatMap((finding) => list(finding.see).map((ref, i) => ({ where: `finding ${finding.id} see[${i}]`, ref }))),
-    ...narrativeRefs(review.walkthrough?.sections, review.walkthrough?.conceptMap),
-  ]
-  const out: { where: string; id: string; drawing?: true }[] = refs.flatMap(({ where, ref }) => (ref.kind === "projection" ? [{ where, id: ref.id }] : []))
+function projectionRefs(review: ReviewData): { where: string; id: string; drawing?: true }[] {
+  const out: { where: string; id: string; drawing?: true }[] = narrativeRefs(narrativeOf(review)).flatMap(({ where, ref }) => (ref.kind === "projection" ? [{ where, id: ref.id }] : []))
   for (const [file, drawing] of [
     [PACKET_DATA_FILES.architecture, review.architecture],
     [PACKET_DATA_FILES.databaseSchema, review.databaseSchema],
@@ -101,6 +97,20 @@ function projectionRefs(review: ReviewData, findings: Map<string, PacketFinding>
     if (drawing?.sourceProjection !== undefined) out.push({ where: `${file} sourceProjection`, id: String(drawing.sourceProjection), drawing: true })
   }
   return out
+}
+
+/** The stored comparisons a judgment decision or an open question puts before the reader, by proof or by ref. */
+function judgedProjections(review: ReviewData): Set<string> {
+  const judged = new Set<string>()
+  const cite = (refs: readonly { kind: string; id?: string }[] | undefined) => {
+    for (const ref of refs ?? []) if (ref.kind === "projection" && ref.id) judged.add(ref.id)
+  }
+  for (const decision of list(review.decisions?.decisions)) if (decision.kind === "judgment") cite(narrativeRefs({ decisions: [decision] }).map(({ ref }) => ref))
+  for (const question of list(review.core.openQuestions)) {
+    if (question.proof?.kind === "projection") judged.add(question.proof.id)
+    cite(narrativeRefs({ openQuestions: [question] }).map(({ ref }) => ref))
+  }
+  return judged
 }
 
 /** The authored database schema and the extraction agree on which tables changed and how. */
@@ -141,18 +151,18 @@ function checkArchitectureAgreement(r: Report, id: string, doc: ComparisonDocume
   }
 }
 
-export function checkProjections(r: Report, review: ReviewData, findings: Map<string, PacketFinding>): ProjectionSummary | null {
+export function checkProjections(r: Report, review: ReviewData): ProjectionSummary | null {
   const stored = storedProjections(review.packetDir)
-  const cited = [...findings.values()].flatMap(({ id, severity, proof }) => proof?.kind === "projection" ? [{ id, severity, proof }] : [])
-  const refs = projectionRefs(review, findings)
+  const cited = list(review.core.openQuestions).flatMap(({ id, proof }) => (proof?.kind === "projection" ? [{ id, proof }] : []))
+  const refs = projectionRefs(review)
   if (cited.length === 0 && refs.length === 0 && stored.length === 0) return null
 
   const meta = review.core.meta
   // Each stored file loads once, and one that fails to load fails once, whoever else cites it.
   const docs = new Map<string, ComparisonDocument | null>()
-  for (const finding of cited) {
-    const proof = finding.proof
-    const at = `finding ${finding.id}`
+  for (const question of cited) {
+    const proof = question.proof
+    const at = `open question ${question.id}`
     const shapeOk =
       ID.test(proof.id) &&
       proof.file === `projections/${proof.id}.json` &&
@@ -169,9 +179,6 @@ export function checkProjections(r: Report, review: ReviewData, findings: Map<st
     if (!doc) continue
     checkProof(r, at, proof, doc)
     checkPinned(r, at, proof.file, doc, meta)
-    if (proof.enforce?.status === "fail" && meta.verdict?.status === "APPROVE" && finding.severity === "confirmed") {
-      r.fail(`verdict APPROVE, but finding ${finding.id}'s structural rules fail (${proof.enforce.summary ?? "projections enforce failed"}); make it a concern or blocker, or fix the violation`)
-    }
   }
   for (const { where, id, drawing } of refs) {
     // checkViewRef fails a citation of a file that is not stored; a drawing's source fails here.
@@ -185,8 +192,14 @@ export function checkProjections(r: Report, review: ReviewData, findings: Map<st
     docs.set(id, doc)
     if (doc) checkPinned(r, where, file, doc, meta)
   }
-  const citedIds = new Set([...cited.map((finding) => finding.proof.id), ...refs.map((ref) => ref.id)])
-  for (const id of stored) r.require(citedIds.has(id), `nothing cites projections/${id}.json; cite it from a finding's projection proof or as [label](projection:${id}), or delete it`)
+  const citedIds = new Set([...cited.map((question) => question.proof.id), ...refs.map((ref) => ref.id)])
+  for (const id of stored) r.require(citedIds.has(id), `nothing cites projections/${id}.json; cite it as [label](projection:${id}) or from an open question's projection proof, or delete it`)
+  const judged = judgedProjections(review)
+  for (const [id, doc] of docs) {
+    const enforce = doc && comparisonFacts(doc).enforce
+    if (enforce?.status !== "fail") continue
+    r.require(judged.has(id), `projections/${id}.json records failing structural rules (${enforce.summary ?? "projections enforce failed"}); cite it from a judgment decision that defends the exception or an open question that asks about it`)
+  }
 
   const agreements: string[] = []
   for (const [id, doc] of docs) {

@@ -58,3 +58,39 @@ test("closing a tab unsubscribes its session even when Chrome rejects the close"
   load()
   assert.equal(tab.loaded, false, "closed tab still listens to CDP")
 })
+
+/** A CDP that records each call as `method`, or `method context`, and answers the ones Tab.open waits on. */
+function recorder(cdp: Cdp, refuse: string[] = []) {
+  const calls: string[] = []
+  cdp.send = async (method: string, params?: { browserContextId?: string }) => {
+    calls.push(params?.browserContextId ? `${method} ${params.browserContextId}` : method)
+    if (refuse.includes(method)) throw new Error(`${method} refused`)
+    return { browserContextId: "own-context", targetId: "target", sessionId: "session" }
+  }
+  return calls
+}
+
+test("a tab given no context opens in one of its own, denies downloads there, and disposes it even when Chrome refuses the close", async () => {
+  const { cdp } = await connect()
+  const calls = recorder(cdp, ["Target.closeTarget"])
+  const tab = await Tab.open(cdp)
+  assert.equal(tab.browserContextId, "own-context")
+  assert.deepEqual(calls.slice(0, 4), ["Target.createBrowserContext", "Target.createTarget own-context", "Target.attachToTarget", "Browser.setDownloadBehavior own-context"])
+  await assert.rejects(tab.close(), /Target.closeTarget refused/)
+  assert.equal(calls.at(-1), "Target.disposeBrowserContext own-context")
+})
+
+test("a tab given a context, as qa gives each viewport, opens there and leaves the context to its owner", async () => {
+  const { cdp } = await connect()
+  const calls = recorder(cdp)
+  const tab = await Tab.open(cdp, "qa-context")
+  await tab.close()
+  assert.deepEqual(calls.filter((call) => /BrowserContext|createTarget|DownloadBehavior/.test(call)), ["Target.createTarget qa-context", "Browser.setDownloadBehavior qa-context"])
+})
+
+test("a tab that fails to open disposes the context it made", async () => {
+  const { cdp } = await connect()
+  const calls = recorder(cdp, ["Target.createTarget"])
+  await assert.rejects(Tab.open(cdp), /Target.createTarget refused/)
+  assert.deepEqual(calls, ["Target.createBrowserContext", "Target.createTarget own-context", "Target.disposeBrowserContext own-context"])
+})

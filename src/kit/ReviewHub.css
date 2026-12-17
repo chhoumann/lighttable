@@ -71,9 +71,11 @@
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.hub-card:hover {
-  border-color: var(--line-strong);
-  box-shadow: var(--shadow-pop);
+@media (hover: hover) and (pointer: fine) {
+  .hub-card:hover {
+    border-color: var(--line-strong);
+    box-shadow: var(--shadow-pop);
+  }
 }
 
 .hub-card:focus-within {
@@ -127,20 +129,12 @@
   border-radius: inherit;
 }
 
-.hub-card-verdict {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
+.hub-card-judgment {
   max-width: 72ch;
   color: var(--ink-2);
   font-size: var(--text-ui);
   line-height: 1.5;
-}
-
-.hub-card-verdict .lt-status {
-  flex: none;
-  color: var(--ink);
-  font-weight: 600;
+  text-wrap: pretty;
 }
 
 .hub-card-foot {
@@ -178,8 +172,10 @@
   transition: translate 120ms ease;
 }
 
-.hub-card:hover .hub-card-open svg {
-  translate: 2px 0;
+@media (hover: hover) and (pointer: fine) {
+  .hub-card:hover .hub-card-open svg {
+    translate: 2px 0;
+  }
 }
 
 @media (max-width: 640px) {
@@ -193,11 +189,6 @@
 
   .hub-card {
     padding: 16px 16px 14px;
-  }
-
-  .hub-card-verdict {
-    display: grid;
-    gap: 4px;
   }
 
   .hub-card-open {

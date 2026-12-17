@@ -125,11 +125,17 @@ export class Tab {
   readonly cdp: Cdp
   readonly sessionId: string
   readonly targetId: string
+  /** The browser context the tab runs in, so a caller can scope a setting such as downloads to it. */
+  readonly browserContextId: string
+  /** The context the tab made for itself, which closing the tab disposes. */
+  readonly #ownContext: string | undefined
 
-  private constructor(cdp: Cdp, sessionId: string, targetId: string) {
+  private constructor(cdp: Cdp, sessionId: string, targetId: string, browserContextId: string, ownContext: string | undefined) {
     this.cdp = cdp
     this.sessionId = sessionId
     this.targetId = targetId
+    this.browserContextId = browserContextId
+    this.#ownContext = ownContext
     this.#unsubscribe = cdp.on((message) => {
       if (message.sessionId !== sessionId) return
       const { method, params } = message
@@ -152,15 +158,26 @@ export class Tab {
     })
   }
 
+  /**
+   * Opens a tab in `browserContextId`, or with none given, in a context of its own that closing the tab disposes.
+   * Chrome can open a page of its own in the default context, such as chrome://settings/help after an update; it comes
+   * to the front, hides every other tab there and stops their animation frames, so a click waiting on them stalls.
+   */
   static async open(cdp: Cdp, browserContextId?: string): Promise<Tab> {
-    const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId })
-    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true })
-    const tab = new Tab(cdp, sessionId, targetId)
+    const own: string | undefined = browserContextId === undefined ? (await cdp.send("Target.createBrowserContext")).browserContextId : undefined
+    const context = (browserContextId ?? own)!
+    let tab: Tab | undefined
     try {
-      await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"].map((method) => tab.send(method)))
+      const { targetId } = await cdp.send("Target.createTarget", { url: "about:blank", browserContextId: context })
+      const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true })
+      tab = new Tab(cdp, sessionId, targetId, context, own)
+      // An exported feedback bundle is a download; a check never writes one into the user's own Downloads folder.
+      await cdp.send("Browser.setDownloadBehavior", { behavior: "deny", browserContextId: context })
+      await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"].map((method) => tab!.send(method)))
       return tab
     } catch (error) {
-      await tab.close()
+      if (tab) await tab.close()
+      else if (own) await cdp.send("Target.disposeBrowserContext", { browserContextId: own })
       throw error
     }
   }
@@ -169,9 +186,14 @@ export class Tab {
     return this.cdp.send(method, params, this.sessionId)
   }
 
+  /** Closes the tab, and disposes the context it made for itself even when Chrome refuses the close. */
   async close() {
     this.#unsubscribe()
-    await this.cdp.send("Target.closeTarget", { targetId: this.targetId })
+    try {
+      await this.cdp.send("Target.closeTarget", { targetId: this.targetId })
+    } finally {
+      if (this.#ownContext) await this.cdp.send("Target.disposeBrowserContext", { browserContextId: this.#ownContext })
+    }
   }
 
   takeProblems(): Problems {
@@ -189,6 +211,8 @@ export class Tab {
 
   async configure(viewport: Viewport) {
     await this.send("Emulation.setDeviceMetricsOverride", { width: viewport.width, height: viewport.height, deviceScaleFactor: 2, mobile: viewport.mobile })
+    // A phone has a touchscreen: its coarse pointer and lack of hover are what the page's touch styles answer to. An iPhone reports 5 touch points.
+    await this.send("Emulation.setTouchEmulationEnabled", viewport.mobile ? { enabled: true, maxTouchPoints: 5 } : { enabled: false })
     await this.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: viewport.scheme }] })
   }
 

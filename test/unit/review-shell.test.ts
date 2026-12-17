@@ -13,28 +13,27 @@ test("the shell uses explicit triggers and evidence components leave requests to
   }
 })
 
-test("go resolves citations and forwards direct routes, finding links, sections and explicit evidence", () => {
+test("go resolves citations and forwards direct routes, anchors on the brief and explicit evidence", () => {
   const resolve = (ref: ViewRef) =>
     ref.kind === "hunk" && ref.id === "refund" ? { label: "Refund", evidence: ref } : null
   const hunk = { kind: "hunk", id: "refund", line: 12 } as const
   assert.deepEqual(resolveTarget(hunk, resolve), { label: "Refund", evidence: hunk })
   assert.equal(resolveTarget({ kind: "hunk", id: "missing" }, resolve), null)
   assert.deepEqual(resolveTarget({ evidence: { kind: "index" } }, resolve), { evidence: { kind: "index" } })
-  assert.deepEqual(resolveTarget({ finding: "limit" }, resolve), { route: { page: "brief", findingId: "limit" } })
-  assert.deepEqual(resolveTarget({ section: "wt-flow" }, resolve), { section: "wt-flow" })
+  assert.deepEqual(resolveTarget({ anchor: "decision-limit" }, resolve), { anchor: "decision-limit" })
   assert.deepEqual(resolveTarget({ page: "architecture", tab: "database" }, resolve), { route: { page: "architecture", tab: "database" } })
   assert.equal(evidenceKey(hunk), evidenceKey({ ...hunk, line: 15 }))
   assert.notEqual(evidenceKey(hunk), evidenceKey({ kind: "receipt", id: "refund" }))
 })
 
-test("log subscriptions share a request, cancel only the last reader and reuse success within one review", async (t) => {
+test("text subscriptions share a request, cancel only the last reader and reuse success within one review", async (t) => {
   const requests: { signal: AbortSignal; finish: (response: Response) => void }[] = []
   t.mock.method(globalThis, "fetch", (_url: string, { signal }: RequestInit) =>
     new Promise<Response>((finish) => requests.push({ signal: signal!, finish })))
   const files = evidenceStore({ probeSources: {} })
-  const log = files.log("receipt.log")
+  const log = files.text("receipt.log")
   const first = log.subscribe(() => assert.fail("stale subscriber"))
-  const second = files.log("receipt.log").subscribe(() => assert.fail("stale subscriber"))
+  const second = files.text("receipt.log").subscribe(() => assert.fail("stale subscriber"))
   assert.equal(requests.length, 1)
   first()
   assert.equal(requests[0]!.signal.aborted, false)
@@ -47,10 +46,10 @@ test("log subscriptions share a request, cancel only the last reader and reuse s
   await ready
   assert.deepEqual(log.getSnapshot(), { value: "pass", failed: false })
   stop!()
-  const reopen = files.log("receipt.log").subscribe(() => assert.fail("unnecessary reload"))
+  const reopen = files.text("receipt.log").subscribe(() => assert.fail("unnecessary reload"))
   assert.equal(requests.length, 2)
-  assert.equal(files.log("receipt.log").getSnapshot().value, "pass")
-  assert.equal(evidenceStore({ probeSources: {} }).log("receipt.log").getSnapshot().value, null)
+  assert.equal(files.text("receipt.log").getSnapshot().value, "pass")
+  assert.equal(evidenceStore({ probeSources: {} }).text("receipt.log").getSnapshot().value, null)
   reopen()
 })
 

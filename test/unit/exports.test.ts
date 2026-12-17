@@ -4,10 +4,9 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { test } from "node:test"
 import { pathToFileURL } from "node:url"
-import type { AuthoredReview, DataPack } from "@chhoumann/lighttable/types"
-import ledger from "../../examples/demo/acme-ledger-pr57/data/review-core.json" with { type: "json" }
-import core from "../fixtures/reviews/acme-shop-pr42/data/review-core.json" with { type: "json" }
-import specimens from "../fixtures/reviews/acme-shop-pr42/data/data-specimens.json" with { type: "json" }
+import type { DecisionItem, TraceExcerpt } from "@chhoumann/lighttable/types"
+import decisions from "../fixtures/reviews/acme-shop-pr42/data/decisions.json" with { type: "json" }
+import traces from "../fixtures/reviews/acme-shop-pr42/data/traces.json" with { type: "json" }
 import { ROOT } from "../helpers.ts"
 
 /* What `import ... from "@chhoumann/lighttable"` offers at runtime: the documented public API, and nothing internal. */
@@ -35,15 +34,14 @@ test("the built package exports the public API and nothing else", async () => {
     "changeCounts",
     "changeRows",
     "definePacket",
-    "defineReview",
     "fieldDiff",
-    "fromDataPack",
     "mapApiComparisonToTable",
     "mapArchitectureComparisonToGraph",
     "mapDatabaseComparisonToErd",
     "parseComparison",
     "parseEnforce",
     "stripComparison",
+    "toStashFeedbackBatch",
     "useOptionalReview",
     "useReview",
   ])
@@ -58,10 +56,19 @@ test("the projections entry runs in Node without UI or stylesheet imports", () =
   assert.doesNotMatch(readFileSync(path.join(ROOT, "dist/projections.js"), "utf8"), /react|\.css|highlight\.js|@pierre|\bdocument\b|\bwindow\b/i)
 })
 
-test("DataPack accepts imported JSON with different keys across tag counts and response bodies", async () => {
-  const { fromDataPack } = await import("@chhoumann/lighttable")
-  const pack: DataPack = { core, specimens }
-  const review: AuthoredReview = fromDataPack(pack)
-  assert.equal(review.specimens?.[0]?.id, "refund-request")
-  assert.deepEqual(fromDataPack({ core: ledger }).subsystems[1]?.structuralBreakdown?.tagCounts, { edited: 6 })
+test("the feedback entry runs in Node without UI or stylesheet imports", () => {
+  const output = execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import * as feedback from "@chhoumann/lighttable/feedback"
+    console.log(Object.keys(feedback).sort().join(" "))
+  `], { cwd: ROOT, encoding: "utf8" })
+  assert.equal(output.trim(), "toStashFeedbackBatch")
+  assert.doesNotMatch(readFileSync(path.join(ROOT, "dist/feedback.js"), "utf8"), /react|\.css|\bdocument\b|\bwindow\b|\bfetch\b/i)
+})
+
+test("the published types describe packet JSON as it is written", () => {
+  // JSON imports widen a union like kind to string, so a decision needs a cast; a trace excerpt has no union and needs none.
+  const shown = decisions.decisions as DecisionItem[]
+  const excerpts: TraceExcerpt[] = traces.traces
+  assert.equal(shown.find((item) => item.kind === "judgment")?.evidence.some((ref) => ref.kind === "trace"), true)
+  assert.match(excerpts[0]!.file, /^traces\/lock-choice\.jsonl$/)
 })

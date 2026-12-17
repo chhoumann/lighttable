@@ -35,7 +35,7 @@ const GATES = [
   "canvasesOpenEmpty",
   "selectionsPushOut",
   "touchTraps",
-  "verdictBelowFold",
+  "judgmentBelowFold",
   "exampleBelowFold",
   "visualsBroken",
   "diagramsBroken",
@@ -62,7 +62,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
   assert.equal(summary.diagramsChecked, 16, "the shop's three diagrams and the billing one are drawn and checked in all four viewports")
-  assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the verdict fold in all four viewports")
+  assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the judgment fold in all four viewports")
   assert.deepEqual(summary.reviews, ["acme-billing-pr7", "acme-library-pr12", "acme-shop-pr42"])
 
   const captures: Capture[] = [...report.pages, ...report.interactions]
@@ -86,11 +86,11 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "reviewed-toggle", "structural-filter-chips", "feedback-note-drawer", "brief-finding-static", "brief-areas-open", "brief-checks-open"]) {
+  for (const state of ["architecture-database", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "structural-filter-chips", "question-proof-static", "brief-areas-open", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "model-checks-revealed", "decision-options", "feedback-draft", "feedback-receipt", "anchor-popover"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.
-  for (const state of ["code-note", "architecture-before", "architecture-database-before", "architecture-database-table", "architecture-node", "brief-finding-static"]) {
+  for (const state of ["code-note", "architecture-before", "architecture-database-before", "architecture-database-table", "architecture-node", "question-proof-static", "decisions-routine-open"]) {
     assert.ok(states("acme-library-pr12").includes(state), `the sparse packet lacks state ${state}`)
   }
   const nodes = report.interactions.filter((item: Capture) => item.id === "architecture-node")
@@ -105,7 +105,13 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   // The backend-only packet drops what it has no data for.
   assert.ok(!routes("acme-billing-pr7").some((route: string) => /journeys/.test(route)), "the backend-only packet shows journeys")
   assert.ok(!states("acme-billing-pr7").some((state: string) => /database|journey|file-tree|architecture-diff/.test(state)), "the backend-only packet shows a map it has no data for")
-  for (const state of ["walkthrough-visuals", "backoff-exhausted", "finding-link"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
+  for (const state of ["walkthrough-visuals", "backoff-exhausted", "decision-link", "trace-excerpt", "decisions"]) assert.ok(states("acme-billing-pr7").includes(state), `the billing packet lacks state ${state}`)
+  // The shop's three inline maps each draw something in every viewport, and the trace excerpts open with their quote marked.
+  for (const item of report.interactions.filter((capture: Capture) => capture.review === "acme-shop-pr42" && capture.id === "inline-maps")) {
+    assert.deepEqual(item.result.maps.map((map: { kind: string }) => map.kind), ["system-map", "schema", "journey"], item.config)
+    assert.ok(item.result.maps.every((map: { drawn: number }) => map.drawn > 0), item.config)
+  }
+  for (const item of report.interactions.filter((capture: Capture) => capture.id === "trace-excerpt")) assert.equal(item.result.excerptMarked, true, `${item.review} ${item.config}`)
 
   // Its linked node opened the code it cites, in every viewport.
   const diagrams = report.interactions.filter((item: Capture) => item.review === "acme-shop-pr42" && item.id === "walkthrough-diagrams")
@@ -115,7 +121,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   console.log(`qa ${summary.passed}/${summary.screenshots} captures pass, ${summary.contrastChecked} contrast checks, screenshots in ${OUT}`)
 })
 
-const BROKEN_DIAGRAM = { sections: [{ id: "flow", kind: "custom", title: "Flow", blocks: [{ kind: "diagram", source: "flowchart LR\n  A[Client] -->", caption: "A broken diagram." }] }] }
+const BROKEN_DIAGRAM = { sections: [{ id: "flow", title: "Flow", blocks: [{ kind: "diagram", source: "flowchart LR\n  A[Client] -->", caption: "A broken diagram." }] }] }
 
 test("a diagram pele cannot draw fails verify with its line, and with verify skipped, fails qa with its render error", async () => {
   const reviews = tempDir("qa-diagram")
@@ -153,7 +159,7 @@ function Wide() {
 
 export const packet = definePacket({ visuals: [{ id: "wide", component: Wide }] })
 `
-const WIDE_WALKTHROUGH = { sections: [{ id: "wide", kind: "custom", title: "Wide", blocks: [{ kind: "visual", slot: "wide", caption: "Wide." }] }] }
+const WIDE_WALKTHROUGH = { sections: [{ id: "wide", title: "Wide", blocks: [{ kind: "visual", slot: "wide", caption: "Wide." }] }] }
 
 test("qa fails a phone page that Chrome widens its viewport to fit", async () => {
   const reviews = tempDir("qa-wide")
@@ -192,27 +198,27 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
-  assert.equal(summary.briefsChecked, 8, "both briefs are checked for the verdict fold in all four viewports")
+  assert.equal(summary.briefsChecked, 8, "both briefs are checked for the judgment fold in all four viewports")
   const statesOf = (review: string) => report.interactions.filter((item: Capture) => item.review === review).map((item: Capture) => item.id)
-  for (const state of ["structural-filter-chips", "reviewed-toggle", "inline-note-composer", "feedback-drawer-export", "brief-finding-executed", "brief-finding-static", "brief-areas-open"]) {
+  for (const state of ["structural-filter-chips", "question-proof-static", "brief-areas-open", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "anchor-popover"]) {
     assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
   }
-  for (const state of ["brief-finding-executed", "brief-finding-static", "brief-finding-projection", "brief-checks-open", "lab-replay-200", "sim-crash-pending", "architecture-database", "walkthrough-visuals", "model-checks-revealed", "quiz-drawer"]) {
+  for (const state of ["question-proof-executed", "question-proof-static", "lab-replay-200", "sim-crash-pending", "architecture-database", "walkthrough-visuals", "model-checks-revealed", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "decision-options", "feedback-draft", "feedback-receipt", "anchor-popover"]) {
     assert.ok(statesOf("acme-ledger-pr42").includes(state), `acme-ledger-pr42 lacks state ${state}`)
   }
-  for (const state of ["walkthrough-visuals", "model-checks-revealed", "quiz-drawer", "rollback-kept-object", "map-changed-only"]) {
+  for (const state of ["walkthrough-visuals", "model-checks-revealed", "rollback-kept-object", "map-changed-only"]) {
     assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)
   }
-  // Three inline visuals in four viewports, each with a size and nothing past its frame; every model check answered; the quiz drawer open in each viewport.
+  // Three inline visuals in four viewports, each with a size and nothing past its frame; every model check answered; both trace excerpts opened.
   assert.equal(summary.visualsChecked, 12)
   assert.equal(summary.modelCheckStates, 8)
-  assert.equal(summary.quizDrawerStates, 8)
-  // The projection proof's drawer, with its extracted changes open, in all four viewports: capped at the preview's 50 rows.
-  const projection = report.interactions.filter((item: Capture & { result?: { rows?: number } }) => item.id === "brief-finding-projection")
+  assert.equal(summary.traceStates, 8)
+  // The walkthrough's citation of the schema extraction opens its drawer, with the extracted changes open, in all four viewports: capped at the preview's 50 rows.
+  const projection = report.interactions.filter((item: Capture & { result?: { rows?: number } }) => item.id === "walkthrough-projection-cite")
   assert.deepEqual(projection.map((item: Capture) => item.config).sort(), ["desktop-dark", "desktop-light", "mobile-dark", "mobile-light"])
   for (const item of projection) assert.equal(item.result?.rows, 50, `${item.config} shows ${item.result?.rows} change rows`)
-  // The drawer lists the one rule enforce judged, whether a finding, an inline citation or the drawn schema's source opened it.
-  for (const id of ["brief-finding-projection", "walkthrough-projection-cite", "architecture-database-source"]) {
+  // The drawer lists the one rule enforce judged, whether an inline citation or the drawn schema's source opened it.
+  for (const id of ["walkthrough-projection-cite", "architecture-database-source"]) {
     const opened = report.interactions.filter((item: Capture) => item.review === "acme-ledger-pr42" && item.id === id)
     assert.equal(opened.length, 4, `${id} runs in all four viewports`)
     for (const item of opened as (Capture & { result?: { rules?: number } })[]) assert.equal(item.result?.rules, 1, `${item.config} ${id} lists ${item.result?.rules} rules`)
@@ -229,17 +235,15 @@ test("qa over a system map written by extract --write-map: its source opens the 
   const projections = path.join(ROOT, "test", "fixtures", "projections")
   const extract = await runAsync(process.execPath, [CLI, "extract", "--dir", reviews, "--review", slug, "--from", path.join(projections, "services.comparison.json"), "--write-map", "--enforce", path.join(projections, "ledger-enforce-base.json")])
   assert.equal(extract.code, 0, extract.output)
-  // As an author would: cite the map, which lighttable loads from data/ itself, and the comparison, from a finding.
+  // As an author would: cite the map, which lighttable loads from data/ itself, and the comparison, from an open question.
   const corePath = path.join(reviews, slug, "data", "review-core.json")
   const core = JSON.parse(readFileSync(corePath, "utf8"))
-  core.findings = [
+  core.openQuestions = [
     {
       id: "services-map",
-      severity: "concern",
-      recommendation: "known-limit",
-      reason: "The fax bridge is retired on purpose.",
       title: "The gateway drops its fax bridge and serves twelve new routes",
-      claim: "Projections extracted the services at base and head.",
+      summary: "Projections extracted the services at base and head, and one structural rule fails at head.",
+      question: "Is retiring the fax bridge intended?",
       proof: { kind: "ci-check", name: "ci", url: "https://ci.acme.example/1", conclusion: "success", headSha: "2".repeat(40) },
       see: [{ kind: "view", view: "system" }, { kind: "projection", id: "services" }],
     },

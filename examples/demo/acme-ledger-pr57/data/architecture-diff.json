@@ -225,10 +225,5 @@
       "label": "appendAuditLog",
       "status": "unchanged"
     }
-  ],
-  "totals": {
-    "fileCount": 19,
-    "additions": 424,
-    "deletions": 396
-  }
+  ]
 }

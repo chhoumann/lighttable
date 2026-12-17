@@ -115,3 +115,9 @@ test("check:clean passes a history whose commits add only ordinary words", () =>
   const { repo } = repoWithRemovedFiles("clean-history-control", "# Notes\n\nThe central queue declined the request.\n", "plan.md")
   assert.deepEqual(scanRepo(repo), [])
 })
+
+test("the built dist/ that ships in the package passes the clean scan, so no bundler inlines an em dash into it", () => {
+  // npm test builds dist/ first. The tarball test scans the packed copy too, but only in the slower browser suite.
+  const result = run(process.execPath, [SCRIPT, "--dir", path.join(ROOT, "dist")])
+  assert.equal(result.code, 0, result.output)
+})

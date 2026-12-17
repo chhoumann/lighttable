@@ -1,23 +1,24 @@
-import { createContext, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react"
+import { createContext, useContext, useMemo, type ReactNode } from "react"
 import type {
   ArchitectureNode,
   CodeAnchor,
   CodeHunk,
+  ConceptPrimer,
   DataSpecimenItem,
-  Finding,
+  DecisionItem,
   JourneyScreen,
+  LoadedReview,
+  OpenQuestion,
   ProjectionProof,
   Receipt,
-  ReviewerNote,
-  LoadedReview,
+  TraceExcerpt,
   ViewRef,
 } from "../types/ui"
 import { evidenceStore } from "./evidenceStore"
-import { reviewStores } from "./reviewState"
 import type { GoTarget, RefTarget } from "./viewRefs"
 import type { Route } from "./router"
 
-/** What the evidence drawer shows. Any finding, citation, node or specimen can open one. */
+/** What the evidence drawer shows. Any citation, node or specimen can open one. */
 export type EvidenceTarget =
   | { kind: "index" }
   | { kind: "hunk"; id: string; line?: number }
@@ -25,15 +26,22 @@ export type EvidenceTarget =
   | { kind: "specimen"; id: string }
   | { kind: "receipt"; id: string }
   | { kind: "projection"; id: string }
+  | { kind: "trace"; id: string }
 
 export interface ReviewIndex {
-  findings: Map<string, Finding>
   receipts: Map<string, Receipt>
   nodes: Map<string, ArchitectureNode>
   hunks: Map<string, CodeHunk>
   specimens: Map<string, DataSpecimenItem>
   screens: Map<string, JourneyScreen>
-  /** Projection proofs by their stored comparison's id; findings citing one comparison share it. */
+  primers: Map<string, ConceptPrimer>
+  decisions: Map<string, DecisionItem>
+  questions: Map<string, OpenQuestion>
+  traces: Map<string, TraceExcerpt>
+  /**
+   * Projection proofs by their stored comparison's id. Open questions are the only proof holders; a decision, primer or
+   * walkthrough cites a stored comparison by ref, which resolves to its file in projectionFiles.
+   */
   projections: Map<string, ProjectionProof>
 }
 
@@ -47,18 +55,15 @@ export interface ReviewNav {
   route: Route
   href: (route: Route) => string
   go: (target: GoTarget, anchorEl?: Element, options?: { replace?: boolean }) => void
-  resolve: (ref: ViewRef, finding?: Finding) => RefTarget | null
+  resolve: (ref: ViewRef) => RefTarget | null
   navigate: (route: Route, options?: { replace?: boolean }) => void
+  /** Scrolls the brief to an element id, from any page. */
   showSection: (anchor: string) => void
   openEvidence: (target: EvidenceTarget, anchorEl?: Element) => void
-  openFeedback: () => void
 }
 
-type Stores = ReturnType<typeof reviewStores>
 const ReviewPacketContext = createContext<Packet | null>(null)
 const ReviewNavContext = createContext<ReviewNav | null>(null)
-const ReviewedFindingsContext = createContext<ReturnType<typeof useReviewedValue> | null>(null)
-const ReviewerNotesContext = createContext<ReturnType<typeof useNotesValue> | null>(null)
 
 function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<string, T> {
   return new Map((items ?? []).map((item) => [item.id, item]))
@@ -66,28 +71,23 @@ function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<st
 
 export function buildIndex(review: LoadedReview): ReviewIndex {
   return {
-    findings: byId(review.findings),
     receipts: byId(review.receipts),
     nodes: byId(review.architecture?.nodes),
     hunks: byId(review.hunks),
     specimens: byId(review.specimens),
     screens: byId(review.journeys?.screens),
-    projections: new Map(review.findings.flatMap((finding) => (finding.proof.kind === "projection" ? [[finding.proof.id, finding.proof] as const] : []))),
+    primers: byId(review.primers),
+    decisions: byId(review.decisions),
+    questions: byId(review.openQuestions),
+    traces: byId(review.traces),
+    projections: new Map((review.openQuestions ?? []).flatMap((question) => (question.proof?.kind === "projection" ? [[question.proof.id, question.proof] as const] : []))),
   }
 }
 
 export function ReviewProvider({ packet, nav, children }: { packet: Packet; nav: ReviewNav; children: ReactNode }) {
-  const { id, meta } = packet.review
-  const stores = useMemo(() => reviewStores(id, meta.head), [id, meta.head])
-  const reviewed = useReviewedValue(stores.reviewed, packet.index)
-  const notes = useNotesValue(stores.notes)
   return (
     <ReviewPacketContext value={packet}>
-      <ReviewNavContext value={nav}>
-        <ReviewedFindingsContext value={reviewed}>
-          <ReviewerNotesContext value={notes}>{children}</ReviewerNotesContext>
-        </ReviewedFindingsContext>
-      </ReviewNavContext>
+      <ReviewNavContext value={nav}>{children}</ReviewNavContext>
     </ReviewPacketContext>
   )
 }
@@ -102,53 +102,19 @@ export const usePacket = () => required(useOptionalPacket())
 export const useOptionalNav = () => useContext(ReviewNavContext)
 export const useNav = () => required(useOptionalNav())
 
-function useReviewedValue(store: Stores["reviewed"], index: ReviewIndex) {
-  const state = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-  return useMemo(() => {
-    const reviewed = new Set(state.findings.filter((id) => index.findings.has(id)))
-    return {
-      reviewedCount: reviewed.size,
-      isFindingReviewed: (id: string) => reviewed.has(id),
-      toggleFindingReviewed: store.toggleFindingReviewed,
-    }
-  }, [store, state, index])
-}
-
-export const useReviewed = () => required(useContext(ReviewedFindingsContext))
-
-function useNotesValue(store: Stores["notes"]) {
-  const notes: readonly ReviewerNote[] = useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot)
-  return useMemo(() => {
-    const byTarget = new Map(notes.map((note) => [note.targetKey, note]))
-    return {
-      notes,
-      noteForTarget: (key: string) => byTarget.get(key),
-      saveNote: store.saveNote,
-      deleteNote: store.deleteNote,
-      clearNotes: store.clearNotes,
-    }
-  }, [notes, store])
-}
-
-export const useOptionalNotes = () => useContext(ReviewerNotesContext)
-export const useNotes = () => required(useOptionalNotes())
-
 /** For packet visuals that can also render outside a review. */
 export function useOptionalReview() {
   const packet = useOptionalPacket()
   const nav = useOptionalNav()
-  const reviewed = useContext(ReviewedFindingsContext)
-  const notes = useOptionalNotes()
-  return useMemo(() => packet && nav && reviewed && notes && {
-    review: packet.review, index: packet.index, ...nav, ...reviewed, ...notes,
-  }, [packet, nav, reviewed, notes])
+  return useMemo(() => packet && nav && { review: packet.review, index: packet.index, ...nav }, [packet, nav])
 }
 
 /**
  * The review a page or visual renders in. `review` is the packet, and
- * `href(route)` links to one of its pages, e.g. `{ page: "brief", findingId }`
- * or `{ page: "architecture", tab: "database" }`, correctly in a hub build
- * (#/r/<slug>/...) and a standalone build (#/...). `navigate(route)` goes there, and
+ * `href(route)` links to one of its pages, e.g. `{ page: "brief" }` or
+ * `{ page: "architecture", tab: "database" }`, correctly in a hub build
+ * (#/r/<slug>/...) and a standalone build (#/...). `navigate(route)` goes
+ * there, `showSection(anchor)` scrolls the brief to a card, and
  * `openEvidence(target)` opens the evidence drawer, as `Cite` does.
  */
 export function useReview() {

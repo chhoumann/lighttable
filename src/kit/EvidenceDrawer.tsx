@@ -1,7 +1,7 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
 import { useRef, useState, type ReactNode } from "react"
-import type { CodeAnchor, Receipt } from "../types/review"
+import type { CodeAnchor, Receipt, TraceExcerpt } from "../types/review"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
 import { evidenceKey, useEvidence } from "./evidenceStore"
 import { CodeViewer } from "./CodeViewer"
@@ -37,6 +37,8 @@ function titleFor(target: EvidenceTarget, review: ReturnType<typeof usePacket>):
       return review.index.receipts.get(target.id)?.label ?? "Run log"
     case "projection":
       return `Projection ${review.index.projections.get(target.id)?.projectionId ?? target.id}`
+    case "trace":
+      return review.index.traces.get(target.id)?.title ?? "Trace excerpt"
   }
 }
 
@@ -81,8 +83,7 @@ function ProbeSource({ receipt, file }: { receipt: Receipt; file: string }) {
 /** A run's command, where and how it ended, and its whole log with the excerpt the finding quotes marked. */
 function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
   const { review, files } = usePacket()
-  const { value: log, failed } = useEvidence(files.log(review.receiptLogs?.[receipt.id]))
-  const at = log?.indexOf(receipt.excerpt) ?? -1
+  const { value: log, failed } = useEvidence(files.text(review.receiptLogs?.[receipt.id]))
   const side = matchesCommit(receipt.sha, review.meta.base) ? "base" : "head"
   const foldSetup = receipt.setup !== undefined && (receipt.setup.length > SETUP_INLINE_CHARS || receipt.setup.includes("\n"))
   return (
@@ -117,17 +118,53 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
         <p className="ev-missing">{failed ? "The log could not be loaded." : "Loading the log..."}</p>
       ) : (
         <pre className="ev-log">
-          {at === -1 ? (
-            log
-          ) : (
-            <>
-              {log.slice(0, at)}
-              <mark>{receipt.excerpt}</mark>
-              {log.slice(at + receipt.excerpt.length)}
-            </>
-          )}
+          <Marked text={log} excerpt={receipt.excerpt} />
         </pre>
       )}
+    </div>
+  )
+}
+
+/** Text with one verbatim excerpt marked, or the text alone when the excerpt is not in it. */
+function Marked({ text, excerpt }: { text: string; excerpt: string }) {
+  const at = text.indexOf(excerpt)
+  if (at === -1) return <>{text}</>
+  return (
+    <>
+      {text.slice(0, at)}
+      <mark>{excerpt}</mark>
+      {text.slice(at + excerpt.length)}
+    </>
+  )
+}
+
+/** A trace excerpt: where it came from and when, its digest, and the stored file with the cited lines marked. */
+function TraceEvidence({ trace }: { trace: TraceExcerpt }) {
+  const { review, files } = usePacket()
+  const { value: text, failed } = useEvidence(files.text(review.traceFiles[trace.file]))
+  return (
+    <div className="ev-receipt" data-trace-evidence={trace.id}>
+      <dl className="ev-receipt-facts">
+        {trace.sourceLabel && (
+          <div>
+            <dt>Source</dt>
+            <dd>{trace.sourceLabel}</dd>
+          </div>
+        )}
+        {trace.timestamp && (
+          <div>
+            <dt>When</dt>
+            <dd className="lt-mono">{trace.timestamp}</dd>
+          </div>
+        )}
+        <div>
+          <dt>SHA-256</dt>
+          <dd className="lt-mono" title={trace.sha256} data-trace-digest="">
+            {trace.sha256.slice(0, 12)}
+          </dd>
+        </div>
+      </dl>
+      {text === null ? <p className="ev-missing">{failed ? "The trace excerpt could not be loaded." : "Loading the trace excerpt..."}</p> : <pre className="ev-log">{<Marked text={text} excerpt={trace.excerpt} />}</pre>}
     </div>
   )
 }
@@ -194,6 +231,11 @@ function EvidenceIndex({ onOpen }: { onOpen: (target: EvidenceTarget) => void })
       />
       <IndexGroup title="Data examples" items={(review.specimens ?? []).map((specimen) => ({ key: specimen.id, title: specimen.title, target: { kind: "specimen", id: specimen.id } }))} onOpen={onOpen} />
       <IndexGroup
+        title="Trace"
+        items={(review.traces ?? []).map((trace) => ({ key: `trace:${trace.id}`, title: trace.title, detail: trace.sourceLabel, target: { kind: "trace", id: trace.id } }))}
+        onOpen={onOpen}
+      />
+      <IndexGroup
         title="Extractions"
         items={[...new Set([...index.projections.keys(), ...Object.keys(review.projectionFiles ?? {})])].map((id) => {
           const proof = index.projections.get(id)
@@ -243,6 +285,11 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
       const proof = index.projections.get(target.id)
       if (!proof && !review.projectionFiles?.[target.id]) return <p className="ev-missing">No projection "{target.id}" in this review.</p>
       return <ProjectionEvidence id={target.id} proof={proof} />
+    }
+    case "trace": {
+      const trace = index.traces.get(target.id)
+      if (!trace) return <p className="ev-missing">No trace excerpt "{target.id}" in this review.</p>
+      return <TraceEvidence trace={trace} />
     }
     default:
       target satisfies never

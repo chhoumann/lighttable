@@ -496,7 +496,7 @@ export function IdempotencyLab() {
           </dl>
           {outcome.blindSpot && (
             <p className="pr42-response-msg">
-              <StatusMark status="removed">Review finding</StatusMark> {outcome.blindSpot}{" "}
+              <StatusMark status="removed">Open question</StatusMark> {outcome.blindSpot}{" "}
               <Cite hunk="reversal-tx" line={127}>
                 Inspect catch block
               </Cite>

@@ -62,10 +62,10 @@ async function request(url: string, signal: AbortSignal) {
   return response
 }
 
-/** One cache per mounted packet. Reopening an item reuses its successful response. */
+/** One cache per mounted packet. Reopening an item reuses its successful response. Run logs and trace excerpts are text files. */
 export function evidenceStore(review: Pick<LoadedReview, "probeSources">) {
   return {
-    log: cache(async (url, signal) => (await request(url, signal)).text()),
+    text: cache(async (url, signal) => (await request(url, signal)).text()),
     projection: cache(async (url, signal) => parseComparison(await (await request(url, signal)).json())),
     probe: cache(async (path) => review.probeSources[path]!()),
   }

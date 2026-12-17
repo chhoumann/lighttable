@@ -1,12 +1,12 @@
-import type { ArchitectureTab, ViewRef, WalkthroughSection } from "../../types/review"
+import type { ArchitectureTab, ViewRef } from "../../types/review"
 import { ARCHITECTURE_TABS } from "../../types/vocab.ts"
 
 /*
-  Rich text in the walkthrough: `code` in backticks, and `[label](<ref>)`
-  for an inline citation. The app renders the tokens and `lighttable
-  verify` checks every ref, so both read the walkthrough through this one
-  file. It runs on packet JSON before verify has vouched for it, so every
-  walk tolerates a missing or misshapen field.
+  Rich text: `code` in backticks, and `[label](<ref>)` for an inline
+  citation. The app renders the tokens and `lighttable verify` checks every
+  ref, so both read the prose through this one file. It runs on packet JSON
+  before verify has vouched for it, so every walk tolerates a missing or
+  misshapen field.
 */
 
 export type InlineToken =
@@ -17,9 +17,12 @@ export type InlineToken =
   | { kind: "bad-ref"; label: string; raw: string }
 
 const INLINE = /`([^`\n]+)`|\[([^\]\n]+)\]\(([^)\s]+)\)/g
-const REF = /^(hunk|receipt|specimen|screen|view|projection):([^#\s]+)(?:#(\d+))?$/
+const REF = /^(hunk|receipt|specimen|screen|view|projection|trace|primer|decision):([^#\s]+)(?:#(\d+))?$/
 
-/** `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `projection:<id>` or `view:<tab>[/<id>]`, or null. */
+/** The ref grammar, as a verify failure spells it. */
+export const REF_GRAMMAR = "hunk:<id>[#<line>], receipt:<id>, specimen:<id>, screen:<id>, projection:<id>, trace:<id>, primer:<id>, decision:<id> or view:<tab>[/<id>]"
+
+/** One ref in the grammar above, or null. */
 export function parseRef(raw: string): ViewRef | null {
   const match = REF.exec(raw)
   if (!match) return null
@@ -55,35 +58,76 @@ export function plainText(text: string): string {
     .join("")
 }
 
-/** One rich-text string of the walkthrough or concept map, named the way a verify failure names it. */
+/** The parts of a packet that hold rich text: the walkthrough, primers, decisions and open questions. */
+export interface Narrative {
+  walkthrough?: unknown
+  primers?: unknown
+  decisions?: unknown
+  openQuestions?: unknown
+}
+
+/** Which part of the reading flow a string sits in, for the budgets. */
+export type NarrativePart = "walkthrough" | "primer" | "decision" | "question"
+
+/** One rich-text string, named the way a verify failure names it. */
 export interface NarrativeText {
   where: string
   text: string
-  /** The section it belongs to, for the per-section budget. Absent on the concept map. */
-  sectionId?: string
-  /** Shown only after the reader answers or reveals a model check, so it is off the scrolling pace. */
+  part: NarrativePart
+  /** The walkthrough section, primer, decision or question it belongs to, for its budget. */
+  owner: string
+  /** Shown only after the reader answers or reveals a model check, or opens a folded routine decision, so it is off the scrolling pace. */
   hidden?: true
 }
 
-/** One ref the walkthrough cites, inline or in an `evidence` list, with where it sits. */
-interface NarrativeRef<T = unknown> {
+/** One ref the prose cites, inline or in an evidence list, a block or a diagram node, with where it sits. */
+export interface NarrativeRef<T = unknown> {
   where: string
   ref: T
 }
 
 type Loose = Record<string, unknown>
 const items = (value: unknown): Loose[] => (Array.isArray(value) ? value.filter((item): item is Loose => Boolean(item) && typeof item === "object") : [])
-const at = (section: Loose, i: number) => `walkthrough section ${typeof section.id === "string" ? section.id : `[${i}]`}`
+const idOf = (item: Loose, i: number) => (typeof item.id === "string" ? item.id : `[${i}]`)
+const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [])
 
-/** Every rich-text string in the walkthrough sections and the concept map. Titles, names and labels are plain and not listed. */
-export function narrativeTexts(sections: unknown, conceptMap?: unknown): NarrativeText[] {
+/** Each part's items, named as verify names them. */
+function owners(narrative: Narrative) {
+  return [
+    ...items(narrative.walkthrough).map((item, i) => ({ part: "walkthrough" as const, item, owner: idOf(item, i), where: `walkthrough section ${idOf(item, i)}` })),
+    ...items(narrative.primers).map((item, i) => ({ part: "primer" as const, item, owner: idOf(item, i), where: `primer ${idOf(item, i)}` })),
+    ...items(narrative.decisions).map((item, i) => ({ part: "decision" as const, item, owner: idOf(item, i), where: `decision ${idOf(item, i)}` })),
+    ...items(narrative.openQuestions).map((item, i) => ({ part: "question" as const, item, owner: idOf(item, i), where: `open question ${idOf(item, i)}` })),
+  ]
+}
+
+/** Every rich-text string of the reading flow. Titles and labels are plain and not listed. */
+export function narrativeTexts(narrative: Narrative): NarrativeText[] {
   const out: NarrativeText[] = []
-  for (const [i, section] of items(sections).entries()) {
-    const where = at(section, i)
-    const sectionId = typeof section.id === "string" ? section.id : `[${i}]`
-    const add = (name: string, text: unknown, hidden?: true) => typeof text === "string" && out.push({ where: `${where} ${name}`, text, sectionId, ...(hidden && { hidden }) })
-    add("lead", section.lead)
-    for (const [j, block] of items(section.blocks).entries()) {
+  for (const { part, item, owner, where } of owners(narrative)) {
+    const add = (name: string, text: unknown, hidden?: boolean) => {
+      if (typeof text === "string") out.push({ where: `${where} ${name}`, text, part, owner, ...(hidden && { hidden: true as const }) })
+    }
+    // A routine decision is folded into a list of one-liners: only its summary shows until the reader opens it.
+    const folded = part === "decision" && item.kind === "routine"
+    for (const key of ["lead", "summary", "explanation", "scenario", "choice", "recommendation", "why", "impact", "whyItMatters", "question"]) {
+      if (key === "scenario" && part === "primer") continue
+      add(key, item[key], folded && key !== "summary")
+    }
+    if (part === "primer" && item.scenario && typeof item.scenario === "object") {
+      const scenario = item.scenario as Loose
+      add("scenario.setup", scenario.setup)
+      for (const [i, step] of strings(scenario.steps).entries()) add(`scenario.steps[${i}]`, step)
+    }
+    for (const [i, alternative] of strings(item.alternatives).entries()) add(`alternatives[${i}]`, alternative, folded)
+    // An option's trade-offs fold behind a disclosure; its label and summary show side by side with the others.
+    for (const option of items(item.options)) {
+      const at = `option ${option.id}`
+      add(`${at} label`, option.label, folded)
+      add(`${at} summary`, option.summary, folded)
+      for (const list of ["pros", "cons"]) for (const [i, text] of strings(option[list]).entries()) add(`${at} ${list}[${i}]`, text, true)
+    }
+    for (const [j, block] of items(item.blocks).entries()) {
       const name = `blocks[${j}]`
       add(`${name}.text`, block.text)
       add(`${name}.caption`, block.caption)
@@ -91,52 +135,59 @@ export function narrativeTexts(sections: unknown, conceptMap?: unknown): Narrati
         for (const [c, cell] of (Array.isArray(row) ? row : []).entries()) add(`${name}.rows[${r}][${c}]`, cell)
       }
     }
-    for (const tradeoff of items(section.tradeoffs)) {
-      for (const key of ["whatWeDid", "standardOrWhy", "impact", "howToVerify"]) add(`tradeoff ${tradeoff.id} ${key}`, tradeoff[key])
-    }
-    for (const check of items(section.checks)) {
-      add(`check ${check.id} prompt`, check.prompt)
+    for (const check of items(item.checks)) {
+      add(`check ${check.id} prompt`, check.prompt, folded)
       add(`check ${check.id} reveal`, check.reveal, true)
       for (const choice of items(check.choices)) {
-        add(`check ${check.id} choice ${choice.id} label`, choice.label)
+        add(`check ${check.id} choice ${choice.id} label`, choice.label, folded)
         add(`check ${check.id} choice ${choice.id} feedback`, choice.feedback, true)
       }
     }
   }
-  for (const pillar of items(conceptMap)) if (typeof pillar.summary === "string") out.push({ where: `conceptMap ${pillar.id} summary`, text: pillar.summary })
   return out
 }
 
 /**
- * Every ref the walkthrough cites: inline in its text, in `evidence` lists, the specimens its blocks show, and what its
- * diagrams' nodes open. A diagram's nodeLinks are ref strings in walkthrough.json and parsed refs once loaded; a string
- * that is not a ref is left for verify to name.
+ * Every ref the reading flow cites: inline in its text, in `evidence` and `see` lists, the specimens and screens its
+ * blocks show, the maps its inline map blocks draw, and what its diagrams' nodes open. A diagram's nodeLinks are ref
+ * strings in walkthrough.json and parsed refs once loaded; a string that is not a ref is left for verify to name.
  */
-export function narrativeRefs(sections: WalkthroughSection[] | undefined, conceptMap?: unknown): NarrativeRef<ViewRef>[]
-export function narrativeRefs(sections: unknown, conceptMap?: unknown): NarrativeRef[]
-export function narrativeRefs(sections: unknown, conceptMap?: unknown): NarrativeRef[] {
+export function narrativeRefs(narrative: Narrative): NarrativeRef<ViewRef>[] {
   const out: NarrativeRef[] = []
-  for (const text of narrativeTexts(sections, conceptMap)) {
+  for (const text of narrativeTexts(narrative)) {
     for (const token of tokenize(text.text)) if (token.kind === "ref") out.push({ where: text.where, ref: token.ref })
   }
-  for (const [i, section] of items(sections).entries()) {
-    const where = at(section, i)
-    for (const [j, block] of items(section.blocks).entries()) {
-      if (block.kind === "specimen") out.push({ where: `${where} blocks[${j}]`, ref: { kind: "specimen", id: block.specimenId } })
+  for (const { item, where } of owners(narrative)) {
+    for (const list of ["evidence", "see"]) for (const [k, ref] of (Array.isArray(item[list]) ? item[list] : []).entries()) out.push({ where: `${where} ${list}[${k}]`, ref })
+    for (const check of items(item.checks)) for (const [k, ref] of (Array.isArray(check.evidence) ? check.evidence : []).entries()) out.push({ where: `${where} check ${check.id} evidence[${k}]`, ref })
+    for (const option of items(item.options)) if (typeof option.specimenId === "string") out.push({ where: `${where} option ${option.id}.specimenId`, ref: { kind: "specimen", id: option.specimenId } })
+    for (const [j, block] of items(item.blocks).entries()) {
+      const at = `${where} blocks[${j}]`
+      if (block.kind === "specimen") out.push({ where: at, ref: { kind: "specimen", id: block.specimenId } })
+      if (block.kind === "system-map") out.push({ where: at, ref: { kind: "view", view: "system" } })
+      if (block.kind === "schema") out.push({ where: at, ref: { kind: "view", view: "database" } })
+      if ((block.kind === "media" || block.kind === "journey") && typeof block.screenId === "string") out.push({ where: `${at}.screenId`, ref: { kind: "screen", id: block.screenId } })
       if (block.kind === "diagram" && block.nodeLinks && typeof block.nodeLinks === "object") {
         for (const [node, raw] of Object.entries(block.nodeLinks)) {
           const ref = typeof raw === "string" ? parseRef(raw) : raw
-          if (ref) out.push({ where: `${where} blocks[${j}].nodeLinks.${node}`, ref })
+          if (ref) out.push({ where: `${at}.nodeLinks.${node}`, ref })
         }
       }
     }
-    for (const tradeoff of items(section.tradeoffs)) for (const [k, ref] of (Array.isArray(tradeoff.evidence) ? tradeoff.evidence : []).entries()) out.push({ where: `${where} tradeoff ${tradeoff.id} evidence[${k}]`, ref })
-    for (const check of items(section.checks)) for (const [k, ref] of (Array.isArray(check.evidence) ? check.evidence : []).entries()) out.push({ where: `${where} check ${check.id} evidence[${k}]`, ref })
   }
-  return out
+  return out as NarrativeRef<ViewRef>[]
 }
 
 /** The visual slots the walkthrough's blocks render, in order. */
 export function narrativeVisuals(sections: unknown): string[] {
   return items(sections).flatMap((section) => items(section.blocks).filter((block) => block.kind === "visual" && typeof block.slot === "string").map((block) => block.slot as string))
+}
+
+/** The journeys the walkthrough's journey blocks draw inline, each of which shows all its screens. */
+export function narrativeJourneys(sections: unknown): { where: string; journeyId: string }[] {
+  return items(sections).flatMap((section, i) =>
+    items(section.blocks).flatMap((block, j) =>
+      block.kind === "journey" && typeof block.journeyId === "string" ? [{ where: `walkthrough section ${idOf(section, i)} blocks[${j}]`, journeyId: block.journeyId }] : [],
+    ),
+  )
 }

@@ -199,7 +199,7 @@ test("the command and --setup see none of the caller's secrets unless --env name
   for (const id of ["env-default", "env-named", "env-given"]) assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", id]).code, 0)
 })
 
-test("--rm deletes a receipt, its log and its probe snapshots, and names findings that still cite it", () => {
+test("--rm deletes a receipt, its log and its probe snapshots", () => {
   const probes = tempDir("prove-rm")
   writeFileSync(path.join(probes, "scratch.mjs"), "console.log('scratch')\n")
   assert.equal(prove("scratch-head", "head", ["node", "scratch.mjs"], ["--with", path.join(probes, "scratch.mjs")]).code, 0)
@@ -215,43 +215,54 @@ test("--rm deletes a receipt, its log and its probe snapshots, and names finding
   assert.match(unknown.stderr, /acme-calc-pr1 has no receipt "scratch-head"/)
 })
 
-test("a packet whose findings cite those receipts passes verify against the repo", () => {
+test("a packet whose open questions and decisions cite those receipts passes verify against the repo", () => {
   const corePath = path.join(packetDir(), "data", "review-core.json")
   const core = JSON.parse(readFileSync(corePath, "utf8"))
-  core.meta = { ...core.meta, fileCount: 1, additions: 1, deletions: 1, verdict: { status: "APPROVE", title: "Ship it." } }
+  core.meta = { ...core.meta, fileCount: 1, additions: 1, deletions: 1 }
   core.brief = {
-    context: "A calculator prints a running total.",
-    problem: "It added the wrong second number.",
-    change: "It adds the right one, so the total reads seven.",
+    touches: "A calculator prints a running total.",
+    before: "It added the wrong second number.",
+    after: "It adds the right one, so the total reads seven.",
     example: { kind: "receipts", baseReceiptId: "total-base", headReceiptId: "total-head" },
+    judgment: "Decide whether seven is the total the calculator should print.",
   }
   core.subsystems = [{ id: "calc", label: "Calculator", summary: "The sum changes.", fileCount: 1, additions: 1, deletions: 1 }]
-  core.findings = [
-    { id: "total", severity: "confirmed", title: "The total reads seven at the head", claim: "Running the calculator prints total 7.", proof: { kind: "executed", receiptId: "total-head" } },
-    { id: "prepared", severity: "confirmed", title: "The probe sees what setup prepared", claim: "A copied probe reads a file setup wrote.", proof: { kind: "executed", receiptId: "checked-head" } },
+  core.openQuestions = [
     {
       id: "export-only",
-      severity: "concern",
       title: "A check sees only committed files",
-      claim: "The export carries no uncommitted file.",
-      recommendation: "drop",
-      reason: "This is how the check is meant to work.",
+      summary: "The export carries no uncommitted file.",
+      question: "Should a check ever see uncommitted work?",
       proof: { kind: "executed", receiptId: "sees-local" },
       see: [{ kind: "receipt", id: "fails-head" }],
     },
   ]
   writeFileSync(corePath, JSON.stringify(core, null, 2) + "\n")
+  const decisions = {
+    decisions: [
+      {
+        id: "prepared",
+        title: "Prepare the export before the probe runs",
+        kind: "routine",
+        summary: "A copied probe reads a file setup wrote.",
+        choice: "Setup writes the file, then the probe reads it.",
+        why: "The probe needs the prepared file to exist.",
+        evidence: [{ kind: "receipt", id: "checked-head" }],
+      },
+    ],
+  }
+  writeFileSync(path.join(packetDir(), "data", "decisions.json"), JSON.stringify(decisions, null, 2) + "\n")
   const result = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /PASS brief, verdict and 3 findings: 3 ran, 0 read in code, 0 from CI, 0 from docs, 5 receipts matching their logs/)
+  assert.match(result.stdout, /PASS 5 receipts matching their logs, 0 trace excerpts matching their files/)
 
-  // Citing a receipt and then removing it leaves verify a dangling proof to report.
+  // Citing a receipt and then removing it leaves verify a dangling ref to report.
   const cited = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "checked-head"])
   assert.equal(cited.code, 0, cited.output)
-  assert.match(cited.stdout, /Still cited by prepared: verify fails until those findings stop citing it\./)
+  assert.match(cited.stdout, /Still cited by decision prepared evidence\[0\]: verify fails until nothing cites it\./)
   const after = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(after.code, 1)
-  assert.match(after.stdout, /FAIL finding prepared cites receipt "checked-head", which receipts\.json does not have/)
+  assert.match(after.stdout, /FAIL decision prepared evidence\[0\] points at receipt "checked-head", which does not exist/)
 })
 
 test("a probe snapshot swapped after the run fails verify", () => {

@@ -1,55 +1,70 @@
-import { Check, Eye, EyeOff, Info, Lightbulb, X } from "lucide-react"
-import { useId, useState } from "react"
-import type { ModelCheck, ModelCheckKind, Tradeoff, TradeoffKind, WalkthroughBlock, WalkthroughSection } from "../../types/review"
+import { ArrowUpRight, Info } from "lucide-react"
+import type { WalkthroughBlock, WalkthroughSection } from "../../types/review"
+import { domSelector, ltAnchor } from "../anchors"
+import { MediaAnnotator } from "../AnchorPopover"
+import { ArchitectureMap } from "../ArchitectureMap"
+import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
+import { useFeedback } from "../feedback"
+import { ModelCheck } from "../ModelCheck"
 import { PeleDiagram } from "../PeleDiagram"
 import { usePacket, useNav } from "../ReviewContext"
-import { RefLinks, RichText } from "./RichText"
+import type { Route } from "../router"
+import { mediaKindOf, ScreenMedia, screenSrc, screenSrcSet, UserJourneyCanvas } from "../UserJourneyCanvas"
+import { BRIEF_ANCHORS, sectionAnchor } from "../viewRefs"
+import { RichText } from "./RichText"
 import "./walkthrough.css"
 
 /*
-  The walkthrough: the change explained in order, right under the brief's
-  first screen. Sections hold prose, analogies, data, tables, diagrams and
-  the packet's own interactive visuals where the reader needs them; a tradeoffs
-  section names the shortcuts, deliberate choices and unverified
-  assumptions; and skippable model checks let a reader test what they took
-  in before moving on.
+  The walkthrough: the change explained outside in, from what a user sees
+  to where the data lands. Sections hold prose, data, tables, diagrams, the
+  system map, the schema, a journey or a recording inline where the reader
+  needs them, and the packet's own interactive visuals; skippable model
+  checks let a reader test what they took in before moving on.
 */
-
-export const sectionAnchor = (id: string) => `wt-${id}`
 
 /** A block's key, unique in the review: its section's id and its place there. A diagram's figure carries it as data-diagram. */
 export const blockKey = (sectionId: string, index: number) => `${sectionId}-${index}`
 
-const TRADEOFF_LABEL: Record<TradeoffKind, { badge: string; second: string }> = {
-  shortcut: { badge: "Shortcut", second: "Standard practice" },
-  "nonstandard-better": { badge: "Deliberate choice", second: "Why this instead" },
-  unverified: { badge: "Unverified", second: "What is unknown" },
+function Caption({ text }: { text?: string }) {
+  return text ? (
+    <figcaption className="wt-caption">
+      <RichText text={text} />
+    </figcaption>
+  ) : null
 }
 
-const CHECK_LABEL: Record<ModelCheckKind, string> = {
-  predict: "Predict",
-  "spot-flaw": "Spot the flaw",
-  "devils-advocate": "Devil's advocate",
+/** An inline map's heading, and the link to the full view it is cut from. */
+function FigureHead({ title, to, label }: { title?: string; to: Route; label: string }) {
+  const { href } = useNav()
+  return (
+    <div className="wt-figure-head">
+      {title && <p className="wt-figure-title">{title}</p>}
+      <a className="lt-link-button wt-expand" href={href(to)} data-expand="">
+        {label}
+        <ArrowUpRight aria-hidden="true" />
+      </a>
+    </div>
+  )
 }
 
-function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
+function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anchor: string }) {
   const { review, index } = usePacket()
   const { go } = useNav()
+  const feedback = useFeedback()
   switch (block.kind) {
     case "prose":
       return (
-        <p className="wt-p">
+        <p className="wt-p" data-lt-anchor={anchor}>
           <RichText text={block.text} />
         </p>
       )
-    case "analogy":
     case "callout":
       return (
-        <aside className="wt-aside" data-block={block.kind}>
+        <aside className="wt-aside" data-block="callout" data-lt-anchor={anchor}>
           <p className="wt-aside-label">
-            {block.kind === "analogy" ? <Lightbulb aria-hidden="true" /> : <Info aria-hidden="true" />}
-            {block.title ?? "In everyday terms"}
+            <Info aria-hidden="true" />
+            {block.title}
           </p>
           <p className="wt-aside-text">
             <RichText text={block.text} />
@@ -66,19 +81,15 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
       const scenario = block.kind === "specimen" && block.scenarioId ? specimen.scenarios.find((item) => item.id === block.scenarioId) : undefined
       const shown = scenario ? { ...specimen, scenarios: [scenario] } : specimen
       return (
-        <figure className="wt-figure" data-block={block.kind} data-wide={isWideSpecimen(shown) ? "" : undefined}>
+        <figure className="wt-figure" data-block={block.kind} data-wide={isWideSpecimen(shown) ? "" : undefined} data-lt-anchor={anchor}>
           <DataSpecimen specimen={shown} />
-          {block.caption && (
-            <figcaption className="wt-caption">
-              <RichText text={block.caption} />
-            </figcaption>
-          )}
+          <Caption text={block.caption} />
         </figure>
       )
     }
     case "table":
       return (
-        <figure className="wt-figure" data-block="table">
+        <figure className="wt-figure" data-block="table" data-lt-anchor={anchor}>
           <div className="wt-table-scroll">
             <table className="wt-table">
               <thead>
@@ -109,11 +120,7 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
               </tbody>
             </table>
           </div>
-          {block.caption && (
-            <figcaption className="wt-caption">
-              <RichText text={block.caption} />
-            </figcaption>
-          )}
+          <Caption text={block.caption} />
         </figure>
       )
     case "diagram": {
@@ -124,13 +131,19 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
         if (ref) go(ref, anchor)
       }
       return (
-        <figure className="wt-figure" data-block="diagram" data-diagram={at}>
-          <PeleDiagram source={block.source} title={block.title} linked={Object.keys(links)} onNodeClick={open} />
-          {block.caption && (
-            <figcaption className="wt-caption">
-              <RichText text={block.caption} />
-            </figcaption>
-          )}
+        <figure className="wt-figure" data-block="diagram" data-diagram={at} data-lt-anchor={anchor}>
+          <PeleDiagram
+            source={block.source}
+            title={block.title}
+            linked={Object.keys(links)}
+            onNodeClick={open}
+            anchorId={at}
+            onNodeAnnotate={(node, el) => {
+              const rect = el.getBoundingClientRect()
+              feedback.offer({ anchor: { ltAnchor: el.getAttribute("data-lt-anchor")!, domSelector: domSelector(el), diagramNode: node }, returnFocus: el, rect: { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right } })
+            }}
+          />
+          <Caption text={block.caption} />
         </figure>
       )
     }
@@ -138,13 +151,58 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
       const Visual = review.visuals?.find((visual) => visual.id === block.slot)?.component
       if (!Visual) return null
       return (
-        <figure className="wt-figure wt-visual" data-visual={block.slot}>
+        <figure className="wt-figure wt-visual" data-visual={block.slot} data-lt-anchor={anchor}>
           <div className="wt-visual-frame" style={block.heightHint ? { minHeight: block.heightHint } : undefined}>
             <Visual />
           </div>
-          <figcaption className="wt-caption">
-            <RichText text={block.caption} />
-          </figcaption>
+          <Caption text={block.caption} />
+        </figure>
+      )
+    }
+    case "system-map":
+      if (!review.architecture) return null
+      return (
+        <figure className="wt-figure wt-map" data-block="system-map" data-inline-map="system" data-inline-map-key={at} data-wide="" data-lt-anchor={anchor}>
+          <FigureHead title={block.title} to={{ page: "architecture", tab: "system" }} label="Full map" />
+          <ArchitectureMap graph={review.architecture} inline focus={block.focus} height={block.height} />
+          <Caption text={block.caption} />
+        </figure>
+      )
+    case "schema":
+      if (!review.databaseSchema) return null
+      return (
+        <figure className="wt-figure wt-map" data-block="schema" data-inline-map="database" data-inline-map-key={at} data-wide="" data-lt-anchor={anchor}>
+          <FigureHead title={block.title} to={{ page: "architecture", tab: "database" }} label="Full schema" />
+          <DatabaseSchemaDiff schema={review.databaseSchema} inline mode={block.mode} focus={block.focus} height={block.height} />
+          <Caption text={block.caption} />
+        </figure>
+      )
+    case "journey": {
+      if (!review.journeys) return null
+      return (
+        <figure className="wt-figure wt-map" data-block="journey" data-inline-map="journey" data-inline-map-key={at} data-wide="" data-lt-anchor={anchor}>
+          <FigureHead title={block.title} to={{ page: "journeys", journeyId: block.journeyId, screenId: block.screenId }} label="Full journey" />
+          <UserJourneyCanvas graph={review.journeys} inline journeyId={block.journeyId} screenId={block.screenId} height={block.height} />
+          <Caption text={block.caption} />
+        </figure>
+      )
+    }
+    case "media": {
+      const screen = block.screenId ? index.screens.get(block.screenId) : undefined
+      const graph = review.journeys
+      const src = screen && graph ? screenSrc(graph, screen.assetFile) : block.src ? review.screenFiles[block.src] : undefined
+      if (!src) return null
+      const file = screen?.assetFile ?? block.src!
+      const kind = mediaKindOf(file, block.mediaKind ?? screen?.mediaKind)
+      return (
+        <figure className="wt-figure" data-block="media" data-media={kind} data-lt-anchor={anchor}>
+          {block.title && <p className="wt-figure-title">{block.title}</p>}
+          <div className="wt-media-frame">
+            <MediaAnnotator name={ltAnchor.media(screen?.id ?? file)} path={`screens/${file}`} video={kind === "video"}>
+              <ScreenMedia src={src} srcSet={screen && graph ? screenSrcSet(graph, screen) : undefined} file={file} kind={block.mediaKind ?? screen?.mediaKind} alt={block.alt} controls />
+            </MediaAnnotator>
+          </div>
+          <Caption text={block.caption} />
         </figure>
       )
     }
@@ -154,153 +212,23 @@ function Block({ block, at }: { block: WalkthroughBlock; at: string }) {
   }
 }
 
-function TradeoffCard({ tradeoff }: { tradeoff: Tradeoff }) {
-  const label = TRADEOFF_LABEL[tradeoff.kind]
-  return (
-    <li className="wt-tradeoff" data-tradeoff={tradeoff.id} data-tradeoff-kind={tradeoff.kind}>
-      <p className="wt-tradeoff-head">
-        <span className="wt-badge" data-tradeoff-kind={tradeoff.kind}>
-          {label.badge}
-        </span>
-        <span className="wt-tradeoff-title">{tradeoff.title}</span>
-      </p>
-      <dl className="wt-facts">
-        <div>
-          <dt>What it does</dt>
-          <dd>
-            <RichText text={tradeoff.whatWeDid} />
-          </dd>
-        </div>
-        <div>
-          <dt>{label.second}</dt>
-          <dd>
-            <RichText text={tradeoff.standardOrWhy} />
-          </dd>
-        </div>
-        <div>
-          <dt>Impact</dt>
-          <dd>
-            <RichText text={tradeoff.impact} />
-          </dd>
-        </div>
-        {tradeoff.howToVerify && (
-          <div>
-            <dt>How to verify</dt>
-            <dd>
-              <RichText text={tradeoff.howToVerify} />
-            </dd>
-          </div>
-        )}
-      </dl>
-      {tradeoff.evidence && <RefLinks refs={tradeoff.evidence} label={`Evidence for ${tradeoff.title}`} />}
-    </li>
-  )
-}
-
-/**
- * A skippable card: pick an answer or reveal it, then read what the code does
- * and why. Picking reveals; hiding keeps the pick, so a reader can try again.
- */
-function ModelCheckCard({ check }: { check: ModelCheck }) {
-  const [picked, setPicked] = useState<string | null>(null)
-  const [shown, setShown] = useState(false)
-  const answerId = useId()
-  const choice = check.choices?.find((item) => item.id === picked)
-  const pick = (id: string) => {
-    setPicked(id)
-    setShown(true)
-  }
-  return (
-    <aside className="wt-check" data-model-check={check.id} data-check-kind={check.kind} data-check-revealed={shown ? "" : undefined} aria-label={`Check your model: ${check.title ?? CHECK_LABEL[check.kind]}`}>
-      <div className="wt-check-body">
-        <p className="wt-check-kicker">
-          <span>Check your model</span>
-          <span className="wt-check-tag">{CHECK_LABEL[check.kind]}</span>
-        </p>
-        {check.title && <p className="wt-check-title">{check.title}</p>}
-        <p className="wt-check-prompt">
-          <RichText text={check.prompt} />
-        </p>
-        {check.choices && (
-          <div className="wt-choices" role="group" aria-label="Your answer">
-            {check.choices.map((item, i) => {
-              const mark = !shown ? undefined : item.correct ? "correct" : picked === item.id ? "wrong" : undefined
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="wt-choice"
-                  aria-pressed={picked === item.id}
-                  data-check-choice={item.id}
-                  data-answer={shown && item.correct ? "" : undefined}
-                  data-mark={mark}
-                  onClick={() => pick(item.id)}
-                >
-                  <span className="wt-choice-key" aria-hidden="true">
-                    {mark === "correct" ? <Check /> : mark === "wrong" ? <X /> : String.fromCharCode(65 + i)}
-                  </span>
-                  <span className="wt-choice-text">
-                    <RichText text={item.label} />
-                    {mark && <span className="lt-visually-hidden">{mark === "correct" ? " (the answer)" : " (not the answer)"}</span>}
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-      </div>
-      {shown && (
-        <div className="wt-check-answer" id={answerId} data-check-result={choice ? (choice.correct ? "match" : "miss") : "revealed"}>
-          {choice ? (
-            <p className="wt-check-verdict">
-              <span className="wt-check-mark" data-tone={choice.correct ? "good" : "bad"}>
-                {choice.correct ? "Matches the code." : "Not quite."}
-              </span>{" "}
-              {choice.feedback && <RichText text={choice.feedback} />}
-            </p>
-          ) : (
-            <p className="wt-check-verdict">
-              <span className="wt-check-mark">Answer</span>
-            </p>
-          )}
-          <p className="wt-check-reveal">
-            <RichText text={check.reveal} />
-          </p>
-          {check.evidence && <RefLinks refs={check.evidence} label="Evidence" />}
-        </div>
-      )}
-      <div className="wt-check-foot">
-        <button type="button" className="lt-button" aria-expanded={shown} aria-controls={shown ? answerId : undefined} onClick={() => setShown(!shown)} data-check-reveal="">
-          {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-          {shown ? "Hide answer" : "Reveal answer"}
-        </button>
-      </div>
-    </aside>
-  )
-}
-
 function Section({ section }: { section: WalkthroughSection }) {
   const titleId = `${sectionAnchor(section.id)}-title`
   return (
-    <section className="wt-section" id={sectionAnchor(section.id)} data-walkthrough-section={section.id} data-kind={section.kind} aria-labelledby={titleId}>
-      <h2 className="wt-title" id={titleId}>
+    <section className="wt-section" id={sectionAnchor(section.id)} data-walkthrough-section={section.id} aria-labelledby={titleId} data-lt-anchor={ltAnchor.section(section.id)}>
+      <h3 className="wt-title" id={titleId}>
         {section.title}
-      </h2>
+      </h3>
       {section.lead && (
         <p className="wt-lead">
           <RichText text={section.lead} />
         </p>
       )}
-      {section.blocks?.map((block, i) => <Block key={i} block={block} at={blockKey(section.id, i)} />)}
-      {section.kind === "tradeoffs" && (
-        <ul className="wt-tradeoffs">
-          {section.tradeoffs.map((tradeoff) => (
-            <TradeoffCard key={tradeoff.id} tradeoff={tradeoff} />
-          ))}
-        </ul>
-      )}
+      {section.blocks.map((block, i) => (
+        <Block key={i} block={block} at={blockKey(section.id, i)} anchor={ltAnchor.block(section.id, i)} />
+      ))}
       {section.checks?.map((check) => (
-        <ModelCheckCard key={check.id} check={check} />
+        <ModelCheck key={check.id} check={check} />
       ))}
     </section>
   )
@@ -308,10 +236,13 @@ function Section({ section }: { section: WalkthroughSection }) {
 
 export function Walkthrough({ sections }: { sections: WalkthroughSection[] }) {
   return (
-    <div className="wt" data-walkthrough="">
+    <section className="wt" id={BRIEF_ANCHORS.walkthrough} data-walkthrough="" aria-labelledby="wt-heading">
+      <h2 className="lt-block-title" id="wt-heading">
+        How it works
+      </h2>
       {sections.map((section) => (
         <Section key={section.id} section={section} />
       ))}
-    </div>
+    </section>
   )
 }

@@ -141,7 +141,7 @@ export async function extract(args: ParsedArgs): Promise<number> {
       ...(enforce ? [`  enforce: ${enforce.status}${enforce.summary ? `, ${enforce.summary}` : ""}`] : []),
       ...written.map((name) => `  wrote ${slug}/${name} (sourceProjection "${id}")`),
       "",
-      "Cite it from a finding in data/review-core.json:",
+      `Cite it as [label](projection:${id}) from the walkthrough, a decision or a primer, or as an open question's proof in data/review-core.json:`,
       `"proof": ${JSON.stringify(proof, null, 2)}`,
     ].join("\n"),
   )

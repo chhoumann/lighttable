@@ -1,35 +1,38 @@
-import { ArrowUpRight, Database, FileCode2, Layers, ScrollText, type LucideIcon } from "lucide-react"
-import type { Finding, ViewRef } from "../../types/review"
+import { ArrowDown, ArrowUpRight, Database, FileCode2, Layers, MessagesSquare, ScrollText, type LucideIcon } from "lucide-react"
+import type { ReactNode } from "react"
+import type { ViewRef } from "../../types/review"
 import { useNav, type EvidenceTarget } from "../ReviewContext"
 import { tokenize } from "./inline"
 
 /** The icon an inline citation to the evidence drawer ends with; code is the rest. */
-const EVIDENCE_ICON: Partial<Record<EvidenceTarget["kind"], LucideIcon>> = { receipt: ScrollText, specimen: Database, projection: Layers }
+const EVIDENCE_ICON: Partial<Record<EvidenceTarget["kind"], LucideIcon>> = { receipt: ScrollText, specimen: Database, projection: Layers, trace: MessagesSquare }
 
-/** One inline citation: a run, code or data opens the evidence drawer, a page is a link. */
-function RefChip({ label, refTo }: { label: string; refTo: ViewRef }) {
+const refKey = (ref: ViewRef) => `${ref.kind}:${ref.kind === "view" ? ref.view : ref.id}`
+
+/** One citation: a run, code, data, an extraction or a trace opens the evidence drawer, a page is a link, a card scrolls into view. */
+export function RefChip({ label, refTo }: { label?: ReactNode; refTo: ViewRef }) {
   const { href, go, resolve } = useNav()
   const target = resolve(refTo)
-  const key = `${refTo.kind}:${refTo.kind === "view" ? refTo.view : refTo.id}`
+  const text = label ?? target?.label
   if (!target) return <>{label}</>
   if ("route" in target) {
     return (
-      <a className="lt-cite" href={href(target.route)} data-ref={key}>
-        {label}
+      <a className="lt-cite" href={href(target.route)} data-ref={refKey(refTo)}>
+        {text}
         <ArrowUpRight aria-hidden="true" />
       </a>
     )
   }
-  const Icon = EVIDENCE_ICON[target.evidence.kind] ?? FileCode2
+  const Icon = "anchor" in target ? ArrowDown : (EVIDENCE_ICON[target.evidence.kind] ?? FileCode2)
   return (
-    <button type="button" className="lt-cite" onClick={(event) => go(refTo, event.currentTarget)} data-ref={key}>
-      {label}
+    <button type="button" className="lt-cite" onClick={(event) => go(refTo, event.currentTarget)} data-ref={refKey(refTo)}>
+      {text}
       <Icon aria-hidden="true" />
     </button>
   )
 }
 
-/** Walkthrough text: `code` spans and `[label](ref)` citations inline, the rest as written. */
+/** Prose: `code` spans and `[label](ref)` citations inline, the rest as written. */
 export function RichText({ text }: { text: string }) {
   return (
     <>
@@ -40,29 +43,26 @@ export function RichText({ text }: { text: string }) {
           </code>
         ) : token.kind === "ref" ? (
           <RefChip key={i} label={token.label} refTo={token.ref} />
+        ) : token.kind === "bad-ref" ? (
+          token.label
         ) : (
-          token.kind === "bad-ref" ? token.label : token.text
+          token.text
         ),
       )}
     </>
   )
 }
 
-/** A row of links to the views a list of refs cites: a finding's `see`, or a tradeoff's or model check's `evidence`. */
-export function RefLinks({ refs, label, finding }: { refs: ViewRef[]; label: string; finding?: Finding }) {
-  const { go, resolve } = useNav()
-  const links = refs.flatMap((ref) => {
-    const target = resolve(ref, finding)
-    return target ? [{ ref, label: target.label, key: `${ref.kind}:${ref.kind === "view" ? ref.view : ref.id}` }] : []
-  })
-  if (!links.length) return null
+/** A quiet row of citations: a decision's or primer's evidence, an open question's `see`, or a model check's evidence. */
+export function RefLinks({ refs, label }: { refs: ViewRef[]; label: string }) {
+  const { resolve } = useNav()
+  const shown = refs.filter((ref) => resolve(ref))
+  if (!shown.length) return null
   return (
-    <ul className="br-see" aria-label={label}>
-      {links.map((link) => (
-        <li key={link.key}>
-          <button type="button" className="lt-link-button" onClick={(event) => go(link.ref, event.currentTarget)} data-see={link.key}>
-            {link.label}
-          </button>
+    <ul className="lt-refs" aria-label={label}>
+      {shown.map((ref) => (
+        <li key={refKey(ref)}>
+          <RefChip refTo={ref} />
         </li>
       ))}
     </ul>

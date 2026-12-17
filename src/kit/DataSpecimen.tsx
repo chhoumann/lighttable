@@ -6,7 +6,6 @@ import { useEffect, useInsertionEffect, useMemo, useRef, useState, type CSSPrope
 import { useCopy } from "./behaviors/useCopy"
 import type { DataSpecimenItem, HttpMessage, Json, SpecimenTakeaway, SpecimenView, TableRow } from "../types/review"
 import { useTheme, type Theme } from "./behaviors/useTheme"
-import { FeedbackNotePin } from "./FeedbackNotePin"
 import { useOptionalNav } from "./ReviewContext"
 import "./DataSpecimen.css"
 
@@ -230,38 +229,62 @@ const ROW_TONE: Record<TableRow["change"], string> = {
   unchanged: "unchanged",
 }
 
+/** Whether a scroller has more to show past its right edge, kept current as it scrolls or resizes. */
+function useMoreToRight(scroller: RefObject<HTMLElement | null>): boolean {
+  const [more, setMore] = useState(false)
+  useEffect(() => {
+    const el = scroller.current
+    if (!el) return
+    const update = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1)
+    update()
+    el.addEventListener("scroll", update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(el)
+    return () => {
+      el.removeEventListener("scroll", update)
+      observer.disconnect()
+    }
+  }, [scroller])
+  return more
+}
+
 function TableBlock({ table, columns, rows }: { table: string; columns: string[]; rows: TableRow[] }) {
+  const scroller = useRef<HTMLDivElement>(null)
+  const more = useMoreToRight(scroller)
   return (
-    <div className="ds-table-wrap" tabIndex={0} role="region" aria-label={`${table} rows`}>
-      <table className="ds-table">
-        <caption>{table}</caption>
-        <thead>
-          <tr>
-            <th scope="col">Row</th>
-            {columns.map((column) => (
-              <th key={column} scope="col">
-                {column}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((row, index) => (
-            <tr key={index} data-change={row.change}>
-              <td>
-                <span className="lt-status" data-tone={ROW_TONE[row.change]}>
-                  {ROW_LABEL[row.change]}
-                </span>
-              </td>
+    // A fade on the right edge says more columns wait off screen, so a column cut by the frame reads as scrollable, not sliced.
+    <div className="ds-table-frame" data-more-right={more ? "" : undefined}>
+      <div ref={scroller} className="ds-table-wrap" tabIndex={0} role="region" aria-label={`${table} rows`}>
+        <table className="ds-table">
+          <caption>{table}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Row</th>
               {columns.map((column) => (
-                <td key={column} data-changed={row.changedColumns?.includes(column) ? "" : undefined}>
-                  {JSON.stringify(row.cells[column] ?? null)}
-                </td>
+                <th key={column} scope="col">
+                  {column}
+                </th>
               ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {rows.map((row, index) => (
+              <tr key={index} data-change={row.change}>
+                <td>
+                  <span className="lt-status" data-tone={ROW_TONE[row.change]}>
+                    {ROW_LABEL[row.change]}
+                  </span>
+                </td>
+                {columns.map((column) => (
+                  <td key={column} data-changed={row.changedColumns?.includes(column) ? "" : undefined}>
+                    {JSON.stringify(row.cells[column] ?? null)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </div>
   )
 }
@@ -335,16 +358,6 @@ export function DataSpecimen({ specimen, showHeader = true }: DataSpecimenProps)
           View in code
         </button>
       )}
-      <FeedbackNotePin
-        iconOnly
-        target={{
-          targetKey: `specimen:${specimen.id}`,
-          kind: "specimen",
-          label: `Specimen: ${specimen.title}`,
-          itemId: specimen.id,
-          anchor: anchors[0],
-        }}
-      />
       <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={copyData} aria-label={copied ? "Copied" : "Copy data"}>
         {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       </button>

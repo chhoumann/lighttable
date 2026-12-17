@@ -4,7 +4,7 @@ import { changeRows, comparisonFacts, revisionCommit, showValue, type Comparison
 import { mapApiComparisonToTable, type ApiChangeRow } from "../projections/mappers"
 import type { ProjectionProof } from "../types/review"
 import { useEvidence } from "./evidenceStore"
-import { inlineCode } from "./inlineCode"
+import { RichText } from "./narrative/RichText"
 import { usePacket, useOptionalNav } from "./ReviewContext"
 import { StatusMark } from "./Typography"
 import { shortSha } from "./code/anchors"
@@ -93,7 +93,7 @@ function ChangeList({ id, file, doc }: { id: string; file: string; doc: Comparis
               <span className="ev-change-kind">{row.kind}</span>
               <code className="ev-change-label">{row.label}</code>
             </p>
-            {row.summary && <p className="ev-change-text">{inlineCode(row.summary)}</p>}
+            {row.summary && <p className="ev-change-text"><RichText text={row.summary} /></p>}
             {row.signatureBefore && row.signatureAfter && row.signatureBefore !== row.signatureAfter ? (
               <p className="ev-change-field">
                 <del>{row.signatureBefore}</del> <ins>{row.signatureAfter}</ins>

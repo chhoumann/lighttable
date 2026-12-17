@@ -1,7 +1,13 @@
-import type { CodeHunk, FileTreeNode, Finding, Receipt, Json, SpecimenView, Tradeoff, WalkthroughSection } from "../types/review.js"
+import type { AuthoredCodeHunk, Json } from "../types/review.js"
 import * as vocab from "../types/vocab.ts"
 import { parseRef } from "../kit/narrative/inline.ts"
 import { array, bool, invalid, isObject, nullableText, num, object, oneOf, optional, record, tagged, text, type Infer, type Issue, type Schema } from "./runtime.ts"
+
+/*
+  The one parser of packet JSON. The app loads data/ through it and
+  `lighttable verify` reports what it rejects, so both read a packet the same
+  way. test/types/parity.ts checks these shapes against src/types/review.ts.
+*/
 
 const strings = array(text)
 const optText = optional(text)
@@ -14,6 +20,7 @@ const xy = { x: num, y: num }
 const position = optional(object(xy))
 const status = oneOf(vocab.CHANGE_STATUSES)
 const tag = oneOf(vocab.STRUCTURAL_TAGS)
+const mediaKind = optional(oneOf(vocab.MEDIA_KINDS))
 const breakdown = object({
   mechanicalLines: count, behavioralLines: count, supportedFiles: optional(count), unsupportedFiles: optional(count),
   mechanicalRatio: optional((v, p, issue) => typeof v === "number" && v >= 0 && v <= 1 ? v : invalid(issue, p + " must be within 0..1")),
@@ -35,8 +42,11 @@ const ref = tagged(vocab.VIEW_REF_KINDS, {
   projection: { id: text, label: optText },
   screen: { id: text, label: optText },
   view: { id: optText, view: oneOf(vocab.ARCHITECTURE_TABS), label: optText },
+  trace: { id: text, label: optText },
+  primer: { id: text, label: optText },
+  decision: { id: text, label: optText },
 })
-const evidence = optional(array(ref))
+const refs = array(ref)
 const proof = tagged(vocab.PROOF_KINDS, {
   executed: { receiptId: text },
   "static-witness": { anchor: text, quote: text },
@@ -48,15 +58,10 @@ const proof = tagged(vocab.PROOF_KINDS, {
     enforce: optional(object({ status: oneOf(vocab.ENFORCE_STATUSES), rulesChecked: optional(count), violations: optional(count), summary: optText })),
   },
 })
-// Missing proof, impact and run facts are independent diagnostic gates. Keep their typed siblings for verify.
-const finding = object({
-  id: text, title: text, claim: text, ask: optText, disproveNote: optText, proof: optional(proof), see: evidence,
-  severity: oneOf(vocab.FINDING_SEVERITIES), recommendation: optional(oneOf(vocab.RECOMMENDATIONS)), reason: optText,
-  productionEngineerCheck: optText, impact: optional(object({ whoIsHurt: optText, how: optText, likelihood: optText })),
-})
+const openQuestion = object({ id: text, title: text, summary: text, question: optText, proof: optional(proof), see: optional(refs) })
 const receipt = object({
   id: text, label: optText, command: text, setup: optText, probeFiles: optStrings, probeSha256: optStrings,
-  exitCode: optNum, sha: optText, excerpt: optText, log: text, logSha256: optText, durationMs: optNum,
+  exitCode: num, sha: text, excerpt: text, log: text, logSha256: text, durationMs: count,
 })
 const receipts = object({ receipts: array(receipt) })
 const example = tagged(vocab.BRIEF_EXAMPLE_KINDS, {
@@ -67,9 +72,9 @@ const example = tagged(vocab.BRIEF_EXAMPLE_KINDS, {
 const hunkFields = object({
   id: text, title: text, anchor: text, language: optText, code: optText, diff: optText,
   annotations: optional(array(object({ line: num, kind: oneOf(vocab.ANNOTATION_KINDS), text }))),
-  structuralTags: optional(array(tag)), structuralSpans: optional(array(span)),
 })
-const hunk: Schema<CodeHunk> = (v, p, issue) => {
+/** A hunk holds exactly one of a verbatim excerpt and a diff. Its structural tags are derived at load. */
+const hunk: Schema<AuthoredCodeHunk> = (v, p, issue) => {
   const fields = hunkFields(v, p, issue)
   if (!fields) return
   const { code, diff, ...rest } = fields
@@ -77,19 +82,15 @@ const hunk: Schema<CodeHunk> = (v, p, issue) => {
   if (diff !== undefined && code === undefined) return { ...rest, diff }
   return invalid(issue, p + " needs exactly one of code or diff")
 }
+const meta = object({
+  repository: text, pullRequest: num, title: text, base: text, head: text, ...counts, pullRequestUrl: optText,
+  stackContext: optional(object({ stackName: optText, position: num, total: num })),
+})
+const subsystem = object({ id: text, label: text, summary: text, ...counts, skim: optBool, structuralBreakdown: optional(breakdown) })
 const core = object({
-  meta: object({
-    repository: text, pullRequest: num, title: text, base: text, head: text, ...counts, pullRequestUrl: optText,
-    verdict: object({ status: oneOf(vocab.VERDICT_STATUSES), title: text }),
-    stackContext: optional(object({
-      stackName: optText, position: num, total: num, items: array(object({ prNumber: num, title: text, role: optText, url: optText })),
-    })),
-    structuralSummary: optional(breakdown),
-  }),
-  ownerContext: optional(object({ deploy: text, audience: text, rules: optStrings })),
-  brief: object({ context: text, problem: text, change: text, example }),
-  findings: array(finding), unchecked: optStrings, history: optText, hunks: optional(array(hunk)),
-  subsystems: array(object({ id: text, label: text, summary: text, ...counts, skim: optBool, structuralBreakdown: optional(breakdown) })),
+  meta,
+  brief: object({ touches: text, before: text, after: text, example, judgment: text }),
+  unchecked: optStrings, subsystems: array(subsystem), hunks: optional(array(hunk)), openQuestions: optional(array(openQuestion)),
 })
 
 const architecture = object({
@@ -101,19 +102,18 @@ const architecture = object({
   edges: array(object({
     id: text, source: text, target: text, label: text, status, beforeNote: optional(nullableText), afterNote: optional(nullableText), specimenId: optText,
   })),
-  layout: optional(object({ nodeWidth: num, nodeHeight: num })), totals: optional(object(counts)), sourceProjection: optText,
+  layout: optional(object({ nodeWidth: num, nodeHeight: num })), sourceProjection: optText,
 })
-const fileTree: Schema<FileTreeNode> = object({
-  path: text, kind: text, summary: text, ...counts, status: optText, oldPath: optional(nullableText), directCounts: optional(object(counts)),
-  children: array((v, p, issue) => fileTree(v, p, issue)),
-  structuralTags: optional(array(tag)), structuralBreakdown: optional(breakdown), semJiffSupported: optBool,
-})
+const fileTreeNodeFields = { path: text, kind: text, summary: text, ...counts, status: optText, oldPath: optional(nullableText), directCounts: optional(object(counts)) }
+const fileTreeNode = object(fileTreeNodeFields)
+/** The authored tree. Its structural tags and breakdowns are derived from data/structural.json at load. */
+type AuthoredTreeNode = Infer<typeof fileTreeNode> & { children: AuthoredTreeNode[] }
+const fileTree: Schema<AuthoredTreeNode> = object({ ...fileTreeNodeFields, children: array((v, p, issue) => fileTree(v, p, issue)) })
 const journeys = object({
   journeys: array(object({ id: text, title: text, actors: optStrings, summary: optText, screenIds: strings })),
   screens: array(object({
-    id: text, journeyId: text, title: text, actor: optText, route: optional(nullableText), scenario: optional(nullableText),
-    caption: text, assetFile: text, assetSha256: optText, asset2xFile: optional(nullableText), asset2xSha256: optText,
-    provenance: optText, sourceComponents: optStrings,
+    id: text, journeyId: text, title: text, actor: optText, route: optional(nullableText),
+    caption: text, assetFile: text, mediaKind, assetSha256: optText, asset2xFile: optional(nullableText), asset2xSha256: optText, provenance: optText,
     pins: array(object({ id: text, ...xy, label: text, explanation: text, target: position, region: optional(object({ ...xy, w: num, h: num })) })),
   })),
   transitions: array(object({ id: text, source: text, target: text, kind: oneOf(vocab.TRANSITION_KINDS), label: text })),
@@ -127,20 +127,12 @@ const json: Schema<Json> = (v, p, issue) => {
   return record(json)(v, p, issue)
 }
 const message = object({ line: text, headers: optional(record(text)), body: optional(json) })
-const viewFields = tagged(vocab.SPECIMEN_VIEW_KINDS, {
+const view = tagged(vocab.SPECIMEN_VIEW_KINDS, {
   compare: { before: json, after: json, beforeLabel: optText, afterLabel: optText },
   http: { request: message, response: message },
-  table: {
-    columns: strings, rows: array(object({ change: oneOf(vocab.TABLE_ROW_CHANGES), cells: record(json), changedColumns: optStrings })), table: optText,
-  },
+  table: { table: text, columns: strings, rows: array(object({ change: oneOf(vocab.TABLE_ROW_CHANGES), cells: record(json), changedColumns: optStrings })) },
   json: { value: json, label: optText },
 })
-const view: Schema<SpecimenView> = (v, p, issue) => {
-  const fields = viewFields(v, p, issue)
-  if (fields?.kind !== "table") return fields
-  if (fields.table === undefined) return invalid(issue, p + ".table must be a string")
-  return { ...fields, table: fields.table }
-}
 const specimens = object({
   specimens: array(object({
     id: text, title: text, summary: optText, provenance: optText, anchors: optStrings,
@@ -173,10 +165,14 @@ const databaseSchema = object({
   })),
 })
 
+const check = object({
+  id: text, kind: oneOf(vocab.MODEL_CHECK_KINDS), title: optText, prompt: text, reveal: text, evidence: optional(refs),
+  choices: optional(array(object({ id: text, label: text, correct: optBool, feedback: optText }))),
+})
+const checks = optional(array(check))
 const nodeLinks = record((v, p, issue) => (typeof v === "string" && parseRef(v)) || invalid(issue, `${p}: ${JSON.stringify(v)} is not a ref.`))
 const block = tagged(vocab.WALKTHROUGH_BLOCK_KINDS, {
   prose: { text },
-  analogy: { title: optText, text },
   callout: { title: text, text },
   specimen: { specimenId: text, scenarioId: optText, caption: optText },
   payload: { title: text, view, caption: optText },
@@ -186,90 +182,43 @@ const block = tagged(vocab.WALKTHROUGH_BLOCK_KINDS, {
     source: text, title: optText, caption: optText,
     nodeLinks: optional((v, p, issue) => isObject(v) ? nodeLinks(v, p, issue) : invalid(issue, p + ' must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }')),
   },
+  "system-map": { title: optText, caption: optText, focus: optStrings, height: optNum },
+  schema: { title: optText, caption: optText, focus: optStrings, mode: optional(oneOf(vocab.SCHEMA_BLOCK_MODES)), height: optNum },
+  journey: { title: optText, caption: optText, journeyId: text, screenId: optText, height: optNum },
+  media: { title: optText, caption: optText, screenId: optText, src: optText, alt: text, mediaKind },
 })
-const check = object({
-  id: text, kind: oneOf(vocab.MODEL_CHECK_KINDS), title: optText, prompt: text, reveal: text, evidence,
-  choices: optional(array(object({ id: text, label: text, correct: optBool, feedback: optText }))),
+const walkthrough = object({ sections: array(object({ id: text, title: text, lead: optText, blocks: array(block), checks })) })
+
+const primers = object({
+  primers: array(object({
+    id: text, title: text, summary: text, explanation: text, scenario: optional(object({ setup: text, steps: strings })),
+    example: optional(view), whyItMatters: text, evidence: optional(refs), checks,
+  })),
 })
-const tradeoffFields = object({
-  id: text, kind: oneOf(vocab.TRADEOFF_KINDS), title: text, whatWeDid: text, standardOrWhy: text, impact: text, howToVerify: optText, evidence,
+const option = object({
+  id: text, label: text, summary: text, recommended: optBool, pros: optStrings, cons: optStrings,
+  media: optional(object({ src: text, alt: text, mediaKind })), specimenId: optText,
 })
-const tradeoff: Schema<Tradeoff> = (v, p, issue) => {
-  const fields = tradeoffFields(v, p, issue)
-  if (!fields) return
-  const { kind, howToVerify, ...rest } = fields
-  if (kind !== "unverified") return { ...rest, kind, howToVerify }
-  if (!howToVerify?.trim()) return invalid(issue, p + " is unverified, so it needs howToVerify: the concrete check that would settle it")
-  return { ...rest, kind, howToVerify }
-}
-const sectionFields = object({
-  id: text, kind: oneOf(vocab.WALKTHROUGH_KINDS), title: text, lead: optText,
-  blocks: optional(array(block)), checks: optional(array(check)), tradeoffs: optional(array(tradeoff)),
+const decisions = object({
+  decisions: array(object({
+    id: text, title: text, kind: oneOf(vocab.DECISION_KINDS), summary: text, scenario: optText, choice: text, alternatives: optStrings,
+    recommendation: optText, why: text, impact: optText, evidence: refs, checks, options: optional(array(option)),
+  })),
 })
-const section: Schema<WalkthroughSection> = (v, p, issue) => {
-  const fields = sectionFields(v, p, issue)
-  if (!fields) return
-  const { kind, tradeoffs, ...rest } = fields
-  if (kind === "tradeoffs") {
-    if (!tradeoffs) return invalid(issue, p + " is a tradeoffs section with no tradeoffs")
-    return { ...rest, kind, tradeoffs }
-  }
-  if (tradeoffs) return invalid(issue, p + " holds tradeoffs, which only a tradeoffs section may")
-  return { ...rest, kind }
-}
-const walkthrough = object({
-  sections: array(section), conceptMap: optional(array(object({ id: text, name: text, summary: text, sectionId: optText }))),
-})
+const traces = object({ traces: array(object({ id: text, title: text, sourceLabel: optText, timestamp: optText, file: text, sha256: text, excerpt: text })) })
 
 const packet = object({
   core, receipts: optional(receipts), architecture: optional(architecture), specimens: optional(specimens),
   fileTree: optional(fileTree), journeys: optional(journeys), databaseSchema: optional(databaseSchema),
   walkthrough: optional(walkthrough), structural: optional(structural),
+  primers: optional(primers), decisions: optional(decisions), traces: optional(traces),
 })
 export type PacketData = Infer<typeof packet>
-export type PacketFinding = Infer<typeof finding>
-export type PacketReceipt = Infer<typeof receipt>
+
+/* The parsers' own shapes, for test/types/parity.ts. */
+export type ParsedHunkFields = Infer<typeof hunkFields>
+export type ParsedFileTreeNode = Infer<typeof fileTreeNode>
 
 export function parsePacket(value: unknown, issue: Issue): PacketData | undefined {
-  return packet(value, "", (message) => issue(message.replace(/^(core|specimens)\./, "")))
-}
-
-/** Narrow only once the severity-specific fields are present. Verify still checks the prose of incomplete findings. */
-export function completeFinding(finding: PacketFinding, i: number, issue: Issue): finding is Finding {
-  const { id, severity, impact, productionEngineerCheck, recommendation, reason, proof } = finding
-  let valid = true
-  const fail = (message: string) => {
-    valid = false
-    issue(`findings[${i}]: ${message}`)
-  }
-  if (!proof) fail(`finding ${id} has no proof`)
-  if (severity === "confirmed") {
-    const asks = (["recommendation", "reason", "impact", "productionEngineerCheck"] as const).filter((key) => finding[key] !== undefined)
-    if (asks.length) fail(`finding ${id} is confirmed, so it holds and asks for nothing; delete ${asks.join(", ")}, or make it a concern`)
-  } else if (!recommendation || !reason?.trim()) {
-    fail(`finding ${id} needs a recommendation (fix-now, known-limit or drop) and a one-line reason`)
-  }
-  if (severity === "blocker") {
-    const missing = (["whoIsHurt", "how", "likelihood"] as const).filter((key) => !impact?.[key]?.trim()).map((key) => "impact." + key)
-    if (!productionEngineerCheck?.trim()) missing.push("productionEngineerCheck")
-    if (missing.length) fail(`blocker ${id} does not earn its severity: state ${missing.join(", ")}`)
-    if (recommendation && recommendation !== "fix-now") fail(`blocker ${id} is recommended "${recommendation}"; a blocker is fixed now, or it is a concern`)
-  }
-  if (severity === "concern") {
-    const blockerOnly = (["impact", "productionEngineerCheck"] as const).filter((key) => finding[key] !== undefined)
-    if (blockerOnly.length) fail(`finding ${id} is a concern with ${blockerOnly.join(" and ")}, which only a blocker states; make it a blocker, or delete them`)
-  }
-  return valid
-}
-
-export function completeReceipt(receipt: PacketReceipt, i: number, issue: Issue): receipt is Receipt {
-  const at = `receipts[${i}]: receipt ${receipt.id}`
-  const errors = []
-  if (!Number.isInteger(receipt.exitCode)) errors.push(" has no integer exitCode")
-  if (receipt.durationMs === undefined || !Number.isInteger(receipt.durationMs) || receipt.durationMs < 0) errors.push(" has no durationMs")
-  if (receipt.sha === undefined) errors.push(' ran at "", which is neither meta.base nor meta.head')
-  if (receipt.logSha256 === undefined) errors.push(" has no logSha256")
-  if (receipt.excerpt === undefined) errors.push(" has no excerpt")
-  for (const error of errors) issue(at + error)
-  return !errors.length
+  return packet(value, "", (message) => issue(message.replace(/^(core|specimens|primers|decisions|traces)\./, "")))
 }

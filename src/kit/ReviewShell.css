@@ -23,9 +23,11 @@
   scrollbar-width: none;
 }
 
-.lt-rail-inner:hover {
-  scrollbar-width: thin;
-  scrollbar-color: var(--line-strong) transparent;
+@media (hover: hover) and (pointer: fine) {
+  .lt-rail-inner:hover {
+    scrollbar-width: thin;
+    scrollbar-color: var(--line-strong) transparent;
+  }
 }
 
 .lt-rail-head {
@@ -108,9 +110,11 @@
   color: var(--ink-3);
 }
 
-.lt-nav-link:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+@media (hover: hover) and (pointer: fine) {
+  .lt-nav-link:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .lt-nav-link[aria-current="page"] {
@@ -146,9 +150,16 @@
   text-wrap: pretty;
 }
 
-.lt-toc-link:hover {
-  background: var(--surface-2);
-  color: var(--ink);
+/* A walkthrough section sits one step in, under "How it works". */
+.lt-toc li[data-depth] .lt-toc-link {
+  padding-left: 29px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lt-toc-link:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
 }
 
 .lt-toc-link[aria-current] {
@@ -348,9 +359,14 @@
   cursor: pointer;
 }
 
-.lt-switcher:hover,
 .lt-switcher[aria-expanded="true"] {
   background: var(--surface-2);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lt-switcher:hover {
+    background: var(--surface-2);
+  }
 }
 
 .lt-switcher .lt-rail-repo {
@@ -402,8 +418,10 @@
   text-decoration: none;
 }
 
-.lt-switcher-item:hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .lt-switcher-item:hover {
+    background: var(--surface-2);
+  }
 }
 
 .lt-switcher-item svg {

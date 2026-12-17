@@ -5,9 +5,11 @@ import { RefundWalkthrough } from "./visuals/RefundWalkthrough"
 /*
   The full fixture: a fictional PR that adds refunds to a shop. It has every
   change map, a database schema with migrations, a journey over screens drawn
-  by test/fixtures/make-screens.ts, walkthrough diagrams, two inline visuals
-  and the QA states that capture them. lighttable loads its data/ itself; a
-  visual reaches the parsed review through useReview.
+  by test/fixtures/make-screens.ts, a short recording, a primer, judgment and
+  routine decisions, a JSONL trace excerpt, walkthrough diagrams, inline
+  maps, two inline visuals and the QA states that capture them. lighttable
+  loads its data/ itself; a visual reaches the parsed review through
+  useReview.
 */
 function RefundEndToEnd() {
   const { review } = useReview()
@@ -37,32 +39,19 @@ export const packet = definePacket({
     {
       // Pointing at a takeaway lights its field in the http view, as it does in the compare and json views.
       id: "specimen-takeaway",
-      route: "finding/one-refund-wins",
-      steps: [{ click: '[data-see="specimen:refund-request"]' }, { click: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-takeaways li' }],
-      expect: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-http [data-highlight-lines]',
-    },
-    {
-      id: "reviewed-toggle",
       route: "",
-      steps: [{ click: '[data-reviewed-toggle="backfill-locks"]' }],
-      expect: '[data-reviewed-toggle="backfill-locks"][aria-pressed="true"]',
+      steps: [
+        { scrollTo: '[data-decision="one-refund-wins"]' },
+        { click: '[data-decision="one-refund-wins"] [data-ref="specimen:refund-request"]' },
+        { click: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-takeaways li' },
+      ],
+      expect: '[data-evidence-drawer] [data-specimen="refund-request"] .ds-http [data-highlight-lines]',
     },
     {
       id: "structural-filter-chips",
       route: "architecture/file-tree",
       steps: [{ click: '[data-struct-filter="behavioral"]' }, { scrollTo: "[data-structural-panel]" }],
       expect: '[data-struct-filter="behavioral"][aria-pressed="true"]',
-    },
-    {
-      id: "feedback-note-drawer",
-      route: "finding/backfill-locks",
-      steps: [
-        { click: '[data-note-pin="finding:backfill-locks"]' },
-        { click: '[data-note-starter="verify"]' },
-        { click: "[data-note-save]" },
-        { click: "[data-feedback-button]" },
-      ],
-      expect: "[data-feedback-drawer] [data-feedback-copy]",
     },
   ],
 })

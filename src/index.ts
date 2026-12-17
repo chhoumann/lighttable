@@ -4,11 +4,12 @@
   The shell, hub, router, command palette, evidence drawer and default pages
   stay internal; a packet reaches them through definePacket's options, and
   its own visuals reach the review they render in through useReview, or
-  useOptionalReview when they also render outside one.
+  useOptionalReview when they also render outside one. lighttable loads a
+  packet's data/ itself, so there is one way to define a packet.
 */
 import "./styles/global.css"
 
-export { definePacket, defineReview, fromDataPack, type DataPack, type PacketOptions } from "./kit/packet"
+export { definePacket, type PacketOptions } from "./kit/packet"
 
 export { ArchitectureMap, type ArchitectureMapProps, type ArchitectureMode } from "./kit/ArchitectureMap"
 export { Cite } from "./kit/Cite"
@@ -26,5 +27,6 @@ export { PageHeader, Prose, Section, StatusMark } from "./kit/Typography"
 export { UserJourneyCanvas, type JourneyMode, type UserJourneyCanvasProps } from "./kit/UserJourneyCanvas"
 
 export * from "./projections"
+export * from "./feedback"
 
 export type * from "./types/ui"

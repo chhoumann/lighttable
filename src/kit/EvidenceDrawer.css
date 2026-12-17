@@ -222,8 +222,10 @@
   text-align: left;
 }
 
-.ev-index-item:hover {
-  background: var(--surface-2);
+@media (hover: hover) and (pointer: fine) {
+  .ev-index-item:hover {
+    background: var(--surface-2);
+  }
 }
 
 .ev-index-title {
