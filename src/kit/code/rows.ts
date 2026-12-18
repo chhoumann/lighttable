@@ -13,7 +13,8 @@ import typescript from "highlight.js/lib/languages/typescript"
 import xml from "highlight.js/lib/languages/xml"
 import yaml from "highlight.js/lib/languages/yaml"
 import type { CodeHunk } from "../../types/review"
-import { excerptLines, languageForPath, parseAnchor, type ParsedAnchor } from "./anchors"
+import { languageForPath, parseAnchor } from "./anchors"
+import { failed, readLines, type Line, type Lines, type Read } from "./lines"
 
 let highlighter: typeof hljs | undefined
 function languages() {
@@ -24,42 +25,9 @@ function languages() {
   return highlighter
 }
 
-export type RowKind = "context" | "add" | "del" | "header"
-
-export interface CodeRow {
-  kind: RowKind
-  oldLine?: number
-  newLine?: number
-  text: string
-  /** Highlighted HTML for the text. highlight.js escapes the source. */
+/** A row as the viewer draws it: the shared line reading, plus its highlighted HTML. highlight.js escapes the source. */
+export interface CodeRow extends Line {
   html: string
-}
-
-const HEADER = /^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@(.*)$/
-
-function excerptRows(code: string, anchor: ParsedAnchor): CodeRow[] {
-  return excerptLines(code, anchor).map((text, index) => ({ kind: "context", newLine: anchor.start + index, text, html: "" }))
-}
-
-function diffRows(diffText: string): CodeRow[] {
-  const rows: CodeRow[] = []
-  let oldLine = 0
-  let newLine = 0
-  for (const line of diffText.replace(/\n$/, "").split("\n")) {
-    const header = HEADER.exec(line)
-    if (header) {
-      oldLine = Number(header[1])
-      newLine = Number(header[2])
-      rows.push({ kind: "header", text: line, html: "" })
-    } else if (line.startsWith("+")) {
-      rows.push({ kind: "add", newLine: newLine++, text: line.slice(1), html: "" })
-    } else if (line.startsWith("-")) {
-      rows.push({ kind: "del", oldLine: oldLine++, text: line.slice(1), html: "" })
-    } else if (!line.startsWith("\\")) {
-      rows.push({ kind: "context", oldLine: oldLine++, newLine: newLine++, text: line.slice(1), html: "" })
-    }
-  }
-  return rows
 }
 
 /*
@@ -97,17 +65,14 @@ export function hunkLanguage(hunk: CodeHunk): string {
   return languages().getLanguage(language) ? language : "plaintext"
 }
 
-export function buildRows(hunk: CodeHunk): CodeRow[] {
-  const rows = hunk.diff !== undefined ? diffRows(hunk.diff) : excerptRows(hunk.code, parseAnchor(hunk.anchor))
+/** A hunk's rows with their highlighting, or why its lines do not read. */
+export function buildRows(hunk: CodeHunk): Read<{ read: Lines; rows: CodeRow[] }> {
+  const read = readLines(hunk)
+  if (failed(read)) return read
+  const rows: CodeRow[] = read.lines.map((line) => ({ ...line, html: "" }))
   const language = hunkLanguage(hunk)
   highlightSide(rows.filter((row) => row.kind === "context" || row.kind === "add"), language)
   highlightSide(rows.filter((row) => row.kind === "del"), language)
   for (const row of rows) if (row.kind === "header") row.html = escapeHtml(row.text)
-  return rows
-}
-
-/** The row a file line number points at: the new side first, then a removed line. */
-export function rowIndexForLine(rows: readonly CodeRow[], line: number): number {
-  const onNew = rows.findIndex((row) => row.newLine === line)
-  return onNew !== -1 ? onNew : rows.findIndex((row) => row.kind === "del" && row.oldLine === line)
+  return { read, rows }
 }

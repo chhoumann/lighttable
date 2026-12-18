@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react"
 import { useCopy } from "./behaviors/useCopy"
 import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } from "../types/review"
 import { githubBlobUrl, parseAnchor, shortSha } from "./code/anchors"
-import { buildRows, rowIndexForLine } from "./code/rows"
+import { failed, locate } from "./code/lines"
+import { buildRows } from "./code/rows"
 import { useOptionalPacket } from "./ReviewContext"
 import { STRUCTURAL_TAG_META } from "./structural"
 import "./CodeViewer.css"
@@ -40,28 +41,34 @@ export interface CodeViewerProps {
 }
 
 export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle = true }: CodeViewerProps) {
-  const rows = useMemo(() => buildRows(hunk), [hunk])
+  const built = useMemo(() => buildRows(hunk), [hunk])
+  const rows = failed(built) ? [] : built.rows
+  /** The row a file line starts at, as verify resolves it, or -1. */
+  const rowAt = (line: number) => {
+    const at = failed(built) ? built : locate(built.read, { start: line, end: line })
+    return failed(at) ? -1 : at.rows[0]!
+  }
   const anchor = parseAnchor(hunk.anchor)
   const isDiff = hunk.diff !== undefined
   const repository = useOptionalPacket()?.review.meta.repository
   const notes = useMemo(
     () =>
       (hunk.annotations ?? [])
-        .map((annotation) => ({ ...annotation, row: rowIndexForLine(rows, annotation.line) }))
+        .map((annotation) => ({ ...annotation, row: rowAt(annotation.line) }))
         .filter((note) => note.row !== -1)
         .sort((a, b) => a.row - b.row)
         .map((note, index): Note => ({ ...note, number: index + 1 })),
-    [hunk, rows],
+    [hunk, built],
   )
   const noteByRow = useMemo(() => new Map(notes.map((note) => [note.row, note])), [notes])
   const spansByRow = useMemo(() => {
     const map = new Map<number, CodeStructuralSpan[]>()
     for (const span of hunk.structuralSpans ?? []) {
-      const rowIdx = rowIndexForLine(rows, span.startLine)
+      const rowIdx = rowAt(span.startLine)
       if (rowIdx !== -1) map.set(rowIdx, [...(map.get(rowIdx) ?? []), span])
     }
     return map
-  }, [hunk.structuralSpans, rows])
+  }, [hunk.structuralSpans, built])
   const [popover] = useState(() => createPopoverController<Note>())
   const [hovered, setHovered] = useState<number | null>(null)
   const [opened, setOpened] = useState<number | null>(null)
@@ -125,6 +132,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
         )}
       </header>
 
+      {failed(built) && <p className="cv-error">This code does not read: {built.error}</p>}
       <div className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
         <div className="cv-rows">
           {rows.map((row, index) => {

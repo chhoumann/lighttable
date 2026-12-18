@@ -458,3 +458,10 @@
 .cv-code .hljs-deletion {
   color: var(--removed);
 }
+
+.cv-error {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--removed);
+  font-size: var(--text-sm);
+}

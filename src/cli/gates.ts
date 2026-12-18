@@ -5,6 +5,7 @@ import { BRIEF_WORDS, BUDGET_SECONDS, countWords, READING_PATH_WORDS, readingSec
 import type { PacketData } from "../schema/packet"
 import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
+import { failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative } from "../kit/narrative/inline"
@@ -294,8 +295,14 @@ export function checkClaims(r: Report, review: ReviewData, index: Index): void {
 export function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
   r.require(ref.label === undefined || filled(ref.label), `${at} has an empty label`)
   const exists = (target: { has: (id: string) => boolean }, name: string) => r.require(ref.id !== undefined && target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
-  if (ref.kind === "hunk") exists(index.hunks, "hunk")
-  else if (ref.kind === "specimen") exists(index.specimens, "specimen")
+  if (ref.kind === "hunk") {
+    exists(index.hunks, "hunk")
+    const hunk = index.hunks.get(ref.id)
+    // A cited line resolves the way the drawer opens it; a hunk whose lines do not read already failed on its own.
+    const read = hunk && ref.line !== undefined && tryParseAnchor(hunk.anchor) ? readLines(hunk) : null
+    const found = read && !failed(read) ? locate(read, { start: ref.line!, end: ref.line! }) : null
+    if (found && failed(found)) r.fail(`${at} cites line ${ref.line} of hunk ${ref.id}: ${found.error}`)
+  } else if (ref.kind === "specimen") exists(index.specimens, "specimen")
   else if (ref.kind === "screen") exists(index.screens, "screen")
   else if (ref.kind === "receipt") exists(index.receipts, "receipt")
   else if (ref.kind === "trace") exists(index.traces, "trace")

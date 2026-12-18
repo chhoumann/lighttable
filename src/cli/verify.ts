@@ -5,11 +5,12 @@ import type { ArchitectureGraph, ArchitectureNode, AuthoredCodeHunk, DatabaseSch
 import { parsePacket, type PacketData } from "../schema/packet"
 import { isObject } from "../schema/runtime"
 import { REF_GRAMMAR } from "../kit/narrative/inline"
-import { excerptLines, isCommitSha, parseAnchor, shortSha, tryParseAnchor, type ParsedAnchor } from "../kit/code/anchors"
+import { excerptLines, isCommitSha, matchesCommit, parseAnchor, shortSha, tryParseAnchor, type ParsedAnchor } from "../kit/code/anchors"
+import { envelope, failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { assembleReview, PACKET_DATA_FILES } from "../kit/packet"
 import { UsageError, type ParsedArgs } from "./args"
-import { diffCounts, git, numstat, sameRepoState, snapshotRepoState } from "./git"
+import { diffAgainstGit, diffCounts, diffFiles, git, numstat, sameRepoState, snapshotRepoState } from "./git"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
 import { filled, list, Report, strings } from "./check"
 import { CREDENTIAL, EMAIL, emDashAt, FICTIONAL_EMAIL } from "./privacy"
@@ -129,7 +130,22 @@ function checkCore(r: Report, core: PacketData["core"]): void {
     r.require(filled(subsystem.label) && filled(subsystem.summary), `subsystems[${i}] needs a label and a one-sentence summary`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
-    r.require(tryParseAnchor(hunk.anchor), `hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
+    const anchor = tryParseAnchor(hunk.anchor)
+    if (!anchor) {
+      r.fail(`hunks[${i}].anchor must be <sha>:<path>:<start>-<end>`)
+      continue
+    }
+    const read = readLines(hunk)
+    if (failed(read)) {
+      r.fail(`hunk ${hunk.id}: ${read.error}`)
+      continue
+    }
+    if (!read.diff) continue
+    // A diff's anchor names exactly the new lines it shows, at head, or the old lines of a pure deletion, at base.
+    const { side, start, end } = envelope(read)
+    r.require(start === anchor.start && end === anchor.end, `hunk ${hunk.id}: its anchor names lines ${anchor.start}-${anchor.end}, but the diff shows ${side} lines ${start}-${end}`)
+    const pin = side === "new" ? "head" : "base"
+    r.require(matchesCommit(anchor.sha, meta[pin]), `hunk ${hunk.id}: a diff that shows ${side} lines is anchored at meta.${pin}, not ${shortSha(anchor.sha)}`)
   }
 }
 
@@ -298,30 +314,38 @@ function checkCounts(r: Report, core: PacketData["core"], fileTree?: FileTreeNod
   return sources.map(([name]) => name)
 }
 
-/** Sparse, specific notes: inside the excerpt, not one per line, never a restatement of the line. */
+/**
+ * Sparse, specific notes, each on lines its hunk shows, and no two starting on one row, so no card hides another. A
+ * diff's allowance counts the source rows it shows and a run of notes counts within one section, so lines a diff
+ * leaves out cannot make room for more notes.
+ */
 function checkAnnotations(r: Report, hunks: AuthoredCodeHunk[]): number {
   let notes = 0
   for (const hunk of hunks) {
-    const match = tryParseAnchor(hunk.anchor)
-    if (!match) continue
-    const { start, end } = match
+    const read = tryParseAnchor(hunk.anchor) ? readLines(hunk) : null
+    if (!read || failed(read)) continue
     const annotations = list(hunk.annotations)
     notes += annotations.length
-    const lines = end - start + 1
-    if (annotations.length > Math.max(2, Math.ceil(lines / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${lines} lines reads as line-by-line narration`)
-    const noted = [...new Set(annotations.map((note) => note.line))].sort((a, b) => a - b)
-    let run = 1
-    for (let i = 1; i < noted.length; i++) {
-      run = noted[i] === noted[i - 1]! + 1 ? run + 1 : 1
-      if (run > MAX_NOTE_RUN) {
-        r.fail(`hunk ${hunk.id}: notes on ${run} consecutive lines around line ${noted[i]}`)
-        break
-      }
-    }
+    const rowCount = read.lines.filter((line) => line.kind !== "header").length
+    if (annotations.length > Math.max(2, Math.ceil(rowCount / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${rowCount} lines reads as line-by-line narration`)
+    const starts = new Map<number, number>()
     for (const note of annotations) {
-      if (typeof hunk.code === "string") r.require(note.line >= start && note.line <= end, `hunk ${hunk.id}: note on line ${note.line} is outside ${start}-${end}`)
+      const at = locate(read, { start: note.line, end: note.line })
+      if (failed(at)) r.fail(`hunk ${hunk.id}: note on line ${note.line}: ${at.error}`)
+      else if (starts.has(at.rows[0]!)) r.fail(`hunk ${hunk.id}: two notes start on line ${note.line}; one card would hide the other`)
+      else starts.set(at.rows[0]!, note.line)
       r.require(typeof note.text === "string" && note.text.trim().length >= 12, `hunk ${hunk.id}: note on line ${note.line} is too short to say anything`)
       r.require(!FILLER_NOTE.test(note.text ?? ""), `hunk ${hunk.id}: note on line ${note.line} restates the code ("${String(note.text).slice(0, 40)}")`)
+    }
+    const rows = [...starts.keys()].sort((a, b) => a - b)
+    let run = 1
+    for (let i = 1; i < rows.length; i++) {
+      const [row, prev] = [rows[i]!, rows[i - 1]!]
+      run = row === prev + 1 && read.lines[row]!.section === read.lines[prev]!.section ? run + 1 : 1
+      if (run > MAX_NOTE_RUN) {
+        r.fail(`hunk ${hunk.id}: notes on ${run} consecutive lines around line ${starts.get(row)}`)
+        break
+      }
     }
   }
   return notes
@@ -409,9 +433,10 @@ function checkEntry(r: Report, packet: Packet): { visuals: string[] } {
 
 /* Provenance against the target repo */
 
+const shown = (line: string | undefined) => (line === undefined ? "no line" : JSON.stringify(line))
+
 /** Where `have` first differs from git's `expected` lines, numbered from `start`, or null when every line matches. */
 function firstDifference(have: readonly string[], expected: readonly string[], start: number): string | null {
-  const shown = (line: string | undefined) => (line === undefined ? "no line" : JSON.stringify(line))
   for (let i = 0; i < Math.max(have.length, expected.length); i++) {
     if (have[i] !== expected[i]) return `at line ${start + i}: git has ${shown(expected[i])}, the hunk has ${shown(have[i])}`
   }
@@ -474,6 +499,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     else r.require(end <= lines.length, `anchor ${anchor}: the file has ${lines.length} lines`)
   }
 
+  const files = list(core.hunks).some((hunk) => typeof hunk.diff === "string") ? diffFiles(repo, meta.base, meta.head) : []
   let verbatim = 0
   for (const hunk of list(core.hunks)) {
     const match = tryParseAnchor(hunk.anchor)
@@ -486,13 +512,8 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
       difference = firstDifference(excerptLines(hunk.code, { start, end }), lines.slice(start - 1, end), start)
       if (difference) r.fail(`hunk ${hunk.id} differs from ${sha}:${file}:${start}-${end} ${difference}`)
     } else if (typeof hunk.diff === "string") {
-      const after = hunk.diff
-        .replace(/\n$/, "")
-        .split("\n")
-        .filter((line: string) => !line.startsWith("@@") && !line.startsWith("-") && line !== "\\ No newline at end of file")
-        .map((line: string) => line.slice(1))
-      difference = firstDifference(after, lines.slice(start - 1, start - 1 + after.length), start)
-      if (difference) r.fail(`hunk ${hunk.id}: the diff's new side differs from ${sha}:${file} ${difference}`)
+      difference = files === null ? `git diff ${meta.base}..${meta.head} failed in ${repo}` : diffAgainstGit(repo, meta, { anchor: hunk.anchor, diff: hunk.diff }, files, blobLines)
+      if (difference) r.fail(`hunk ${hunk.id}: ${difference}`)
     }
     if (!difference) verbatim++
   }

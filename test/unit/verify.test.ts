@@ -435,6 +435,18 @@ const REAL_LOOKING_EMAIL = ["dana", "@", "acme-mail", ".io"].join("")
 
 const invalidTable = { kind: "table", table: "orders", columns: ["total"], rows: [{ change: "added", cells: { total: 5 } }] }
 
+/*
+  A diff hunk over the tiny repo: git's own two lines of context around the new field. withDiff adds it, cited from an
+  open question, so a mutant can break exactly one thing about it.
+*/
+const FIELD_DIFF = "@@ -2,4 +2,5 @@ export interface Order {\n   id: string\n   totalCents: number\n+  refundedCents: number\n }\n "
+function withDiff(p: Packet, diff = FIELD_DIFF, anchor = `${head}:src/orders.ts:2-6`) {
+  const hunk: Record<string, any> = { id: "refunded-field", title: "The refunded field", anchor, diff, annotations: [{ line: 4, kind: "contract", text: "Every order now carries what was already refunded." }] }
+  p.core.hunks.push(hunk)
+  question(p, "remainder").see.push({ kind: "hunk", id: "refunded-field" })
+  return hunk
+}
+
 const MUTANTS: Mutant[] = [
   /* Structure: strict parsing, ids, vocabularies, cross references, counts */
   { defect: "a null core skips loading the packet", mutate: (p) => (p.files["data/review-core.json"] = "null"), expect: /FAIL review-core\.json must hold an object/ },
@@ -732,6 +744,49 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
     expect: /FAIL walkthrough is 3\d\d\d of 3450 words \(15 min\): section remainder \d+ \+ section more-0 \d+ .*; cut \d+ the reader does not need to judge this PR/,
   },
+  /* Diff hunks: both sides, their headers and the lines a note or citation names */
+  { defect: "a note on a line the diff does not show", mutate: (p) => (withDiff(p).annotations[0].line = 999), expect: /FAIL hunk refunded-field: note on line 999: line 999 is not in the diff$/m },
+  {
+    defect: "a citation of a line the hunk does not show",
+    mutate: (p) => {
+      withDiff(p)
+      decision(p, "store-refunded").evidence.push({ kind: "hunk", id: "refunded-field", line: 999 })
+    },
+    expect: /FAIL decision store-refunded evidence\[2\] cites line 999 of hunk refunded-field: line 999 is not in the diff$/m,
+  },
+  {
+    defect: "a diff header that puts its lines somewhere else",
+    mutate: (p) => (withDiff(p).diff = FIELD_DIFF.replace("+2,5", "+90,5")),
+    expect: /FAIL hunk refunded-field: its anchor names lines 2-6, but the diff shows new lines 90-94$/m,
+    // The note on line 4 then names a line the diff no longer shows.
+    failures: 2,
+  },
+  {
+    defect: "@@ counts that do not match the lines under them",
+    mutate: (p) => (withDiff(p).diff = FIELD_DIFF.replace("-2,4 +2,5", "-2,5 +2,6")),
+    expect: /FAIL hunk refunded-field: the diff's last section ends 1 old and 1 new line short of its @@ counts$/m,
+  },
+  {
+    defect: "removed text the base does not have",
+    targetRepo: true,
+    mutate: (p) => (withDiff(p).diff = FIELD_DIFF.replace("   totalCents: number", "-  totalCents: numbr\n+  totalCents: number")),
+    expect: () => new RegExp(`FAIL hunk refunded-field: the diff's old side differs from ${base}:src/orders\\.ts at line 3: git has "  totalCents: number", the hunk has "  totalCents: numbr"$`, "m"),
+  },
+  {
+    defect: "an edit git does not make, built from real lines",
+    targetRepo: true,
+    mutate: (p) => (withDiff(p).diff = FIELD_DIFF.replace("   totalCents: number", "-  totalCents: number\n+  totalCents: number")),
+    expect: /FAIL hunk refunded-field: old line 3 is not a line git's diff removes$/m,
+  },
+  {
+    defect: "a slice of added lines whose empty old side is off by one",
+    targetRepo: true,
+    mutate: (p) => {
+      const { code, ...hunk } = p.core.hunks[0]!
+      p.core.hunks[0] = { ...hunk, diff: `@@ -9,0 +11,3 @@\n${String(code).split("\n").map((line) => `+${line}`).join("\n")}\n` }
+    },
+    expect: /FAIL hunk refundable-fn: the edit at new line 11 follows old line 9, but git's follows old line 8$/m,
+  },
 
   /* Against git */
   {
@@ -810,7 +865,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 134)
+  assert.equal(ran, 141)
 })
 
 test("a packet with no index.tsx, primers, decisions or traces is its data alone", () => {
@@ -944,11 +999,27 @@ test("a verbatim hunk whose range ends on a blank line matches git, with or with
 test("a diff hunk that ends in a newline matches git's new side", () => {
   const packet = cleanPacket()
   const { code, ...hunk } = packet.core.hunks[0]!
-  const diff = `@@ -9,0 +11,3 @@\n${String(code).split("\n").map((line) => `+${line}`).join("\n")}\n`
+  const diff = `@@ -8,0 +11,3 @@\n${String(code).split("\n").map((line) => `+${line}`).join("\n")}\n`
   packet.core.hunks[0] = { ...hunk, diff }
   const result = verify(packet, { targetRepo: true })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /PASS 4 unique anchors resolved across 2 blobs, 2 hunks verbatim/)
+  // The diff's old side reads the base's copy of the file as well.
+  assert.match(result.stdout, /PASS 4 unique anchors resolved across 3 blobs, 2 hunks verbatim/)
+})
+
+test("diff hunks with context, a note, or two sections pass verify offline and against git", () => {
+  const field = cleanPacket()
+  withDiff(field)
+  const twoSections = cleanPacket()
+  const lines = String(twoSections.core.hunks[0]!.code).split("\n")
+  withDiff(twoSections, `@@ -3,0 +4 @@ export interface Order {\n+  refundedCents: number\n@@ -8,0 +10,4 @@ export function orderTotal(order: Order): number {\n+\n${lines.map((line) => `+${line}`).join("\n")}`, `${head}:src/orders.ts:4-13`)
+  for (const packet of [field, twoSections]) {
+    for (const targetRepo of [false, true]) {
+      const result = verify(packet, { targetRepo })
+      assert.equal(result.code, 0, result.output)
+      if (targetRepo) assert.match(result.stdout, /PASS 5 unique anchors resolved across 3 blobs, 3 hunks verbatim/)
+    }
+  }
 })
 
 test("each target repo failure counts against its own check line", () => {
@@ -1043,4 +1114,57 @@ test("packet loader and CLI reject the same malformed fields and verify collects
   assert.match(result.stdout, /verify acme-shop-pr9: 2 failures/)
   delete data.architecture
   assert.throws(() => fromDataPack(data), /journeys\.screens\[0\]\.pins must be an array/)
+})
+
+test("against a tiny pinned repo, a diff hunk passes only with git's own rows on both sides, renames and deletions included", async () => {
+  const { diffAgainstGit, diffFiles, git: readGit } = await import("../../src/cli/git.ts")
+  const lines = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
+  const text = (rows: string[]) => rows.join("\n") + "\n"
+  const pinned = tempDir("verify-pairs")
+  const at = (args: string[]) => {
+    const result = run("git", ["-C", pinned, ...args], { env: { ...process.env, GIT_AUTHOR_NAME: "Acme Bot", GIT_AUTHOR_EMAIL: "bot@acme.example", GIT_COMMITTER_NAME: "Acme Bot", GIT_COMMITTER_EMAIL: "bot@acme.example" } })
+    assert.equal(result.code, 0, result.output)
+    return result.stdout.trim()
+  }
+  at(["init", "-q", "-b", "main"])
+  write(pinned, "keep.ts", text(lines("k", 10)))
+  write(pinned, "gone.ts", text(lines("g", 3)))
+  write(pinned, "same.ts", text(lines("s", 2)))
+  write(pinned, "old/name.ts", text(lines("n", 20)))
+  at(["add", "."])
+  at(["commit", "-q", "-m", "base"])
+  const from = at(["rev-parse", "HEAD"])
+  // keep.ts: k5 becomes K5 and K5b, and k8 goes. gone.ts goes. old/name.ts moves with one line changed. added.ts is new.
+  write(pinned, "keep.ts", text(["k1", "k2", "k3", "k4", "K5", "K5b", "k6", "k7", "k9", "k10"]))
+  rmSync(path.join(pinned, "gone.ts"))
+  rmSync(path.join(pinned, "old"), { recursive: true })
+  write(pinned, "new/name.ts", text(lines("n", 20).map((line) => (line === "n10" ? "N10" : line))))
+  write(pinned, "added.ts", text(lines("x", 6)))
+  at(["add", "-A"])
+  at(["commit", "-q", "-m", "head"])
+  const to = at(["rev-parse", "HEAD"])
+  const files = diffFiles(pinned, from, to)!
+  assert.deepEqual(files.map((file) => [file.status.slice(0, 1), file.oldPath, file.path]), [
+    ["A", null, "added.ts"],
+    ["D", "gone.ts", "gone.ts"],
+    ["M", "keep.ts", "keep.ts"],
+    ["R", "old/name.ts", "new/name.ts"],
+  ])
+  const blob = (sha: string, file: string) => readGit(pinned, ["show", `${sha}:${file}`])?.replace(/\n$/, "").split("\n") ?? null
+  const check = (anchor: string, diff: string) => diffAgainstGit(pinned, { base: from, head: to }, { anchor, diff }, files, blob)
+  const cases: [string, string, string | null][] = [
+    [`${to}:keep.ts:4-7`, "@@ -4,3 +4,4 @@\n k4\n-k5\n+K5\n+K5b\n k6", null],
+    [`${from}:keep.ts:8-8`, "@@ -8 +8,0 @@\n-k8", null],
+    [`${from}:gone.ts:1-3`, "@@ -1,3 +0,0 @@\n-g1\n-g2\n-g3", null],
+    [`${to}:new/name.ts:9-11`, "@@ -9,3 +9,3 @@\n n9\n-n10\n+N10\n n11", null],
+    [`${to}:added.ts:3-4`, "@@ -0,0 +3,2 @@\n+x3\n+x4", null],
+    [`${to}:added.ts:3-4`, "@@ -1,0 +3,2 @@\n+x3\n+x4", "the edit at new line 3 follows old line 1, but git's follows old line 0"],
+    [`${to}:keep.ts:5-6`, "@@ -4,0 +5,2 @@\n+K5\n+K5b", "the edit at new line 5 shows 0 of the 1 lines git's diff removes there"],
+    [`${to}:keep.ts:5-5`, "@@ -5 +5 @@\n-k5\n+K5", "the edit at old line 5 shows 1 of the 2 lines git's diff adds there"],
+    [`${to}:keep.ts:7-8`, "@@ -6,2 +7,2 @@\n k6\n-k7\n+k7", "old line 7 is not a line git's diff removes"],
+    [`${to}:new/name.ts:10-10`, "@@ -10 +10 @@\n-n9\n+N10", `the diff's old side differs from ${from}:old/name.ts at line 10: git has "n10", the hunk has "n9"`],
+    [`${to}:same.ts:1-1`, "@@ -1 +1 @@\n-s1\n+s1", "same.ts does not change between meta.base and meta.head"],
+    [`${from}:gone.ts:1-1`, "@@ -1,3 +1 @@\n-g1\n-g2\n-g3\n+g1", "gone.ts is deleted at meta.head, so its diff has no new lines"],
+  ]
+  assert.deepEqual(cases.map(([anchor, diff]) => check(anchor, diff)), cases.map(([, , expected]) => expected))
 })
