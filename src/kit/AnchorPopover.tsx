@@ -100,7 +100,16 @@ function useSelectionCandidate(page: HTMLElement | null) {
       const inPage = anchorEl && page?.contains(anchorEl) && !host?.closest("textarea, input, [data-ap-ui]")
       offer((current) => {
         if (!range || !anchorEl || !inPage || range.toString().trim() === "") return current?.anchor.textQuote ? null : current
-        return { anchor: { ltAnchor: anchorEl.getAttribute("data-lt-anchor")!, domSelector: domSelector(anchorEl), textQuote: quoteOf(range, anchorEl) }, returnFocus: anchorEl, rect: box(range.getBoundingClientRect()) }
+        // Code lines on one side anchor to the first line, with the lines the selection covers.
+        const [first, last] = [range.startContainer, range.endContainer].map((node) => (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>("[data-lt-line]"))
+        const sideOf = (el: HTMLElement) => el.getAttribute("data-lt-anchor")?.split(":").slice(0, 3).join(":")
+        const lines = first && last && anchorEl.contains(first) && sideOf(first) === sideOf(last) ? ([Number(first.dataset.ltLine), Number(last.dataset.ltLine)] as [number, number]) : undefined
+        const at = lines ? first! : anchorEl
+        return {
+          anchor: { ltAnchor: at.getAttribute("data-lt-anchor")!, domSelector: domSelector(at), textQuote: quoteOf(range, anchorEl), ...(lines && { lineRange: lines }) },
+          returnFocus: at,
+          rect: box(range.getBoundingClientRect()),
+        }
       })
     }
     const schedule = () => {

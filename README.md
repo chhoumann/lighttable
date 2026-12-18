@@ -30,7 +30,7 @@ When agents author reviews, lighttable separates engineering from explanation so
 - **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with concrete character scenarios and inline data examples before asking for a decision.
 - **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, alternatives, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards show summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and an optional recommended pick.
 - **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
-- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`), inline elevated `system-map`, `schema`, `journey`, and `media` (images and `.mp4`/`.webm` video) blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
+- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
 
 ## What a review looks like
 
@@ -134,27 +134,27 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git w
 | Schema | a data file holds an unknown field, an out-of-vocabulary value, or a broken ref |
 | Brief | `touches`, `before`, `after`, `example`, or `judgment` is empty |
 | Proof | a log, probe snapshot, or trace excerpt fails its SHA-256 digest, a trace excerpt exceeds 256 KB or omits its quote, or a run missed `base` or `head` |
-| Quotes (`--target-repo`) | a quoted hunk or static-witness line does not match git verbatim at its anchor |
+| Quotes (`--target-repo`) | a quoted hunk, two-sided diff hunk, line range, or static-witness quote does not match git verbatim at its anchor |
 | Diff (`--target-repo`) | file or line counts disagree with the pinned diff, or `data/structural.json` is stale under `--sem-jiff` |
 | Decisions | a decision cites no evidence, a routine call carries options or a model check, or a judgment call marks more than one option recommended |
 | Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief or a title, or outside a backticked code span in a story or a primer/decision/option summary |
 | No guessing | hedge words ("could", "might", "probably") appear on the reading path, or runtime claims ("crash", "race", "slow") sit on a static-only open question |
 | Budgets | brief over 260 words, a primer or decision card over 345 words, an open question over 76 words, a title over 90 characters, or reading path over 2,800 words (12 min) |
-| Walkthrough | a block misses required fields, a Pele diagram fails to parse or links an unknown node, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 40s (153 words) per paragraph, 4 min per section, or 15 min total |
+| Walkthrough | a block misses required fields, a `codepath` step has an invalid range/screen/payload/video marker, a Pele diagram fails to parse or overlaps `nodeLinks` with `nodeHunks`, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 40s (153 words) per paragraph, 4 min per section, or 15 min total |
 | Privacy | any authored text or trace excerpt contains an em dash, credential pattern, or non-example email address |
 | Cited | a map, specimen, screen, or visual goes unshown, or a packet with code hunks, runs, or trace excerpts cites none of a kind; the rest stay browsable in the evidence drawer |
 | Stored data (`--target-repo`) | the diff changes migrations or schema files and the reading flow does not show the database schema |
 | Projections | an imported `githubnext/projections` comparison fails its digest, mismatches base/head or drawn views, or leaves failing structural rules uncited by a judgment call or open question |
 | `qa` pages | console errors, failed requests, broken images, horizontal overflow, WCAG AA contrast failures, or overlapping/clipped diagrams across light and dark at 1440x900 and 390x844 |
 | `qa` brief | the first line of what was broken starts below the first screen, the judgment's first line starts below the first desktop screen, or the example starts below the first two screens |
-| `qa` interactions | a Pele diagram, inline map, or inline visual has zero size, overflows its frame, or fails a linked-node click; a model check fails to reveal; a trace excerpt opens without its quote highlighted; or option cards, draft dock, and anchor popovers fail |
+| `qa` interactions | a Pele diagram, inline map, or inline visual has zero size, overflows its frame, or fails a linked-node click; a `codepath` step or linked line note misses its target row or moves the page; a trace excerpt opens offscreen or unhighlighted; a click-to-zoom node diff miscounts or fails to restore view state on Back; or model checks, option cards, draft dock, and anchor popovers fail |
 
 ## Just JSON, with diagrams and media built in
 
 A standard packet needs only `data/*.json`, `receipts/`, `traces/`, and optional `screens/` (images or `.mp4`/`.webm` recordings), with no `index.tsx`, Vite config, `index.html`, or CSS setup.
 lighttable loads `data/` directly (`review-core.json`, `receipts.json`, `primers.json`, `decisions.json`, `walkthrough.json`, `traces.json`, `data-specimens.json`, `architecture-diff.json`, `database-schema.json`, `journey-graph.json`, `file-tree.json`, `structural.json`).
 
-In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid diagrams inline with clickable `nodeLinks`:
+In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid diagrams inline with clickable `nodeLinks` and click-to-zoom `nodeHunks`, while `codepath` blocks scrub through UI screens, video markers, or backend payloads alongside exact diff ranges:
 
 ```json
 {
@@ -168,10 +168,13 @@ In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid diagr
           "title": "Reversal request and commit boundary",
           "source": "flowchart TD\n  req[POST /reverse] --> tx[Atomic DB transaction]\n  tx -->|Same key| rep[200 replay]\n  tx -->|Commit| post[Post-commit audit + webhook]",
           "nodeLinks": {
-            "tx": "hunk:reversal-tx#42",
             "rep": "receipt:wire-replay-head"
           },
-          "caption": "Click any outlined node to inspect its code or proving run."
+          "nodeHunks": {
+            "tx": ["reversal-tx", "rules-flip"],
+            "post": ["reversal-post-commit", "webhook-dispatcher"]
+          },
+          "caption": "Click a mapped node to zoom into its scoped diff, or click an outlined node for its run."
         }
       ]
     }
@@ -198,7 +201,7 @@ Read [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for the complete O
 
 ## Reviewer feedback and Stash batch export
 
-Every reviewable element carries a deterministic `data-lt-anchor` (`brief:*`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
+Every reviewable element carries a deterministic `data-lt-anchor` (`brief:*`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `step:<id>`, `specimen:<id>:scenario:<id>`, `hunk:<id>`, `hunk:<id>:<old|new|excerpt>:<line>`, `note:<hunk>:<side>:<line>`, `trace:<id>:excerpt`, `system:node:<id>`, `diff:<host>:<node>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
 
 Option picks, text-quote notes, diagram node questions, screenshot regions, and `.mp4`/`.webm` video timestamps stage in the bottom dock and go out as one `FeedbackBundle`.
 A host serving the built site injects its transport at runtime via `window.__LIGHTTABLE_TRANSPORT__` (or `definePacket({ feedbackTransport })`), so the static build never embeds endpoints or credentials.
@@ -252,7 +255,7 @@ Run `lighttable <command> --help` for flags.
 | Reading path | 1,504 words, 6.5 min | 890 words, 3.9 min |
 | Primers, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
 | Open questions | 6 | 2 |
-| Walkthrough | 1,074 words, 4.7 min, 4 sections, 2 diagrams, 2 inline maps, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
+| Walkthrough | 1,239 words, 5.4 min, 4 sections, 2 codepaths, 2 diagrams, 1 inline map, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable

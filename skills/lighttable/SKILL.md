@@ -121,16 +121,20 @@ Author the packet in four parts:
 4. **Outside-in walkthrough (`data/walkthrough.json`):**
    Teach how the change works outside in, from proven facts only, without narrating the diff file by file or repeating the decisions word for word.
    - Start with the user or product goal and the invariant that must hold; show changed APIs or wire formats directly in `table` or `payload` blocks.
-   - Walk the before flow and after flow in execution order using inline `system-map`, `schema`, `journey`, `media` (images and `.mp4`/`.webm` recordings), `specimen`, and declarative Pele `diagram` blocks (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with clickable `nodeLinks`:
+   - Walk the before flow and after flow in execution order using inline `system-map`, `schema`, `journey`, `media` (images and `.mp4`/`.webm` recordings), `specimen`, `codepath`, and declarative Pele `diagram` blocks (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with clickable `nodeLinks` or `nodeHunks`:
      ```json
      {
        "kind": "diagram",
        "title": "Optional title",
        "caption": "One-sentence takeaway.",
        "source": "flowchart LR\n  A[Request] --> B[Commit]",
-       "nodeLinks": { "B": "hunk:handler#12" }
+       "nodeLinks": { "A": "receipt:replay-head" },
+       "nodeHunks": { "B": ["tx-hunk", "rules-hunk"] }
      }
      ```
+   - **Scrub-synced `codepath` blocks:** Use `{ "kind": "codepath", "title": "...", "steps": [...] }` to step through a UI flow (`kind: "screen"`, `screenId`, optional `atMs` for contiguous video markers starting at `0`, optional `receiptId`) or a backend execution sequence (`kind: "payload"`, `specimenId`, `scenarioId`, `receiptId`) locked to a diff `hunkId` and optional `lineRange` (`{ start, end, side? }`). Write plain-English titles and step labels with no code symbols or backticks; they count toward walkthrough pacing and print as numbered lists in `reader-text`. Every screen used requires a verified `assetSha256` (plus `asset2xSha256` when a 2x asset exists), and consecutive distinct screens must connect in `journey-graph.json`.
+   - **Linked line annotations (`data/review-core.json`):** Diff hunks must match Git `-U0` edits verbatim on both old and new sides. Code `annotations` accept optional `endLine`, `side` (`"old"` or `"new"` on diffs), and `traceId`, `receiptId`, and `decisionId` links so clicking a gutter dot opens an inline provenance card (`View in agent session ->` centers the quote in the drawer and restores focus on return). Keep linked note text in plain words with no backticks, markup, or hedges, start at most one note per row, and ensure the linked trace's `excerpt` appears exactly once in its file.
+   - **Sparse click-to-zoom node diffs:** Keep maps and flow diagrams to 4 or 5 short node names in one direction (include an unchanged caller when it clarifies the boundary). Map changed nodes to diff hunks via `hunkIds` on `ArchitectureNode` (`data/architecture-diff.json`) or `nodeHunks` on Pele `diagram` blocks (`data/walkthrough.json`) with diff hunks only, no duplicates, no overlapping edits, and no key shared with `nodeLinks`. Clicking a mapped node zooms in place into `NodeDiff` with scoped unique-line totals and one-click/Escape return; mapped system nodes keep their inspector behind a footer `Details` button.
    - Valid ref targets for `nodeLinks` and inline `[label](<ref>)` citations: `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `projection:<id>`, `trace:<id>`, `primer:<id>`, `decision:<id>`, `view:<tab>[/<id>]` (tabs: `system`, `file-tree`, `database`).
    - Add 2 or 3 skippable `checks` (`ModelCheck`: `predict`, `spot-flaw`, `devils-advocate`) after dense invariants, primers, or judgment calls, with realistic distractors and a `reveal` citing the proving run.
      `ModelCheck` renders a separate `Correct` / `Not quite` pill above `choice.feedback`, so write `choice.feedback` as a clean explanation without leading `"Correct."`, `"Yes."`, or `"No."`.
@@ -169,7 +173,7 @@ When building one:
 
 ## Interactive review surface and feedback seam
 
-Lighttable renders deterministic `data-lt-anchor` attributes on every reviewable surface (`brief:touches`, `brief:before`, `brief:after`, `brief:judgment`, `brief:example`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
+Lighttable renders deterministic `data-lt-anchor` attributes on every reviewable surface (`brief:touches`, `brief:before`, `brief:after`, `brief:judgment`, `brief:example`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `step:<id>`, `specimen:<id>:scenario:<id>`, `hunk:<id>`, `hunk:<id>:<old|new|excerpt>:<line>`, `note:<hunk>:<side>:<line>`, `trace:<id>:excerpt`, `system:node:<id>`, `diff:<host>:<node>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
 
 - **Option picks and draft-then-send dock:** Clicking an option (or pressing `1`-`9` / arrow keys, `N` to add a note) stages it in the bottom draft dock without interrupting reading. `Cmd/Ctrl+Enter` opens the review tray or sends the batch.
 - **Anchored Ask and Note popover:** Selecting text, clicking an unlinked diagram node (or `Alt`-clicking a linked node), marking an image point/region, or pausing a video at a timestamp opens the `Ask` / `Note` pill and popover.
@@ -185,7 +189,7 @@ npx lighttable qa --review <slug> --out /tmp/<slug>-qa
 npx lighttable reader-text --dir <dir> --review <slug>
 ```
 
-After `qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, primers, judgment decisions and option cards, walkthrough, inline maps, diagrams or visuals, revealed model checks, trace excerpt, and draft/popover states) and inspect them visually before running:
+After `qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, primers, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
 
 ```sh
 npx lighttable build --review <slug> --out <distDir>

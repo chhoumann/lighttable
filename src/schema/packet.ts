@@ -70,9 +70,23 @@ const example = tagged(vocab.BRIEF_EXAMPLE_KINDS, {
   screens: { beforeScreenId: text, afterScreenId: text },
   receipts: { baseReceiptId: text, headReceiptId: text },
 })
+const integerFrom = (min: number): Schema<number> => (v, p, issue) =>
+  typeof v === "number" && Number.isSafeInteger(v) && v >= min ? v : invalid(issue, p + " must be a safe integer >= " + min)
+const line = integerFrom(1)
+const side = optional(oneOf(vocab.LINE_SIDES))
+const lineRange = optional(object({ start: line, end: line, side }))
+const atStep = { id: text, label: text, hunkId: text, lineRange }
+const step = tagged(vocab.CODEPATH_STEP_KINDS, {
+  screen: { ...atStep, screenId: text, atMs: optional(integerFrom(0)), receiptId: optText },
+  payload: { ...atStep, specimenId: text, scenarioId: text, receiptId: text },
+})
+const annotation = object({
+  line, endLine: optional(line), side, kind: oneOf(vocab.ANNOTATION_KINDS), text,
+  traceId: optText, receiptId: optText, decisionId: optText,
+})
 const hunkFields = object({
   id: text, title: text, anchor: text, language: optText, code: optText, diff: optText,
-  annotations: optional(array(object({ line: num, kind: oneOf(vocab.ANNOTATION_KINDS), text }))),
+  annotations: optional(array(annotation)),
 })
 /** A hunk holds exactly one of a verbatim excerpt and a diff. Its structural tags are derived at load. */
 const hunk: Schema<AuthoredCodeHunk> = (v, p, issue) => {
@@ -98,7 +112,7 @@ const architecture = object({
   layers: array(object({ id: text, label: text, y: optNum })),
   nodes: array(object({
     id: text, label: text, subtitle: optText, layer: text, status, fileCount: optional(count), additions: optional(count), deletions: optional(count),
-    beforeSummary: optional(nullableText), afterSummary: optional(nullableText), dataCrossing: optText, anchors: optStrings, position,
+    beforeSummary: optional(nullableText), afterSummary: optional(nullableText), dataCrossing: optText, anchors: optStrings, hunkIds: optStrings, position,
   })),
   edges: array(object({
     id: text, source: text, target: text, label: text, status, beforeNote: optional(nullableText), afterNote: optional(nullableText), specimenId: optText,
@@ -182,11 +196,13 @@ const block = tagged(vocab.WALKTHROUGH_BLOCK_KINDS, {
   diagram: {
     source: text, title: optText, caption: optText,
     nodeLinks: optional((v, p, issue) => isObject(v) ? nodeLinks(v, p, issue) : invalid(issue, p + ' must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }')),
+    nodeHunks: optional(record(strings)),
   },
   "system-map": { title: optText, caption: optText, focus: optStrings, height: optNum },
   schema: { title: optText, caption: optText, focus: optStrings, mode: optional(oneOf(vocab.SCHEMA_BLOCK_MODES)), height: optNum },
   journey: { title: optText, caption: optText, journeyId: text, screenId: optText, height: optNum },
   media: { title: optText, caption: optText, screenId: optText, src: optText, alt: text, mediaKind },
+  codepath: { title: text, steps: array(step) },
 })
 const walkthrough = object({ sections: array(object({ id: text, title: text, lead: optText, blocks: array(block), checks })) })
 

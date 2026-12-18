@@ -1,0 +1,69 @@
+/*
+  The detail covers the map it came from, opaque, as one scrolling surface
+  under a sticky breadcrumb. Its host keeps the map's own size underneath
+  and grows only enough to hold the breadcrumb, a file header and some code.
+*/
+
+.nd-host {
+  position: relative;
+  min-width: 0;
+}
+
+.nd-host[data-zoomed] {
+  min-height: 460px;
+}
+
+.nd {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  padding: 0 14px 14px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.nd-crumb {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+  margin: 0 -14px;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+  font-size: var(--text-ui);
+}
+
+.nd-sep {
+  color: var(--ink-3);
+}
+
+.nd-node {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.nd-counts {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.nd-files,
+.nd-file {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}

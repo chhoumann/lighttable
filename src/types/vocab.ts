@@ -36,7 +36,11 @@ export const MEDIA_KINDS = ["image", "video"] as const
 
 /** A choice the implementation made: one a human should weigh, or a safe routine call listed for completeness. */
 export const DECISION_KINDS = ["judgment", "routine"] as const
-export const WALKTHROUGH_BLOCK_KINDS = ["prose", "callout", "specimen", "payload", "table", "visual", "diagram", "system-map", "schema", "journey", "media"] as const
+export const WALKTHROUGH_BLOCK_KINDS = ["prose", "callout", "specimen", "payload", "table", "visual", "diagram", "system-map", "schema", "journey", "media", "codepath"] as const
+/** What a codepath step shows beside its code: a screen or recording from journey-graph.json, or one recorded payload. */
+export const CODEPATH_STEP_KINDS = ["screen", "payload"] as const
+/** Which side of a diff a line number counts on. */
+export const LINE_SIDES = ["old", "new"] as const
 /** What an inline schema block shows: the diagram, the migrations, or both. */
 export const SCHEMA_BLOCK_MODES = ["erd", "migrations", "both"] as const
 export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as const

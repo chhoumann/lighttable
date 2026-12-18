@@ -161,6 +161,45 @@ async function clickCanvasNode(tab: Tab, selector: string) {
   await tab.click(selector)
 }
 
+/** A codepath step as the manifest says it must show. */
+type CodepathStep = ManifestReview["codepaths"][number]["steps"][number]
+
+/** Where a player's step departs from what the packet says it shows, or from a page that must not move. */
+function stepProblems(state: ReturnType<QaPage["codepathState"]>, step: CodepathStep, index: number, total: number, windowY: number): string[] {
+  const problems: string[] = []
+  const at = `codepath step ${step.id}`
+  if (state.count !== `${index + 1}/${total}`) problems.push(`${at}: the counter reads ${state.count}, not ${index + 1}/${total}`)
+  if (state.step !== step.id) problems.push(`${at}: the player shows step ${state.step}`)
+  if (state.hunk !== step.hunkId) problems.push(`${at}: the code shows hunk ${state.hunk}, not ${step.hunkId}`)
+  if (state.side !== step.side) problems.push(`${at}: its lines resolved on side ${state.side}, not ${step.side}`)
+  if (JSON.stringify(state.rows) !== JSON.stringify(step.rows)) problems.push(`${at}: marks ${JSON.stringify(state.rows)}, not ${JSON.stringify(step.rows)}`)
+  if (!state.inside) problems.push(`${at}: its marked lines sit outside the code's scrollport`)
+  if (Math.abs(state.windowY - windowY) > 1) problems.push(`${at}: stepping moved the page from ${windowY}px to ${state.windowY}px`)
+  if (step.kind === "payload" && state.scenario !== step.scenarioId) problems.push(`${at}: shows scenario ${state.scenario}, not ${step.scenarioId}`)
+  if (step.receiptId && state.receipt !== step.receiptId) problems.push(`${at}: offers run ${state.receipt}, not ${step.receiptId}`)
+  return problems
+}
+
+/** Selects a text inside the first element `selector` matches, as a reader's drag would, and waits for the Ask and Note pill. */
+async function selectText(tab: Tab, selector: string): Promise<boolean> {
+  const found = await tab.evaluate((sel: string) => {
+    const el = document.querySelector(sel)
+    const text = el && document.createTreeWalker(el, NodeFilter.SHOW_TEXT, { acceptNode: (node) => (node.textContent!.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) }).nextNode()
+    if (!text?.textContent) return false
+    document.getSelection()!.setBaseAndExtent(text, 0, text, Math.min(text.textContent.length, 16))
+    return true
+  }, selector)
+  if (!found) return false
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-anchor-pill]")?.checkVisibility({ visibilityProperty: true }))), { what: "the Ask and Note pill" })
+  return true
+}
+
+/** A name that must be one element, found again by the selector a note pinned to it keeps. */
+async function anchorProblems(tab: Tab, name: string): Promise<string[]> {
+  const found = await tab.evaluate((n: string) => window.__ltqa.anchorSelector(n), name)
+  return found.named >= 1 && found.matches === 1 ? [] : [`anchor ${name}: ${found.named} named, its selector "${found.selector}" matches ${found.matches}`]
+}
+
 /** The states worth capturing for one review, from what its manifest says it has. Routes are relative to the review. */
 function interactionsFor(review: ManifestReview, { standalone }: Manifest): Interaction[] {
   const states: Interaction[] = []
@@ -497,7 +536,9 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     }
     add("architecture-node", "architecture", async (tab) => {
       const before = await tab.evaluate(() => window.__ltqa.wholeOnCanvas())
-      await tab.click('.am-node:is([data-status="modified"], [data-status="added"])')
+      // A node that opens its changes keeps its inspector behind its Details button.
+      const changed = review.zoom.changedNode
+      await tab.click(changed?.mapped ? `[data-node-details="${changed.id}"]` : '.am-node:is([data-status="modified"], [data-status="added"])')
       const selection = await tab.evaluate((items: string[]) => window.__ltqa.checkSelection(items), before)
       return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null), selection, problems: selection.problems }
     })
@@ -579,6 +620,269 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add("journey-lightbox", `journeys/${journey.journeyId}/${journey.screenId}`, async (tab) => {
       await tab.click('.jc-walk-inspector [aria-label="Actual size"]')
       return flags({ lightbox: await tab.evaluate(() => Boolean(document.querySelector("[data-lightbox][data-open]"))) })
+    })
+  }
+  const { zoom } = review
+  if (tabs.includes("system") && zoom.system.length) {
+    const node = zoom.system[0]!
+    // `before` reads the map once the node is focused and centered, as the click finds it.
+    const zoomInto = async (tab: Tab, before?: () => Promise<unknown>) => {
+      const target = `.am-node[data-node-id="${node.id}"]`
+      await tab.evaluate((sel: string) => {
+        const el = document.querySelector<HTMLElement>(sel)!
+        el.focus()
+        el.scrollIntoView({ block: "center", inline: "nearest" })
+      }, target)
+      await tab.evaluate(() => window.__ltqa.settleFrames())
+      await before?.()
+      await tab.click(target)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-node-diff] [data-node-diff-counts]"))), { what: `node ${node.id}'s changes` })
+      const counts = await tab.evaluate(() => document.querySelector<HTMLElement>("[data-node-diff-counts]")!.dataset.nodeDiffCounts)
+      return counts === node.counts ? [] : [`node ${node.id}: its detail counts files, additions and deletions "${counts}", not "${node.counts}"`]
+    }
+    add("system-zoom", "architecture", async (tab) => {
+      const problems = await zoomInto(tab)
+      const focused = await tab.evaluate(() => document.activeElement?.hasAttribute("data-node-diff-back") ?? false)
+      return { problems: [...problems, ...(focused ? [] : ["system-zoom: the breadcrumb's back button is not focused"]), ...(await anchorProblems(tab, `diff:system:${node.id}`))] }
+    })
+    if (zoom.hasContext) {
+      add("system-zoom-changed", "architecture", async (tab) => {
+        await tab.click('[data-scope-option="changed"]')
+        return { problems: await zoomInto(tab) }
+      })
+    }
+    // Back restores the mode, the selection with its inspector, the view, the page and the node's focus.
+    add("zoom-back", "architecture", async (tab) => {
+      await tab.click('[data-mode-option="after"]')
+      await tab.click(`[data-node-details="${node.id}"]`)
+      const read = () =>
+        tab.evaluate(() => ({
+          mode: document.querySelector<HTMLElement>("[data-architecture-map]")?.dataset.mode,
+          selected: document.querySelector<HTMLElement>(".am-node[data-selected]")?.dataset.nodeId ?? null,
+          inspector: Boolean(document.querySelector("[data-inspector-kind]")),
+          view: getComputedStyle(document.querySelector(".lt-canvas-world")!).transform,
+          windowY: Math.round(scrollY),
+        }))
+      let before: Awaited<ReturnType<typeof read>> | undefined
+      const problems = await zoomInto(tab, async () => (before = await read()))
+      await tab.key("Escape", "Escape", 27)
+      await waitFor(() => tab.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the map back" })
+      const after = await read()
+      const focused = await tab.evaluate((id: string) => document.activeElement === document.querySelector(`.am-node[data-node-id="${id}"]`), node.id)
+      if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`zoom-back: the map came back as ${JSON.stringify(after)}, not ${JSON.stringify(before)}`)
+      if (!focused) problems.push(`zoom-back: node ${node.id} lost focus`)
+      return { problems }
+    })
+  }
+  if (zoom.diagram) {
+    const { diagram, node, counts } = zoom.diagram
+    const scope = `[data-diagram="${diagram}"]`
+    const zoomDiagram = async (tab: Tab) => {
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
+      await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(`${sel} .pele-node[data-id]`)), scope), { what: `diagram ${diagram} drawn` })
+      await tab.click(`${scope} .pele-node[data-id="${node}"]`)
+      await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(`${sel} [data-node-diff-counts]`)), scope), { what: `node ${node}'s changes` })
+      const shown = await tab.evaluate((sel: string) => document.querySelector<HTMLElement>(`${sel} [data-node-diff-counts]`)!.dataset.nodeDiffCounts, scope)
+      return shown === counts ? [] : [`diagram ${diagram} node ${node}: its detail counts "${shown}", not "${counts}"`]
+    }
+    add("diagram-zoom", "", async (tab) => ({ problems: await zoomDiagram(tab) }))
+    // A code line inside a node's detail is its own anchor, found again inside that detail on the brief, where notes are pinned.
+    add("node-feedback", "", async (tab) => {
+      const problems = await zoomDiagram(tab)
+      const row = await tab.evaluate((sel: string) => document.querySelector(`${sel} [data-node-diff] .cv-row[data-lt-anchor]`)?.getAttribute("data-lt-anchor") ?? null, scope)
+      if (!row) return { problems: [...problems, "node-feedback: no anchored code line in the detail"] }
+      const pill = await selectText(tab, `${scope} [data-node-diff] [data-lt-anchor="${row}"] .cv-code`)
+      return { problems: [...problems, ...(pill ? [] : ["node-feedback: no text to select"]), ...(await anchorProblems(tab, row))] }
+    })
+  }
+
+  const note = review.linkedNote
+  if (note) {
+    // The note opens in the drawer's code, first by its dot; its link opens the agent session; Back comes back to the dot.
+    const openCard = async (tab: Tab) => {
+      await tab.click("[data-evidence-button]")
+      await waitFor(() => tab.evaluate((id: string) => Boolean(document.querySelector(`[data-evidence-drawer] [data-evidence-item="${id}"]`)), note.hunkId), { what: "the hunk in the evidence index" })
+      await atRest(tab, `[data-evidence-drawer] [data-evidence-item="${note.hunkId}"]`, "the evidence index")
+      await tab.click(`[data-evidence-drawer] [data-evidence-item="${note.hunkId}"]`)
+      const dot = `[data-evidence-drawer] [data-lt-anchor="${note.dot}"]`
+      await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), dot), { what: "the note's dot" })
+      const before = await tab.evaluate(() => window.__ltqa.codeRows("[data-evidence-drawer]"))
+      await tab.click(dot)
+      await waitFor(() => tab.evaluate((name: string) => Boolean(document.querySelector(`[data-lt-anchor="${name}:card"]`)), note.dot), { what: "the note's card" })
+      const after = await tab.evaluate(() => window.__ltqa.codeRows("[data-evidence-drawer]"))
+      const shift = Math.max(0, ...before.map((row, i) => Math.abs((after[i]?.top ?? Infinity) - row.top)))
+      return shift > SHIFT_TOLERANCE ? [`code-note-linked: opening the card moved a line ${shift}px`] : []
+    }
+    const openSession = async (tab: Tab) => {
+      const problems = await openCard(tab)
+      await tab.click("[data-note-trace]")
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark"))), { what: "the linked quote" })
+      await atRest(tab, "[data-evidence-drawer] [data-trace-evidence] mark", "the linked quote")
+      return problems
+    }
+    add("code-note-linked", "", async (tab) => ({ problems: await openCard(tab) }))
+    add("note-session", "", async (tab) => {
+      const problems = await openSession(tab)
+      const placed = await tab.evaluate(() => window.__ltqa.markPlacement())
+      return { problems: [...problems, ...(placed.shown ? [] : [`note-session: ${placed.why}`]), ...(await anchorProblems(tab, `trace:${note.traceId}:excerpt`))] }
+    })
+    add("note-return", "", async (tab) => {
+      const problems = await openSession(tab)
+      await tab.click("[data-evidence-drawer] [data-evidence-back]")
+      const dot = `[data-evidence-drawer] [data-lt-anchor="${note.dot}"]`
+      await waitFor(() => tab.evaluate((sel: string) => document.activeElement === document.querySelector(sel), dot), { what: "focus back on the note's dot" }).catch(() => problems.push("note-return: Back did not give focus back to the note's dot"))
+      return { problems }
+    })
+  }
+
+  const codepath = review.codepaths[0]
+  if (codepath) {
+    const { scope, steps } = codepath
+    const state = (tab: Tab) => tab.evaluate((sel: string) => window.__ltqa.codepathState(sel), scope)
+    const open = async (tab: Tab) => {
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
+      await tab.evaluate(() => window.__ltqa.settleFrames())
+    }
+    /** Moves the slider as a drag would: its value, then the input event. */
+    const slide = (tab: Tab, step: number) =>
+      tab.evaluate(
+        (sel: string, value: number) => {
+          const input = document.querySelector<HTMLInputElement>(`${sel} [data-step-range]`)!
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(value))
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+        },
+        scope,
+        step + 1,
+      )
+    const last = steps.length - 1
+    add("codepath-first", "", async (tab) => {
+      await open(tab)
+      const shown = await state(tab)
+      return { codepath: shown, problems: stepProblems(shown, steps[0]!, 0, steps.length, shown.windowY) }
+    })
+    if (steps.length > 1) {
+      // A button, the keyboard and the slider each reach their step, and the page never moves.
+      add("codepath-scrub", "", async (tab) => {
+        await open(tab)
+        await tab.click(`${scope} [data-step-next]`)
+        const y = (await state(tab)).windowY
+        const problems = stepProblems(await state(tab), steps[1]!, 1, steps.length, y)
+        await tab.evaluate((sel: string) => document.querySelector<HTMLElement>(sel)!.focus({ preventScroll: true }), scope)
+        await tab.key("j", "KeyJ", 74)
+        const next = Math.min(2, last)
+        problems.push(...stepProblems(await state(tab), steps[next]!, next, steps.length, y))
+        await tab.key("k", "KeyK", 75)
+        problems.push(...stepProblems(await state(tab), steps[next - 1]!, next - 1, steps.length, y))
+        const middle = Math.floor(last / 2)
+        await slide(tab, middle)
+        await tab.evaluate(() => window.__ltqa.settleFrames())
+        problems.push(...stepProblems(await state(tab), steps[middle]!, middle, steps.length, y))
+        return { problems }
+      })
+      add("codepath-last", "", async (tab) => {
+        await open(tab)
+        await tab.click(`${scope} [data-step-next]`)
+        const y = (await state(tab)).windowY
+        await tab.evaluate((sel: string) => document.querySelector<HTMLElement>(sel)!.focus({ preventScroll: true }), scope)
+        await tab.key("End", "End", 35)
+        await tab.evaluate(() => window.__ltqa.settleFrames())
+        return { problems: stepProblems(await state(tab), steps[last]!, last, steps.length, y) }
+      })
+      add("codepath-back", "", async (tab) => {
+        await open(tab)
+        await tab.click(`${scope} [data-step-next]`)
+        const y = (await state(tab)).windowY
+        await slide(tab, last)
+        await tab.click(`${scope} [data-step-previous]`)
+        const problems = stepProblems(await state(tab), steps[last - 1]!, last - 1, steps.length, y)
+        await tab.click(`${scope} [data-step-reset]`)
+        problems.push(...stepProblems(await state(tab), steps[0]!, 0, steps.length, y))
+        return { problems }
+      })
+      // A code line in the player is its own anchor; a selection on it offers a note.
+      add("line-feedback", "", async (tab) => {
+        await open(tab)
+        const row = await tab.evaluate((sel: string) => document.querySelector(`${sel} .cv-row[data-focus][data-lt-anchor], ${sel} .cv-row[data-lt-anchor]`)?.getAttribute("data-lt-anchor") ?? null, scope)
+        if (!row) return { problems: ["line-feedback: no anchored code line in the player"] }
+        const pill = await selectText(tab, `${scope} [data-lt-anchor="${row}"] .cv-code`)
+        return { problems: [...(pill ? [] : ["line-feedback: no text to select"]), ...(await anchorProblems(tab, row))] }
+      })
+      add("step-feedback", "", async (tab) => {
+        await open(tab)
+        await tab.click(`${scope} [data-step-next]`)
+        const pill = await selectText(tab, `${scope} .cdp-label`)
+        return { problems: [...(pill ? [] : ["step-feedback: no label to select"]), ...(await anchorProblems(tab, `step:${steps[1]!.id}`))] }
+      })
+    }
+  }
+  const recorded = review.codepaths.flatMap(({ scope, steps }) => {
+    const timed = steps.flatMap((step, index) => (step.atMs === null ? [] : [{ index, ms: step.atMs }]))
+    return timed.length >= 2 ? [{ scope, steps, timed }] : []
+  })[0]
+  if (recorded) {
+    // Stepping seeks the recording; seeking it natively selects the last marker it passed; it never plays by itself.
+    add("codepath-video", "", async (tab) => {
+      const { scope, steps, timed } = recorded
+      const [first, second] = [timed[0]!, timed[1]!]
+      const at = (sel: string) => tab.evaluate((s: string) => window.__ltqa.codepathState(s), sel)
+      const goTo = async (index: number) => {
+        await tab.evaluate(
+          (sel: string, value: number) => {
+            const input = document.querySelector<HTMLInputElement>(`${sel} [data-step-range]`)!
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(value))
+            input.dispatchEvent(new Event("input", { bubbles: true }))
+          },
+          scope,
+          index + 1,
+        )
+      }
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
+      const problems: string[] = []
+      for (const mark of [first, second]) {
+        await goTo(mark.index)
+        await waitFor(async () => {
+          const video = (await at(scope)).video
+          return Boolean(video && Number.isFinite(video.duration) && video.paused && Math.abs(video.ms - mark.ms) <= 1)
+        }, { what: `the recording at ${mark.ms} ms` }).catch(() => problems.push(`codepath-video: step ${steps[mark.index]!.id} did not seek the recording to ${mark.ms} ms`))
+      }
+      const duration = (await at(scope)).video?.duration ?? 0
+      if (duration <= second.ms) problems.push(`codepath-video: the recording lasts ${duration} ms, not past its marker at ${second.ms} ms`)
+      // A native seek between the two markers selects the first.
+      await tab.evaluate((sel: string, ms: number) => {
+        document.querySelector<HTMLVideoElement>(`${sel} video`)!.currentTime = ms / 1000
+      }, scope, Math.round((first.ms + second.ms) / 2))
+      await waitFor(async () => (await at(scope)).step === steps[first.index]!.id, { what: "the step to follow the playhead" }).catch(() => problems.push(`codepath-video: a seek between the markers did not select step ${steps[first.index]!.id}`))
+      return { problems }
+    })
+  }
+  const payload = review.codepaths.flatMap(({ scope, steps }) => {
+    const index = steps.findIndex((step) => step.kind === "payload")
+    return index === -1 ? [] : [{ scope, steps, index }]
+  })[0]
+  if (payload) {
+    // A payload step shows its exact scenario and opens its run, with the excerpt marked.
+    add("codepath-payload", "", async (tab) => {
+      const { scope, steps, index } = payload
+      const step = steps[index]!
+      await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
+      await tab.evaluate(
+        (sel: string, value: number) => {
+          const input = document.querySelector<HTMLInputElement>(`${sel} [data-step-range]`)
+          if (!input) return
+          Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, String(value))
+          input.dispatchEvent(new Event("input", { bubbles: true }))
+        },
+        scope,
+        index + 1,
+      )
+      await tab.evaluate(() => window.__ltqa.settleFrames())
+      const shown = await tab.evaluate((sel: string) => window.__ltqa.codepathState(sel), scope)
+      const problems = stepProblems(shown, step, index, steps.length, shown.windowY)
+      await tab.click(`${scope} [data-step-receipt="${step.receiptId}"]`)
+      await waitFor(() => tab.evaluate((id: string) => Boolean(document.querySelector(`[data-evidence-drawer] [data-receipt-log="${id}"] .ev-log mark`)), step.receiptId!), { what: "the step's run with its excerpt marked" }).catch(() =>
+        problems.push(`codepath-payload: run ${step.receiptId} did not open with its excerpt marked`),
+      )
+      return { problems }
     })
   }
   add("command-palette", "", async (tab) => {
@@ -896,6 +1200,10 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     modelCheckStates: all.filter((item) => item.id === "model-checks-revealed").length,
     traceStates: all.filter((item) => item.id === "trace-excerpt").length,
     inlineMapStates: all.filter((item) => item.id === "inline-maps").length,
+    codepathStates: all.filter((item) => item.id?.startsWith("codepath-")).length,
+    provenanceStates: all.filter((item) => item.id === "code-note-linked" || item.id === "note-session" || item.id === "note-return").length,
+    zoomStates: all.filter((item) => item.id === "system-zoom" || item.id === "system-zoom-changed" || item.id === "diagram-zoom" || item.id === "zoom-back").length,
+    feedbackStates: all.filter((item) => item.id === "step-feedback" || item.id === "line-feedback" || item.id === "node-feedback").length,
   }
   const report = { startedAt, base, out, chrome, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))

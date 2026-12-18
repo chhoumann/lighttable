@@ -63,6 +63,49 @@
           }
         }
       ]
+    },
+    {
+      "id": "wire-replay-responses",
+      "title": "Observed wire responses for first request and replay",
+      "provenance": "Recorded over loopback HTTP with a stubbed webhook transport at head (receipts/wire-replay-head.log).",
+      "scenarios": [
+        {
+          "id": "first-post",
+          "label": "First request (HTTP 201)",
+          "note": "Initial loopback call commits rev_1012, je_1011, and outbox event evt_1013.",
+          "view": {
+            "kind": "json",
+            "label": "Observed HTTP 201 response fields",
+            "value": {
+              "httpStatus": 201,
+              "x-idempotent-replay": "absent",
+              "reversal": "rev_1012",
+              "entry": "je_1011",
+              "outboxEventId": "evt_1013",
+              "webhook": "delivered",
+              "reversalEntriesPosted": 1
+            }
+          }
+        },
+        {
+          "id": "replay-post",
+          "label": "Replayed request (HTTP 200)",
+          "note": "Retry with the same key returns rev_1012 with outboxEventId null and no second entry.",
+          "view": {
+            "kind": "json",
+            "label": "Observed HTTP 200 replay fields",
+            "value": {
+              "httpStatus": 200,
+              "x-idempotent-replay": "true",
+              "reversal": "rev_1012",
+              "entry": "je_1011",
+              "outboxEventId": null,
+              "webhook": "delivered",
+              "reversalEntriesPosted": 1
+            }
+          }
+        }
+      ]
     }
   ]
 }

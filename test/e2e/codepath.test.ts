@@ -1,0 +1,236 @@
+import assert from "node:assert/strict"
+import type { ChildProcess } from "node:child_process"
+import { existsSync, readFileSync, rmSync } from "node:fs"
+import path from "node:path"
+import { test } from "node:test"
+import { preview } from "vite"
+import { startChrome } from "../../src/cli/chrome.ts"
+import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
+import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
+import { CLI, lighttable, runAsync, tempDir } from "../helpers.ts"
+
+/*
+  A packet of JSON and files alone, over a tiny pinned git repo: verify
+  against git, lighttable qa in all four viewports, then the reader's three
+  round trips in a hub build, checked against values worked out by hand from
+  the fixture's diffs rather than by the code under test.
+*/
+
+async function stopProcess(child: ChildProcess | null) {
+  if (!child || child.exitCode !== null) return
+  const done = new Promise((resolve) => child.once("exit", resolve))
+  child.kill("SIGTERM")
+  await Promise.race([done, sleep(2000)])
+  if (child.exitCode === null) child.kill("SIGKILL")
+}
+
+/** The states qa drives from the packet's data, each captured in all four viewports. */
+const STATES = [
+  "codepath-first",
+  "codepath-scrub",
+  "codepath-last",
+  "codepath-back",
+  "codepath-video",
+  "codepath-payload",
+  "code-note-linked",
+  "note-session",
+  "note-return",
+  "system-zoom",
+  "system-zoom-changed",
+  "diagram-zoom",
+  "zoom-back",
+  "step-feedback",
+  "line-feedback",
+  "node-feedback",
+  "architecture-node",
+]
+
+const BUTTON = "  return `<button data-order=\"${order.id}\">Refund up to ${left / 100}</button>`"
+
+test("a JSON-only codepath packet verifies against git, passes qa, and keeps the reader in place through steps, notes and zooms", async () => {
+  const work = tempDir("codepath")
+  const { reviews, repo, packet } = makeCodepathPacket(work)
+  assert.equal(existsSync(path.join(packet, "index.tsx")), false, "the packet is its data alone")
+
+  const verified = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
+  assert.equal(verified.code, 0, verified.output)
+  assert.match(verified.stdout, /^PASS 5 unique anchors resolved across 6 blobs, 5 hunks verbatim$/m)
+  assert.match(verified.stdout, /^PASS 3 code notes across 5 hunks stay sparse and specific$/m)
+
+  // A cold reader meets each codepath as its title and its steps in order, as the player labels them.
+  const read = lighttable(["reader-text", "--dir", reviews, "--review", CODEPATH_SLUG])
+  assert.equal(read.code, 0, read.output)
+  assert.ok(
+    read.stdout.includes(
+      "[Codepath: Refund from the order page]\n\n1. The order page names what is left\n2. The customer types an amount\n3. The handler records what is left\n4. The old button is gone\n",
+    ),
+    read.stdout,
+  )
+  assert.ok(
+    read.stdout.includes(
+      "[Codepath: One refund, then its replay]\n\n1. The first request leaves two thousand cents\n2. The amount stays under the currency limit\n3. The ledger posts the entry\n4. The replay is refused with what is left\n",
+    ),
+    read.stdout,
+  )
+
+  const out = path.join(work, "qa")
+  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", CODEPATH_SLUG, "--out", out])
+  assert.equal(qa.code, 0, qa.output.slice(-4000))
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  for (const id of STATES) {
+    const captures = report.interactions.filter((capture: { id: string }) => capture.id === id)
+    assert.deepEqual(
+      captures.map((capture: { config: string; pass: boolean; problems: string[] }) => [capture.config, capture.pass, capture.problems]),
+      ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"].map((config) => [config, true, []]),
+      `state ${id}`,
+    )
+  }
+  for (const key of ["contrastViolations", "overflowFailures", "consoleErrors", "exceptions", "failedRequests", "brokenImages", "codeViewerMaxShiftPx", "selectionsPushOut", "touchTraps"]) {
+    assert.equal(report.summary[key], 0, `${key} is ${report.summary[key]}`)
+  }
+  assert.equal(report.summary.codepathStates, 24)
+  assert.equal(report.summary.zoomStates, 16)
+
+  const dist = path.join(work, "dist")
+  const built = lighttable(["build", "--dir", reviews, "--out", dist])
+  assert.equal(built.code, 0, built.output)
+  let server: Awaited<ReturnType<typeof preview>> | null = null
+  let browser: ChildProcess | null = null
+  let cdp: Cdp | null = null
+  const tabs: Tab[] = []
+  try {
+    server = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist }, preview: { host: "127.0.0.1", port: 0 } })
+    const hub = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/#/r/${CODEPATH_SLUG}`
+    const profile = path.join(work, "chrome")
+    browser = startChrome(profile)
+    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
+    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    const desktop = await Tab.open(cdp)
+    tabs.push(desktop)
+    await desktop.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
+
+    // 1. The screen codepath: each step's hunk, side and exact lines, the page held still, the panes side by side.
+    await desktop.load(hub)
+    const page = '[data-lt-anchor="walkthrough:page:block:0"] [data-codepath]'
+    await desktop.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), page)
+    const read = () =>
+      desktop.evaluate((sel: string) => {
+        const root = document.querySelector(sel)!
+        const viewer = root.querySelector<HTMLElement>("[data-code-viewer]")!
+        return {
+          count: root.querySelector("[data-step-count]")!.textContent,
+          hunk: viewer.dataset.hunk,
+          side: viewer.dataset.focusSide ?? null,
+          rows: [...viewer.querySelectorAll(".cv-row[data-focus] .cv-code")].map((code) => code.textContent),
+          columns: getComputedStyle(root.querySelector(".cdp-split")!).gridTemplateColumns.split(" ").length,
+          windowY: Math.round(scrollY),
+        }
+      }, page)
+    const first = await read()
+    assert.deepEqual({ ...first, windowY: 0 }, {
+      count: "1/4",
+      hunk: "web-button",
+      side: "new",
+      rows: ["  const left = order.totalCents - order.refundedCents", '  if (left <= 0) return `<p class="refunded">Fully refunded</p>`', BUTTON],
+      columns: 2,
+      windowY: 0,
+    })
+    await desktop.click(`${page} [data-step-next]`)
+    const y = (await read()).windowY
+    assert.deepEqual(await read(), { count: "2/4", hunk: "refunds-handler", side: "new", rows: ["  const left = order.totalCents - order.refundedCents", "  if (req.body.amount > left) return { status: 422, body: { left } }"], columns: 2, windowY: y })
+    // The same hunk, another range: new lines 6 to 8 skip the removed line between them.
+    await desktop.click(`${page} [data-step-next]`)
+    assert.deepEqual((await read()).rows, ["  order.refundedCents += req.body.amount", "  store.refunds.push({ orderId: order.id, amount: req.body.amount })", "  return { status: 201, body: { left: left - req.body.amount } }"])
+    // The last step marks the removed line of a replacement, on its old side.
+    await desktop.click(`${page} [data-step-next]`)
+    assert.deepEqual(await read(), { count: "4/4", hunk: "web-button", side: "old", rows: ["  return `<button data-order=\"${order.id}\">Refund</button>`"], columns: 2, windowY: y })
+
+    // 2. The system map: a node opens exactly its changes, and Back finds the map as it was, its node focused.
+    await desktop.load(hub.replace(/#.*/, `#/r/${CODEPATH_SLUG}/architecture`))
+    const crumb = () =>
+      desktop.evaluate(() => {
+        const detail = document.querySelector("[data-node-diff]")
+        return detail && { text: detail.querySelector(".nd-crumb")!.textContent, files: [...detail.querySelectorAll<HTMLElement>("[data-node-diff-file]")].map((file) => file.dataset.nodeDiffFile) }
+      })
+    for (const [node, expected] of [
+      ["handler", { text: "Architecture→Refund handler(2 files, +40/−1)", files: ["server/refunds.js", "server/limits.js"] }],
+      ["button", { text: "Architecture→Refund button(1 file, +3/−1)", files: ["web/refund.js"] }],
+      ["ledger", { text: "Architecture→Ledger(1 file, +10/−0)", files: ["server/ledger.js"] }],
+    ] as const) {
+      await desktop.click(`.am-node[data-node-id="${node}"]`)
+      await waitFor(() => desktop.evaluate(() => Boolean(document.querySelector("[data-node-diff]"))), { what: `node ${node}'s changes` })
+      assert.deepEqual(await crumb(), expected)
+      await desktop.click("[data-node-diff-back]")
+      await waitFor(() => desktop.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the map back" })
+      assert.equal(await desktop.evaluate((id: string) => document.activeElement === document.querySelector(`.am-node[data-node-id="${id}"]`), node), true, `focus back on node ${node}`)
+    }
+    // An unchanged node keeps ordinary selection; a mapped node's details sit on its Details button.
+    await desktop.click('.am-node[data-node-id="browser"]')
+    assert.equal(await desktop.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind")), "node")
+    await desktop.click('[data-node-details="ledger"]')
+    assert.equal(await desktop.evaluate(() => document.querySelector(".am-node[data-selected]")?.getAttribute("data-node-id")), "ledger")
+
+    // 3. A diagram node in nodeHunks zooms; one in nodeLinks still opens its citation.
+    await desktop.load(hub)
+    const diagram = '[data-diagram="wire-1"]'
+    await desktop.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), diagram)
+    await waitFor(() => desktop.evaluate((sel: string) => Boolean(document.querySelector(`${sel} .pele-node[data-id="L"]`)), diagram), { what: "the diagram drawn" })
+    await desktop.click(`${diagram} .pele-node[data-id="L"]`)
+    await waitFor(() => desktop.evaluate(() => Boolean(document.querySelector("[data-node-diff]"))), { what: "the ledger's changes" })
+    assert.deepEqual(await crumb(), { text: "Where a refund goes→Ledger(1 file, +10/−0)", files: ["server/ledger.js"] })
+    await desktop.key("Escape", "Escape", 27)
+    await waitFor(() => desktop.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the diagram back" })
+    await desktop.click(`${diagram} .pele-node[data-id="B"]`)
+    await waitFor(() => desktop.evaluate(() => document.querySelector<HTMLElement>("[data-evidence-drawer] [data-code-viewer]")?.dataset.hunk === "web-button"), { what: "the linked hunk in the drawer" })
+
+    // 4. A note's agent session arrives late and from the cache, and opens with the quote in view each time.
+    assert.deepEqual(desktop.takeProblems().exceptions, [])
+    // One tab in front at a time: a background tab gets no animation frames, which popovers open on.
+    await tabs.pop()!.close()
+    const phone = await Tab.open(cdp)
+    tabs.push(phone)
+    await phone.send("Emulation.setFocusEmulationEnabled", { enabled: true })
+    await phone.configure({ id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" })
+    await phone.send("Fetch.enable", { patterns: [{ urlPattern: "*why-clamp*" }] })
+    let delayed = 0
+    const off = cdp.on((message) => {
+      if (message.sessionId !== phone.sessionId || message.method !== "Fetch.requestPaused") return
+      delayed++
+      setTimeout(() => void phone.send("Fetch.continueRequest", { requestId: message.params.requestId }).catch(() => undefined), 800)
+    })
+    await phone.load(hub)
+    // Taps land where the dot is once the fonts are in and the layout has settled.
+    await phone.evaluate(() => document.fonts.ready.then(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))))
+    const wire = '[data-lt-anchor="walkthrough:wire:block:0"] [data-codepath]'
+    assert.equal(await phone.evaluate((sel: string) => getComputedStyle(document.querySelector(`${sel} .cdp-split`)!).gridTemplateColumns.split(" ").length, wire), 1, "a phone stacks the stage over the code")
+    const quoteInView = () =>
+      phone.evaluate(() => {
+        const mark = document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")?.getBoundingClientRect()
+        const body = document.querySelector("[data-evidence-drawer] .ev-body")?.getBoundingClientRect()
+        return Boolean(mark && body && mark.top >= body.top - 0.5 && mark.bottom <= Math.min(body.bottom, innerHeight) + 0.5)
+      })
+    for (const visit of ["late", "cached"]) {
+      const dot = `${wire} [data-lt-anchor="note:refunds-handler:new:4"]`
+      await phone.click(dot)
+      await waitFor(() => phone.evaluate(() => Boolean(document.querySelector("[data-note-trace]"))), { what: `the note's card (${visit})` })
+      await phone.click("[data-note-trace]")
+      await waitFor(quoteInView, { what: `the ${visit} quote in view` })
+      await phone.evaluate(() => document.querySelector<HTMLElement>('[data-evidence-drawer] [aria-label="Close evidence"]')!.click())
+      await waitFor(() => phone.evaluate((sel: string) => document.activeElement === document.querySelector(sel), dot), { what: "focus back on the dot" })
+      // The sheet slides away before the page takes taps again.
+      await waitFor(() => phone.evaluate(() => !document.querySelector("[data-evidence-drawer]")), { what: "the sheet gone" })
+    }
+    off()
+    assert.equal(delayed, 1, "the second opening read the trace from the cache")
+    assert.deepEqual(phone.takeProblems().exceptions, [])
+  } finally {
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      await stopProcess(browser)
+      await server?.close()
+      rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+    }
+  }
+})

@@ -180,6 +180,8 @@
 /* --note-mark draws the stripe and the ring; --note-fill, a text tone, fills an open marker behind its number. */
 .cv-row[data-annotated="security"],
 .cv-row[data-annotated="risk"],
+.cv-row[data-in-note="security"],
+.cv-row[data-in-note="risk"],
 .cv-note[data-kind="security"],
 .cv-note[data-kind="risk"] {
   --note-mark: var(--removed-mark);
@@ -187,9 +189,15 @@
 }
 
 .cv-row[data-annotated="boundary"],
+.cv-row[data-in-note="boundary"],
 .cv-note[data-kind="boundary"] {
   --note-mark: var(--modified-mark);
   --note-fill: var(--modified);
+}
+
+/* Every line an open or hovered note covers carries a rule at the code's edge; no line is dimmed. */
+.cv-row[data-in-note] .cv-code {
+  box-shadow: inset 2px 0 0 var(--note-mark, var(--accent));
 }
 
 .cv-row[data-active] {
@@ -227,6 +235,11 @@
 .cv-row[data-focus] .cv-gutter,
 .cv-row[data-active] .cv-gutter {
   background-color: var(--code-row-active);
+}
+
+/* A focused line also carries a bar, so focus reads apart from the tint of an added or removed line. */
+.cv-row[data-focus] .cv-gutter {
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .cv-num {
@@ -349,7 +362,7 @@
 }
 
 .cv-popover {
-  width: min(420px, calc(100vw - 32px));
+  width: min(360px, calc(100vw - 32px));
   padding: 12px 14px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
@@ -387,6 +400,29 @@
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
+}
+
+.cv-popover-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.cv-popover-links .lt-button {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
+@media (pointer: coarse) {
+  .cv-popover-links .lt-button {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 720px) {
@@ -457,4 +493,11 @@
 
 .cv-code .hljs-deletion {
   color: var(--removed);
+}
+
+.cv-error {
+  margin: 0;
+  padding: 10px 14px;
+  color: var(--removed);
+  font-size: var(--text-sm);
 }

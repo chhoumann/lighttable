@@ -62,11 +62,7 @@ export function InteractiveStepper({ title, steps, intro, stage }: InteractiveSt
         )}
       </div>
 
-      <footer className="st-controls">
-        <button type="button" className="lt-button" onClick={() => go(-1)} disabled={index === -1}>
-          <RotateCcw aria-hidden="true" />
-          Reset
-        </button>
+      <StepControls atStart={index === -1} atEnd={index === steps.length - 1} onReset={() => go(-1)} onPrevious={() => go(index - 1)} onNext={() => go(index + 1)} nextLabel={index === -1 ? "Start" : "Next"}>
         <ol className="st-track" aria-label="Steps">
           {steps.map((item, itemIndex) => (
             <li key={item.id}>
@@ -82,14 +78,38 @@ export function InteractiveStepper({ title, steps, intro, stage }: InteractiveSt
             </li>
           ))}
         </ol>
-        <button type="button" className="lt-button" data-icon-only="" onClick={() => go(index - 1)} disabled={index === -1} aria-label="Previous step">
-          <ArrowLeft aria-hidden="true" />
-        </button>
-        <button type="button" className="lt-button" data-variant="solid" onClick={() => go(index + 1)} disabled={index === steps.length - 1}>
-          {index === -1 ? "Start" : "Next"}
-          <ArrowRight aria-hidden="true" />
-        </button>
-      </footer>
+      </StepControls>
     </section>
+  )
+}
+
+export interface StepControlsProps {
+  atStart: boolean
+  atEnd: boolean
+  onReset: () => void
+  onPrevious: () => void
+  onNext: () => void
+  nextLabel?: string
+  /** The track between Reset and Previous: dots, or a slider. */
+  children: ReactNode
+}
+
+/** Reset, Previous and Next around a track of the steps, for the stepper and the codepath player alike. */
+export function StepControls({ atStart, atEnd, onReset, onPrevious, onNext, nextLabel = "Next", children }: StepControlsProps) {
+  return (
+    <footer className="st-controls">
+      <button type="button" className="lt-button" onClick={onReset} disabled={atStart} data-step-reset="">
+        <RotateCcw aria-hidden="true" />
+        Reset
+      </button>
+      {children}
+      <button type="button" className="lt-button" data-icon-only="" onClick={onPrevious} disabled={atStart} aria-label="Previous step" data-step-previous="">
+        <ArrowLeft aria-hidden="true" />
+      </button>
+      <button type="button" className="lt-button" data-variant="solid" onClick={onNext} disabled={atEnd} data-step-next="">
+        {nextLabel}
+        <ArrowRight aria-hidden="true" />
+      </button>
+    </footer>
   )
 }

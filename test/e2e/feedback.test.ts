@@ -9,6 +9,7 @@ import { toStashFeedbackBatch } from "../../src/feedback.ts"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
 import type { FeedbackBundle } from "../../src/types/feedback.ts"
+import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
 import { FIXTURES, lighttable } from "../helpers.ts"
 
 async function stopProcess(child: ChildProcess | null) {
@@ -310,6 +311,101 @@ test("browser e2e: anchors, option picks, pinned notes, the draft dock, the hone
       await stopProcess(browser)
       await server?.close()
       // Chrome's helper processes can still write the profile just after the browser exits; Node retries the removal with backoff.
+      rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+    }
+  }
+})
+
+test("browser e2e: a code selection pins its side and lines, and a linked note's card leads to the agent session and back", async () => {
+  const work = mkdtempSync(path.join(tmpdir(), "lighttable-e2e-line-feedback-"))
+  const { reviews, head } = makeCodepathPacket(work)
+  const dist = path.join(work, "dist")
+  const built = lighttable(["build", "--dir", reviews, "--out", dist])
+  assert.equal(built.code, 0, built.output)
+  let server: Awaited<ReturnType<typeof preview>> | null = null
+  let browser: ChildProcess | null = null
+  let cdp: Cdp | null = null
+  const tabs: Tab[] = []
+  try {
+    server = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist }, preview: { host: "127.0.0.1", port: 0 } })
+    const baseUrl = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/`
+    const profile = path.join(work, "chrome")
+    browser = startChrome(profile)
+    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
+    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    const tab = await Tab.open(cdp)
+    tabs.push(tab)
+    await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
+    await tab.load(baseUrl + `#/r/${CODEPATH_SLUG}`)
+    const player = '[data-lt-anchor="walkthrough:wire:block:0"] [data-codepath]'
+    await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(`${sel} [data-note-dot]`)), player), { what: "the backend codepath's code" })
+
+    // Selects text from the start of one code row to the end of another, as a drag would, then pins a note on it.
+    const pin = async (from: string, to: string, note: string) => {
+      await tab.evaluate(
+        (scope: string, a: string, b: string) => {
+          const row = (name: string) => document.querySelector(`${scope} [data-lt-anchor="${name}"] .cv-code`)!
+          const first = document.createTreeWalker(row(a), NodeFilter.SHOW_TEXT).nextNode()!
+          const walker = document.createTreeWalker(row(b), NodeFilter.SHOW_TEXT)
+          let last = walker.nextNode()!
+          for (let next = walker.nextNode(); next; next = walker.nextNode()) last = next
+          row(a).scrollIntoView({ block: "center" })
+          document.getSelection()!.setBaseAndExtent(first, 0, last, last.textContent!.length)
+        },
+        player,
+        from,
+        to,
+      )
+      await waitFor(() => shown(tab, "[data-anchor-pill]"), { what: `the pill on ${from}` })
+      await tab.click("[data-pill-note]")
+      await waitFor(() => tab.evaluate(() => document.activeElement?.matches("[data-anchor-field]") ?? false), { what: "the note field" })
+      await tab.send("Input.insertText", { text: note })
+      await tab.key("Enter", "Enter", 13, CTRL)
+      await waitFor(() => tab.evaluate(() => !document.querySelector("[data-anchor-popover]")), { what: "the popover to close" })
+    }
+    await pin("hunk:refunds-handler:old:5", "hunk:refunds-handler:old:5", "Say what the old answer carried.")
+    await pin("hunk:refunds-handler:new:4", "hunk:refunds-handler:new:5", "Name the amount left in the error.")
+    const drafted = await tab.evaluate((key: string) => {
+      const items = JSON.parse(sessionStorage.getItem(key) ?? "[]") as { anchor: { ltAnchor: string; domSelector: string; lineRange?: [number, number] } }[]
+      return items.map(({ anchor }) => ({ ltAnchor: anchor.ltAnchor, lineRange: anchor.lineRange, matches: document.querySelectorAll(anchor.domSelector).length }))
+    }, `lighttable-draft:${CODEPATH_SLUG}:${head}`)
+    assert.deepEqual(drafted, [
+      { ltAnchor: "hunk:refunds-handler:old:5", lineRange: [5, 5], matches: 1 },
+      { ltAnchor: "hunk:refunds-handler:new:4", lineRange: [4, 5], matches: 1 },
+    ])
+
+    // The note's dot opens its card, which is its own anchor; the agent session opens with the quote in view; closing gives focus back to the dot.
+    const dot = `${player} [data-lt-anchor="note:refunds-handler:new:4"]`
+    await tab.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), dot)
+    const rowsBefore = await tab.evaluate((sel: string) => [...document.querySelectorAll(`${sel} .cv-row`)].map((row) => row.getBoundingClientRect().top), player)
+    await tab.click(dot)
+    await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-lt-anchor="note:refunds-handler:new:4:card"]'))), { what: "the note's card" })
+    assert.deepEqual(await parts(tab, "[data-note-card] .cv-popover-title"), ["Invariant", "Lines 4-6"])
+    assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll("[data-note-card] .cv-popover-links .lt-button")].map((button) => button.textContent)), ["View in agent session", "One refund sent twice", "Refuse a refund larger than what is left"])
+    const rowsAfter = await tab.evaluate((sel: string) => [...document.querySelectorAll(`${sel} .cv-row`)].map((row) => row.getBoundingClientRect().top), player)
+    assert.deepEqual(rowsAfter, rowsBefore, "the card moves no line")
+    assert.equal(await tab.evaluate((sel: string) => document.querySelectorAll(`${sel} .cv-row[data-in-note]`).length, player), 3, "the card marks its three lines")
+    await tab.click("[data-note-trace]")
+    await waitFor(
+      () =>
+        tab.evaluate(() => {
+          const mark = document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")?.getBoundingClientRect()
+          const body = document.querySelector("[data-evidence-drawer] .ev-body")?.getBoundingClientRect()
+          return Boolean(mark && body && mark.top >= body.top && mark.bottom <= body.bottom && mark.bottom <= innerHeight)
+        }),
+      { what: "the linked quote in view in the drawer" },
+    )
+    assert.equal(await tab.evaluate(() => document.querySelectorAll('[data-lt-anchor="trace:why-clamp:excerpt"]').length), 1)
+    await tab.evaluate(() => document.querySelector<HTMLElement>('[data-evidence-drawer] [aria-label="Close evidence"]')!.click())
+    await waitFor(() => tab.evaluate((sel: string) => document.activeElement === document.querySelector(sel), dot), { what: "focus back on the note's dot" })
+    assert.deepEqual(tab.takeProblems().exceptions, [])
+  } finally {
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      await stopProcess(browser)
+      await server?.close()
       rmSync(work, { recursive: true, force: true, maxRetries: 5 })
     }
   }

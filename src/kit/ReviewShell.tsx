@@ -396,26 +396,63 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
   // it is in view, else whatever sits mid-column. Once the layout settles, scroll it back there.
   const docked = useRef(false)
   docked.current = !narrow && evidence !== null
+  const shownEvidence = useRef(evidence)
+  shownEvidence.current = evidence
   const trigger = useRef<Element | null>(null)
   const held = useRef<{ anchor: Element; top: number } | null>(null)
+  // A link followed from inside the drawer keeps one way back: what the drawer showed, where its body was scrolled,
+  // and the control that was followed. Any other change of the drawer drops it.
+  const [origin, setOrigin] = useState<{ target: EvidenceTarget; top: number; control: string | null } | null>(null)
+  const returning = useRef<{ top: number; control: string | null } | null>(null)
   const changeEvidence = useCallback(
     (next: EvidenceTarget | null, anchorEl?: Element) => {
       const main = document.getElementById("main")
+      const opening = next !== null && shownEvidence.current === null
+      if (opening) {
+        const opener = anchorEl ?? document.activeElement
+        trigger.current = main?.contains(opener) ? opener : null
+      }
       if (!narrow && main && (next !== null) !== docked.current) {
-        if (next) {
-          const opener = anchorEl ?? document.activeElement
-          trigger.current = main.contains(opener) ? opener : null
-        }
         const shown = trigger.current?.isConnected ? trigger.current.getBoundingClientRect() : null
         const column = main.getBoundingClientRect()
         const anchor = shown && shown.bottom > 0 && shown.top < window.innerHeight ? trigger.current : document.elementFromPoint(column.left + column.width / 2, window.innerHeight / 2)
         held.current = anchor && main.contains(anchor) ? { anchor, top: anchor.getBoundingClientRect().top } : null
       }
+      const drawer = document.querySelector("[data-evidence-drawer]")
+      const current = shownEvidence.current
+      if (next && current && anchorEl && drawer?.contains(anchorEl)) {
+        const name = anchorEl.getAttribute("data-lt-anchor")
+        setOrigin({ target: current, top: drawer.querySelector(".ev-body")?.scrollTop ?? 0, control: name && `[data-evidence-drawer] [data-lt-anchor="${name}"]` })
+      } else setOrigin(null)
       setEvidence(next)
     },
     [narrow],
   )
+  const backToOrigin = origin
+    ? () => {
+        returning.current = { top: origin.top, control: origin.control }
+        setOrigin(null)
+        setEvidence(origin.target)
+      }
+    : undefined
+  // Back puts the drawer's content, its scroll and the followed control's focus back as they were.
   useLayoutEffect(() => {
+    const back = returning.current
+    returning.current = null
+    if (!back) return
+    const body = document.querySelector<HTMLElement>("[data-evidence-drawer] .ev-body")
+    if (body) body.scrollTop = back.top
+    if (!back.control) return
+    // A trigger can render its element again once its popover connects, so focus lands after that frame.
+    const control = back.control
+    const focus = () => document.querySelector<HTMLElement>(control)?.focus({ preventScroll: true })
+    focus()
+    const frame = requestAnimationFrame(focus)
+    return () => cancelAnimationFrame(frame)
+  }, [evidence])
+  useLayoutEffect(() => {
+    // Closing gives focus back to what opened the drawer, without scrolling to it.
+    if (!evidence && trigger.current instanceof HTMLElement && trigger.current.isConnected) trigger.current.focus({ preventScroll: true })
     if (narrow) return
     if (evidence) resizer.setLayout([100 - evidenceWidth.current, evidenceWidth.current])
     else resizer.setLayout([100, 0])
@@ -472,7 +509,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
                   <CurrentPage />
                   <FeedbackDock />
                 </main>
-                <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="sheet" />
+                <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="sheet" onBack={backToOrigin} />
               </>
             ) : (
               <Resizable
@@ -492,7 +529,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
                 </ResizablePanel>
                 <ResizableHandle className="lt-evidence-handle" aria-label="Resize evidence drawer" disabled={!evidence} />
                 <ResizablePanel id="lt-evidence" defaultSize={0} minSize={0} maxSize={65} className="lt-evidence-panel">
-                  <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="docked" />
+                  <EvidenceDrawer target={evidence} onTargetChange={changeEvidence} presentation="docked" onBack={backToOrigin} />
                 </ResizablePanel>
               </Resizable>
             )}

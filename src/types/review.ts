@@ -2,10 +2,12 @@ import type {
   ANNOTATION_KINDS,
   ARCHITECTURE_TABS,
   CHANGE_STATUSES,
+  CODEPATH_STEP_KINDS,
   CI_CONCLUSIONS,
   DECISION_KINDS,
   ENFORCE_STATUSES,
   ERD_CARDINALITIES,
+  LINE_SIDES,
   MEDIA_KINDS,
   MIGRATION_OPERATION_KINDS,
   MODEL_CHECK_KINDS,
@@ -288,6 +290,39 @@ export type SchemaBlockMode = (typeof SCHEMA_BLOCK_MODES)[number]
 /** A Mermaid node id as the diagram's source writes it, e.g. "A" in `A[Client] --> B[API]`. */
 export type DiagramNodeId = string
 
+export type LineSide = (typeof LINE_SIDES)[number]
+
+/** File lines `start` through `end`, inclusive, of one hunk. A diff counts on the new side unless `side` says old; an excerpt names no side. */
+export interface CodeRange {
+  start: number
+  end: number
+  side?: LineSide
+}
+
+export type CodepathStepKind = (typeof CODEPATH_STEP_KINDS)[number]
+
+/** One stop of a codepath: what the reader sees or the system recorded, beside the lines that produce it. */
+export type CodepathStep = {
+  /** A slug, unique in its block. */
+  id: string
+  label: string
+  hunkId: string
+  /** The lines to show and mark; the whole hunk when absent. */
+  lineRange?: CodeRange
+} & (
+  /** A screen or recording from journey-graph.json; a recording's steps may each mark a moment, from 0 ms up. */
+  | { kind: "screen"; screenId: string; atMs?: number; receiptId?: string }
+  /** One scenario of a data specimen, and the run that recorded it. */
+  | { kind: "payload"; specimenId: string; scenarioId: string; receiptId: string }
+)
+
+/** A UI journey or a backend sequence, stepped or scrubbed, with each step's code beside it. */
+export interface CodepathBlock {
+  kind: "codepath"
+  title: string
+  steps: CodepathStep[]
+}
+
 /** One block of a walkthrough section. */
 export type WalkthroughBlock =
   /** A paragraph. */
@@ -306,7 +341,15 @@ export type WalkthroughBlock =
    * A Mermaid diagram (flowchart, sequence, state, class or ER) that pele draws inline. Each node `nodeLinks` names
    * opens what its ref cites, as an inline citation does; in walkthrough.json a ref is a string like "hunk:api#12".
    */
-  | { kind: "diagram"; source: string; title?: string; caption?: string; nodeLinks?: Record<DiagramNodeId, ViewRef> }
+  | {
+      kind: "diagram"
+      source: string
+      title?: string
+      caption?: string
+      nodeLinks?: Record<DiagramNodeId, ViewRef>
+      /** Nodes that open their own changes, line by line: the diff hunks behind each, in reading order. A node is in nodeLinks or here, not both. */
+      nodeHunks?: Record<DiagramNodeId, string[]>
+    }
   /** The system map from architecture-diff.json, inline. `focus` names the nodes to keep lit. */
   | { kind: "system-map"; title?: string; caption?: string; focus?: string[]; height?: number }
   /** The database schema from database-schema.json, inline. `focus` names the tables, relations or migrations to keep lit. */
@@ -315,6 +358,7 @@ export type WalkthroughBlock =
   | { kind: "journey"; title?: string; caption?: string; journeyId: string; screenId?: string; height?: number }
   /** A screen from journey-graph.json, or an image or recording in screens/ named by `src`. */
   | { kind: "media"; title?: string; caption?: string; screenId?: string; src?: string; alt: string; mediaKind?: MediaKind }
+  | CodepathBlock
 
 /** One section of the walkthrough, which explains the change outside in. */
 export interface WalkthroughSection {
@@ -451,6 +495,8 @@ export interface ArchitectureNode {
   /** What data crosses this boundary. */
   dataCrossing?: string
   anchors?: CodeAnchor[]
+  /** The diff hunks a click on the node opens, line by line, in reading order. */
+  hunkIds?: string[]
   position?: { x: number; y: number }
 }
 
@@ -610,8 +656,19 @@ export type AnnotationKind = (typeof ANNOTATION_KINDS)[number]
 export interface CodeAnnotation {
   /** File line number on the new side (old side for a removed line in a diff). */
   line: number
+  /** The last line the note covers, inclusive, when it covers more than one. */
+  endLine?: number
+  /** A diff's side, when the line number counts on the old side, as a replacement's removed line does. */
+  side?: LineSide
   kind: AnnotationKind
+  /** Why the lines are as they are, in one or two plain sentences. */
   text: string
+  /** The trace excerpt where the reason was said. */
+  traceId?: string
+  /** The run that shows it. */
+  receiptId?: string
+  /** The decision that weighed it. */
+  decisionId?: string
 }
 
 export interface CodeStructuralSpan {

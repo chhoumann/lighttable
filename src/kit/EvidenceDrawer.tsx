@@ -1,7 +1,8 @@
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle } from "@ui-sdk/react/drawer"
 import { ArrowLeft, ChevronRight, ExternalLink, FileCode2, X } from "lucide-react"
-import { useRef, useState, type ReactNode } from "react"
+import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import type { CodeAnchor, Receipt, TraceExcerpt } from "../types/review"
+import { ltAnchor } from "./anchors"
 import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, matchesCommit, shortSha } from "./code/anchors"
 import { evidenceKey, useEvidence } from "./evidenceStore"
 import { CodeViewer } from "./CodeViewer"
@@ -22,6 +23,8 @@ export interface EvidenceDrawerProps {
   target: EvidenceTarget | null
   onTargetChange: (target: EvidenceTarget | null) => void
   presentation: "docked" | "sheet"
+  /** Back goes here instead of the index: the drawer content a link inside the drawer was followed from. */
+  onBack?: () => void
 }
 
 function titleFor(target: EvidenceTarget, review: ReturnType<typeof usePacket>): string {
@@ -127,22 +130,59 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
 }
 
 /** Text with one verbatim excerpt marked, or the text alone when the excerpt is not in it. */
-function Marked({ text, excerpt }: { text: string; excerpt: string }) {
+function Marked({ text, excerpt, markRef }: { text: string; excerpt: string; markRef?: RefObject<HTMLElement | null> }) {
   const at = text.indexOf(excerpt)
   if (at === -1) return <>{text}</>
   return (
     <>
       {text.slice(0, at)}
-      <mark>{excerpt}</mark>
+      <mark ref={markRef}>{excerpt}</mark>
       {text.slice(at + excerpt.length)}
     </>
   )
+}
+
+const READER_INPUT = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+
+/**
+ * Scrolls the drawer's body so the mark sits in its middle, or its first line at the top when it is taller, whenever
+ * its text arrives, fresh or from the cache. It follows the layout while the drawer settles and stops at the reader's
+ * first scroll, press or key.
+ */
+function useCenteredMark(mark: RefObject<HTMLElement | null>, key: unknown) {
+  useLayoutEffect(() => {
+    const target = mark.current
+    const body = target?.closest<HTMLElement>(".ev-body")
+    if (!target || !body) return
+    const place = () => {
+      if (!body.clientHeight) return
+      const box = body.getBoundingClientRect()
+      const rect = target.getBoundingClientRect()
+      const pad = parseFloat(getComputedStyle(body).paddingTop) || 0
+      const first = target.getClientRects()[0] ?? rect
+      body.scrollTop += rect.height > body.clientHeight - 2 * pad ? first.top - box.top - pad : rect.top + rect.height / 2 - (box.top + body.clientHeight / 2)
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    observer.observe(body)
+    observer.observe(target.parentElement ?? target)
+    const stop = () => {
+      observer.disconnect()
+      for (const name of READER_INPUT) body.removeEventListener(name, stop)
+    }
+    for (const name of READER_INPUT) body.addEventListener(name, stop, { passive: true })
+    return stop
+  }, [key])
 }
 
 /** A trace excerpt: where it came from and when, its digest, and the stored file with the cited lines marked. */
 function TraceEvidence({ trace }: { trace: TraceExcerpt }) {
   const { review, files } = usePacket()
   const { value: text, failed } = useEvidence(files.text(review.traceFiles[trace.file]))
+  const mark = useRef<HTMLElement>(null)
+  useCenteredMark(mark, text)
+  // The cited words are marked only where they appear once: never a different turn.
+  const found = text === null ? 0 : text.split(trace.excerpt).length - 1
   return (
     <div className="ev-receipt" data-trace-evidence={trace.id}>
       <dl className="ev-receipt-facts">
@@ -165,7 +205,20 @@ function TraceEvidence({ trace }: { trace: TraceExcerpt }) {
           </dd>
         </div>
       </dl>
-      {text === null ? <p className="ev-missing">{failed ? "The trace excerpt could not be loaded." : "Loading the trace excerpt..."}</p> : <pre className="ev-log">{<Marked text={text} excerpt={trace.excerpt} />}</pre>}
+      {text === null ? (
+        <p className="ev-missing">{failed ? "The trace excerpt could not be loaded." : "Loading the trace excerpt..."}</p>
+      ) : (
+        <>
+          {found !== 1 && (
+            <p className="ev-missing" data-trace-unmatched="">
+              {found === 0 ? "The cited words are not in this excerpt." : `The cited words appear ${found} times in this excerpt, so none is marked.`}
+            </p>
+          )}
+          <pre className="ev-log" data-lt-anchor={ltAnchor.traceExcerpt(trace.id)}>
+            {found === 1 ? <Marked text={text} excerpt={trace.excerpt} markRef={mark} /> : text}
+          </pre>
+        </>
+      )}
     </div>
   )
 }
@@ -174,7 +227,11 @@ function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
   const { review } = usePacket()
   const parsed = parseAnchor(anchor)
   const hunk = hunkForAnchor(review.hunks ?? [], anchor)
-  if (hunk) return <CodeViewer hunk={hunk} focusRange={{ start: parsed.start, end: parsed.end }} />
+  if (hunk) {
+    // The anchor can run past the lines the hunk shows; mark the part it does.
+    const shown = parseAnchor(hunk.anchor)
+    return <CodeViewer hunk={hunk} focusRange={{ start: Math.max(parsed.start, shown.start), end: Math.min(parsed.end, shown.end) }} />
+  }
   return (
     <div className="ev-anchor">
       <FileCode2 aria-hidden="true" />
@@ -301,11 +358,13 @@ function EvidenceBody({ target, onOpen }: { target: EvidenceTarget; onOpen: (tar
 function Chrome({
   title,
   onBack,
+  backLabel,
   closeButton,
   children,
 }: {
   title: ReactNode
   onBack?: () => void
+  backLabel: string
   closeButton: ReactNode
   children: ReactNode
 }) {
@@ -313,7 +372,7 @@ function Chrome({
     <>
       <header className="ev-head">
         {onBack && (
-          <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={onBack} aria-label="All evidence">
+          <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={onBack} aria-label={backLabel} data-evidence-back="">
             <ArrowLeft aria-hidden="true" />
           </button>
         )}
@@ -325,13 +384,14 @@ function Chrome({
   )
 }
 
-export function EvidenceDrawer({ target, onTargetChange, presentation }: EvidenceDrawerProps) {
+export function EvidenceDrawer({ target, onTargetChange, presentation, onBack }: EvidenceDrawerProps) {
   const review = usePacket()
   const last = useRef<EvidenceTarget>({ kind: "index" })
   if (target) last.current = target
   const shown = target ?? last.current
   const title = titleFor(shown, review)
-  const back = shown.kind === "index" ? undefined : () => onTargetChange({ kind: "index" })
+  const back = onBack ?? (shown.kind === "index" ? undefined : () => onTargetChange({ kind: "index" }))
+  const backLabel = onBack ? "Back" : "All evidence"
   const body = <EvidenceBody key={evidenceKey(shown)} target={shown} onOpen={onTargetChange} />
 
   if (presentation === "docked") {
@@ -341,6 +401,7 @@ export function EvidenceDrawer({ target, onTargetChange, presentation }: Evidenc
         <Chrome
           title={<h2 className="ev-title">{title}</h2>}
           onBack={back}
+          backLabel={backLabel}
           closeButton={
             <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={() => onTargetChange(null)} aria-label="Close evidence">
               <X aria-hidden="true" />
@@ -360,6 +421,7 @@ export function EvidenceDrawer({ target, onTargetChange, presentation }: Evidenc
         <Chrome
           title={<DrawerTitle className="ev-title">{title}</DrawerTitle>}
           onBack={back}
+          backLabel={backLabel}
           closeButton={
             <DrawerClose className="lt-button" data-variant="ghost" data-icon-only="" aria-label="Close evidence">
               <X aria-hidden="true" />
