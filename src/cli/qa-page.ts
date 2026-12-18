@@ -1,4 +1,5 @@
 import type { Viewport } from "./cdp"
+import { domSelector } from "../kit/anchors.ts"
 
 /** WCAG 2.x AA: 4.5:1 for body text, 3:1 for large text. */
 const WCAG_NORMAL = 4.5
@@ -372,6 +373,54 @@ function firstLineBottom(el: Element): number {
   return Math.round(line.bottom + scrollY)
 }
 
+/**
+ * A codepath player as the reader sees it: the counter, the step, the hunk and the side its lines resolved on, the
+ * text of each focused row, whether each sits inside the code's own scrollport, and where the page is scrolled.
+ */
+function codepathState(scope: string) {
+  const root = document.querySelector(scope)
+  const viewer = root?.querySelector<HTMLElement>("[data-code-viewer]")
+  const scroller = viewer?.querySelector(".cv-scroll")?.getBoundingClientRect()
+  const focused = [...(viewer?.querySelectorAll(".cv-row[data-focus]") ?? [])]
+  const video = root?.querySelector("video")
+  return {
+    count: root?.querySelector("[data-step-count]")?.textContent ?? null,
+    step: root?.querySelector<HTMLElement>("[data-step]")?.dataset.step ?? null,
+    hunk: viewer?.dataset.hunk ?? null,
+    side: viewer?.dataset.focusSide ?? null,
+    rows: focused.map((row) => row.querySelector(".cv-code")?.textContent ?? ""),
+    inside: Boolean(scroller) && focused.every((row) => {
+      const rect = row.getBoundingClientRect()
+      return rect.top >= scroller!.top - 0.5 && rect.bottom <= scroller!.bottom + 0.5
+    }),
+    scenario: root?.querySelector<HTMLElement>("[data-scenario]")?.dataset.scenario ?? null,
+    receipt: root?.querySelector<HTMLElement>("[data-step-receipt]")?.dataset.stepReceipt ?? null,
+    video: video ? { ms: Math.round(video.currentTime * 1000), paused: video.paused, duration: Math.round(video.duration * 1000) } : null,
+    windowY: Math.round(scrollY),
+  }
+}
+
+/** Whether a trace's marked quote shows inside the drawer's visible body and the viewport, or its first line when it is taller than both. */
+function markPlacement() {
+  const mark = document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")
+  const body = document.querySelector("[data-evidence-drawer] .ev-body")
+  if (!mark || !body) return { shown: false, why: "no marked quote in the drawer" }
+  const b = body.getBoundingClientRect()
+  const whole = mark.getBoundingClientRect()
+  const m = whole.height > b.height ? mark.getClientRects()[0]! : whole
+  const top = Math.max(b.top, 0)
+  const bottom = Math.min(b.bottom, innerHeight)
+  const shown = m.top >= top - 0.5 && m.bottom <= bottom + 0.5
+  return { shown, why: shown ? "" : `mark ${Math.round(m.top)}..${Math.round(m.bottom)} outside ${Math.round(top)}..${Math.round(bottom)}` }
+}
+
+/** How many elements carry an anchor name, and how many the selector built for the first one matches: a note pinned there finds it again. */
+function anchorSelector(name: string) {
+  const all = document.querySelectorAll(`[data-lt-anchor="${name}"]`)
+  const selector = all[0] ? domSelector(all[0]) : ""
+  return { named: all.length, selector, matches: selector ? document.querySelectorAll(selector).length : 0 }
+}
+
 function checkFold(viewport: Viewport) {
   const before = document.querySelector('[data-change-brief] [data-lt-anchor="brief:before"]')
   const judgment = document.querySelector('[data-judgment] [data-lt-anchor="brief:judgment"]')
@@ -508,6 +557,7 @@ function dialogsAtRest() {
 const probes = {
   checkCommon, checkPage, checkContrast, checkCanvas, checkMap, checkImages, wholeOnCanvas, checkSelection,
   visualFrame, diagramFrame, codeRows, settleFrames, dialogsAtRest, touchStart, touchView, touchResult,
+  codepathState, markPlacement, anchorSelector,
 }
 
 export type QaPage = typeof probes
