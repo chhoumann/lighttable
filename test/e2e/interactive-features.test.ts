@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import type { ChildProcess } from "node:child_process"
+import { createHash } from "node:crypto"
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
@@ -234,6 +235,82 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
       await stopProcess(browser)
       await server?.close()
       // Chrome's helper processes can still write the profile just after the browser exits; Node retries the removal with backoff.
+      rmSync(work, { recursive: true, force: true, maxRetries: 5 })
+    }
+  }
+})
+
+test("browser e2e: a quote deep in a long trace opens in view, docked and in a phone's sheet, fresh and from the cache", async () => {
+  const work = mkdtempSync(path.join(tmpdir(), "lighttable-e2e-long-trace-"))
+  const reviews = path.join(work, "reviews")
+  const dist = path.join(work, "dist")
+  const packet = path.join(reviews, "acme-ledger-pr57")
+  cpSync(path.join(ROOT, "examples", "demo", "acme-ledger-pr57"), packet, { recursive: true })
+  // Sixty lines of the session before the quote put it well past the first screen of the drawer and of the sheet.
+  const tracePath = path.join(packet, "traces", "flat-store-choice.md")
+  const padded = Array.from({ length: 60 }, (_, i) => `Session line ${i + 1}: reading the store modules.`).join("\n") + "\n" + readFileSync(tracePath, "utf8")
+  writeFileSync(tracePath, padded)
+  const tracesPath = path.join(packet, "data", "traces.json")
+  const traces = JSON.parse(readFileSync(tracesPath, "utf8"))
+  traces.traces[0].sha256 = createHash("sha256").update(padded).digest("hex")
+  writeFileSync(tracesPath, JSON.stringify(traces, null, 2) + "\n")
+  const verified = lighttable(["verify", "--dir", reviews, "--review", "acme-ledger-pr57"])
+  assert.equal(verified.code, 0, verified.output)
+  const built = lighttable(["build", "--dir", reviews, "--review", "acme-ledger-pr57", "--out", dist])
+  assert.equal(built.code, 0, built.output)
+
+  let server: Awaited<ReturnType<typeof preview>> | null = null
+  let browser: ChildProcess | null = null
+  let cdp: Cdp | null = null
+  const tabs: Tab[] = []
+  try {
+    server = await preview({ configFile: false, root: work, base: "./", logLevel: "error", build: { outDir: dist }, preview: { host: "127.0.0.1", port: 0 } })
+    const baseUrl = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/`
+    const profile = path.join(work, "chrome")
+    browser = startChrome(profile)
+    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
+    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    const chip = '[data-decision="flat-store"] [data-ref="trace:flat-store-choice"]'
+    // Where the mark sits: inside the drawer's visible body and the viewport, or the reason it is not.
+    const placed = (tab: Tab) =>
+      tab.evaluate(() => {
+        const mark = document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")
+        const body = document.querySelector("[data-evidence-drawer] .ev-body")
+        if (!mark || !body) return "no mark"
+        const m = mark.getBoundingClientRect()
+        const b = body.getBoundingClientRect()
+        const inside = m.top >= b.top - 0.5 && m.bottom <= b.bottom + 0.5 && m.top >= -0.5 && m.bottom <= innerHeight + 0.5
+        return inside ? "in view" : `mark ${Math.round(m.top)}..${Math.round(m.bottom)} outside the body ${Math.round(b.top)}..${Math.round(b.bottom)} or the viewport 0..${innerHeight}`
+      })
+    const open = async (tab: Tab) => {
+      await tab.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), chip)
+      await tab.click(chip)
+      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark"))), { what: "the marked quote" })
+      // The drawer docks or the sheet slides in; the mark settles with it.
+      await waitFor(async () => (await placed(tab)) === "in view", { what: "the quote in view", timeout: 3000 }).catch(() => undefined)
+      return placed(tab)
+    }
+    for (const viewport of [
+      { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },
+      { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" },
+    ] as const) {
+      const tab = await Tab.open(cdp)
+      tabs.push(tab)
+      await tab.configure(viewport)
+      await tab.load(baseUrl + "#/")
+      assert.equal(await open(tab), "in view", `${viewport.id}: the quote on line 65 of the trace opens in view`)
+      await tab.evaluate(() => document.querySelector<HTMLElement>('[data-evidence-drawer] [aria-label="Close evidence"]')!.click())
+      await waitFor(() => tab.evaluate(() => !document.querySelector("[data-evidence-drawer] [data-trace-evidence]")), { what: "the drawer closed" })
+      assert.equal(await open(tab), "in view", `${viewport.id}: reopened from the cache, the quote is in view again`)
+      assert.deepEqual(tab.takeProblems().exceptions, [])
+    }
+  } finally {
+    try {
+      for (const tab of tabs) await tab.close()
+    } finally {
+      cdp?.close()
+      await stopProcess(browser)
+      await server?.close()
       rmSync(work, { recursive: true, force: true, maxRetries: 5 })
     }
   }
