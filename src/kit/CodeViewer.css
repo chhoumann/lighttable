@@ -411,6 +411,18 @@
 
 .cv-popover-links .lt-button {
   max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
+@media (pointer: coarse) {
+  .cv-popover-links .lt-button {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 720px) {

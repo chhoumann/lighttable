@@ -383,16 +383,23 @@ function codepathState(scope: string) {
   const scroller = viewer?.querySelector(".cv-scroll")?.getBoundingClientRect()
   const focused = [...(viewer?.querySelectorAll(".cv-row[data-focus]") ?? [])]
   const video = root?.querySelector("video")
+  let inside = Boolean(scroller)
+  if (scroller && focused.length) {
+    const rects = focused.map((row) => row.getBoundingClientRect())
+    const [first, last] = [rects[0]!, rects.at(-1)!]
+    // Center the whole range when it fits; when a step spans more lines than the scrollport shows, expose its first line.
+    inside =
+      last.bottom - first.top <= scroller.height + 0.5
+        ? rects.every((rect) => rect.top >= scroller.top - 0.5 && rect.bottom <= scroller.bottom + 0.5)
+        : first.top >= scroller.top - 0.5 && first.bottom <= scroller.bottom + 0.5 && last.bottom >= scroller.bottom - 0.5
+  }
   return {
     count: root?.querySelector("[data-step-count]")?.textContent ?? null,
     step: root?.querySelector<HTMLElement>("[data-step]")?.dataset.step ?? null,
     hunk: viewer?.dataset.hunk ?? null,
     side: viewer?.dataset.focusSide ?? null,
     rows: focused.map((row) => row.querySelector(".cv-code")?.textContent ?? ""),
-    inside: Boolean(scroller) && focused.every((row) => {
-      const rect = row.getBoundingClientRect()
-      return rect.top >= scroller!.top - 0.5 && rect.bottom <= scroller!.bottom + 0.5
-    }),
+    inside,
     scenario: root?.querySelector<HTMLElement>("[data-scenario]")?.dataset.scenario ?? null,
     receipt: root?.querySelector<HTMLElement>("[data-step-receipt]")?.dataset.stepReceipt ?? null,
     video: video ? { ms: Math.round(video.currentTime * 1000), paused: video.paused, duration: Math.round(video.duration * 1000) } : null,

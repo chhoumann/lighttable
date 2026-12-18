@@ -145,15 +145,23 @@
         {
           "kind": "diagram",
           "title": "Reversal request and commit boundary",
-          "source": "flowchart TD\n  req[\"POST /reverse\"] --> tx[\"Atomic DB transaction\"]\n  tx -->|Same key| rep[\"200 replay\"]\n  tx -->|Conflict or closed| rej[\"409 / 422 rollback\"]\n  tx -->|Commit| post[\"Post-commit audit + webhook\"]\n  post -->|2xx| del[\"delivered\"]\n  post -->|504 or error| def[\"deferred (sweep)\"]\n  post -.->|Crash mid-send| str[\"pending (unretried)\"]",
+          "source": "flowchart TD\n  req[\"POST /reverse\"] --> tx[\"Atomic DB transaction\"]\n  tx -->|Same key| rep[\"200 replay\"]\n  tx -->|Commit| post[\"Post-commit audit + webhook\"]\n  post -->|504 or error| def[\"Deferred retry sweep\"]",
           "nodeLinks": {
-            "tx": "hunk:reversal-tx#42",
+            "req": "hunk:reverse-http#40",
             "rep": "receipt:wire-replay-head",
-            "rej": "receipt:closed-account-head",
-            "post": "hunk:reversal-post-commit#165",
-            "str": "hunk:store-tx-reversals#291"
+            "def": "hunk:store-tx-reversals#291"
           },
-          "caption": "Click any outlined node to inspect its code or proving run. The dotted arrow highlights the post-commit crash gap."
+          "nodeHunks": {
+            "tx": [
+              "reversal-tx",
+              "rules-flip"
+            ],
+            "post": [
+              "reversal-post-commit",
+              "webhook-dispatcher"
+            ]
+          },
+          "caption": "Click the transaction or post-commit node to zoom into its diff, or click any other outlined node for its code or proving run."
         },
         {
           "kind": "table",
@@ -198,7 +206,7 @@
         },
         {
           "kind": "prose",
-          "text": "Before writing anything, the transaction checks that the entry is still eligible to be undone. It refuses entries that were already reversed, entries that are themselves reversals, and any entry whose lines touch a closed or frozen account. In [the closed-account run](receipt:closed-account-head), attempting to reverse against a closed account returns `ACCOUNT_CLOSED` and leaves `je_1004` posted."
+          "text": "Before writing anything, the transaction checks that the entry is still eligible to be undone. It refuses entries that were already reversed, entries that are themselves reversals, and any entry whose lines touch a closed or frozen account. In [the closed-account run](receipt:closed-account-head), attempting to reverse against a closed account returns `ACCOUNT_CLOSED` and leaves `je_1004` posted. Open [the system view](view:system) to inspect all five components and click any changed node for its scoped diff."
         },
         {
           "kind": "diagram",
@@ -214,20 +222,109 @@
           "caption": "Clerks no longer type opposite lines by hand. The panel guides each API outcome; click any outlined node to open its screen or state run."
         },
         {
+          "kind": "prose",
+          "text": "The console states below come from the local client state machine in `web/app.js`, where clicking retry moves the panel to the succeeded preset and redraws. A live browser retry against the HTTP server is not covered by the automated checks."
+        },
+        {
+          "kind": "codepath",
+          "title": "From deferred notice to local retry in the console",
+          "steps": [
+            {
+              "id": "deferred-banner",
+              "kind": "screen",
+              "label": "The deferred banner keeps the reversal durable and offers retry",
+              "screenId": "s-deferred",
+              "hunkId": "panel-deferred",
+              "lineRange": {
+                "start": 75,
+                "end": 82
+              },
+              "receiptId": "console-states-head"
+            },
+            {
+              "id": "retry-preset",
+              "kind": "screen",
+              "label": "Clicking retry switches the local console state to succeeded and redraws",
+              "screenId": "s-succeeded",
+              "hunkId": "console-retry",
+              "lineRange": {
+                "start": 106,
+                "end": 109
+              },
+              "receiptId": "console-states-head"
+            }
+          ]
+        },
+        {
           "kind": "callout",
           "title": "Why webhooks wait for commit",
           "text": "Dispatching a webhook before the database commits risks notifying a downstream system about a reversal that subsequently rolls back. Waiting until after commit guarantees clients only hear about durable reversals, at the cost of handling delivery failures separately."
         },
         {
           "kind": "prose",
-          "text": "At the SQL layer, migration 004 creates `journal_reversals` with a unique constraint on `(requested_by_client_id, idempotency_key)`, blocking duplicate reversals per client in the database itself. Migrations 005 and 006 backfill and enforce `lifecycle_state` on `journal_entries`. Open the [database view](view:database) to compare tables before and after, or inspect [the schema extraction](projection:ledger-schema) for every change Projections detected."
+          "text": "Step through the server path below from posting the mirror entry through the first HTTP 201 reply and the HTTP 200 replay. The wire probe ran against a loopback HTTP server with a stubbed webhook transport, keeping replay behavior separate from live webhook delivery."
         },
         {
-          "kind": "journey",
-          "title": "A clerk reverses an entry",
-          "journeyId": "j-happy",
-          "screenId": "s-succeeded",
-          "caption": "From the posted entry through confirmation, plus the deferred-notice resend view."
+          "kind": "codepath",
+          "title": "From mirror entry to HTTP replay",
+          "steps": [
+            {
+              "id": "mirror-entry",
+              "kind": "payload",
+              "label": "Post the swapped mirror entry inside one transaction",
+              "specimenId": "ledger-lines",
+              "scenarioId": "lines",
+              "receiptId": "reverse-head",
+              "hunkId": "reversal-tx",
+              "lineRange": {
+                "start": 81,
+                "end": 90
+              }
+            },
+            {
+              "id": "first-201",
+              "kind": "payload",
+              "label": "Answer the first loopback request with HTTP 201",
+              "specimenId": "wire-replay-responses",
+              "scenarioId": "first-post",
+              "receiptId": "wire-replay-head",
+              "hunkId": "reverse-http",
+              "lineRange": {
+                "start": 40,
+                "end": 49
+              }
+            },
+            {
+              "id": "replay-short-circuit",
+              "kind": "payload",
+              "label": "Skip audit and webhook work when the key replays",
+              "specimenId": "wire-replay-responses",
+              "scenarioId": "replay-post",
+              "receiptId": "wire-replay-head",
+              "hunkId": "reversal-post-commit",
+              "lineRange": {
+                "start": 139,
+                "end": 145
+              }
+            },
+            {
+              "id": "replay-200",
+              "kind": "payload",
+              "label": "Return HTTP 200 and the replay header on retry",
+              "specimenId": "wire-replay-responses",
+              "scenarioId": "replay-post",
+              "receiptId": "wire-replay-head",
+              "hunkId": "reverse-http",
+              "lineRange": {
+                "start": 40,
+                "end": 41
+              }
+            }
+          ]
+        },
+        {
+          "kind": "prose",
+          "text": "At the SQL layer, migration 004 creates `journal_reversals` with a unique constraint on `(requested_by_client_id, idempotency_key)`, blocking duplicate reversals per client in the database itself. Migrations 005 and 006 backfill and enforce `lifecycle_state` on `journal_entries`. Open the [database view](view:database) to compare tables before and after, or inspect [the schema extraction](projection:ledger-schema) for every change Projections detected."
         }
       ],
       "checks": [

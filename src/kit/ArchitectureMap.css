@@ -262,6 +262,17 @@
   font-size: var(--text-xs);
 }
 
+/* Sits over its node card as a sibling button, so match the card's opaque surface rather than inheriting the dotted canvas. */
+.lt-button.am-node-details[data-variant="ghost"] {
+  background: var(--surface);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .lt-button.am-node-details[data-variant="ghost"]:hover {
+    background: var(--surface-2);
+  }
+}
+
 .am-node-details svg {
   width: 13px;
   height: 13px;

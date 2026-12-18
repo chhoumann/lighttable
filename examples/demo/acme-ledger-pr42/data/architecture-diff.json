@@ -1,0 +1,123 @@
+{
+  "layers": [
+    {
+      "id": "callers",
+      "label": "Callers"
+    },
+    {
+      "id": "http",
+      "label": "HTTP API"
+    },
+    {
+      "id": "core",
+      "label": "Transaction & Domain Rules"
+    },
+    {
+      "id": "delivery",
+      "label": "Post-Commit Delivery"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "n-client",
+      "label": "Treasury client",
+      "layer": "callers",
+      "status": "unchanged",
+      "beforeSummary": "Posts and reads journal entries over HTTP using its client header.",
+      "afterSummary": "Calls the reversal endpoint with an idempotency key and handles HTTP 201 or 200 responses."
+    },
+    {
+      "id": "n-http",
+      "label": "Reversal HTTP handler",
+      "layer": "http",
+      "status": "added",
+      "beforeSummary": null,
+      "afterSummary": "Reads the reversal request, returns HTTP 201 on a fresh commit or HTTP 200 with the replay header on retry, and serves manual webhook resend.",
+      "anchors": [
+        "5ead60774:src/http/handlers/reversals.js:32-52"
+      ],
+      "hunkIds": [
+        "reverse-http"
+      ]
+    },
+    {
+      "id": "n-tx",
+      "label": "Transaction & rules",
+      "layer": "core",
+      "status": "added",
+      "beforeSummary": null,
+      "afterSummary": "Checks eligibility and idempotency inside one transaction, flips debit and credit lines, posts the mirror entry, and writes the reversal and outbox rows.",
+      "anchors": [
+        "5ead60774:src/services/reversalService.js:29-137",
+        "5ead60774:src/domain/reversalRules.js:55-62"
+      ],
+      "hunkIds": [
+        "reversal-tx",
+        "rules-flip"
+      ]
+    },
+    {
+      "id": "n-post",
+      "label": "Post-commit work",
+      "layer": "delivery",
+      "status": "added",
+      "beforeSummary": null,
+      "afterSummary": "Short-circuits replays, writes the audit row after commit, triggers webhook delivery, updates webhook status, and handles manual retries.",
+      "anchors": [
+        "5ead60774:src/services/reversalService.js:139-214"
+      ],
+      "hunkIds": [
+        "reversal-post-commit"
+      ]
+    },
+    {
+      "id": "n-webhook",
+      "label": "Webhook dispatcher",
+      "layer": "delivery",
+      "status": "added",
+      "beforeSummary": null,
+      "afterSummary": "Signs reversal payloads with HMAC, enforces a 4-second timeout, and turns network errors or non-2xx replies into deferred status.",
+      "anchors": [
+        "5ead60774:src/webhooks/webhookDispatcher.js:1-52"
+      ],
+      "hunkIds": [
+        "webhook-dispatcher"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-client-http",
+      "source": "n-client",
+      "target": "n-http",
+      "label": "POST /reverse",
+      "status": "added",
+      "afterNote": "Sends Idempotency-Key and reason fields; receives HTTP 201 on commit or HTTP 200 on replay.",
+      "specimenId": "wire-replay-responses"
+    },
+    {
+      "id": "e-http-tx",
+      "source": "n-http",
+      "target": "n-tx",
+      "label": "reverseEntry()",
+      "status": "added",
+      "afterNote": "Runs validation, mirror line flipping, and persistence inside one atomic database transaction."
+    },
+    {
+      "id": "e-tx-post",
+      "source": "n-tx",
+      "target": "n-post",
+      "label": "Committed result",
+      "status": "added",
+      "afterNote": "Hands the committed or replayed reversal to post-commit audit logging and notification."
+    },
+    {
+      "id": "e-post-webhook",
+      "source": "n-post",
+      "target": "n-webhook",
+      "label": "Signed POST",
+      "status": "added",
+      "afterNote": "Runs outside the transaction with a 4-second timeout so delivery failures never roll back the ledger."
+    }
+  ]
+}

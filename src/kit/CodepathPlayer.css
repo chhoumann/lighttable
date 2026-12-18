@@ -8,7 +8,7 @@
 
 .cdp {
   --cdp-stage: 28dvh;
-  --cdp-code: 38dvh;
+  --cdp-code: 42dvh;
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -72,6 +72,22 @@
   color: var(--ink);
   font-size: var(--text-ui);
   line-height: 1.5;
+}
+
+.cdp-run {
+  max-width: 100%;
+  height: auto;
+  min-height: 30px;
+  padding-block: 5px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
+
+@media (pointer: coarse) {
+  .cdp-run {
+    min-height: 44px;
+  }
 }
 
 .cdp-split {
