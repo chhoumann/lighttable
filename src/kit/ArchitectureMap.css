@@ -248,3 +248,21 @@
   padding-top: 4px;
 }
 
+
+/* A node that opens its changes keeps its details one press away, on a button in its footer, never inside it. */
+.am-node[data-mapped] .am-node-foot {
+  padding-right: 84px;
+}
+
+.am-node-details {
+  position: absolute;
+  z-index: 1;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+}
+
+.am-node-details svg {
+  width: 13px;
+  height: 13px;
+}

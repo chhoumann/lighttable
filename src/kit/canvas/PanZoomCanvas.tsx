@@ -18,6 +18,11 @@ export interface PanZoomCanvasHandle {
    * minimum zoom.
    */
   reveal: (rect: CanvasRect) => void
+  /**
+   * Notes the view as it is and returns what puts it back: the same pan and zoom when the frame keeps its size, else a
+   * fresh fit that reveals `rect`, the thing the reader left from.
+   */
+  captureView?: (rect?: CanvasRect) => () => void
 }
 
 export interface PanZoomCanvasProps {
@@ -123,35 +128,48 @@ export function PanZoomCanvas({
     handle.api.viewport.setViewport({ x, y, zoom })
   }
 
+  const reveal = (rect: CanvasRect) => {
+    const el = frame.current
+    if (!el) return
+    const height = fitHeight.current ?? el.clientHeight
+    const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - inspectorCover(el) - PADDING, bottom: height - PADDING }
+    const onScreen = (box: CanvasRect) => {
+      const { x, y, zoom } = handle.api.viewport.get()
+      return { left: x + box.left * zoom, top: y + box.top * zoom, right: x + box.right * zoom, bottom: y + box.bottom * zoom }
+    }
+    const drawing = boundsRef.current
+    const shown = onScreen(drawing)
+    const whole = shown.left >= -0.5 && shown.top >= -0.5 && shown.right <= el.clientWidth + 0.5 && shown.bottom <= height + 0.5
+    const { zoom } = handle.api.viewport.get()
+    const width = drawing.right - drawing.left
+    const tall = drawing.bottom - drawing.top
+    const fits = clamp(Math.min((room.right - room.left) / width, (room.bottom - room.top) / tall), fitMinZoom, zoom)
+    // Panning would push part of a whole drawing out of the frame: zoom it out to fit beside the inspector instead.
+    if (whole && fits < zoom && onScreen(rect).right > room.right) {
+      const x = room.left + (room.right - room.left - width * fits) / 2 - drawing.left * fits
+      const y = room.top + Math.max(0, (room.bottom - room.top - tall * fits) / 2) - drawing.top * fits
+      handle.api.viewport.setViewport({ x, y, zoom: fits })
+    }
+    // Then the least pan that shows the box, which a drawing zoomed out to fit needs only at the minimum zoom.
+    const screen = onScreen(rect)
+    const dx = screen.right > room.right ? room.right - screen.right : screen.left < room.left ? room.left - screen.left : 0
+    const dy = screen.bottom > room.bottom ? room.bottom - screen.bottom : screen.top < room.top ? room.top - screen.top : 0
+    if (dx || dy) handle.api.viewport.panBy(Math.max(dx, room.left - screen.left), dy)
+  }
+
   useImperativeHandle(ref, () => ({
     fit,
-    reveal: (rect) => {
-      const el = frame.current
-      if (!el) return
-      const height = fitHeight.current ?? el.clientHeight
-      const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - inspectorCover(el) - PADDING, bottom: height - PADDING }
-      const onScreen = (box: CanvasRect) => {
-        const { x, y, zoom } = handle.api.viewport.get()
-        return { left: x + box.left * zoom, top: y + box.top * zoom, right: x + box.right * zoom, bottom: y + box.bottom * zoom }
+    reveal,
+    captureView: (rect) => {
+      const view = handle.api.viewport.get()
+      const size = [frame.current?.clientWidth, frame.current?.clientHeight]
+      return () => {
+        const el = frame.current
+        if (!el) return
+        if (el.clientWidth === size[0] && el.clientHeight === size[1]) return handle.api.viewport.setViewport(view)
+        fit()
+        if (rect) reveal(rect)
       }
-      const drawing = boundsRef.current
-      const shown = onScreen(drawing)
-      const whole = shown.left >= -0.5 && shown.top >= -0.5 && shown.right <= el.clientWidth + 0.5 && shown.bottom <= height + 0.5
-      const { zoom } = handle.api.viewport.get()
-      const width = drawing.right - drawing.left
-      const tall = drawing.bottom - drawing.top
-      const fits = clamp(Math.min((room.right - room.left) / width, (room.bottom - room.top) / tall), fitMinZoom, zoom)
-      // Panning would push part of a whole drawing out of the frame: zoom it out to fit beside the inspector instead.
-      if (whole && fits < zoom && onScreen(rect).right > room.right) {
-        const x = room.left + (room.right - room.left - width * fits) / 2 - drawing.left * fits
-        const y = room.top + Math.max(0, (room.bottom - room.top - tall * fits) / 2) - drawing.top * fits
-        handle.api.viewport.setViewport({ x, y, zoom: fits })
-      }
-      // Then the least pan that shows the box, which a drawing zoomed out to fit needs only at the minimum zoom.
-      const screen = onScreen(rect)
-      const dx = screen.right > room.right ? room.right - screen.right : screen.left < room.left ? room.left - screen.left : 0
-      const dy = screen.bottom > room.bottom ? room.bottom - screen.bottom : screen.top < room.top ? room.top - screen.top : 0
-      if (dx || dy) handle.api.viewport.panBy(Math.max(dx, room.left - screen.left), dy)
     },
   }))
 

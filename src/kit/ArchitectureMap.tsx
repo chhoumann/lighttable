@@ -1,10 +1,12 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
-import { ArrowRight, Database, FileCode2, X } from "lucide-react"
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { ArrowRight, Database, FileCode2, PanelRight, X } from "lucide-react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
+import { ltAnchor } from "./anchors"
+import { NodeDiff } from "./NodeDiff"
 import { ProjectionSource } from "./ProjectionEvidence"
 import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
@@ -33,6 +35,9 @@ const VISIBLE: Record<ArchitectureMode, ReadonlySet<ChangeStatus>> = {
 }
 
 const BAND_TOP = 44
+/** The Details button a mapped node carries in its footer, in canvas units. */
+const DETAILS_WIDTH = 76
+const DETAILS_HEIGHT = 24
 const BAND_BOTTOM = 28
 
 export interface ArchitectureMapProps {
@@ -125,6 +130,7 @@ function NodeCard({
   mode,
   selected,
   dimmed,
+  mapped,
   onSelect,
   onFocus,
 }: {
@@ -133,7 +139,9 @@ function NodeCard({
   mode: ArchitectureMode
   selected: boolean
   dimmed: boolean
-  onSelect: () => void
+  /** The node opens its own changes; its details move to a button beside it. */
+  mapped: boolean
+  onSelect: (node: HTMLElement) => void
   onFocus: () => void
 }) {
   return (
@@ -142,13 +150,16 @@ function NodeCard({
       className="am-node"
       data-canvas-node=""
       data-node-id={node.id}
+      data-lt-anchor={ltAnchor.systemNode(node.id)}
       data-status={mode === "diff" ? node.status : "neutral"}
       data-selected={selected ? "" : undefined}
       data-dimmed={dimmed ? "" : undefined}
+      data-mapped={mapped ? "" : undefined}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
-      onClick={onSelect}
+      onClick={(event) => onSelect(event.currentTarget)}
       onFocus={onFocus}
-      aria-pressed={selected}
+      aria-pressed={mapped ? undefined : selected}
+      aria-label={mapped ? `${node.label}: open what changed` : undefined}
     >
       <span className="am-node-label">{node.label}</span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
@@ -318,9 +329,33 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
     if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
 
+  // A node that maps hunks opens them over the map, which stays mounted with its mode, scope, selection and view.
+  const packet = useOptionalPacket()
+  const mappedNode = (node: ArchitectureNode) => Boolean(packet && node.hunkIds?.some((id) => packet.index.hunks.has(id)))
+  const [zoom, setZoom] = useState<{ node: ArchitectureNode; origin: HTMLElement; restore: () => void; scrollY: number } | null>(null)
+  const returning = useRef<typeof zoom>(null)
+  const zoomInto = (node: ArchitectureNode, origin: HTMLElement) => {
+    const box = layout.boxes.get(node.id)
+    const restore = canvas.current?.captureView?.(box && { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }) ?? (() => {})
+    setZoom({ node, origin, restore, scrollY: window.scrollY })
+  }
+  const leave = () => {
+    returning.current = zoom
+    setZoom(null)
+  }
+  // Back: focus the node first, since focusing reveals it, then the exact view and the page where the reader left them.
+  useLayoutEffect(() => {
+    const left = returning.current
+    returning.current = null
+    if (zoom || !left) return
+    left.origin.focus({ preventScroll: true })
+    left.restore()
+    window.scrollTo(0, left.scrollY)
+  }, [zoom])
+
   return (
-    <div className="am" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined} data-inline={inline ? "" : undefined}>
-      <div className="am-bar">
+    <div className="am nd-host" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined} data-inline={inline ? "" : undefined} data-zoomed={zoom ? "" : undefined}>
+      <div className="am-bar" inert={Boolean(zoom)}>
         <div className="am-controls">
           <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as ArchitectureMode)} aria-label="Architecture view">
             <SegmentedControlIndicator />
@@ -359,7 +394,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
         <ProjectionSource id={graph.sourceProjection} />
       </div>
 
-      <div className="lt-canvas-stage">
+      <div className="lt-canvas-stage" inert={Boolean(zoom)}>
         <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
           {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
@@ -408,20 +443,39 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
           {visibleNodes.map((node) => {
             const box = layout.boxes.get(node.id)
             if (!box) return null
-            return (
+            const mapped = mappedNode(node)
+            const toggle = () => select(selected === node.id ? undefined : node.id)
+            return [
               <NodeCard
                 key={node.id}
                 node={node}
                 box={box}
                 mode={mode}
                 selected={selected === node.id}
+                mapped={mapped}
                 dimmed={
                   hasSelection ? selected !== node.id && !graph.edges.some((edge) => connected(edge) && (edge.source === node.id || edge.target === node.id)) : lit !== null && !lit.has(node.id)
                 }
-                onSelect={() => select(selected === node.id ? undefined : node.id)}
+                onSelect={(el) => (mapped ? zoomInto(node, el) : toggle())}
                 onFocus={() => canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })}
-              />
-            )
+              />,
+              mapped && (
+                <button
+                  key={`${node.id}-details`}
+                  type="button"
+                  className="lt-button am-node-details"
+                  data-variant="ghost"
+                  data-node-details={node.id}
+                  style={{ left: box.x + box.w - 12 - DETAILS_WIDTH, top: box.y + box.h - 10 - DETAILS_HEIGHT, width: DETAILS_WIDTH, height: DETAILS_HEIGHT }}
+                  onClick={toggle}
+                  aria-pressed={selected === node.id}
+                  aria-label={`${node.label}: details`}
+                >
+                  <PanelRight aria-hidden="true" />
+                  Details
+                </button>
+              ),
+            ]
           })}
           {visibleEdges.map((edge) => {
             const label = routes.get(edge.id)?.label
@@ -456,6 +510,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
           </aside>
         )}
       </div>
+      {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
     </div>
   )
 }

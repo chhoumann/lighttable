@@ -1,4 +1,5 @@
 import { ArrowUpRight, Info } from "lucide-react"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { domSelector, ltAnchor } from "../anchors"
 import { MediaAnnotator } from "../AnchorPopover"
@@ -8,6 +9,7 @@ import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { useFeedback } from "../feedback"
 import { ModelCheck } from "../ModelCheck"
+import { NodeDiff } from "../NodeDiff"
 import { PeleDiagram } from "../PeleDiagram"
 import { usePacket, useNav } from "../ReviewContext"
 import type { Route } from "../router"
@@ -51,8 +53,6 @@ function FigureHead({ title, to, label }: { title?: string; to: Route; label: st
 
 function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anchor: string }) {
   const { review, index } = usePacket()
-  const { go } = useNav()
-  const feedback = useFeedback()
   switch (block.kind) {
     case "prose":
       return (
@@ -124,30 +124,8 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
           <Caption text={block.caption} />
         </figure>
       )
-    case "diagram": {
-      const links = block.nodeLinks ?? {}
-      // A node opens what its ref cites, the way an inline citation does.
-      const open = (id: string, anchor: Element) => {
-        const ref = links[id]
-        if (ref) go(ref, anchor)
-      }
-      return (
-        <figure className="wt-figure" data-block="diagram" data-diagram={at} data-lt-anchor={anchor}>
-          <PeleDiagram
-            source={block.source}
-            title={block.title}
-            linked={Object.keys(links)}
-            onNodeClick={open}
-            anchorId={at}
-            onNodeAnnotate={(node, el) => {
-              const rect = el.getBoundingClientRect()
-              feedback.offer({ anchor: { ltAnchor: el.getAttribute("data-lt-anchor")!, domSelector: domSelector(el), diagramNode: node }, returnFocus: el, rect: { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right } })
-            }}
-          />
-          <Caption text={block.caption} />
-        </figure>
-      )
-    }
+    case "diagram":
+      return <DiagramFigure block={block} at={at} anchor={anchor} />
     case "visual": {
       const Visual = review.visuals?.find((visual) => visual.id === block.slot)?.component
       if (!Visual) return null
@@ -217,6 +195,66 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
       block satisfies never
       return null
   }
+}
+
+/**
+ * A diagram whose nodes open what they cite, the way an inline citation does, or zoom into the hunks they map, over
+ * the diagram, which stays mounted so Back finds it, its node focused and the page where it was.
+ */
+function DiagramFigure({ block, at, anchor }: { block: Extract<WalkthroughBlock, { kind: "diagram" }>; at: string; anchor: string }) {
+  const { go } = useNav()
+  const feedback = useFeedback()
+  const links = block.nodeLinks ?? {}
+  const hunks = block.nodeHunks ?? {}
+  const [zoom, setZoom] = useState<{ id: string; label: string; origin: Element; scrollY: number } | null>(null)
+  const returning = useRef<typeof zoom>(null)
+  const open = (id: string, node: Element) => {
+    if (hunks[id]) setZoom({ id, label: node.getAttribute("aria-label") ?? id, origin: node, scrollY: window.scrollY })
+    else if (links[id]) go(links[id], node)
+  }
+  useLayoutEffect(() => {
+    const left = returning.current
+    returning.current = null
+    if (zoom || !left) return
+    // pele can draw the node again; find it by its anchor.
+    const node = left.origin.isConnected ? left.origin : document.querySelector(`[data-diagram="${at}"] [data-lt-anchor="${ltAnchor.node(at, left.id)}"]`)
+    if (node instanceof SVGElement || node instanceof HTMLElement) node.focus({ preventScroll: true })
+    window.scrollTo(0, left.scrollY)
+  }, [zoom])
+  return (
+    <figure className="wt-figure" data-block="diagram" data-diagram={at} data-lt-anchor={anchor}>
+      <div className="nd-host" data-zoomed={zoom ? "" : undefined}>
+        <div inert={Boolean(zoom)}>
+          <PeleDiagram
+            source={block.source}
+            title={block.title}
+            linked={[...Object.keys(links), ...Object.keys(hunks)]}
+            onNodeClick={open}
+            anchorId={at}
+            onNodeAnnotate={(node, el) => {
+              const rect = el.getBoundingClientRect()
+              feedback.offer({ anchor: { ltAnchor: el.getAttribute("data-lt-anchor")!, domSelector: domSelector(el), diagramNode: node }, returnFocus: el, rect: { top: rect.top, left: rect.left, bottom: rect.bottom, right: rect.right } })
+            }}
+          />
+        </div>
+        {zoom && (
+          <NodeDiff
+            parent={block.title ?? "Diagram"}
+            label={zoom.label}
+            hunkIds={hunks[zoom.id] ?? []}
+            host={at}
+            nodeId={zoom.id}
+            origin={zoom.origin}
+            onBack={() => {
+              returning.current = zoom
+              setZoom(null)
+            }}
+          />
+        )}
+      </div>
+      <Caption text={block.caption} />
+    </figure>
+  )
 }
 
 function Section({ section }: { section: WalkthroughSection }) {

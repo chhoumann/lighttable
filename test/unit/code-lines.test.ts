@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { envelope, failed, locate, readDiff, readLines, type Lines } from "../../src/kit/code/lines.ts"
+import { envelope, failed, locate, readDiff, readLines, scopeOf, type Lines } from "../../src/kit/code/lines.ts"
 import type { CodeRange } from "../../src/types/review.ts"
 import { FIXTURES, ROOT } from "../helpers.ts"
 
@@ -149,4 +149,22 @@ test("every hunk the fixtures and demos ship reads, and every note on one resolv
   }
   assert.ok(hunks >= 20, `${hunks} hunks`)
   assert.deepEqual(problems, [])
+})
+
+test("a node's scope lists files as it first names them, hunks in source order, and counts each changed line once", () => {
+  const hunk = (id: string, anchor: string, diff: string) => ({ id, anchor: `${SHA}:${anchor}`, diff })
+  const scope = scopeOf([
+    hunk("b-late", "src/b.ts:20-21", "@@ -20 +20,2 @@\n-old\n+new\n+more"),
+    hunk("a", "src/a.ts:3-3", "@@ -3 +3 @@\n-x\n+y"),
+    hunk("b-early", "src/b.ts:2-3", "@@ -1,2 +2,2 @@\n ctx\n-gone\n+here"),
+    // The same added line twice: counted once, and reported as an overlap.
+    hunk("a-again", "src/a.ts:3-3", "@@ -3 +3 @@\n-x\n+y"),
+  ])
+  assert.deepEqual(scope.files, [
+    { path: "src/b.ts", hunks: ["b-early", "b-late"] },
+    { path: "src/a.ts", hunks: ["a", "a-again"] },
+  ])
+  // b-late: one removal, two additions; b-early: one and one; a: one and one. The context line counts nothing.
+  assert.deepEqual([scope.additions, scope.deletions], [4, 3])
+  assert.deepEqual(scope.overlaps, [{ at: "src/a.ts old line 3", hunks: ["a", "a-again"] }])
 })
