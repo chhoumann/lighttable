@@ -11,14 +11,14 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/42"
   },
   "brief": {
-    "touches": "Acme's ledger is the bookkeeping service where treasury systems post balanced debit and credit entries.",
-    "before": "Clerks had no way to undo a mistake. They typed the opposite lines by hand, leaving both entries unlinked.",
-    "after": "Clerks now reverse an entry directly. The ledger posts the mirror entry, links both records, and sends a webhook notice.",
+    "touches": "Acme's ledger is the internal bookkeeping service where treasury teams and payment systems record balanced debit and credit entries. This pull request adds journal entry reversals across the database schema, the HTTP API, outbound webhook notifications, and the treasury console.",
+    "before": "When a clerk booked a payment to the wrong account, the ledger offered no way to undo it. Clerks had to type a brand new entry with opposite lines by hand. That brought account balances back to zero, but nothing linked the correction to the original mistake, and subscribed systems never heard that an entry had been undone.",
+    "after": "Clerks and treasury systems can now reverse a posted entry in one action. The ledger writes a linked mirror entry with debit and credit swapped inside one atomic database transaction, guards retried requests with an idempotency key so dropped connections never double-reverse, and sends a signed webhook notice after the commit.",
     "example": {
       "kind": "specimen",
       "specimenId": "ledger-lines"
     },
-    "judgment": "Weigh the design tradeoffs below and decide how to handle the legacy status column and default webhook key before shipping."
+    "judgment": "Decide whether webhook notices stay inline inside the reversal request or move to a background outbox worker, and whether retried requests answer with HTTP 200 instead of repeating 201. Also review the six open questions below, starting with the legacy status column drop and the hardcoded default signing key."
   },
   "unchecked": [
     "Migrations were not run against a live PostgreSQL server.",

@@ -4,15 +4,15 @@
       "id": "mirror-entry",
       "title": "Undo an entry with a linked mirror posting, never an in-place edit",
       "kind": "judgment",
-      "summary": "Reversing an entry appends a linked mirror entry with debit and credit swapped while leaving the original lines untouched.",
-      "scenario": "A clerk posted $14,250.00 under entry `je_1004` to the wrong account and needs it cleared without losing the original record.",
-      "choice": "Posts mirror entry `je_1011` with the original lines swapped, marks `je_1004` reversed, and links both in `journal_reversals`.",
+      "summary": "Reversing a mistaken entry appends a linked mirror entry with debit and credit swapped, leaving the original posted lines untouched.",
+      "scenario": "A clerk booked $14,250.00 under entry `je_1004` to the wrong account and needs to clear the error without losing the original bookkeeping record.",
+      "choice": "Appends mirror entry `je_1011` with the original debit and credit lines swapped, marks `je_1004` as `reversed`, and links both entries in `journal_reversals`.",
       "alternatives": [
         "Delete or overwrite the original entry in place.",
-        "Keep clerks typing manual offsetting entries with no database link."
+        "Keep clerks typing manual offsetting entries with no database link between them."
       ],
-      "why": "Auditors and downstream systems expect posted history to stay immutable so account balances reconstruct accurately at any past timestamp.",
-      "impact": "Every correction adds a paired entry rather than shrinking the journal, growing storage with each reversal.",
+      "why": "Auditors and downstream reporting systems rely on posted history staying immutable so account balances reconstruct accurately for any point in the past.",
+      "impact": "Every correction adds a paired mirror entry rather than deleting rows, so journal storage grows with each reversal.",
       "evidence": [
         {
           "kind": "receipt",
@@ -33,15 +33,15 @@
       "id": "inline-webhook",
       "title": "Send webhooks inline after commit instead of from an outbox worker",
       "kind": "judgment",
-      "summary": "The API posts the client webhook inside the reversal request right after committing, even though the transaction also writes an outbox event.",
-      "scenario": "After a reversal commits, the ledger notifies subscribed systems without letting a slow webhook receiver roll back the books.",
-      "choice": "Sends the webhook synchronously right after commit while writing an `outbox_events` row that no webhook worker reads.",
+      "summary": "The API sends the client webhook synchronously inside the reversal request right after the database commits, even though the same transaction also writes an outbox event row.",
+      "scenario": "Once a reversal commits to the books, subscribed systems need a signed webhook notice without letting a slow or unreachable receiver roll back the ledger transaction.",
+      "choice": "Calls the client's webhook endpoint inline right after commit while also inserting an `outbox_events` row that no webhook worker reads.",
       "alternatives": [
-        "Run a relay worker that drains `outbox_events` and retries delivery until the client accepts it."
+        "Run a relay worker that drains `outbox_events` asynchronously and retries delivery until the client accepts it."
       ],
-      "recommendation": "Keep inline delivery only with the stale-pending sweep fix; otherwise move delivery to an outbox worker.",
-      "why": "Sending inline avoids deploying and monitoring another background worker process.",
-      "impact": "A process killed mid-send leaves the notice `pending` permanently, and the client never hears about the reversal.",
+      "recommendation": "Keep inline delivery only if we expand the retry sweep to pick up stale `pending` rows; otherwise move webhook delivery to an outbox worker.",
+      "why": "Sending the webhook inside the request handler avoids deploying, scaling, and monitoring a separate background worker process right away.",
+      "impact": "If the server crashes or restarts between committing the reversal and finishing the HTTP call, the notice stays `pending` permanently and the subscriber never learns it happened.",
       "evidence": [
         {
           "kind": "receipt",
@@ -56,15 +56,15 @@
         {
           "id": "inline-with-fix",
           "label": "Keep inline send and sweep stale pending rows",
-          "summary": "Ship synchronous delivery inside the request as built, and include stale pending notices in the retry sweep before release.",
+          "summary": "Ship synchronous delivery inside the request as built, and expand the retry sweep to recover stale `pending` notices before release.",
           "recommended": true,
           "pros": [
             "No separate relay process to deploy, scale, or monitor.",
-            "The console displays immediate delivery status when the request returns."
+            "The treasury console displays immediate delivery status when the request returns."
           ],
           "cons": [
             "A slow webhook endpoint stalls the reversal request for up to four seconds.",
-            "New failure modes need dedicated repair logic on the request path."
+            "Crash recovery depends on keeping dedicated repair logic in the retry sweep."
           ],
           "media": {
             "src": "rev-deferred.png",
@@ -74,10 +74,10 @@
         {
           "id": "outbox-relay",
           "label": "Deliver notices from an outbox worker",
-          "summary": "Return as soon as the reversal commits, and let a background worker read the outbox and retry until the client acknowledges.",
+          "summary": "Return as soon as the reversal commits, and let a background worker read the outbox and retry delivery until the client acknowledges.",
           "pros": [
-            "Mid-send crashes never strand a notice because the outbox row commits with the reversal.",
-            "Reversal latency stays fast even when a client endpoint is slow."
+            "Mid-send crashes never strand a notice because the outbox row commits alongside the reversal.",
+            "Reversal latency stays fast even when a subscriber endpoint is slow."
           ],
           "cons": [
             "Adds a background worker process to deploy and monitor."
@@ -89,14 +89,14 @@
       "id": "replay-200",
       "title": "Answer retried reversals with HTTP 200 instead of repeating 201",
       "kind": "judgment",
-      "summary": "A retried request returns HTTP 200 with a replay header, while the first request returned 201.",
-      "scenario": "Treasury retries a timed-out reversal request using the same idempotency key and needs to recognize the response cleanly.",
-      "choice": "Returns HTTP 200 with `x-idempotent-replay: true` and `outboxEventId: null` on retries, while the initial commit returns 201.",
+      "summary": "When a client retries a completed reversal with the same idempotency key, the API answers with HTTP 200 and a replay header instead of repeating the initial HTTP 201.",
+      "scenario": "A treasury client retries a reversal after a dropped network connection and needs a clear signal about whether its retry succeeded.",
+      "choice": "Answers fresh reversals with HTTP 201 and retried replays with HTTP 200, adding `x-idempotent-replay: true` and returning `outboxEventId: null` because nothing new was queued.",
       "alternatives": [
-        "Replay the original 201 response verbatim, status code included."
+        "Replay the original HTTP 201 response verbatim, status code included."
       ],
-      "why": "Returning 200 signals that nothing new was written, protecting clients that count each 201 as a fresh financial event.",
-      "impact": "Callers must treat both 201 and 200 as success; any client asserting strictly 201 flags retried reversals as errors.",
+      "why": "Returning HTTP 200 makes it immediately clear that no new ledger write happened, protecting downstream callers that trigger side effects whenever they see a 201.",
+      "impact": "Every API caller must treat both 201 and 200 as success; any existing client asserting strictly 201 flags retried reversals as failures.",
       "evidence": [
         {
           "kind": "receipt",
@@ -134,7 +134,7 @@
       "id": "replay-once",
       "title": "Return the stored reversal on identical retries",
       "kind": "routine",
-      "summary": "Repeating a call with the same key and fields returns the original reversal without posting a second entry or webhook.",
+      "summary": "Repeating a call with the same key and fields returns the original reversal without posting a second mirror entry or sending another webhook.",
       "choice": "Stores the client-scoped idempotency key and request fingerprint alongside the reversal and checks them before writing.",
       "why": "Clients retry after network drops, and a retry must never double-reverse an entry.",
       "evidence": [

@@ -5,10 +5,17 @@ const WCAG_NORMAL = 4.5
 const WCAG_LARGE = 3
 /** A canvas whose content spans under half its frame both across and down leaves three quarters of the frame empty. */
 const MIN_FILL = 0.5
-/** The judgment closes the change brief, so it ends within the first screen everywhere. */
-const JUDGMENT_SCREENS = { desktop: 1, mobile: 1 }
-/** Screens a reader scrolls before the real example begins: one on a desktop, two on a phone, where the takeaway stacks above it. */
-const EXAMPLE_SCREENS = { desktop: 1, mobile: 2 }
+/**
+ * How far down the page, in screens, each part of the brief must begin. The brief opens on the first screen
+ * everywhere: a reader sees what the change touches and the first line of what was broken without scrolling, so
+ * nothing above it pushes it away. On a desktop the call's first line is on that screen too. A phone's narrow column
+ * turns a brief of whole sentences into a screen of prose on its own, so there the call comes after a scroll, and
+ * only the example's ceiling bounds it. The real example begins within two screens everywhere.
+ */
+const FOLD_SCREENS = {
+  desktop: { brief: 1, judgment: 1, example: 2 },
+  mobile: { brief: 1, judgment: null, example: 2 },
+}
 
 function checked<T extends object>(measurements: T, problems: string[]) {
   return { ...measurements, problems, pass: problems.length === 0 }
@@ -357,19 +364,31 @@ function codeRows(scope: string) {
   })
 }
 
+/** Where an element's first line of text ends, in page pixels: the point a reader has read its opening words. */
+function firstLineBottom(el: Element): number {
+  const range = document.createRange()
+  range.selectNodeContents(el)
+  const line = [...range.getClientRects()].find((rect) => rect.height > 0) ?? el.getBoundingClientRect()
+  return Math.round(line.bottom + scrollY)
+}
+
 function checkFold(viewport: Viewport) {
-  const judgment = document.querySelector("[data-judgment]")
+  const before = document.querySelector('[data-change-brief] [data-lt-anchor="brief:before"]')
+  const judgment = document.querySelector('[data-judgment] [data-lt-anchor="brief:judgment"]')
   const example = document.querySelector("[data-brief-example]")
-  if (!judgment) return null
-  const judgmentBottom = Math.round(judgment.getBoundingClientRect().bottom + scrollY)
+  if (!before || !judgment) return null
+  const screens = FOLD_SCREENS[viewport.mobile ? "mobile" : "desktop"]
+  const briefLine = firstLineBottom(before)
+  const briefLimit = viewport.height * screens.brief
+  const judgmentLine = firstLineBottom(judgment)
+  const judgmentLimit = screens.judgment === null ? null : viewport.height * screens.judgment
   const exampleTop = example ? Math.round(example.getBoundingClientRect().top + scrollY) : null
-  const form = viewport.mobile ? "mobile" : "desktop"
-  const judgmentLimit = viewport.height * JUDGMENT_SCREENS[form]
-  const exampleLimit = viewport.height * EXAMPLE_SCREENS[form]
+  const exampleLimit = viewport.height * screens.example
   const problems: string[] = []
-  if (judgmentBottom > judgmentLimit) problems.push(`fold: the judgment ends ${judgmentBottom}px down the page, past the ${judgmentLimit}px a reader sees before scrolling`)
+  if (briefLine > briefLimit) problems.push(`fold: the brief's first line of what was broken ends ${briefLine}px down the page, past the ${briefLimit}px a reader sees before scrolling`)
+  if (judgmentLimit !== null && judgmentLine > judgmentLimit) problems.push(`fold: the judgment's first line ends ${judgmentLine}px down the page, past the ${judgmentLimit}px a reader sees before scrolling`)
   if (exampleTop !== null && exampleTop > exampleLimit) problems.push(`fold: the example begins ${exampleTop}px down the page, past ${exampleLimit}px`)
-  return checked({ judgmentBottom, judgmentLimit, exampleTop, exampleLimit }, problems)
+  return checked({ briefLine, briefLimit, judgmentLine, judgmentLimit, exampleTop, exampleLimit }, problems)
 }
 
 function visualFrame(slot: string) {

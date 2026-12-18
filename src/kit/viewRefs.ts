@@ -1,4 +1,4 @@
-import type { ArchitectureTab, LoadedReview, ViewRef } from "../types/review"
+import type { ArchitectureTab, AuthoredReview, LoadedReview, ViewRef } from "../types/review"
 import type { ReviewIndex, EvidenceTarget } from "./ReviewContext"
 import type { Route } from "./router"
 import { matchesCommit } from "./code/anchors.ts"
@@ -40,13 +40,36 @@ export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | 
   return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0) + (review.traces?.length ?? 0)
 }
 
+function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<string, T> {
+  return new Map((items ?? []).map((item) => [item.id, item]))
+}
+
+/** Every item a citation can name, by id. */
+export function buildIndex(review: Omit<AuthoredReview, "visuals">): ReviewIndex {
+  return {
+    receipts: byId(review.receipts),
+    nodes: byId(review.architecture?.nodes),
+    hunks: byId(review.hunks),
+    specimens: byId(review.specimens),
+    screens: byId(review.journeys?.screens),
+    primers: byId(review.primers),
+    decisions: byId(review.decisions),
+    questions: byId(review.openQuestions),
+    traces: byId(review.traces),
+    projections: new Map((review.openQuestions ?? []).flatMap((question) => (question.proof?.kind === "projection" ? [[question.proof.id, question.proof] as const] : []))),
+  }
+}
+
+/** What a reference needs of the review beyond the index: the pinned base, and the stored comparisons. */
+type RefReview = Pick<LoadedReview, "meta" | "projectionFiles">
+
 /** The label and destination of one reference, or null when it points at nothing this review has. */
-export function refTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex): RefTarget | null {
+export function refTarget(ref: ViewRef, review: RefReview, index: ReviewIndex): RefTarget | null {
   const target = derivedTarget(ref, review, index)
   return target && ref.label ? { ...target, label: ref.label } : target
 }
 
-function derivedTarget(ref: ViewRef, review: LoadedReview, index: ReviewIndex): RefTarget | null {
+function derivedTarget(ref: ViewRef, review: RefReview, index: ReviewIndex): RefTarget | null {
   switch (ref.kind) {
     case "hunk": {
       const hunk = index.hunks.get(ref.id)
@@ -96,7 +119,7 @@ export interface DeeperPage {
 
 /** Everything the reading flow cites, from the brief's example to the open questions. */
 export function reviewRefs(review: LoadedReview): ViewRef[] {
-  return narrativeRefs({ walkthrough: review.walkthrough, primers: review.primers, decisions: review.decisions, openQuestions: review.openQuestions }).map((item) => item.ref)
+  return narrativeRefs({ example: review.brief.example, walkthrough: review.walkthrough, primers: review.primers, decisions: review.decisions, openQuestions: review.openQuestions }).map((item) => item.ref)
 }
 
 /** The pages the brief's example or the reading flow cites, once each, in the order they are first cited. */

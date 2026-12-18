@@ -9,7 +9,7 @@
     <title>lighttable - Zero-context decision packets for pull requests</title>
     <meta
       name="description"
-      content="lighttable turns a finished pull request into one interactive page: a 15-second change brief, concept primers, trace-backed decisions with option cards, an outside-in walkthrough, and recorded command proofs behind every claim."
+      content="lighttable turns a finished pull request into one interactive page: a one-minute change brief, concept primers, trace-backed decisions with option cards, an outside-in walkthrough, and recorded command proofs behind every claim."
     />
     <link rel="canonical" href="https://lighttable.bagerbach.com/" />
     <meta property="og:type" content="website" />
@@ -18,7 +18,7 @@
     <meta property="og:title" content="lighttable - Zero-context decision packets for pull requests" />
     <meta
       property="og:description"
-      content="lighttable turns a finished pull request into one interactive page: a 15-second change brief, concept primers, trace-backed decisions with option cards, an outside-in walkthrough, and recorded command proofs behind every claim."
+      content="lighttable turns a finished pull request into one interactive page: a one-minute change brief, concept primers, trace-backed decisions with option cards, an outside-in walkthrough, and recorded command proofs behind every claim."
     />
     <meta property="og:image" content="https://lighttable.bagerbach.com/og.png" />
     <meta property="og:image:width" content="1200" />
@@ -82,7 +82,7 @@
       <section class="col hero">
         <h1>Review decisions and proven behavior, not raw&nbsp;diffs.</h1>
         <p class="lede">
-          A diff shows which lines moved, not what changed for users, which domain rules apply, or whether anyone ran the code. lighttable turns a finished pull request into a zero-context decision packet: a 15-second brief, concept primers, trace-backed decisions with interactive option cards, an outside-in walkthrough, and recorded command proofs behind every claim.
+          A diff shows which lines moved, not what changed for users, which domain rules apply, or whether anyone ran the code. lighttable turns a finished pull request into a zero-context decision packet: a one-minute brief, concept primers, trace-backed decisions with interactive option cards, an outside-in walkthrough, and recorded command proofs behind every claim.
         </p>
         <div class="hero-actions">
           <a class="button" href="./demo/">
@@ -205,19 +205,22 @@
       </section>
 
       <section class="col section" aria-labelledby="pipeline">
-        <h2 id="pipeline">Built for an independent observer pipeline</h2>
+        <h2 id="pipeline">Built for an independent four-agent pipeline</h2>
         <p>
-          The implementer finishes the code, tests, and captures first. A lighttable packet is produced afterward by three separate passes so the author never grades their own work.
+          The implementer finishes the code, tests, and captures first. A lighttable packet is produced afterward by four separate passes so the author never grades their own work and a cold reader checks comprehension before anything ships.
         </p>
         <ol class="rules">
           <li>
             <strong>Trace archaeologist.</strong> Reads raw working traces directly with no custom parser, separates routine engineering calls from implicit judgment calls, and pins small redacted excerpts via <code>lighttable trace</code>.
           </li>
           <li>
-            <strong>Independent verifier with a bounce-back gate.</strong> Runs reproducible probes in a clean <code>git&nbsp;archive</code> export via <code>lighttable prove</code> and captures missing screenshots or <code>.mp4</code>/<code>.webm</code> recordings without touching source files. If a claim breaks or an edge case fails, the PR bounces back to the implementer instead of reaching the human unfinished.
+            <strong>Independent verifier with a bounce-back gate.</strong> Runs reproducible probes in a clean <code>git&nbsp;archive</code> export via <code>lighttable prove</code> and captures missing screenshots or <code>.mp4</code>/<code>.webm</code> recordings without touching source files. Failing runs carry a calm <code>exit&nbsp;N</code> tag on their citation; if a pre-merge claim breaks or an edge case fails, the PR bounces back to the implementer instead of reaching the human unfinished.
           </li>
           <li>
-            <strong>Zero-context teacher.</strong> Reads only the verified dossier from a fresh context and writes the brief, concept primers, decision cards, and outside-in walkthrough in plain English.
+            <strong>Zero-context teacher.</strong> Reads only the verified dossier from a fresh context and writes the brief, plain-English <code>story</code> or screen example, concept primers, decision cards, and outside-in walkthrough in unhurried human English.
+          </li>
+          <li>
+            <strong>Cold-reader comprehension gate.</strong> Runs <code>lighttable reader-text</code> to export the page top to bottom as plain Markdown and hands only that Markdown to a fresh zero-context reader agent. Any jargon ambush or confusing sentence bounces back to the teacher for a rewrite until a clear pass.
           </li>
         </ol>
       </section>
@@ -248,8 +251,8 @@
           <tbody>
             <tr>
               <th scope="row">Brief</th>
-              <td>74 words</td>
-              <td>79 words</td>
+              <td>198 words</td>
+              <td>162 words</td>
             </tr>
             <tr>
               <th scope="row">Files</th>
@@ -263,12 +266,12 @@
             </tr>
             <tr>
               <th scope="row">Reading path</th>
-              <td><span class="nowrap">1,087 words</span> <span class="nowrap">(4.7 min)</span></td>
-              <td><span class="nowrap">544 words</span> <span class="nowrap">(2.4 min)</span></td>
+              <td><span class="nowrap">1,504 words</span> <span class="nowrap">(6.5 min)</span></td>
+              <td><span class="nowrap">890 words</span> <span class="nowrap">(3.9 min)</span></td>
             </tr>
             <tr>
               <th scope="row">Walkthrough</th>
-              <td><span class="nowrap">1,055 words</span> <span class="nowrap">(4.6 min)</span></td>
+              <td><span class="nowrap">1,074 words</span> <span class="nowrap">(4.7 min)</span></td>
               <td><span class="nowrap">491 words</span> <span class="nowrap">(2.1 min)</span></td>
             </tr>
             <tr>
@@ -310,7 +313,7 @@
           <li><code>init &lt;slug&gt; --target-repo . --base main --head HEAD</code> scaffolds the pinned packet.</li>
           <li><code>prove</code> records base or head runs with SHA-256 digests; <code>trace</code> pins small redacted excerpts; optional <code>classify --write</code> tags structural moves; <code>extract</code> imports <a href="https://github.com/githubnext/projections">Projections</a> comparisons.</li>
           <li><code>verify --target-repo .</code> checks schemas, proofs, quotes, prose, privacy, diagrams, and budgets read-only.</li>
-          <li><code>dev</code> previews drafts, <code>qa</code> checks desktop and phone captures in light and dark, and <code>build</code> writes static HTML.</li>
+          <li><code>reader-text</code> exports the brief page as Markdown for a cold-reader audit, <code>qa</code> checks desktop and phone captures in light and dark, and <code>build</code> writes static HTML.</li>
         </ol>
       </section>
 
@@ -324,8 +327,8 @@ Receipt signing-key-head: exit 0 in 32 ms at 5ead60774 (meta.head), log receipts
 <span class="dim">&hellip;</span>
 <span class="pass">PASS</span> brief, 2 primers, 3 judgment calls, 3 routine calls and 6 open questions, every ref resolving
 <span class="pass">PASS</span> plain prose: no hedge, code symbol, filler, boilerplate, internal code, process tally or wall of text; 3 model checks with one right answer
-<span class="pass">PASS</span> budget: brief 74 of 110 words, reading path 4.7 of 5.0 min (1087 of 1150 words), off-path 1,280 words
-<span class="pass">PASS</span> walkthrough: 4 sections, 4.6 of 15.0 min (1055 of 3450 words), 2 inline visuals, 2 diagrams, 2 inline maps, 3 model checks
+<span class="pass">PASS</span> budget: brief 198 of 260 words, reading path 6.5 of 12.2 min (1504 of 2800 words), off-path 1,280 words
+<span class="pass">PASS</span> walkthrough: 4 sections, 4.7 of 15.0 min (1074 of 3450 words), 2 inline visuals, 2 diagrams, 2 inline maps, 3 model checks
 <span class="pass">PASS</span> target repo HEAD and git status --short unchanged
 verify pr-42: <span class="pass">PASS</span></code></pre>
         <figcaption>Live output from demo review <code>acme-ledger-pr42</code> with its <code>signing-key.mjs</code> probe, shortened where marked.</figcaption>
@@ -345,15 +348,15 @@ verify pr-42: <span class="pass">PASS</span></code></pre>
           </thead>
           <tbody>
             <tr><th scope="row">Schema</th><td>a data file holds an unknown field, or a ref points at nothing</td></tr>
-            <tr><th scope="row">Brief</th><td><code>touches</code>, <code>before</code>, <code>after</code>, <code>example</code>, or <code>judgment</code> is empty</td></tr>
+            <tr><th scope="row">Brief</th><td><code>touches</code>, <code>before</code>, <code>after</code>, <code>example</code> (<code>story</code>, <code>specimen</code>, <code>screens</code>, or <code>receipts</code>), or <code>judgment</code> is empty</td></tr>
             <tr><th scope="row">Evidence</th><td>a decision cites nothing, a digest or trace quote fails, or a run missed base or head</td></tr>
             <tr><th scope="row">Quotes and diff</th><td>a code quote misses git verbatim, or diff counts disagree</td></tr>
-            <tr><th scope="row">Plain words</th><td>paths or code symbols appear in the brief, titles, or primer/decision summaries</td></tr>
+            <tr><th scope="row">Plain words</th><td>paths or code symbols appear in the brief or titles, or outside a code span in a summary</td></tr>
             <tr><th scope="row">No guessing</th><td>hedges ("could", "might") appear on the reading path, or runtime claims lack a run</td></tr>
             <tr><th scope="row">Privacy</th><td>an em dash, credential pattern, or real email address appears in packet text or traces</td></tr>
-            <tr><th scope="row">Budgets</th><td>brief exceeds 110 words, a card 230, a question 76, or the reading path 1,150</td></tr>
+            <tr><th scope="row">Budgets</th><td>brief exceeds 260 words, a card 345, a question 76, or the reading path 2,800</td></tr>
             <tr><th scope="row">Walkthrough</th><td>diagrams fail, citations break, pacing passes 15&nbsp;min, or checks miss fields</td></tr>
-            <tr><th scope="row">Cited</th><td>any view, code quote, specimen, screen, run, trace, or visual goes uncited</td></tr>
+            <tr><th scope="row">Cited</th><td>a map, specimen, screen, or visual goes unshown, or no code, run, or trace of a kind is cited</td></tr>
             <tr><th scope="row">Schema and maps</th><td>migrations lack a database view, or a Projections import disagrees</td></tr>
             <tr><th scope="row">Visual qa</th><td>light or dark desktop/phone captures have errors, overflow, low contrast, fold failures, or broken interactions</td></tr>
           </tbody>

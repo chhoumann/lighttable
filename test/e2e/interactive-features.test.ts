@@ -28,6 +28,8 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
   const receiptsPath = path.join(reviews, "acme-ledger-pr57", "data", "receipts.json")
   const receiptsJson = JSON.parse(readFileSync(receiptsPath, "utf8"))
   for (const receipt of receiptsJson.receipts) receipt.setup = { "kept-state-head": LONG_SETUP, "tests-head": "npm ci" }[receipt.id as string]
+  // One run exits 1, as a probe that proves a failure does, so its citations show it before they open.
+  receiptsJson.receipts.find((receipt: { id: string }) => receipt.id === "kept-state-head").exitCode = 1
   writeFileSync(receiptsPath, JSON.stringify(receiptsJson, null, 2) + "\n")
 
   // A visual reads the review through the public hooks.
@@ -92,10 +94,23 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     )
     assert.match(String(await tab.evaluate(() => document.querySelector("[data-judgment]")?.textContent)), /^Ready for your judgment.*2 judgment calls.*2 open questions/)
 
-    // A model check: a wrong pick says so, names why, and shows the reveal and its evidence; the right choice is marked.
+    // A model check: a wrong pick says so in a status of its own, then why as its own sentence, then the reveal and its evidence; the right choice is marked.
     await tab.click('[data-model-check="kept-object"] [data-check-choice="zero"]')
     assert.equal(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] [data-check-result]')?.getAttribute("data-check-result")), "miss")
-    assert.match(String(await tab.evaluate(() => document.querySelector('[data-model-check="kept-object"] .mc-verdict')?.textContent)), /^Not quite\. The rollback swapped in a copy/)
+    assert.deepEqual(
+      await tab.evaluate(() => {
+        const answer = document.querySelector('[data-model-check="kept-object"] [data-check-result]')!
+        const status = answer.querySelector(".mc-status")
+        return { status: status?.textContent, tone: status?.getAttribute("data-tone"), feedback: answer.querySelector(".mc-feedback")?.textContent, first: answer.firstElementChild === status }
+      }),
+      { status: "Not quite", tone: "bad", feedback: "The rollback swapped in a copy for callers that ask ctx.getState(). This repository never asks again.", first: true },
+    )
+    // A run that exited 1 says so on every chip that cites it; a passing run's chip carries no tag.
+    const exitTags = () =>
+      tab.evaluate(() =>
+        [...document.querySelectorAll('[data-ref="receipt:kept-state-head"], [data-ref="receipt:rollback-head"]')].map((chip) => `${chip.getAttribute("data-ref")} ${chip.querySelector(".lt-cite-exit")?.textContent ?? "-"}`),
+      )
+    assert.deepEqual([...new Set(await exitTags())].sort(), ["receipt:kept-state-head exit 1", "receipt:rollback-head -"])
     assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-model-check="kept-object"] [data-check-choice="one"][data-answer]'))))
     // Hiding the answer keeps the pick, so the reader can try again; revealing it again brings the marks back.
     const checkState = () =>

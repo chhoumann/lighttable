@@ -15,17 +15,18 @@ lighttable turns a finished pull request into one interactive page so a reviewer
 Each review packet is a folder of JSON (plus optional media and React visuals) pinned to one `base..head` range.
 One CLI records reproducible command runs and redacted trace excerpts, verifies every quote, digest, diagram, and word budget read-only against git, and builds, serves, and screenshot-checks the site in Chrome.
 
-## Why an independent observer and teacher pipeline
+## Why an independent four-agent observer pipeline
 
 When agents author reviews, lighttable separates engineering from explanation so the implementer never grades its own work:
 
 1. **Trace archaeologist.** Reads the implementer's raw working trace directly (Claude Code, Codex, Antigravity, chat logs, or design threads) with no custom format normalizer. It verifies claims against raw tool output, separates routine engineering choices from implicit judgment calls, and records small redacted excerpts via `lighttable trace`.
-2. **Independent verifier and evidence producer.** Never modifies PR source code (`HEAD` and `git status` stay untouched), runs reproducible probes with `lighttable prove`, captures missing screenshots or `.mp4`/`.webm` recordings, and enforces a hard **bounce-back gate**: if a claim breaks or an edge case fails, the PR goes back to the implementer instead of publishing an unfinished review to the human.
-3. **Zero-context teacher.** Starts from a fresh context with only the verified dossier and writes the review packet in plain human English, teaching unfamiliar concepts first so the human can focus on product and architectural judgment.
+2. **Independent verifier and evidence producer.** Never modifies PR source code (`HEAD` and `git status` stay untouched), runs reproducible probes with `lighttable prove`, captures missing screenshots or `.mp4`/`.webm` recordings, surfaces failing runs (`exit !== 0`) with a calm `exit N` badge on their citations, and enforces a hard **bounce-back gate**: if a claim breaks or an edge case fails, the PR goes back to the implementer instead of publishing an unfinished review to the human.
+3. **Zero-context teacher.** Starts from a fresh context with only the verified dossier and writes the review packet in unhurried, conversational human English, using plain-English `story` examples on Screen 1 for backend or infrastructure PRs instead of raw test fixtures, teaching unfamiliar concepts before asking for judgment, and keeping supporting evidence quietly browsable in the evidence drawer.
+4. **Cold-reader comprehension gate (`lighttable reader-text`).** Before any packet is published or shared, `lighttable reader-text` prints the brief page top to bottom as plain Markdown with no JSON, source code, or traces. A fresh zero-context reader agent audits that Markdown across five comprehension checks; any confusion bounces back to the teacher for a rewrite until a clear pass.
 
 ## The reading flow and review surface
 
-- **15-second change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing. Kept at or under 110 words so the judgment finishes above the fold on both desktop and phone.
+- **One-minute change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (a plain-words `story` of one case, a data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing, in whole sentences of at most 260 words. What the review did not check follows the example.
 - **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with concrete character scenarios and inline data examples before asking for a decision.
 - **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, alternatives, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards show summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and an optional recommended pick.
 - **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
@@ -84,7 +85,7 @@ These captures come from the bundled demo reviewing two pull requests in `acme/l
 
 Requires Node.js 22 or newer, plus Google Chrome for `lighttable qa` (set `CHROME_PATH` to use a different binary).
 
-Install the package in a repo to run `npx lighttable`, or run standalone via `npx @chhoumann/lighttable` (never run bare `npx lighttable` without a local install, because npm resolves it to an unrelated package). Install the bundled agent skill to wire the three-agent Observer/Teacher pipeline into your coding agent:
+Install the package in a repo to run `npx lighttable`, or run standalone via `npx @chhoumann/lighttable` (never run bare `npx lighttable` without a local install, because npm resolves it to an unrelated package). Install the bundled agent skill to wire the four-agent Observer/Teacher pipeline into your coding agent:
 
 ```sh
 npm install --save-dev @chhoumann/lighttable
@@ -112,6 +113,9 @@ npx lighttable verify --review pr-42 --target-repo .
 # Capture every page, diagram, and interactive state in light and dark, desktop and phone
 npx lighttable qa --review pr-42 --out /tmp/pr-42-qa
 
+# Export the reading flow as plain Markdown for a zero-context cold-reader audit
+npx lighttable reader-text --review pr-42
+
 # Build a static site and preview it locally
 npx lighttable build --review pr-42 --out ./pr-42-dist
 npx lighttable preview --out ./pr-42-dist
@@ -133,16 +137,16 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git w
 | Quotes (`--target-repo`) | a quoted hunk or static-witness line does not match git verbatim at its anchor |
 | Diff (`--target-repo`) | file or line counts disagree with the pinned diff, or `data/structural.json` is stale under `--sem-jiff` |
 | Decisions | a decision cites no evidence, a routine call carries options or a model check, or a judgment call marks more than one option recommended |
-| Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief, a title, or a primer/decision/option summary |
+| Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief or a title, or outside a backticked code span in a story or a primer/decision/option summary |
 | No guessing | hedge words ("could", "might", "probably") appear on the reading path, or runtime claims ("crash", "race", "slow") sit on a static-only open question |
-| Budgets | brief over 110 words, a primer or decision card over 230 words, an open question over 76 words, a title over 90 characters, or reading path over 1,150 words (5 min) |
-| Walkthrough | a block misses required fields, a Pele diagram fails to parse or links an unknown node, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 30s per paragraph, 4 min per section, or 15 min total |
+| Budgets | brief over 260 words, a primer or decision card over 345 words, an open question over 76 words, a title over 90 characters, or reading path over 2,800 words (12 min) |
+| Walkthrough | a block misses required fields, a Pele diagram fails to parse or links an unknown node, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 40s (153 words) per paragraph, 4 min per section, or 15 min total |
 | Privacy | any authored text or trace excerpt contains an em dash, credential pattern, or non-example email address |
-| Cited | any view, hunk, specimen, screen, run, trace excerpt, or visual goes uncited |
+| Cited | a map, specimen, screen, or visual goes unshown, or a packet with code hunks, runs, or trace excerpts cites none of a kind; the rest stay browsable in the evidence drawer |
 | Stored data (`--target-repo`) | the diff changes migrations or schema files and the reading flow does not show the database schema |
 | Projections | an imported `githubnext/projections` comparison fails its digest, mismatches base/head or drawn views, or leaves failing structural rules uncited by a judgment call or open question |
 | `qa` pages | console errors, failed requests, broken images, horizontal overflow, WCAG AA contrast failures, or overlapping/clipped diagrams across light and dark at 1440x900 and 390x844 |
-| `qa` brief | the judgment finishes below the first screen, or the example starts below the first desktop screen or first two phone screens |
+| `qa` brief | the first line of what was broken starts below the first screen, the judgment's first line starts below the first desktop screen, or the example starts below the first two screens |
 | `qa` interactions | a Pele diagram, inline map, or inline visual has zero size, overflows its frame, or fails a linked-node click; a model check fails to reveal; a trace excerpt opens without its quote highlighted; or option cards, draft dock, and anchor popovers fail |
 
 ## Just JSON, with diagrams and media built in
@@ -233,6 +237,7 @@ npx lighttable extract --review pr-42 --from /tmp/comparison.json --write-db
 | `classify` | Classify moved, renamed, extracted, inlined, reformatted, and edited lines with `@plannotator/sem-jiff`; `--write` saves `data/structural.json`. |
 | `dev`, `build`, `preview` | Serve with hot reload, build a static site (`--review` for one packet, otherwise a hub), or preview a build. |
 | `qa` | Capture every page, diagram, map, option card, dock, and popover in Chrome across desktop and phone, light and dark, and run all visual gates. |
+| `reader-text` | Print the words a reader meets on each brief page, in reading order, as Markdown, for a cold-reader audit without JSON or code. |
 | `skill` | Print the bundled agent skill, or copy it with `--copy <dir>`. |
 
 Run `lighttable <command> --help` for flags.
@@ -243,11 +248,11 @@ Run `lighttable <command> --help` for flags.
 
 | | PR #42, a feature | PR #57, a refactor |
 | --- | --- | --- |
-| Change brief | 74 words | 79 words |
-| Reading path | 1,087 words, 4.7 min | 544 words, 2.4 min |
+| Change brief | 198 words | 162 words |
+| Reading path | 1,504 words, 6.5 min | 890 words, 3.9 min |
 | Primers, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
 | Open questions | 6 | 2 |
-| Walkthrough | 1,055 words, 4.6 min, 4 sections, 2 diagrams, 2 inline maps, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
+| Walkthrough | 1,074 words, 4.7 min, 4 sections, 2 diagrams, 2 inline maps, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable

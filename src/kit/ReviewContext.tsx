@@ -65,25 +65,6 @@ export interface ReviewNav {
 const ReviewPacketContext = createContext<Packet | null>(null)
 const ReviewNavContext = createContext<ReviewNav | null>(null)
 
-function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<string, T> {
-  return new Map((items ?? []).map((item) => [item.id, item]))
-}
-
-export function buildIndex(review: LoadedReview): ReviewIndex {
-  return {
-    receipts: byId(review.receipts),
-    nodes: byId(review.architecture?.nodes),
-    hunks: byId(review.hunks),
-    specimens: byId(review.specimens),
-    screens: byId(review.journeys?.screens),
-    primers: byId(review.primers),
-    decisions: byId(review.decisions),
-    questions: byId(review.openQuestions),
-    traces: byId(review.traces),
-    projections: new Map((review.openQuestions ?? []).flatMap((question) => (question.proof?.kind === "projection" ? [[question.proof.id, question.proof] as const] : []))),
-  }
-}
-
 export function ReviewProvider({ packet, nav, children }: { packet: Packet; nav: ReviewNav; children: ReactNode }) {
   return (
     <ReviewPacketContext value={packet}>

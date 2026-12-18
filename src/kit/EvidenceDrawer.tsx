@@ -6,7 +6,8 @@ import { anchorLabel, githubBlobUrl, hunkForAnchor, parseAnchor, matchesCommit, 
 import { evidenceKey, useEvidence } from "./evidenceStore"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
-import { countsText, ProjectionEvidence } from "./ProjectionEvidence"
+import { ProjectionEvidence } from "./ProjectionEvidence"
+import { countsText } from "./proofText"
 import { usePacket, type EvidenceTarget } from "./ReviewContext"
 import "./EvidenceDrawer.css"
 

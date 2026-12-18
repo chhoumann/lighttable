@@ -198,7 +198,7 @@
         },
         {
           "kind": "prose",
-          "text": "Guards run before any write. Entries already reversed, or entries that are themselves reversals, are refused. Any entry touching a closed or frozen account is also rejected: [the closed-account run](receipt:closed-account-head) returns `ACCOUNT_CLOSED` and leaves `je_1004` posted."
+          "text": "Before writing anything, the transaction checks that the entry is still eligible to be undone. It refuses entries that were already reversed, entries that are themselves reversals, and any entry whose lines touch a closed or frozen account. In [the closed-account run](receipt:closed-account-head), attempting to reverse against a closed account returns `ACCOUNT_CLOSED` and leaves `je_1004` posted."
         },
         {
           "kind": "diagram",

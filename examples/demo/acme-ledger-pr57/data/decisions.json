@@ -4,14 +4,14 @@
       "id": "flat-store",
       "title": "Keep one flat store object instead of namespaced repositories",
       "kind": "judgment",
-      "summary": "Callers keep talking to one flat store object; the three new repositories are spread into it behind the scenes.",
-      "scenario": "Splitting storage into three repository modules creates a choice: keep the existing 16-method facade or update every caller across the service.",
-      "choice": "Spreads all three repositories onto one `store` object so callers keep calling `store.findEntryById(...)` unchanged.",
+      "summary": "Callers keep talking to one flat store object while the three new repositories are merged onto it behind the scenes.",
+      "scenario": "Splitting one storage file into three repository modules creates an immediate API choice: preserve the existing 16-method store facade, or introduce namespaced properties and update every caller across the service.",
+      "choice": "Spreads the methods from all three repositories onto one `store` object so callers keep invoking `store.findEntryById(...)` without changing a single call site.",
       "alternatives": [
-        "Namespace methods by repository, such as `store.journals.find(...)`, and rewrite every caller in this pull request."
+        "Namespace methods by repository, such as `store.journals.find(...)`, and rewrite every service and test caller in this same pull request."
       ],
-      "why": "Keeping the flat facade leaves every caller untouched, so before-and-after runs prove parity through the exact interface callers use today.",
-      "impact": "Method names must stay unique across repositories: because they merge with an object spread, a later repository silently overwrites an earlier name clash.",
+      "why": "Keeping the flat facade leaves every caller untouched, which lets before-and-after runs prove behavioral parity through the exact interface callers already depend on.",
+      "impact": "Method names must stay globally unique across all three repositories, because merging them with an object spread means a later repository silently overwrites an earlier name clash.",
       "evidence": [
         {
           "kind": "hunk",
@@ -31,14 +31,14 @@
       "id": "shared-state",
       "title": "Share one state object across repositories instead of splitting table ownership",
       "kind": "judgment",
-      "summary": "The split separates functions into three files without restricting which tables each repository can read or mutate.",
-      "scenario": "Posting a journal entry requires checking that the API client exists, which crosses the boundary between journal entries and accounts.",
-      "choice": "Every repository reads and writes the same shared state object via `ctx.getState()`, so `journalRepo` looks up `state.clients` directly.",
+      "summary": "The split organizes storage functions into three domain files while still letting every repository read the same shared state object.",
+      "scenario": "Posting a journal entry requires verifying that the requesting API client exists, which crosses the boundary between journal entries and client records.",
+      "choice": "Passes the shared context to all three repositories via `ctx.getState()`, so `journalRepo` reads `state.clients` directly instead of calling into `accountRepo`.",
       "alternatives": [
-        "Give each repository private ownership of its tables and route cross-domain reads through repository functions."
+        "Give each repository private ownership of its own tables and route every cross-domain lookup through explicit repository methods."
       ],
-      "why": "Moving functions without changing data access paths keeps the refactor smaller and free of behavior changes.",
-      "impact": "The directory layout is cleaner, but nothing in code stops one repository from mutating another repository's maps.",
+      "why": "Moving functions into separate files without changing how they access in-memory maps keeps the refactor small, reviewable, and free of subtle behavior shifts.",
+      "impact": "The folder structure is easier to navigate, but nothing in code prevents one repository from mutating maps that conceptually belong to another.",
       "evidence": [
         {
           "kind": "hunk",

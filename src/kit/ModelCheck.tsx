@@ -64,18 +64,15 @@ export function ModelCheck({ check }: { check: ModelCheckData }) {
       </div>
       {shown && (
         <div className="mc-answer" id={answerId} data-check-result={choice ? (choice.correct ? "match" : "miss") : "revealed"}>
-          <p className="mc-verdict">
-            {choice ? (
-              <>
-                <span className="mc-mark" data-tone={choice.correct ? "good" : "bad"}>
-                  {choice.correct ? "Matches the code." : "Not quite."}
-                </span>{" "}
-                {choice.feedback && <RichText text={choice.feedback} />}
-              </>
-            ) : (
-              <span className="mc-mark">Answer</span>
-            )}
+          {/* The status is a label of its own, so feedback that opens with "No." or "Yes." reads as its own sentence. */}
+          <p className="mc-status" data-tone={choice ? (choice.correct ? "good" : "bad") : undefined}>
+            {choice ? (choice.correct ? "Correct" : "Not quite") : "Answer"}
           </p>
+          {choice?.feedback && (
+            <p className="mc-feedback">
+              <RichText text={choice.feedback} />
+            </p>
+          )}
           <p className="mc-reveal">
             <RichText text={check.reveal} />
           </p>

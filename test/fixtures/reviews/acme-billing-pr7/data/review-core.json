@@ -15,8 +15,22 @@
     "before": "When the email provider failed, the invoice email was lost and nobody knew.",
     "after": "A failed send now tries again with growing waits, reuses one request key so the customer gets one email, and is set aside for a person if every try fails.",
     "example": {
-      "kind": "specimen",
-      "specimenId": "send-attempts"
+      "kind": "story",
+      "title": "One invoice email during a provider outage",
+      "setup": "Maya's invoice goes out while the email provider is answering every request with a temporary error.",
+      "before": "The first send failed, the billing service dropped the job, and Maya never got her invoice. Nobody on the billing team learned that it was lost.",
+      "after": "The service waits one minute and tries again, then waits two minutes and tries once more. The third try goes through, and because every try reuses one request key, Maya gets exactly one email.",
+      "evidence": [
+        {
+          "kind": "specimen",
+          "id": "send-attempts",
+          "label": "The three tries, one by one"
+        },
+        {
+          "kind": "trace",
+          "id": "backoff-choice"
+        }
+      ]
     },
     "judgment": "Decide whether five tries over fifteen minutes is the right point to hand a failing invoice email to a person."
   },

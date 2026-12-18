@@ -1,7 +1,7 @@
 import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
 import type { ModelCheck, WalkthroughBlock } from "../types/review"
 import { countOf } from "../kit/count"
-import { narrativeTexts, plainText, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
+import { narrativeTexts, plainText, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
 import { CODE, narrativeOf, TALLY, tally, type Index, type ReviewData } from "./gates"
@@ -28,13 +28,6 @@ export interface WalkthroughSpend {
   maps: number
   checks: number
 }
-
-/** The words of rich text a reader reads as prose: labels count, code spans do not. */
-const prose = (text: string) =>
-  tokenize(text)
-    .filter((token) => token.kind !== "code")
-    .map((token) => (token.kind === "text" ? token.text : token.label))
-    .join(" ")
 
 function checkBlock(r: Report, block: WalkthroughBlock, where: string, review: ReviewData, index: Index, visuals: ReadonlySet<string>): void {
   switch (block.kind) {
@@ -144,7 +137,7 @@ export function checkNarrative(r: Report, review: ReviewData): number {
   const paragraph = wordBudget(WALKTHROUGH_SECONDS.paragraph)
   for (const { where, text } of texts) {
     for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write ${REF_GRAMMAR}`)
-    const words = prose(text)
+    const words = proseOf(text)
     const boilerplate = BOILERPLATE.exec(words)
     if (boilerplate) r.fail(`${where} is boilerplate ("${boilerplate[0]}"); say the specific thing`)
     const code = CODE.exec(words)

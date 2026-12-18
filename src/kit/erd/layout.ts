@@ -18,6 +18,11 @@ import type { Box, Point } from "../canvas/geometry"
   depths share a column, deeper tables stacked under shallower ones, until
   the drawing fits. On a phone that is one column of tables, with every edge
   in the channel to its right.
+
+  A schema with no foreign key between two tables, common in SQLite, has
+  one depth: every table is a root. Its tables stand in two columns instead
+  of one tall stack, split in reading order where the two heights come
+  closest.
 */
 
 export type ErdMode = "diff" | "after" | "before"
@@ -170,7 +175,25 @@ function tableColumns(schema: DatabaseSchemaDiff): string[][] {
     column.forEach((id, index) => order.set(id, index))
     columns.push(column)
   }
-  return columns
+  return columns.length === 1 ? balancedPair(schema, columns[0]!) : columns
+}
+
+/** Disconnected tables in two columns, the first k in reading order left and the rest right, for the k that keeps the taller column shortest. */
+function balancedPair(schema: DatabaseSchemaDiff, ids: string[]): string[][] {
+  if (ids.length < 2) return [ids]
+  const linked = linkedColumns(schema)
+  const tableById = new Map(schema.tables.map((table) => [table.id, table]))
+  const heights = ids.map((id) => cardHeight(cardRows(tableById.get(id)!, "diff", linked.get(id) ?? new Set())) + STACK_GAP)
+  const total = heights.reduce((sum, height) => sum + height, 0)
+  let split = 1
+  let tallest = Infinity
+  let left = 0
+  for (let k = 1; k < ids.length; k++) {
+    left += heights[k - 1]!
+    const taller = Math.max(left, total - left)
+    if (taller < tallest) [split, tallest] = [k, taller]
+  }
+  return [ids.slice(0, split), ids.slice(split)]
 }
 
 type Side = "left" | "right"

@@ -28,6 +28,7 @@ import {
   checkRefs,
   checkSchemaShown,
   checkTraces,
+  formatCited,
   formatSpend,
   staticWitnesses,
   type ReviewData,
@@ -45,8 +46,9 @@ import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
   each cite what shows them, receipts and trace excerpts that match their
   files, prose that states what is true, a reading path inside its time
   budget, a walkthrough whose blocks, citations, visuals, inline maps and
-  model checks hold together inside its pacing caps, and no view, hunk,
-  specimen, screen, receipt, trace or visual that nothing cites. The
+  model checks hold together inside its pacing caps, no specimen, screen,
+  visual or map that nothing shows, and of the code hunks, runs and trace
+  excerpts the evidence drawer lists, at least one of each kind cited. The
   structure: the data/*.json files parse with the app's own strict parser
   (an unknown field fails), ids are unique, every cross reference resolves,
   file counts agree across review-core.json and file-tree.json, screens
@@ -637,9 +639,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(formatSpend(checkBudget(r, review)))
   const walk = checkWalkthrough(r, review, index)
   if (walk) r.pass(formatWalkthroughSpend(walk))
-  r.pass(
-    `${countOf(checkCited(r, review, index), "hunk, specimen, screen, receipt, trace, visual and map", "hunks, specimens, screens, receipts, traces, visuals and maps")} cited by the brief or the reading flow`,
-  )
+  r.pass(formatCited(checkCited(r, review, index)))
   const counted = checkCounts(r, core, fileTree)
   r.pass(`${countOf(core.meta.fileCount, "file")}, +${core.meta.additions} / -${core.meta.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
   r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)

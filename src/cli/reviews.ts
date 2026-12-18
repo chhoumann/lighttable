@@ -92,7 +92,9 @@ function readData(packet: Packet, key: keyof typeof PACKET_DATA_FILES): Record<s
 /** Where a packet's reading flow cites `kind:id`, as verify names it, read from its data files without vouching for them. */
 export function citersOf(packet: Packet, kind: ViewRef["kind"], id: string): string[] {
   const core = readData(packet, "core")
+  const brief = core.brief
   const where = narrativeRefs({
+    example: brief && typeof brief === "object" ? (brief as Record<string, unknown>).example : undefined,
     walkthrough: readData(packet, "walkthrough").sections,
     primers: readData(packet, "primers").primers,
     decisions: readData(packet, "decisions").decisions,

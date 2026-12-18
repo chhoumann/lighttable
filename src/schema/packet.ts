@@ -65,6 +65,7 @@ const receipt = object({
 })
 const receipts = object({ receipts: array(receipt) })
 const example = tagged(vocab.BRIEF_EXAMPLE_KINDS, {
+  story: { title: optText, setup: text, before: text, after: text, evidence: optional(refs) },
   specimen: { specimenId: text, scenarioId: optText },
   screens: { beforeScreenId: text, afterScreenId: text },
   receipts: { baseReceiptId: text, headReceiptId: text },
