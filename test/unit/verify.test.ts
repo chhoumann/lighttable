@@ -891,6 +891,44 @@ test("each target repo failure counts against its own check line", () => {
   assert.match(countsRun.stdout, /^PASS 4 unique anchors resolved across 2 blobs, 2 hunks verbatim$/m, countsRun.output)
 })
 
+const STRUCTURAL_LINE = "structural diff: data/structural.json classifies the pinned range, 2 files"
+const SCHEMA_LINE = "schema, ids and cross references: 2 subsystems, 2 hunks, 2 architecture nodes, 1 specimen, 1 screen (1 media file)"
+const CORE_FAILURES = [0, 1].map((i) => `subsystems[${i}] needs a label and a one-sentence summary`)
+const otherRange = () => `data/structural.json classifies ${base.slice(0, 9)}..${base.slice(0, 9)}, but meta pins ${base.slice(0, 9)}..${head.slice(0, 9)}; rerun lighttable classify --write`
+const blankSummaries = (p: Packet) => p.core.subsystems.forEach((subsystem: { summary: string }) => (subsystem.summary = ""))
+const classifyOtherRange = (p: Packet) => (p.structural.head = base)
+const dropStructural = (p: Packet) => delete (p as Partial<Packet>).structural
+
+for (const { state, mutate, lines, failures } of [
+  { state: "clean", mutate: [], lines: [`PASS ${STRUCTURAL_LINE}`, `PASS ${SCHEMA_LINE}`], failures: () => [] },
+  { state: "core errors", mutate: [blankSummaries], lines: [`PASS ${STRUCTURAL_LINE}`, `FAIL ${SCHEMA_LINE} (2 problems, listed below)`], failures: () => CORE_FAILURES },
+  { state: "structural errors", mutate: [classifyOtherRange], lines: [`FAIL ${STRUCTURAL_LINE} (1 problem, listed below)`, `PASS ${SCHEMA_LINE}`], failures: () => [otherRange()] },
+  { state: "core and structural errors", mutate: [blankSummaries, classifyOtherRange], lines: [`FAIL ${STRUCTURAL_LINE} (1 problem, listed below)`, `FAIL ${SCHEMA_LINE} (2 problems, listed below)`], failures: () => [otherRange(), ...CORE_FAILURES] },
+  { state: "no structural.json", mutate: [dropStructural], lines: [`PASS ${SCHEMA_LINE}`], failures: () => [] },
+  { state: "core errors and no structural.json", mutate: [dropStructural, blankSummaries], lines: [`FAIL ${SCHEMA_LINE} (2 problems, listed below)`], failures: () => CORE_FAILURES },
+]) {
+  test(`each structure failure counts against its own check line: ${state}`, () => {
+    const packet = cleanPacket()
+    for (const step of mutate) step(packet)
+    const result = verify(packet, { targetRepo: false })
+    const stdout = result.stdout.split("\n")
+    assert.deepEqual(
+      stdout.filter((line) => /^(PASS|FAIL) (structural diff|schema, ids and cross references): /.test(line)),
+      lines,
+      result.output,
+    )
+    const expected = failures()
+    assert.deepEqual(
+      stdout.filter((line) => line.startsWith("FAIL ") && !line.endsWith(", listed below)")),
+      expected.map((message) => `FAIL ${message}`),
+      result.output,
+    )
+    const summary = expected.length === 0 ? "PASS" : expected.length === 1 ? "1 failure" : `${expected.length} failures`
+    assert.ok(stdout.includes(`verify acme-shop-pr9: ${summary}`), result.output)
+    assert.equal(result.code, expected.length ? 1 : 0, result.output)
+  })
+}
+
 test("a guess that passed as a review fails verify, naming each defect", () => {
   // A judgment resting on a guess, a question that reports nothing, and forty open questions that overflow the reading path.
   const packet = cleanPacket()

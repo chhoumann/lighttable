@@ -602,8 +602,9 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.index(architecture?.edges, "architecture.edges")
   r.pass(`${countOf(present.size, "data file")} (${[...present].join(", ")})${packet.entry ? "" : ", loaded with no index.tsx"}`)
 
-  checkCore(r, core)
   if (structural) r.pass(`structural diff: data/${PACKET_DATA_FILES.structural} classifies the pinned range, ${countOf(checkStructural(r, structural, core.meta), "file")}`)
+  // The schema line below counts these, so they run after the optional structural line.
+  checkCore(r, core)
   if (architecture) checkArchitecture(r, architecture, ids)
   if (fileTree) checkFileTree(r, fileTree)
   const screenFiles = journeys ? checkJourneys(r, journeys, ids, packet.dir) : 0
