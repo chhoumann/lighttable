@@ -35,6 +35,7 @@ const GATES = [
   "canvasesOpenEmpty",
   "selectionsPushOut",
   "touchTraps",
+  "briefBelowFold",
   "judgmentBelowFold",
   "exampleBelowFold",
   "visualsBroken",
@@ -62,7 +63,7 @@ test("qa passes every gate in all four viewports over the fixture packets", asyn
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
   assert.equal(summary.diagramsChecked, 16, "the shop's three diagrams and the billing one are drawn and checked in all four viewports")
-  assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the judgment fold in all four viewports")
+  assert.equal(summary.briefsChecked, 12, "every fixture's brief is checked for the fold in all four viewports")
   assert.deepEqual(summary.reviews, ["acme-billing-pr7", "acme-library-pr12", "acme-shop-pr42"])
 
   const captures: Capture[] = [...report.pages, ...report.interactions]
@@ -151,6 +152,69 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   rmSync(reviews, { recursive: true, force: true })
 })
 
+/** A brief near its 260-word cap, in whole sentences: what a reader with no context needs before the call. */
+const FULL_BRIEF = {
+  touches:
+    "Acme's ledger is the bookkeeping service that treasury systems post balanced debit and credit entries to. This change touches how a clerk undoes a mistaken entry from the console, and how the ledger tells the systems that read those entries that something was undone.",
+  before:
+    "A clerk who booked an entry to the wrong account had no way to undo it. They typed the opposite lines by hand as a brand new entry, so the books balanced again, but nothing linked the two entries. An auditor reading the journal later saw two unrelated entries for the same money. Systems that mirror the ledger never heard that anything was undone, so their copies kept the mistake until someone fixed them by hand.",
+  after:
+    "A clerk now reverses an entry with one action in the console. The ledger posts a mirror entry with the debit and credit lines swapped, marks the original as reversed, and links the two records, so an auditor sees one correction instead of two strangers. Then it sends a signed notice to every subscribed system. A retried request with the same key returns the first reversal instead of posting a second one.",
+  example: {
+    kind: "story",
+    setup: "Dana, a treasury clerk, booked a payment of 14,250 dollars to the wrong account.",
+    before: "She typed the opposite entry by hand, and the reporting system kept showing the payment in the wrong account.",
+    after: "She reverses the entry once, and the reporting system hears about it within a second.",
+  },
+  judgment:
+    "Decide whether the notice can go out right after the database commit, inside the request, or whether it needs a background worker that retries until each subscriber answers. The first is simpler to run, and the second never loses a notice when the server stops mid-send.",
+}
+
+test("the fold gate takes a full brief on a phone, and fails one whose opening or call starts below the first screen", async () => {
+  const reviews = tempDir("qa-fold")
+  const out = tempDir("qa-fold-out")
+  const words = (text: string) => text.split(/\s+/).length
+  const briefWords = ["touches", "before", "after", "judgment"].reduce((sum, key) => sum + words(FULL_BRIEF[key as keyof typeof FULL_BRIEF] as string), 0)
+  assert.ok(briefWords > 230 && briefWords <= 260, `the full brief is ${briefWords} words, near its cap`)
+  // A brief whose first field alone is a 240-word wall: on a phone it pushes what was broken off the first screen, and on a desktop the call.
+  const wall = { ...FULL_BRIEF, touches: Array(40).fill("The ledger service records every payment.").join(" "), before: "Clerks could not undo an entry.", after: "Clerks now can." }
+  for (const [slug, brief] of [["acme-fold-pr1", FULL_BRIEF], ["acme-fold-pr2", wall]] as const) {
+    const init = await runAsync(process.execPath, [CLI, "init", slug, "--dir", reviews, "--repo", "acme/ledger", "--pr", slug.slice(-1), "--base", "1".repeat(40), "--head", "2".repeat(40)])
+    assert.equal(init.code, 0, init.output)
+    const corePath = path.join(reviews, slug, "data", "review-core.json")
+    writeFileSync(corePath, JSON.stringify({ ...JSON.parse(readFileSync(corePath, "utf8")), brief, unchecked: ["The notice was not sent to a live subscriber."] }))
+  }
+
+  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--out", out])
+  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  type Fold = { briefLine: number; briefLimit: number; judgmentLine: number; judgmentLimit: number | null; exampleTop: number; exampleLimit: number }
+  const briefs = (slug: string) => report.pages.filter((page: Capture & { fold?: Fold }) => page.route === `#/r/${slug}`) as (Capture & { fold: Fold })[]
+
+  // The full brief passes everywhere. On a phone its call starts below the first screen, which the gate allows there.
+  const full = briefs("acme-fold-pr1")
+  assert.deepEqual(full.map((page) => page.config), ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"])
+  for (const page of full) {
+    assert.deepEqual(page.problems, [], `${page.config}: ${page.problems.join("; ")}`)
+    assert.ok(page.fold.briefLine <= page.fold.briefLimit && page.fold.exampleTop <= page.fold.exampleLimit, `${page.config} ${JSON.stringify(page.fold)}`)
+  }
+  for (const page of full.filter((item) => item.config.startsWith("mobile-"))) assert.ok(page.fold.judgmentLimit === null && page.fold.judgmentLine > 844, `${page.config} ${JSON.stringify(page.fold)}`)
+  for (const page of full.filter((item) => item.config.startsWith("desktop-"))) assert.ok(page.fold.judgmentLimit === 900 && page.fold.judgmentLine <= 900, `${page.config} ${JSON.stringify(page.fold)}`)
+
+  // The wall fails: its opening on a phone, and its call on a desktop.
+  const fails = briefs("acme-fold-pr2").map((page) => `${page.config} ${page.problems.map((problem) => problem.replace(/\d+px down/, "Npx down")).join("; ")}`)
+  assert.deepEqual(fails, [
+    "desktop-light fold: the judgment's first line ends Npx down the page, past the 900px a reader sees before scrolling",
+    "desktop-dark fold: the judgment's first line ends Npx down the page, past the 900px a reader sees before scrolling",
+    "mobile-light fold: the brief's first line of what was broken ends Npx down the page, past the 844px a reader sees before scrolling",
+    "mobile-dark fold: the brief's first line of what was broken ends Npx down the page, past the 844px a reader sees before scrolling",
+  ])
+  assert.equal(report.summary.briefBelowFold, 2)
+  assert.equal(report.summary.judgmentBelowFold, 2)
+  assert.equal(report.summary.exampleBelowFold, 0)
+  rmSync(reviews, { recursive: true, force: true })
+})
+
 const WIDE_INDEX = `import { definePacket } from "@chhoumann/lighttable"
 
 function Wide() {
@@ -198,7 +262,7 @@ test("qa passes every gate in all four viewports over both demo reviews", async 
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)
-  assert.equal(summary.briefsChecked, 8, "both briefs are checked for the judgment fold in all four viewports")
+  assert.equal(summary.briefsChecked, 8, "both briefs are checked for the fold in all four viewports")
   const statesOf = (review: string) => report.interactions.filter((item: Capture) => item.review === review).map((item: Capture) => item.id)
   for (const state of ["structural-filter-chips", "question-proof-static", "brief-areas-open", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "anchor-popover"]) {
     assert.ok(statesOf("acme-ledger-pr57").includes(state), `acme-ledger-pr57 lacks state ${state}`)

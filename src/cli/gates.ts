@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import { BRIEF_WORDS, BUDGET_SECONDS, countWords, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
+import { BRIEF_WORDS, BUDGET_SECONDS, countWords, READING_PATH_WORDS, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
 import type { PacketData } from "../schema/packet"
 import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
-import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, type Narrative } from "../kit/narrative/inline"
+import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 
 /*
@@ -15,9 +15,9 @@ import { filled, list, type Report } from "./check"
   change brief with one real example, open questions that rest on a proof
   when they claim one, decisions that each point at what shows them,
   receipts and trace excerpts that match their files, prose that states
-  what is true, a reading path inside its time budget, and no view that
-  nothing cites. The prose and pacing gates of the reading flow are in
-  narrative.ts.
+  what is true, a reading path inside its time budget, no view that
+  nothing shows, and evidence the reading flow cites. The prose and pacing
+  gates of the reading flow are in narrative.ts.
 */
 
 export interface ReviewData extends PacketData {
@@ -54,6 +54,10 @@ const FILLER = /\b(no issues?|nothing to report|none found|n\/a|as expected|look
 export const CODE = /\b[A-Z]\d{1,2}\b/
 /** Process tallies such as "124/124 captures" or "10,000 contrast checks". */
 export const TALLY = /\b\d[\d,]*\s*\/\s*\d[\d,]*\s+[a-z]+|\b\d[\d,]*\s+(?:captures?|screenshots?|contrast checks?)\b/i
+/**
+ * Code symbols a reader with no context cannot read: a code span, a call, a snake_case or dotted identifier, a file
+ * name and an absolute path. Capitalized names and acronyms (SQLite, OAuth, HTTP 404) are words, not symbols.
+ */
 const SYMBOLS = [
   /`[^`]+`/,
   /\b[A-Za-z_$][\w$]*\(\)/,
@@ -86,7 +90,7 @@ export function storedProjections(packetDir: string): string[] {
 
 /** The reading flow's parts, as the shared narrative walker reads them. */
 export function narrativeOf(review: Pick<ReviewData, "core" | "walkthrough" | "primers" | "decisions">): Narrative {
-  return { walkthrough: review.walkthrough?.sections, primers: review.primers?.primers, decisions: review.decisions?.decisions, openQuestions: review.core.openQuestions }
+  return { example: review.core.brief.example, walkthrough: review.walkthrough?.sections, primers: review.primers?.primers, decisions: review.decisions?.decisions, openQuestions: review.core.openQuestions }
 }
 
 export function buildIndex(r: Report, review: ReviewData): Index {
@@ -191,7 +195,12 @@ export function checkBrief(r: Report, review: ReviewData, index: Index): void {
   for (const key of BRIEF_FIELDS) r.require(filled(brief[key]), `brief.${key} is empty`)
   const example = brief.example
   const points = (id: string, target: ReadonlyMap<string, unknown>) => r.require(target.has(id), `brief.example points at "${id}", which does not exist`)
-  if (example.kind === "specimen") {
+  // A story's prose and evidence are part of the reading flow, so the narrative gates and checkRefs read them.
+  if (example.kind === "story") {
+    const missing = (["setup", "before", "after"] as const).filter((key) => !filled(example[key]))
+    r.require(missing.length === 0, `brief.example is a story with no ${missing.join(", ")}; write who is involved, what happened before, and what happens now`)
+    r.require(example.title === undefined || filled(example.title), "brief.example has an empty title")
+  } else if (example.kind === "specimen") {
     points(example.specimenId, index.specimens)
     const specimen = index.specimens.get(example.specimenId)
     if (specimen && example.scenarioId !== undefined) {
@@ -312,11 +321,19 @@ export function checkRefs(r: Report, review: ReviewData, index: Index): void {
 interface ProseField {
   /** How a failure names the field, e.g. `open question key-default summary`. */
   where: string
+  /** The text as written. */
+  raw: string
+  /** The words a reader sees. */
   text: string
   hedge?: boolean
   runtime?: boolean
   filler?: boolean
-  symbols?: boolean
+  /**
+   * Where code symbols fail. `plain` text shows as typed (the brief, titles and labels), so any symbol fails there, a
+   * code span included. `teaching` prose renders rich text: an author may name a real term or flag as `code`, and only
+   * a symbol outside a code span fails.
+   */
+  symbols?: "plain" | "teaching"
   /** Rich text the narrative gates already read for internal codes and tallies. */
   narrative?: boolean
 }
@@ -325,35 +342,41 @@ interface ProseField {
 function plainFields(review: ReviewData): ProseField[] {
   const { core } = review
   const fields: ProseField[] = []
-  const add = (where: string, text: unknown, lints: Omit<ProseField, "where" | "text">) => {
-    if (typeof text === "string") fields.push({ where, text: plainText(text), ...lints })
+  const add = (where: string, text: unknown, lints: Omit<ProseField, "where" | "raw" | "text">) => {
+    if (typeof text === "string") fields.push({ where, raw: text, text: plainText(text), ...lints })
   }
-  for (const key of BRIEF_FIELDS) add(`brief.${key}`, core.brief[key], { hedge: true, symbols: true })
+  for (const key of BRIEF_FIELDS) add(`brief.${key}`, core.brief[key], { hedge: true, symbols: "plain" })
+  const example = core.brief.example
+  if (example.kind === "story") {
+    add("brief.example title", example.title, { hedge: true, symbols: "plain" })
+    for (const key of ["setup", "before", "after"] as const) add(`brief.example ${key}`, example[key], { hedge: true, symbols: "teaching", narrative: true })
+  }
   for (const [i, line] of list(core.unchecked).entries()) add(`unchecked[${i}]`, line, { hedge: true })
   for (const question of list(core.openQuestions)) {
     const runtime = question.proof?.kind === "static-witness"
-    add(`open question ${question.id} title`, question.title, { hedge: true, runtime, filler: true, symbols: true })
+    add(`open question ${question.id} title`, question.title, { hedge: true, runtime, filler: true, symbols: "plain" })
     add(`open question ${question.id} summary`, question.summary, { hedge: true, runtime, filler: true, narrative: true })
   }
   for (const decision of list(review.decisions?.decisions)) {
-    add(`decision ${decision.id} title`, decision.title, { hedge: true, symbols: true })
-    add(`decision ${decision.id} summary`, decision.summary, { hedge: true, symbols: true, narrative: true })
+    add(`decision ${decision.id} title`, decision.title, { hedge: true, symbols: "plain" })
+    add(`decision ${decision.id} summary`, decision.summary, { hedge: true, symbols: "teaching", narrative: true })
     add(`decision ${decision.id} choice`, decision.choice, { hedge: true, narrative: true })
     for (const option of list(decision.options)) {
       const at = `decision ${decision.id} option ${option.id}`
-      add(`${at} label`, option.label, { hedge: true, symbols: true })
-      add(`${at} summary`, option.summary, { hedge: true, symbols: true, narrative: true })
+      add(`${at} label`, option.label, { hedge: true, symbols: "plain" })
+      add(`${at} summary`, option.summary, { hedge: true, symbols: "teaching", narrative: true })
       for (const [i, text] of [...list(option.pros), ...list(option.cons)].entries()) add(`${at} trade-off ${i + 1}`, text, { hedge: true, narrative: true })
     }
   }
   for (const primer of list(review.primers?.primers)) {
-    add(`primer ${primer.id} title`, primer.title, { hedge: true, symbols: true })
-    add(`primer ${primer.id} summary`, primer.summary, { hedge: true, symbols: true, narrative: true })
+    add(`primer ${primer.id} title`, primer.title, { hedge: true, symbols: "plain" })
+    add(`primer ${primer.id} summary`, primer.summary, { hedge: true, symbols: "teaching", narrative: true })
   }
-  for (const trace of list(review.traces?.traces)) add(`trace ${trace.id} title`, trace.title, { symbols: true })
+  for (const trace of list(review.traces?.traces)) add(`trace ${trace.id} title`, trace.title, { symbols: "plain" })
   return fields
 }
 
+/** The first code symbol a reader would meet in `text`, or null. */
 function firstSymbol(text: string, codeWords: ReadonlySet<string>): string | null {
   for (const pattern of SYMBOLS) {
     const match = pattern.exec(text)
@@ -363,6 +386,7 @@ function firstSymbol(text: string, codeWords: ReadonlySet<string>): string | nul
 }
 
 export function checkProse(r: Report, review: ReviewData): void {
+  const example = review.core.brief.example
   const codeWords = new Set<string>()
   for (const hunk of list(review.core.hunks)) for (const text of [hunk.code, hunk.diff, hunk.anchor]) if (typeof text === "string") for (const word of text.match(CAMEL) ?? []) codeWords.add(word)
   for (const field of plainFields(review)) {
@@ -377,10 +401,14 @@ export function checkProse(r: Report, review: ReviewData): void {
     if (code) r.fail(`${where} names an internal code ("${code[0]}"); say what it is in words`)
     const tally = !field.narrative && TALLY.exec(text)
     if (tally) r.fail(`${where} holds a process tally ("${tally[0]}"); counts belong in a receipt`)
-    const symbol = field.symbols && firstSymbol(text, codeWords)
-    if (symbol) r.fail(`${where} names a code symbol ("${symbol}"); use plain words, and keep symbols for the detail`)
+    const symbol = field.symbols && firstSymbol(field.symbols === "plain" ? field.raw : proseOf(field.raw), codeWords)
+    if (symbol) {
+      const fix = field.symbols === "plain" ? "use plain words, and keep symbols for the detail" : "use plain words, or name the real term as `code` where you introduce it"
+      r.fail(`${where} names a code symbol ("${symbol}"); ${fix}`)
+    }
   }
   const titles = [
+    ...(example.kind === "story" && example.title !== undefined ? [["brief.example", example.title] as const] : []),
     ...list(review.core.openQuestions).map((item) => [`open question ${item.id}`, item.title] as const),
     ...list(review.decisions?.decisions).map((item) => [`decision ${item.id}`, item.title] as const),
     ...list(review.primers?.primers).map((item) => [`primer ${item.id}`, item.title] as const),
@@ -430,10 +458,15 @@ export function checkBudget(r: Report, review: ReviewData): Spend {
   const briefWords = briefParts.reduce((sum, [, count]) => sum + count, 0)
   r.require(briefWords <= BRIEF_WORDS, `brief is ${briefWords} of ${BRIEF_WORDS} words: ${tally(briefParts)}; cut ${briefWords - BRIEF_WORDS}, keeping what changed for a user and the call to make`)
 
-  // What each card, question and primer shows before the reader unfolds anything.
+  // What the example and each card and question show before the reader unfolds anything.
   const shown = new Map<string, number>()
+  let exampleWords = 0
   for (const text of narrativeTexts(narrativeOf(review))) {
     if (text.part === "walkthrough" || text.hidden) continue
+    if (text.part === "example") {
+      exampleWords += countWords(plainText(text.text))
+      continue
+    }
     const key = `${text.part === "question" ? "open question" : text.part} ${text.owner}`
     shown.set(key, (shown.get(key) ?? 0) + countWords(plainText(text.text)))
   }
@@ -444,17 +477,21 @@ export function checkBudget(r: Report, review: ReviewData): Spend {
     r.require(count <= budget, `${key} is ${count} of ${budget} words (${seconds} s); cut ${count - budget}, or move detail into the walkthrough or its evidence`)
   }
   const partWords = (prefix: string) => [...shown].filter(([key]) => key.startsWith(prefix)).reduce((sum, [, count]) => sum + count, 0)
+  if (core.brief.example.kind === "story") exampleWords += words(core.brief.example.title)
   const pathParts = [
     ["brief", briefWords],
+    ["example", exampleWords],
     ["unchecked", list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)],
     ["primers", partWords("primer ")],
     ["decisions", partWords("decision ")],
     ["open questions", partWords("open question ")],
   ] as const
   const pathWords = pathParts.reduce((sum, [, count]) => sum + count, 0)
-  const pathBudget = wordBudget(BUDGET_SECONDS.path)
   const largest = tally(pathParts, true).split(" + ").slice(0, 3).join(", ")
-  r.require(pathWords <= pathBudget, `reading path is ${minutes(pathWords)} of ${minutes(pathBudget)} min (${pathWords} of ${pathBudget} words): ${tally(pathParts)}; cut ${pathWords - pathBudget}, starting with the largest: ${largest}`)
+  r.require(
+    pathWords <= READING_PATH_WORDS,
+    `reading path is ${minutes(pathWords)} of ${minutes(READING_PATH_WORDS)} min (${pathWords} of ${READING_PATH_WORDS} words): ${tally(pathParts)}; cut ${pathWords - READING_PATH_WORDS}, starting with the largest: ${largest}`,
+  )
   const offPathWords =
     proseWords(review.architecture) +
     proseWords(review.specimens) +
@@ -467,7 +504,7 @@ export function checkBudget(r: Report, review: ReviewData): Spend {
 }
 
 export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): string {
-  return `budget: brief ${briefWords} of ${BRIEF_WORDS} words, reading path ${minutes(pathWords)} of ${minutes(wordBudget(BUDGET_SECONDS.path))} min (${pathWords} of ${wordBudget(BUDGET_SECONDS.path)} words), off-path ${countOf(offPathWords, "word")}`
+  return `budget: brief ${briefWords} of ${BRIEF_WORDS} words, reading path ${minutes(pathWords)} of ${minutes(READING_PATH_WORDS)} min (${pathWords} of ${READING_PATH_WORDS} words), off-path ${countOf(offPathWords, "word")}`
 }
 
 /* Citations */
@@ -507,23 +544,55 @@ function citedViews(review: ReviewData, index: Index) {
   return cited
 }
 
+export interface Cited {
+  /** Specimens, screens, visuals and maps, each of which the brief or the reading flow shows. */
+  views: number
+  /** Code hunks, runs, data examples and trace excerpts: everything the evidence drawer lists. */
+  evidence: number
+  /** How many of those the brief or the reading flow cites. */
+  evidenceCited: number
+}
+
 /**
- * Every hunk, specimen, screen, receipt, trace, visual and map is cited by the brief's example or the reading flow.
- * The file tree is exempt: the brief's "Where the files went" fold always links it. Returns how many are cited.
+ * Every specimen, screen, visual and map is shown by the brief's example or the reading flow: nothing else opens one,
+ * so one nothing shows is dead. The file tree is exempt: the brief's "Where the files went" fold always links it.
+ * Code hunks, runs and trace excerpts back the prose, and the evidence drawer lists every one of them, so the flow
+ * cites the ones that carry its claims and the rest stay browsable there. Each kind the packet has needs one citation,
+ * or nothing in the reading flow rests on it.
  */
-export function checkCited(r: Report, review: ReviewData, index: Index): number {
+export function checkCited(r: Report, review: ReviewData, index: Index): Cited {
   const cited = citedViews(review, index)
   const shown = new Set(narrativeVisuals(review.walkthrough?.sections))
-  const uncited = (name: string) => r.fail(`nothing cites ${name}; delete it, or cite it from the walkthrough, a primer, a decision or an open question`)
-  for (const id of index.hunks.keys()) if (!cited.hunk.has(id)) uncited(`hunk "${id}"`)
-  for (const id of index.specimens.keys()) if (!cited.specimen.has(id)) uncited(`specimen "${id}"`)
-  for (const id of index.screens.keys()) if (!cited.screen.has(id)) uncited(`screen "${id}"`)
-  for (const id of index.receipts.keys()) if (!cited.receipt.has(id)) uncited(`receipt "${id}"`)
-  for (const id of index.traces.keys()) if (!cited.trace.has(id)) uncited(`trace "${id}"`)
+  const unshown = (name: string) => r.fail(`nothing cites ${name}; delete it, or show it from the brief's example, the walkthrough, a primer, a decision or an open question`)
+  for (const id of index.specimens.keys()) if (!cited.specimen.has(id)) unshown(`specimen "${id}"`)
+  for (const id of index.screens.keys()) if (!cited.screen.has(id)) unshown(`screen "${id}"`)
   for (const id of review.visuals) if (!shown.has(id)) r.fail(`nothing shows visual "${id}"; delete it, or place it in the walkthrough with a visual block`)
   const maps = [...index.views.keys()].filter((tab) => tab !== "file-tree")
-  for (const tab of maps) if (!cited.view.has(tab)) uncited(`data/${TAB_FILES[tab]}`)
-  return index.hunks.size + index.specimens.size + index.screens.size + index.receipts.size + index.traces.size + review.visuals.length + maps.length
+  for (const tab of maps) if (!cited.view.has(tab)) unshown(`data/${TAB_FILES[tab]}`)
+
+  const backing = [
+    ["hunk", "code hunk", index.hunks, cited.hunk],
+    ["receipt", "run", index.receipts, cited.receipt],
+    ["trace", "trace excerpt", index.traces, cited.trace],
+  ] as const
+  for (const [kind, noun, items, citedIds] of backing) {
+    const ids = [...items.keys()]
+    if (ids.length === 0 || ids.some((id) => citedIds.has(id))) continue
+    const which = ids.length === 1 ? `${kind} "${ids[0]}"` : `any of the ${countOf(ids.length, noun)} (${ids.join(", ")})`
+    r.fail(`nothing cites ${which}; cite the one that shows a claim from the brief's example, the walkthrough, a primer, a decision or an open question, or delete ${ids.length === 1 ? "it" : "them"}`)
+  }
+  // Whether each item the evidence drawer lists is cited: code, runs, trace excerpts and data examples.
+  const isCited = [...backing.flatMap(([, , items, citedIds]) => [...items.keys()].map((id) => citedIds.has(id))), ...[...index.specimens.keys()].map((id) => cited.specimen.has(id))]
+  return {
+    views: index.specimens.size + index.screens.size + review.visuals.length + maps.length,
+    evidence: isCited.length,
+    evidenceCited: isCited.filter(Boolean).length,
+  }
+}
+
+export function formatCited({ views, evidence, evidenceCited }: Cited): string {
+  const shown = `${countOf(views, "specimen, screen, visual and map", "specimens, screens, visuals and maps")} shown by the brief or the reading flow`
+  return evidence ? `${shown}; ${evidenceCited} of ${countOf(evidence, "evidence item")} cited, all ${evidence} browsable in the evidence drawer` : shown
 }
 
 /* Against the target repo */

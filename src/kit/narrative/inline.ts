@@ -58,8 +58,18 @@ export function plainText(text: string): string {
     .join("")
 }
 
-/** The parts of a packet that hold rich text: the walkthrough, primers, decisions and open questions. */
+/** The words of rich text a reader reads as prose: labels count, code spans do not. */
+export function proseOf(text: string): string {
+  return tokenize(text)
+    .filter((token) => token.kind !== "code")
+    .map((token) => (token.kind === "text" ? token.text : token.label))
+    .join(" ")
+}
+
+/** The parts of a packet that hold rich text: the brief's example when it is a story, the walkthrough, primers, decisions and open questions. */
 export interface Narrative {
+  /** The brief's example. Only a story holds prose. */
+  example?: unknown
   walkthrough?: unknown
   primers?: unknown
   decisions?: unknown
@@ -67,14 +77,14 @@ export interface Narrative {
 }
 
 /** Which part of the reading flow a string sits in, for the budgets. */
-export type NarrativePart = "walkthrough" | "primer" | "decision" | "question"
+export type NarrativePart = "example" | "walkthrough" | "primer" | "decision" | "question"
 
 /** One rich-text string, named the way a verify failure names it. */
 export interface NarrativeText {
   where: string
   text: string
   part: NarrativePart
-  /** The walkthrough section, primer, decision or question it belongs to, for its budget. */
+  /** The example, walkthrough section, primer, decision or question it belongs to, for its budget. */
   owner: string
   /** Shown only after the reader answers or reveals a model check, or opens a folded routine decision, so it is off the scrolling pace. */
   hidden?: true
@@ -93,7 +103,9 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 
 /** Each part's items, named as verify names them. */
 function owners(narrative: Narrative) {
+  const example = items([narrative.example]).filter((item) => item.kind === "story")
   return [
+    ...example.map((item) => ({ part: "example" as const, item, owner: "example", where: "brief.example" })),
     ...items(narrative.walkthrough).map((item, i) => ({ part: "walkthrough" as const, item, owner: idOf(item, i), where: `walkthrough section ${idOf(item, i)}` })),
     ...items(narrative.primers).map((item, i) => ({ part: "primer" as const, item, owner: idOf(item, i), where: `primer ${idOf(item, i)}` })),
     ...items(narrative.decisions).map((item, i) => ({ part: "decision" as const, item, owner: idOf(item, i), where: `decision ${idOf(item, i)}` })),
@@ -108,6 +120,7 @@ export function narrativeTexts(narrative: Narrative): NarrativeText[] {
     const add = (name: string, text: unknown, hidden?: boolean) => {
       if (typeof text === "string") out.push({ where: `${where} ${name}`, text, part, owner, ...(hidden && { hidden: true as const }) })
     }
+    if (part === "example") for (const key of ["setup", "before", "after"]) add(key, item[key])
     // A routine decision is folded into a list of one-liners: only its summary shows until the reader opens it.
     const folded = part === "decision" && item.kind === "routine"
     for (const key of ["lead", "summary", "explanation", "scenario", "choice", "recommendation", "why", "impact", "whyItMatters", "question"]) {
@@ -148,7 +161,7 @@ export function narrativeTexts(narrative: Narrative): NarrativeText[] {
 }
 
 /**
- * Every ref the reading flow cites: inline in its text, in `evidence` and `see` lists, the specimens and screens its
+ * Every ref the reading flow cites: inline in its text (a story example's included), in `evidence` and `see` lists, the specimens and screens its
  * blocks show, the maps its inline map blocks draw, and what its diagrams' nodes open. A diagram's nodeLinks are ref
  * strings in walkthrough.json and parsed refs once loaded; a string that is not a ref is left for verify to name.
  */

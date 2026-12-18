@@ -170,6 +170,69 @@
   font-size: var(--text-sm);
 }
 
+/* A story: one concrete case on a quiet surface, its setup over a before and after side by side, its evidence last. */
+
+.br-case {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 22px 24px 24px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.br-case-title {
+  color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: 600;
+  line-height: 1.4;
+  text-wrap: balance;
+}
+
+.br-case-title + .br-case-setup {
+  margin-top: -8px;
+}
+
+.br-case-setup {
+  color: var(--ink);
+  font-size: var(--text-body);
+  line-height: 1.65;
+  text-wrap: pretty;
+}
+
+.br-case-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.br-case-side {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 6px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+}
+
+.br-case-label {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.br-case-text {
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.6;
+  text-wrap: pretty;
+}
+
 /* Ready for your judgment: the call in words on a quiet surface, with no status color. */
 
 .br-judgment {
@@ -231,10 +294,32 @@
   height: 14px;
 }
 
+/* What the review did not check: quiet facts after the example, apart from the call. */
+
 .br-unchecked {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+
+.br-unchecked-text,
+.br-unchecked-list {
   color: var(--ink-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-ui);
   line-height: 1.6;
+  text-wrap: pretty;
+}
+
+.br-unchecked-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+}
+
+.br-unchecked-list li::marker {
+  color: var(--ink-3);
 }
 
 /* Open questions: calm rows under one hairline, their proof behind a chip. */
@@ -468,7 +553,16 @@
     padding: 16px 18px 18px;
   }
 
-  /* On a phone each label runs into its paragraph, so the brief and the call fit the first screen. */
+  .br-case {
+    gap: 14px;
+    padding: 16px 18px 18px;
+  }
+
+  .br-case-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* On a phone each label runs into its paragraph, so the brief reads as one block of prose. */
   .br-story > div {
     display: block;
   }

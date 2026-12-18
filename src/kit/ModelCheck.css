@@ -2,7 +2,8 @@
   Model checks: a raised card with a solid hairline. A quiet header names the
   kind, the prompt reads near body size, each choice is a full-width row
   with a letter key, and a footer bar holds the one action. A revealed
-  answer sits between the choices and the footer, under its own hairline.
+  answer sits between the choices and the footer, under its own hairline:
+  a status pill, the pick's feedback, then what the code does.
 */
 
 .mc {
@@ -179,24 +180,34 @@
   border-top: 1px solid var(--line);
 }
 
-.mc-verdict,
+/* The status: a small pill in the tone of the pick, then the pick's feedback and the reveal as sentences of their own. */
+.mc-status {
+  justify-self: start;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.mc-status[data-tone="good"] {
+  background: var(--added-soft);
+  color: var(--added);
+}
+
+.mc-status[data-tone="bad"] {
+  background: var(--removed-soft);
+  color: var(--removed);
+}
+
+.mc-feedback,
 .mc-reveal {
   color: var(--ink);
   font-size: var(--text-ui);
   line-height: 1.65;
   text-wrap: pretty;
-}
-
-.mc-mark {
-  font-weight: 600;
-}
-
-.mc-mark[data-tone="good"] {
-  color: var(--added);
-}
-
-.mc-mark[data-tone="bad"] {
-  color: var(--removed);
 }
 
 .mc-foot {

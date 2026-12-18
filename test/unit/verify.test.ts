@@ -354,6 +354,12 @@ const question = (p: Packet, id: string) => (p.core.openQuestions as Record<stri
 const decision = (p: Packet, id: string) => p.decisions.decisions.find((item) => item.id === id)!
 const section = (p: Packet) => p.walkthrough.sections[0]!
 const check = (p: Packet) => section(p).checks[0]
+/** Drops every citation of the refundable remainder's code: the question's witness and link, and the decision's evidence. */
+const uncite = (p: Packet) => {
+  question(p, "remainder").proof = { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head }
+  question(p, "remainder").see.shift()
+  decision(p, "store-refunded").evidence.shift()
+}
 const trace = (p: Packet) => p.traces.traces[0]!
 /** Replaces the run log as a rerun would, so its digest still matches. */
 const setLog = (p: Packet, log: string) => {
@@ -367,6 +373,16 @@ const setTrace = (p: Packet, text: string) => {
 }
 /** A paragraph of `n` plain words. */
 const words = (n: number) => Array(n).fill("refunds").join(" ")
+/** A story for the brief's example: the case of one order in plain words, with the data that shows it. */
+const STORY = {
+  kind: "story",
+  title: "Two refunds of one order",
+  setup: "Sam paid 50 euros for an order and got 30 back last week.",
+  before: "Sam asked for 30 more, and the shop paid it: 60 euros back on a 50 euro order.",
+  after: "The order now keeps `refundedCents`, so the shop sees that 30 went back already and pays only the 20 that is left.",
+  evidence: [{ kind: "specimen", id: "refund-row" }],
+}
+const story = (p: Packet) => (p.core.brief.example = structuredClone(STORY)) as Record<string, any>
 
 /** Writes the packet as <reviews>/acme-shop-pr9/ and returns the reviews dir. */
 function writePacket(packet: Packet): string {
@@ -502,11 +518,22 @@ const MUTANTS: Mutant[] = [
   { defect: "symbol in the brief", mutate: (p) => (p.core.brief.after = "Each order now runs refundable() before a refund."), expect: /FAIL brief\.after names a code symbol \("refundable\(\)"\)/ },
   { defect: "file path in the judgment", mutate: (p) => (p.core.brief.judgment = "Decide whether 0001_refunds.sql can ship."), expect: /FAIL brief\.judgment names a code symbol \("0001_refunds\.sql"\)/ },
   { defect: "hedge in the judgment", mutate: (p) => (p.core.brief.judgment = "Decide whether the migration might lock orders."), expect: /FAIL brief\.judgment hedges \("might"\)/ },
+  { defect: "a code span in the brief, which shows as typed", mutate: (p) => (p.core.brief.after = "Each order now keeps `refundedCents`, so a new refund takes only what is left."), expect: /FAIL brief\.after names a code symbol \("`refundedCents`"\); use plain words/ },
   {
     defect: "brief over its word cap",
-    mutate: (p) => (p.core.brief.touches = words(100)),
-    expect: /FAIL brief is 1\d\d of 110 words: touches 100 \+ before \d+ \+ after \d+ \+ judgment \d+; cut \d+, keeping what changed for a user and the call to make/,
+    mutate: (p) => (p.core.brief.touches = words(250)),
+    expect: /FAIL brief is 2\d\d of 260 words: touches 250 \+ before \d+ \+ after \d+ \+ judgment \d+; cut \d+, keeping what changed for a user and the call to make/,
   },
+
+  /* A story as the brief's example */
+  { defect: "a story with no setup", mutate: (p) => delete story(p).setup, expect: /FAIL brief\.example\.setup must be a string/ },
+  { defect: "a story with an empty before", mutate: (p) => (story(p).before = " "), expect: /FAIL brief\.example is a story with no before; write who is involved, what happened before, and what happens now/ },
+  { defect: "a symbol outside a code span in a story", mutate: (p) => (story(p).after = "The shop now runs refundable() before it pays."), expect: /FAIL brief\.example after names a code symbol \("refundable\(\)"\); use plain words, or name the real term as `code` where you introduce it/ },
+  { defect: "a code span in a story title, which shows as typed", mutate: (p) => (story(p).title = "Two refunds and `refundedCents`"), expect: /FAIL brief\.example title names a code symbol \("`refundedCents`"\)/ },
+  { defect: "a hedge in a story", mutate: (p) => (story(p).before = "A second refund might go past what Sam paid."), expect: /FAIL brief\.example before hedges \("might"\)/ },
+  { defect: "a story citing a run that does not exist", mutate: (p) => (story(p).evidence = [{ kind: "receipt", id: "tests-base" }]), expect: /FAIL brief\.example evidence\[0\] points at receipt "tests-base", which does not exist/ },
+  { defect: "a story citing inline a primer that does not exist", mutate: (p) => (story(p).setup += " See [the primer](primer:missing)."), expect: /FAIL brief\.example setup points at primer "missing", which does not exist/ },
+  { defect: "a story paragraph over its 40 seconds", mutate: (p) => (story(p).setup = words(160)), expect: /FAIL brief\.example setup is 160 of 153 words \(40 s\); cut 7, or split it/ },
 
   /* Open questions and their proofs */
   { defect: "open question with an empty summary", mutate: (p) => (question(p, "partial-refund").summary = " "), expect: /FAIL open question partial-refund needs a title and a summary/ },
@@ -580,7 +607,7 @@ const MUTANTS: Mutant[] = [
       decision(p, "store-refunded").evidence.pop()
       section(p).blocks[0].text = section(p).blocks[0].text.replace(", as [the notes](trace:why-store) and", ", as")
     },
-    expect: /FAIL nothing cites trace "why-store"; delete it, or cite it from the walkthrough, a primer, a decision or an open question/,
+    expect: /FAIL nothing cites trace "why-store"; cite the one that shows a claim from the brief's example, the walkthrough, a primer, a decision or an open question, or delete it/,
   },
 
   /* Decisions and primers */
@@ -600,20 +627,29 @@ const MUTANTS: Mutant[] = [
   { defect: "an open question id no selector takes as it is", mutate: (p) => (p.core.openQuestions[0]!.id = "Lock wait"), expect: /FAIL open question Lock wait: an id is lowercase letters, digits and dashes/ },
   { defect: "decision with an empty alternative", mutate: (p) => decision(p, "store-refunded").alternatives.push(" "), expect: /FAIL decision store-refunded lists an empty alternative/ },
   { defect: "symbol in a decision summary", mutate: (p) => (decision(p, "store-refunded").summary = "The order stores refundedCents."), expect: /FAIL decision store-refunded summary names a code symbol \("refundedCents"\)/ },
-  { defect: "decision card over its minute", mutate: (p) => (decision(p, "store-refunded").why = words(100) + " " + words(100) + "."), expect: /FAIL decision store-refunded is 2\d\d of 230 words \(60 s\); cut \d+, or move detail into the walkthrough or its evidence/, failures: 2 },
+  {
+    defect: "decision card over its minute and a half",
+    mutate: (p) => {
+      decision(p, "store-refunded").why = words(150)
+      decision(p, "store-refunded").impact = words(150)
+    },
+    expect: /FAIL decision store-refunded is 3\d\d of 345 words \(90 s\); cut \d+, or move detail into the walkthrough or its evidence/,
+  },
+  { defect: "a code span in a decision title, which shows as typed", mutate: (p) => (decision(p, "store-refunded").title = "Hold a `flock` while refunding"), expect: /FAIL decision store-refunded title names a code symbol \("`flock`"\); use plain words/ },
   { defect: "primer without why it matters", mutate: (p) => delete p.primers.primers[0]!.whyItMatters, expect: /FAIL primer remainder\.whyItMatters must be a string/ },
   { defect: "primer scenario with no steps", mutate: (p) => (p.primers.primers[0]!.scenario.steps = []), expect: /FAIL primer remainder: a scenario needs a setup and at least one step/ },
 
   /* Citations */
-  { defect: "specimen nothing cites", mutate: (p) => p.specimens.specimens.push({ ...p.specimens.specimens[0]!, id: "refund-row-2" }), expect: /FAIL nothing cites specimen "refund-row-2"; delete it, or cite it from the walkthrough, a primer, a decision or an open question/ },
+  { defect: "specimen nothing cites", mutate: (p) => p.specimens.specimens.push({ ...p.specimens.specimens[0]!, id: "refund-row-2" }), expect: /FAIL nothing cites specimen "refund-row-2"; delete it, or show it from the brief's example, the walkthrough, a primer, a decision or an open question/ },
   {
-    defect: "hunk nothing cites",
+    defect: "no code hunk cited anywhere",
     mutate: (p) => {
-      question(p, "remainder").proof = { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head }
-      question(p, "remainder").see.shift()
-      decision(p, "store-refunded").evidence.shift()
+      uncite(p)
+      question(p, "lock-orders").proof = { kind: "doc-citation", url: "https://www.postgresql.org/docs/current/sql-altertable.html", quote: "ADD COLUMN", title: "ALTER TABLE" }
+      delete section(p).blocks[4].nodeLinks
+      delete p.databaseSchema.migrations[0]!.hunkId
     },
-    expect: /FAIL nothing cites hunk "refundable-fn"/,
+    expect: /FAIL nothing cites any of the 2 code hunks \(refundable-fn, migration-sql\); cite the one that shows a claim from the brief's example, the walkthrough, a primer, a decision or an open question, or delete them/,
   },
   {
     defect: "map nothing cites",
@@ -683,14 +719,14 @@ const MUTANTS: Mutant[] = [
   },
   { defect: "boilerplate in the walkthrough", mutate: (p) => (section(p).blocks[1].text = "Let's dive into the refund flow."), expect: /FAIL walkthrough section remainder blocks\[1\]\.text is boilerplate \("Let's dive"\); say the specific thing/ },
   { defect: "process tally in the walkthrough", mutate: (p) => (section(p).lead = "Both refund tests pass, 2/2 tests green."), expect: /FAIL walkthrough section remainder lead holds a process tally \("2\/2 tests"\)/ },
-  { defect: "paragraph over its 30 seconds", mutate: (p) => (section(p).blocks[0].text = words(120)), expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 120 of 115 words \(30 s\); cut 5, or split it/ },
-  { defect: "a primer paragraph over its 30 seconds", mutate: (p) => (p.primers.primers[0]!.explanation = words(120)), expect: /FAIL primer remainder explanation is 120 of 115 words \(30 s\); cut 5, or split it/ },
+  { defect: "paragraph over its 40 seconds", mutate: (p) => (section(p).blocks[0].text = words(160)), expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 160 of 153 words \(40 s\); cut 7, or split it/ },
+  { defect: "a primer paragraph over its 40 seconds", mutate: (p) => (p.primers.primers[0]!.explanation = words(160)), expect: /FAIL primer remainder explanation is 160 of 153 words \(40 s\); cut 7, or split it/ },
   {
     defect: "section over its 4 minutes",
     mutate: (p) => section(p).blocks.push(...Array(9).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
     expect: /FAIL walkthrough section remainder is \d+ of 920 words \(4 min\), the longest blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100; cut \d+, or split it into two sections/,
   },
-  { defect: "model check reveal over its 30 seconds", mutate: (p) => (check(p).reveal = words(120)), expect: /FAIL walkthrough section remainder check second-refund reveal is 120 of 115 words \(30 s\); cut 5, or split it/ },
+  { defect: "model check reveal over its 40 seconds", mutate: (p) => (check(p).reveal = words(160)), expect: /FAIL walkthrough section remainder check second-refund reveal is 160 of 153 words \(40 s\); cut 7, or split it/ },
   {
     defect: "walkthrough over its 15 minutes",
     mutate: (p) => p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
@@ -724,10 +760,10 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS the app loads data\/ as lighttable dev, build and qa will$/m)
   assert.match(result.stdout, /^PASS 1 receipt matching its log, 1 trace excerpt matching its file$/m)
   assert.match(result.stdout, /^PASS brief, 1 primer, 1 judgment call, 1 routine call and 5 open questions, every ref resolving$/m)
-  assert.match(result.stdout, /^PASS budget: brief \d+ of 110 words, reading path \d\.\d of 5\.0 min \(\d+ of 1150 words\), off-path \d+ words$/m)
+  assert.match(result.stdout, /^PASS budget: brief \d+ of 260 words, reading path \d\.\d of 12\.2 min \(\d+ of 2800 words\), off-path \d+ words$/m)
   assert.match(result.stdout, /^PASS walkthrough: 1 section, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 2 inline maps, 1 model check$/m)
   assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
-  assert.match(result.stdout, /^PASS 9 hunks, specimens, screens, receipts, traces, visuals and maps cited by the brief or the reading flow$/m)
+  assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
 })
 
 test("a full CI SHA matches an abbreviated packet head", () => {
@@ -774,7 +810,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 124)
+  assert.equal(ran, 134)
 })
 
 test("a packet with no index.tsx, primers, decisions or traces is its data alone", () => {
@@ -799,13 +835,53 @@ test("a packet with no index.tsx, primers, decisions or traces is its data alone
 
 test("a hunk that only a diagram node links counts as cited", () => {
   const packet = cleanPacket()
-  question(packet, "remainder").proof = { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head }
-  question(packet, "remainder").see.shift()
-  decision(packet, "store-refunded").evidence.shift()
+  uncite(packet)
   section(packet).blocks[4].nodeLinks.R = "hunk:refundable-fn#12"
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.doesNotMatch(result.stdout, /nothing cites hunk/)
+  assert.match(result.stdout, /; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
+})
+
+test("a hunk the prose does not cite stays in the evidence drawer, and verify counts it as browsable but not cited", () => {
+  const packet = cleanPacket()
+  uncite(packet)
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.doesNotMatch(result.stdout, /nothing cites/)
+  assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 4 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
+})
+
+test("a story example passes verify: its words count on the reading path, its evidence counts as cited, and its code spans are allowed", () => {
+  const packet = cleanPacket()
+  story(packet)
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^PASS budget: brief \d+ of 260 words, reading path/m)
+  assert.match(result.stdout, /; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
+
+  // Its words land on the reading path: title 5, setup 13, before 18 and after 22, the code span read as one word.
+  for (let i = 0; i < 70; i++) packet.core.openQuestions.push({ id: `more-${i}`, title: "One more question", summary: words(40) })
+  const over = verify(packet, { targetRepo: false })
+  assert.match(over.stdout, /^FAIL reading path is \d+\.\d of 12\.2 min \(\d+ of 2800 words\): brief \d+ \+ example 58 \+ unchecked \d+ \+ primers \d+ \+ decisions \d+ \+ open questions \d+;/m)
+})
+
+test("teaching prose may name a real term in a code span, and the brief takes acronyms and product names as words", () => {
+  const packet = cleanPacket()
+  packet.core.brief.touches = "The shop keeps orders in SQLite, signs customers in with OAuth through Gmail, and answers a missing order with HTTP 404 in JSON."
+  decision(packet, "store-refunded").summary = "Each order keeps a running total of what was refunded, as `refundedCents` in `orders.refunded_cents`."
+  decision(packet, "store-refunded").options[1].summary = "Every refund adds up the refunds table again, as `users.watch` does with `--dry-run`."
+  packet.primers.primers[0]!.summary = "Gmail gives every mailbox state a bookmark number (`historyId`), and a refund reads the remainder the same way."
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^PASS plain prose: no hedge, code symbol, filler, boilerplate, internal code, process tally or wall of text; /m)
+
+  // Outside a code span the same symbols still fail, each naming the field.
+  decision(packet, "store-refunded").summary = "Each order keeps orders.refunded_cents."
+  packet.primers.primers[0]!.summary = "The service reads internal/triage/push.go to find the remainder."
+  const unquoted = verify(packet, { targetRepo: false })
+  assert.match(unquoted.stdout, /^FAIL decision store-refunded summary names a code symbol \("refunded_cents"\)/m)
+  assert.match(unquoted.stdout, /^FAIL primer remainder summary names a code symbol \("push\.go"\)/m)
+  assert.match(unquoted.stdout, /verify acme-shop-pr9: 2 failures$/m)
 })
 
 test("a section's pace counts what the reader sees: folded model check answers stay out", () => {
@@ -930,10 +1006,10 @@ for (const { state, mutate, lines, failures } of [
 }
 
 test("a guess that passed as a review fails verify, naming each defect", () => {
-  // A judgment resting on a guess, a question that reports nothing, and forty open questions that overflow the reading path.
+  // A judgment resting on a guess, a question that reports nothing, and eighty open questions that overflow the reading path.
   const packet = cleanPacket()
   packet.core.brief.judgment = "Decide whether it might run out of memory."
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 80; i++) {
     packet.core.openQuestions.push({
       id: `filler-${i}`,
       title: "Nothing to report",
@@ -947,7 +1023,7 @@ test("a guess that passed as a review fails verify, naming each defect", () => {
     /^FAIL brief\.judgment hedges \("might"\)/m,
     /^FAIL open question filler-0 title reports nothing \("Nothing to report"\); delete the question$/m,
     /^FAIL open question filler-39 summary reports nothing/m,
-    /^FAIL reading path is \d+\.\d of 5\.0 min \(\d+ of 1150 words\): brief \d+ \+ unchecked \d+ \+ primers \d+ \+ decisions \d+ \+ open questions \d+; cut \d+, starting with the largest: open questions \d+, decisions \d+, primers \d+$/m,
+    /^FAIL reading path is \d+\.\d of 12\.2 min \(\d+ of 2800 words\): brief \d+ \+ unchecked \d+ \+ primers \d+ \+ decisions \d+ \+ open questions \d+; cut \d+, starting with the largest: open questions \d+, decisions \d+, primers \d+$/m,
   ]) {
     assert.match(result.stdout, expected)
   }

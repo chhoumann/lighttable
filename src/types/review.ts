@@ -114,8 +114,24 @@ export interface ReviewMeta {
   structuralSummary?: StructuralBreakdown
 }
 
-/** One real before and after, shown on the brief. A pure refactor shows the same output from base and head. */
+/**
+ * One real before and after, shown on the brief. A pure refactor shows the same output from base and head. A story
+ * tells one concrete case in plain words, for a change whose real data or output would mean nothing to a reader who
+ * has not met the concepts yet, e.g. a backend change with no screens.
+ */
 export type BriefExample =
+  | {
+      kind: "story"
+      title?: string
+      /** Who or what is involved, in a sentence or two. */
+      setup: string
+      /** What happened to them before the change. */
+      before: string
+      /** What happens to them now. */
+      after: string
+      /** The code, runs, data or trace that show the story is real. */
+      evidence?: ViewRef[]
+    }
   | { kind: "specimen"; specimenId: string; scenarioId?: string }
   | { kind: "screens"; beforeScreenId: string; afterScreenId: string }
   | { kind: "receipts"; baseReceiptId: string; headReceiptId: string }

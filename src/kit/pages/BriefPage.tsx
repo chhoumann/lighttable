@@ -1,12 +1,13 @@
 import { ArrowRight, ChevronRight } from "lucide-react"
 import { useMemo, useState, type MouseEvent, type ReactNode } from "react"
-import type { JourneyScreen, LoadedReview } from "../../types/review"
+import type { BriefExample, JourneyScreen, LoadedReview } from "../../types/review"
 import { countOf } from "../count"
 import { ltAnchor } from "../anchors"
 import { AnchorLayer, MediaAnnotator } from "../AnchorPopover"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { Decisions } from "../Decisions"
 import { useFeedback } from "../feedback"
+import { RefLinks, RichText } from "../narrative/RichText"
 import { Walkthrough } from "../narrative/Walkthrough"
 import { OpenQuestionRow } from "../OpenQuestionRow"
 import { Primers } from "../Primers"
@@ -22,10 +23,11 @@ import "./brief.css"
   The landing page, read top to bottom. The change brief comes first: what
   the change touches, what was broken or missing, what changed for users,
   and what the reader is asked to judge, in plain words, then one real
-  before and after. Under it, only what this change has: the concepts a
-  reader needs before judging, the decisions it made, a walkthrough that
-  explains it outside in, and the questions the review could not settle.
-  Where the files went stays folded at the bottom.
+  before and after, and what the review did not check. Under it, only what
+  this change has: the concepts a reader needs before judging, the
+  decisions it made, a walkthrough that explains it outside in, and the
+  questions the review could not settle. Where the files went stays folded
+  at the bottom.
 */
 
 function MetaStrip({ review }: { review: LoadedReview }) {
@@ -88,12 +90,36 @@ function Screen({ screen, label }: { screen: JourneyScreen; label: string }) {
   )
 }
 
+/** One concrete case in plain words: who is involved, then what happened before and what happens now, side by side. */
+function Story({ story }: { story: Extract<BriefExample, { kind: "story" }> }) {
+  return (
+    <div className="br-case">
+      {story.title && <p className="br-case-title">{story.title}</p>}
+      <p className="br-case-setup">
+        <RichText text={story.setup} />
+      </p>
+      <div className="br-case-pair">
+        {(["before", "after"] as const).map((side) => (
+          <div key={side} className="br-case-side" data-story-side={side}>
+            <p className="br-case-label">{side === "before" ? "Before" : "After"}</p>
+            <p className="br-case-text">
+              <RichText text={story[side]} />
+            </p>
+          </div>
+        ))}
+      </div>
+      {story.evidence && <RefLinks refs={story.evidence} label="Evidence for this example" />}
+    </div>
+  )
+}
+
 function Example() {
   const { review, index } = usePacket()
   const example = review.brief.example
   let body: ReactNode = null
   let wide = false
-  if (example.kind === "specimen") {
+  if (example.kind === "story") body = <Story story={example} />
+  else if (example.kind === "specimen") {
     const specimen = index.specimens.get(example.specimenId)
     const scenario = specimen?.scenarios.find((item) => item.id === example.scenarioId) ?? specimen?.scenarios[0]
     if (specimen && scenario) {
@@ -128,7 +154,7 @@ function Example() {
   )
 }
 
-/** What the reader is asked to decide, how many calls wait below, and what the review did not check. */
+/** What the reader is asked to decide, and how many calls wait below. */
 function Judgment({ review }: { review: LoadedReview }) {
   const { showSection, href } = useNav()
   const feedback = useFeedback()
@@ -170,10 +196,25 @@ function Judgment({ review }: { review: LoadedReview }) {
           )}
         </p>
       )}
-      {review.unchecked && review.unchecked.length > 0 && (
-        <p className="br-unchecked" data-unchecked="">
-          <span className="br-inline-label">Not checked</span> {review.unchecked.join(" ")}
-        </p>
+    </section>
+  )
+}
+
+/** What the review did not check, as plain facts after the example, so a caveat never crowds the call. */
+function Unchecked({ facts }: { facts: string[] }) {
+  return (
+    <section className="br-unchecked" data-unchecked="" aria-labelledby="br-unchecked-label">
+      <p className="br-inline-label" id="br-unchecked-label">
+        Not checked
+      </p>
+      {facts.length === 1 ? (
+        <p className="br-unchecked-text">{facts[0]}</p>
+      ) : (
+        <ul className="br-unchecked-list">
+          {facts.map((fact, i) => (
+            <li key={i}>{fact}</li>
+          ))}
+        </ul>
       )}
     </section>
   )
@@ -274,6 +315,7 @@ export function BriefPage() {
       </dl>
       <Judgment review={review} />
       <Example />
+      {review.unchecked && review.unchecked.length > 0 && <Unchecked facts={review.unchecked} />}
       {review.primers && review.primers.length > 0 && <Primers primers={review.primers} />}
       {review.decisions && review.decisions.length > 0 && <Decisions decisions={review.decisions} />}
       {review.walkthrough && review.walkthrough.length > 0 && <Walkthrough sections={review.walkthrough} />}

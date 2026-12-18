@@ -5,6 +5,7 @@ import { mapApiComparisonToTable, type ApiChangeRow } from "../projections/mappe
 import type { ProjectionProof } from "../types/review"
 import { useEvidence } from "./evidenceStore"
 import { RichText } from "./narrative/RichText"
+import { countsText } from "./proofText"
 import { usePacket, useOptionalNav } from "./ReviewContext"
 import { StatusMark } from "./Typography"
 import { shortSha } from "./code/anchors"
@@ -36,10 +37,6 @@ export function ProjectionSource({ id }: { id: string | undefined }) {
       Extracted from <span className="lt-mono">{id}</span>
     </button>
   )
-}
-
-export function countsText(counts: NonNullable<ProjectionProof["counts"]>): string {
-  return `${counts.added} added, ${counts.removed} removed, ${counts.modified} modified${counts.breaking !== undefined ? `, ${counts.breaking} breaking` : ""}`
 }
 
 /** A path that wraps after a slash, not inside a name, on a narrow sheet. */

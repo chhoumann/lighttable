@@ -8,6 +8,7 @@ import { extract } from "./extract"
 import { init } from "./init"
 import { prove } from "./prove"
 import { DEFAULT_QA_OUT, qa } from "./qa"
+import { readerText } from "./readerText"
 import { DIR_FLAG, requirePackets, REVIEW_FLAG, reviewsDir, selectPackets } from "./reviews"
 import { skill } from "./skill"
 import { trace } from "./trace"
@@ -208,6 +209,15 @@ const COMMANDS: Command[] = [
       { name: "out", value: "<screenshotsDir>", help: `Where screenshots and report.json go (default ${DEFAULT_QA_OUT}).` },
     ],
     run: qa,
+  },
+  {
+    name: "reader-text",
+    summary: "Print the words a reader meets on a review, in reading order, as Markdown.",
+    details:
+      "Loads each packet as the app does and prints its brief page top to bottom: the title and pull request, the change brief and its call, the example, what was not checked, the primers, the decisions with their options, the walkthrough and the open questions. A citation keeps its label in brackets and drops its target, and parts the page folds (routine calls, model check answers) are marked, so a reader with no context can audit the review without opening its JSON, code or traces. Prints every packet when --review is omitted; exits 1 when one does not load.",
+    positionals: [],
+    flags: [DIR_FLAG, REVIEW_FLAG],
+    run: readerText,
   },
   {
     name: "skill",

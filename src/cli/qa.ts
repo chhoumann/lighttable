@@ -18,10 +18,11 @@ import { requirePackets, reviewsDir } from "./reviews"
   Builds the reviews, serves the build, drives the installed Google Chrome
   over the DevTools protocol, and captures the hub and every route of every
   review in light and dark, desktop and mobile, plus the interactive states.
-  On the brief it checks the judgment ends within the first screen and the
-  real example begins within the first desktop screen and the first two
-  phone screens, so a reader meets the call and concrete data before
-  the primers and decisions. It opens every inline visual and checks it renders with
+  On the brief it checks the first line of what was broken is on the first
+  screen everywhere, the judgment's first line is on the first desktop
+  screen, and the real example begins within the first two screens, so a
+  reader meets the change, the call and concrete data before the primers
+  and decisions. It opens every inline visual and checks it renders with
   a size and nothing past its frame, checks pele drew every walkthrough
   diagram with no error and nothing past its frame and that a linked node
   opens what it cites, answers or reveals every model check, opens the
@@ -815,7 +816,10 @@ function logCapture(capture: Capture) {
   if (!pass) detail = problems.join("; ")
   else if (route !== undefined) {
     detail = `contrast ${contrast.checked}/${contrast.checked}  overflow ${overflow.scrollWidth}/${overflow.viewportWidth}  problems 0`
-    if (fold) detail += `  judgment ends ${fold.judgmentBottom}/${fold.judgmentLimit}px, example ${fold.exampleTop}/${fold.exampleLimit}px`
+    if (fold) {
+      const judgment = fold.judgmentLimit === null ? "" : `, judgment ${fold.judgmentLine}/${fold.judgmentLimit}px`
+      detail += `  brief ${fold.briefLine}/${fold.briefLimit}px${judgment}, example ${fold.exampleTop}/${fold.exampleLimit}px`
+    }
   } else if (id === "code-note" && result) {
     detail = `rows ${result.rows} height ${result.rowHeights?.join("/")}px max shift ${result.maxShiftPx}px, ${countOf(Number(result.markers), "note marker")}`
   } else if (result?.fit) detail = `fill ${result.fit.canvases.map((canvas) => canvas.fill).join("/")}`
@@ -882,7 +886,8 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     touchChecked: all.filter((item) => item.touch).length,
     touchTraps: all.filter((item) => item.touch && !item.touch.pass).length,
     briefsChecked: pages.filter((item) => item.fold).length,
-    judgmentBelowFold: pages.filter((item) => item.fold && item.fold.judgmentBottom > item.fold.judgmentLimit).length,
+    briefBelowFold: pages.filter((item) => item.fold && item.fold.briefLine > item.fold.briefLimit).length,
+    judgmentBelowFold: pages.filter((item) => item.fold && item.fold.judgmentLimit !== null && item.fold.judgmentLine > item.fold.judgmentLimit).length,
     exampleBelowFold: pages.filter((item) => item.fold && item.fold.exampleTop !== null && item.fold.exampleTop > item.fold.exampleLimit).length,
     visualsChecked: sum((item) => item.result?.visuals?.length ?? 0),
     visualsBroken: sum((item) => item.result?.visuals?.filter((visual) => !visual.pass).length ?? 0),

@@ -11,15 +11,34 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57"
   },
   "brief": {
-    "touches": "Acme's ledger is the bookkeeping service, where one large storage file previously handled every record type.",
-    "before": "Changing how journal entries were stored meant editing the same file as accounts, while web handlers and background jobs sat in mismatched folders.",
-    "after": "Storage now splits into three small repositories behind the same entry point, and the web and worker layers move into matching folders.",
+    "touches": "Acme's ledger is the internal bookkeeping service that stores accounts, balanced journal entries, and audit logs for treasury systems. This pull request is a pure internal refactor that breaks up the single storage module and reorganizes the web and background-worker folders.",
+    "before": "Every in-memory table lived in one large storage file. Changing how journal entries were stored meant editing the exact same module that managed API clients, accounts, and audit rows, while HTTP handlers and the outbox worker sat in mismatched folders.",
+    "after": "Storage now splits into three focused repositories behind one unchanged store facade, while the HTTP layer and outbox worker move into matching transport and events folders. External behavior stays identical, and failed transactions continue rolling back cleanly across all three repositories.",
     "example": {
-      "kind": "receipts",
-      "baseReceiptId": "surface-base",
-      "headReceiptId": "surface-head"
+      "kind": "story",
+      "title": "A treasury batch hits an error while the storage layer splits in three",
+      "setup": "A treasury client reads account balances, submits an unbalanced payment entry, and triggers a failed write inside a transaction while engineers separate Acme's storage layer into three repositories.",
+      "before": "One storage module owned every table, so changing journal entries meant editing the same file as accounts and audit logs. When a write threw inside a transaction, that single module restored its saved snapshot and external API callers saw zero leftover writes.",
+      "after": "Accounts, journal entries, and event logs live in three separate repositories behind the same 16-method store object. External API requests return the exact same bytes, and a failed transaction still rolls back to zero leftover entries because every repository asks the unit of work for live state on each call.",
+      "evidence": [
+        {
+          "kind": "receipt",
+          "id": "surface-base",
+          "label": "Base HTTP surface probe"
+        },
+        {
+          "kind": "receipt",
+          "id": "surface-head",
+          "label": "Head HTTP surface probe"
+        },
+        {
+          "kind": "receipt",
+          "id": "rollback-head",
+          "label": "Transaction rollback probe"
+        }
+      ]
     },
-    "judgment": "Decide whether to land this split now or wait until the open reversals branch rebases cleanly on top."
+    "judgment": "Decide whether keeping one flat store facade and one shared state object across the three repositories is the right boundary for this refactor, and whether to land it now or wait until the open reversals branch rebases cleanly on top."
   },
   "unchecked": [
     "The open reversals branch has not been rebased onto this split."

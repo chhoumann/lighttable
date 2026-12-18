@@ -3,17 +3,17 @@
     {
       "id": "snapshot-rollback",
       "title": "How in-memory snapshot rollback undoes failed writes",
-      "summary": "Before a transaction starts, the store clones its state; if the transaction throws, the store switches back to that saved copy.",
-      "explanation": "Rollback does not reverse individual writes inside the mutated object. Instead, it discards the failed object and points the store back at the clean snapshot. Code that asks the store for live state reads the restored copy, while code that cached an earlier reference keeps seeing the aborted writes.",
+      "summary": "Before a transaction begins, the in-memory store clones its entire state; if anything throws, it discards the mutated object and switches its pointer back to the clean copy.",
+      "explanation": "Unlike a SQL database that replays an undo log, this in-memory store implements rollback by swapping one object reference. When a transaction fails, the aborted state object stays intact in memory with its half-finished writes still sitting inside it, while the unit of work points `ctx.getState()` back at the pre-transaction snapshot. Any repository that asks `ctx.getState()` on every call reads the restored snapshot, whereas a repository that cached the state object once at startup keeps reading the abandoned, dirty copy.",
       "scenario": {
-        "setup": "A transaction starts, inserts a new journal entry into working state, and throws an error before finishing.",
+        "setup": "A treasury operation opens a transaction, posts a new journal entry into working state, and hits an error before the transaction finishes.",
         "steps": [
-          "The unit of work restores its state pointer to the pre-transaction snapshot.",
-          "Repositories that fetch live state on every call see zero new entries.",
-          "Any repository that cached the state object at startup still lists the aborted entry."
+          "The unit of work catches the error and flips its internal state pointer back to the snapshot cloned before the transaction began.",
+          "Repositories that call `ctx.getState()` on every operation follow the new pointer and see zero leftover entries.",
+          "If a repository cached the state object at startup instead, its local reference still points at the abandoned object, so it keeps listing the aborted entry as if the rollback never happened."
         ]
       },
-      "whyItMatters": "Splitting storage into three repositories keeps rollbacks safe only when every repository fetches live state on each call; [the live-state decision](decision:rollback-holds) verifies all three do.",
+      "whyItMatters": "Breaking one storage file into three repositories stays safe during rollbacks only if every repository fetches live state on every call; [the live-state decision](decision:rollback-holds) verifies that all three do.",
       "evidence": [
         {
           "kind": "receipt",

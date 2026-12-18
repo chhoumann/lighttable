@@ -54,7 +54,7 @@ A lighttable review packet.
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
 | \`receipts/<id>.log\`, \`traces/<id>.<ext>\` | Each receipt's whole output, and each trace excerpt as recorded. |
 
-Every view (maps, data examples, screens, traces, visuals) must be cited by the brief or the reading flow.
+Every map, data example, screen and visual must be shown by the brief or the reading flow. Cite at least one of the code hunks, runs and trace excerpts each; the evidence drawer lists the rest.
 
 \`\`\`sh
 npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test
