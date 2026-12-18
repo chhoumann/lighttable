@@ -1,3 +1,5 @@
+import type { LineSide } from "../types/review"
+
 /*
   The DOM contract feedback anchors to. Every element a reviewer can point
   at carries `data-lt-anchor`: one deterministic name built from packet ids,
@@ -18,6 +20,19 @@ export const ltAnchor = {
   node: (diagramId: string, nodeId: string) => (SAFE.test(nodeId) ? `diagram:${diagramId}:node:${nodeId}` : null),
   media: (id: string) => `media:${id}`,
   question: (id: string) => `question:${id}`,
+  /** A codepath step, inside its walkthrough block. */
+  step: (stepId: string) => `step:${stepId}`,
+  scenario: (specimenId: string, scenarioId: string) => `specimen:${specimenId}:scenario:${scenarioId}`,
+  hunk: (hunkId: string) => `hunk:${hunkId}`,
+  /** One line of a hunk on one side; an excerpt's lines are on neither. */
+  line: (hunkId: string, side: LineSide | "excerpt", line: number) => `hunk:${hunkId}:${side}:${line}`,
+  /** A line note's trigger, by the line it starts on, and the card it opens. */
+  note: (hunkId: string, side: LineSide | "excerpt", start: number) => `note:${hunkId}:${side}:${start}`,
+  noteCard: (hunkId: string, side: LineSide | "excerpt", start: number) => `note:${hunkId}:${side}:${start}:card`,
+  traceExcerpt: (traceId: string) => `trace:${traceId}:excerpt`,
+  systemNode: (nodeId: string) => `system:node:${nodeId}`,
+  /** A node's changes, opened from a map: `system` or a diagram's id. */
+  diff: (host: string, nodeId: string) => `diff:${host}:${nodeId}`,
 }
 
 const byAnchor = (name: string) => `[data-lt-anchor="${name}"]`

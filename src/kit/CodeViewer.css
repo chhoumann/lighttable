@@ -229,6 +229,11 @@
   background-color: var(--code-row-active);
 }
 
+/* A focused line also carries a bar, so focus reads apart from the tint of an added or removed line. */
+.cv-row[data-focus] .cv-gutter {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
 .cv-num {
   width: 46px;
   padding-right: 8px;

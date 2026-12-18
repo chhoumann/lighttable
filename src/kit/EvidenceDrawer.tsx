@@ -174,7 +174,11 @@ function AnchorEvidence({ anchor }: { anchor: CodeAnchor }) {
   const { review } = usePacket()
   const parsed = parseAnchor(anchor)
   const hunk = hunkForAnchor(review.hunks ?? [], anchor)
-  if (hunk) return <CodeViewer hunk={hunk} focusRange={{ start: parsed.start, end: parsed.end }} />
+  if (hunk) {
+    // The anchor can run past the lines the hunk shows; mark the part it does.
+    const shown = parseAnchor(hunk.anchor)
+    return <CodeViewer hunk={hunk} focusRange={{ start: Math.max(parsed.start, shown.start), end: Math.min(parsed.end, shown.end) }} />
+  }
   return (
     <div className="ev-anchor">
       <FileCode2 aria-hidden="true" />

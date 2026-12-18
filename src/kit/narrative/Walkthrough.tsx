@@ -3,6 +3,7 @@ import type { WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { domSelector, ltAnchor } from "../anchors"
 import { MediaAnnotator } from "../AnchorPopover"
 import { ArchitectureMap } from "../ArchitectureMap"
+import { CodepathPlayer } from "../CodepathPlayer"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
 import { useFeedback } from "../feedback"
@@ -207,7 +208,11 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
       )
     }
     case "codepath":
-      return null
+      return (
+        <figure className="wt-figure" data-block="codepath" data-wide="" data-lt-anchor={anchor}>
+          <CodepathPlayer block={block} />
+        </figure>
+      )
     default:
       block satisfies never
       return null

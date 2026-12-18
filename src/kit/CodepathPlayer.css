@@ -1,0 +1,157 @@
+/*
+  Controls across the top, then the stage and the code. Side by side once
+  the block holds a phone-width stage, a gap and a readable code column
+  (20rem + 1rem + 28rem); stacked below that, so a docked drawer that
+  narrows the page reflows the block. Both panes keep one height from step
+  to step, and the code scrolls inside its own frame.
+*/
+
+.cdp {
+  --cdp-stage: 28dvh;
+  --cdp-code: 38dvh;
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.cdp:focus-visible {
+  outline-offset: 2px;
+}
+
+.cdp-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.cdp-title {
+  min-width: 0;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+}
+
+.cdp-count {
+  flex: none;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cdp-range {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.cdp-step {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+.cdp-step-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  min-height: 32px;
+}
+
+.cdp-label {
+  color: var(--ink);
+  font-size: var(--text-ui);
+  line-height: 1.5;
+}
+
+.cdp-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  min-width: 0;
+}
+
+.cdp-stage {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
+  height: var(--cdp-stage);
+  min-height: 200px;
+  min-width: 0;
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+}
+
+.cdp-stage[data-stage="payload"] {
+  place-items: stretch;
+  align-content: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.cdp-stage .jc-shot-zoom img,
+.cdp-stage video {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: calc(max(var(--cdp-stage), 200px) - 70px);
+}
+
+.cdp-stage video {
+  border-radius: 4px;
+}
+
+.cdp-payload {
+  min-width: 0;
+}
+
+.cdp-code {
+  min-width: 0;
+}
+
+.cdp-code .cv {
+  display: flex;
+  flex-direction: column;
+  height: var(--cdp-code);
+  min-height: 240px;
+}
+
+.cdp-code .cv-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.cdp-code .cv-notes {
+  flex: none;
+  max-height: 30%;
+  overflow-y: auto;
+}
+
+@container (min-width: 49rem) {
+  .cdp-split {
+    grid-template-columns: minmax(20rem, 2fr) minmax(28rem, 3fr);
+  }
+
+  .cdp-stage,
+  .cdp-code .cv {
+    --cdp-stage: 60dvh;
+    --cdp-code: 60dvh;
+  }
+}

@@ -1,8 +1,9 @@
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger, createPopoverController } from "@ui-sdk/react/popover"
 import { Check, Copy, ExternalLink, FileCode2 } from "lucide-react"
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { useCopy } from "./behaviors/useCopy"
-import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeStructuralSpan } from "../types/review"
+import type { AnnotationKind, CodeAnnotation, CodeHunk, CodeRange, CodeStructuralSpan } from "../types/review"
+import { ltAnchor } from "./anchors"
 import { githubBlobUrl, parseAnchor, shortSha } from "./code/anchors"
 import { failed, locate } from "./code/lines"
 import { buildRows } from "./code/rows"
@@ -33,14 +34,20 @@ interface Note extends CodeAnnotation {
 
 export interface CodeViewerProps {
   hunk: CodeHunk
-  /** File lines to mark, e.g. the range an anchor cites. */
-  focusRange?: { start: number; end: number }
+  /** File lines to mark, e.g. the range an anchor cites, resolved the way verify resolves them. */
+  focusRange?: CodeRange
   /** Scroll the first focused line into view on mount. */
   scrollToFocus?: boolean
+  /**
+   * In a viewer whose rows scroll inside it, each new key brings the focused lines (or the first change) into the
+   * middle of the code's own scrollport, never scrolling the page, and keeps them there while the layout settles
+   * until the reader scrolls the code.
+   */
+  revealKey?: string
   showTitle?: boolean
 }
 
-export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle = true }: CodeViewerProps) {
+export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey, showTitle = true }: CodeViewerProps) {
   const built = useMemo(() => buildRows(hunk), [hunk])
   const rows = failed(built) ? [] : built.rows
   /** The row a file line starts at, as verify resolves it, or -1. */
@@ -76,13 +83,51 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
   const rowEls = useRef<(HTMLDivElement | null)[]>([])
   const active = hovered ?? opened
 
-  const inFocus = (line: number | undefined) =>
-    focusRange !== undefined && line !== undefined && line >= focusRange.start && line <= focusRange.end
-  const firstFocus = rows.findIndex((row) => inFocus(row.newLine))
+  const focus = useMemo(() => {
+    if (!focusRange || failed(built)) return null
+    const found = locate(built.read, focusRange)
+    return failed(found) ? null : found
+  }, [built, focusRange?.start, focusRange?.end, focusRange?.side])
+  const focused = useMemo(() => new Set(focus?.rows), [focus])
+  const firstFocus = focus?.rows[0] ?? -1
+  const scroller = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (scrollToFocus && firstFocus !== -1) rowEls.current[firstFocus]?.scrollIntoView({ block: "center" })
   }, [scrollToFocus, firstFocus])
+
+  // Center the target lines in the code's own scrollport, or show the first when they do not fit. Only scrollTop moves,
+  // so the page stays put and a sideways scroll is kept.
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (revealKey === undefined || !el || failed(built)) return
+    const change = built.rows.findIndex((row) => row.kind === "add" || row.kind === "del")
+    const targets = (focus?.rows.length ? focus.rows : [Math.max(0, change)]).map((row) => rowEls.current[row]).filter((row): row is HTMLDivElement => Boolean(row))
+    if (!targets.length) return
+    const place = () => {
+      const box = el.getBoundingClientRect()
+      const top = targets[0]!.getBoundingClientRect().top - box.top + el.scrollTop
+      const bottom = targets.at(-1)!.getBoundingClientRect().bottom - box.top + el.scrollTop
+      const pad = parseFloat(getComputedStyle(el).paddingTop) || 0
+      const next = bottom - top <= el.clientHeight - 2 * pad ? (top + bottom - el.clientHeight) / 2 : top - pad
+      el.scrollTop = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight))
+    }
+    place()
+    const observer = new ResizeObserver(place)
+    const release = () => stop()
+    const events = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+    const stop = () => {
+      observer.disconnect()
+      for (const name of events) el.removeEventListener(name, release)
+    }
+    observer.observe(el)
+    for (const name of events) el.addEventListener(name, release, { passive: true })
+    return stop
+  }, [revealKey])
+
+  /** A row answers to the side it is read on: a removed line's old number, any other line's new one. */
+  const lineAnchor = (row: (typeof rows)[number]) =>
+    row.kind === "header" ? undefined : row.kind === "del" ? ltAnchor.line(hunk.id, "old", row.oldLine!) : ltAnchor.line(hunk.id, isDiff ? "new" : "excerpt", row.newLine!)
 
   const copyCode = () => copy(hunk.diff ?? rows.map((row) => row.text).join("\n"))
 
@@ -96,7 +141,14 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
   const lastLine = rows.findLast((row) => row.newLine !== undefined)?.newLine ?? anchor.end
 
   return (
-    <figure className="cv" data-code-viewer="" data-diff={isDiff ? "" : undefined}>
+    <figure
+      className="cv"
+      data-code-viewer=""
+      data-diff={isDiff ? "" : undefined}
+      data-hunk={hunk.id}
+      data-focus-side={focus?.side}
+      data-lt-anchor={ltAnchor.hunk(hunk.id)}
+    >
       <header className="cv-head">
         {showTitle && <figcaption className="cv-title">{hunk.title}</figcaption>}
         <div className="cv-file">
@@ -133,7 +185,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
       </header>
 
       {failed(built) && <p className="cv-error">This code does not read: {built.error}</p>}
-      <div className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
+      <div ref={scroller} className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
         <div className="cv-rows">
           {rows.map((row, index) => {
             const note = noteByRow.get(index)
@@ -146,15 +198,22 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, showTitle 
                 }}
                 className="cv-row"
                 data-code-row=""
+                data-lt-anchor={lineAnchor(row)}
+                data-lt-line={row.kind === "del" ? row.oldLine : row.newLine}
                 data-kind={row.kind}
                 data-annotated={note ? note.kind : undefined}
                 data-active={note && active === note.number ? "" : undefined}
-                data-focus={inFocus(row.newLine) ? "" : undefined}
+                data-focus={focused.has(index) ? "" : undefined}
                 onMouseEnter={note ? () => setHovered(note.number) : undefined}
                 onMouseLeave={note ? () => setHovered(null) : undefined}
               >
                 <span className="cv-gutter">
-                  {isDiff && <span className="cv-num">{row.oldLine ?? ""}</span>}
+                  {isDiff && (
+                    // A context line is on both sides: its row answers to the new line, its old number to the old one.
+                    <span className="cv-num" data-lt-anchor={row.kind === "context" ? ltAnchor.line(hunk.id, "old", row.oldLine!) : undefined} data-lt-line={row.kind === "context" ? row.oldLine : undefined}>
+                      {row.oldLine ?? ""}
+                    </span>
+                  )}
                   <span className="cv-num">{row.kind === "header" ? "" : (row.newLine ?? "")}</span>
                   <span className="cv-note-slot">
                     {note && (

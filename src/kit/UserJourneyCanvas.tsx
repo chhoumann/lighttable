@@ -3,7 +3,7 @@ import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } fro
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import { Toggle } from "@ui-sdk/react/toggle"
 import { ArrowLeft, ArrowRight, CornerDownRight, Expand, LogOut, Play, X } from "lucide-react"
-import { useEffect, useId, useMemo, useRef, useState, type RefObject } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type Ref, type RefObject } from "react"
 import type { JourneyGraph, JourneyScreen, MediaKind, TransitionKind } from "../types/review"
 import { ltAnchor } from "./anchors"
 import { boundsOf, measureLabel, routeEdges } from "./canvas/geometry"
@@ -48,9 +48,25 @@ export function mediaKindOf(file: string, kind?: MediaKind): MediaKind {
  * A screenshot, or a recording that plays muted and inline. With `controls` a recording shows its player; without,
  * it is a still of its first frame, as a canvas thumbnail is.
  */
-export function ScreenMedia({ src, srcSet, file, kind, alt, controls = false }: { src: string; srcSet?: string; file: string; kind?: MediaKind; alt: string; controls?: boolean }) {
+export function ScreenMedia({
+  src,
+  srcSet,
+  file,
+  kind,
+  alt,
+  controls = false,
+  videoRef,
+}: {
+  src: string
+  srcSet?: string
+  file: string
+  kind?: MediaKind
+  alt: string
+  controls?: boolean
+  videoRef?: Ref<HTMLVideoElement>
+}) {
   return mediaKindOf(file, kind) === "video" ? (
-    <video src={src} controls={controls} muted playsInline preload="metadata" aria-label={alt || undefined} data-screen-video="" />
+    <video ref={videoRef} src={src} controls={controls} muted playsInline preload="metadata" aria-label={alt || undefined} data-screen-video="" />
   ) : (
     <img src={src} srcSet={srcSet} alt={alt} draggable={false} />
   )
@@ -273,6 +289,35 @@ export function ScreenLightbox({ graph, screen, open, onOpenChange }: { graph: J
   )
 }
 
+export interface ScreenShotProps {
+  graph: JourneyGraph
+  screen: JourneyScreen
+  markers: boolean
+  activePin: string | null
+  onActivePin: (id: string | null) => void
+  /** Opens the image at actual size. */
+  onZoom: () => void
+  /** Carry the screen's media anchor; off when a feedback annotator around the shot carries it. */
+  anchor?: boolean
+  videoRef?: Ref<HTMLVideoElement>
+}
+
+/** A screen as a guided view shows it: an image that opens at actual size, or a recording that plays muted inline, under its pins. */
+export function ScreenShot({ graph, screen, markers, activePin, onActivePin, onZoom, anchor = true, videoRef }: ScreenShotProps) {
+  return (
+    <div className="jc-shot" data-lt-anchor={anchor ? ltAnchor.media(screen.id) : undefined}>
+      {mediaKindOf(screen.assetFile, screen.mediaKind) === "video" ? (
+        <ScreenMedia src={screenSrc(graph, screen.assetFile)} file={screen.assetFile} kind="video" alt={screen.caption} controls videoRef={videoRef} />
+      ) : (
+        <button type="button" className="jc-shot-zoom" onClick={onZoom} aria-label={`View ${screen.title} at actual size`}>
+          <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
+        </button>
+      )}
+      <Callouts screen={screen} markers={markers} activePin={activePin} onActive={onActivePin} />
+    </div>
+  )
+}
+
 function Callouts({ screen, markers, activePin, onActive }: { screen: JourneyScreen; markers: boolean; activePin: string | null; onActive: (id: string | null) => void }) {
   const shot = useRef<HTMLDivElement>(null)
   const { width, height } = useSize(shot)
@@ -392,16 +437,7 @@ function WalkthroughView({ graph, layout, screenId, onScreen, scoped }: { graph:
             <p className="jc-caption">{screen.caption}</p>
           </header>
           <div className="jc-shot-frame">
-            <div className="jc-shot" data-lt-anchor={ltAnchor.media(screen.id)}>
-              {mediaKindOf(screen.assetFile, screen.mediaKind) === "video" ? (
-                <ScreenMedia src={screenSrc(graph, screen.assetFile)} file={screen.assetFile} kind="video" alt={screen.caption} controls />
-              ) : (
-                <button type="button" className="jc-shot-zoom" onClick={() => setZoomed(true)} aria-label={`View ${screen.title} at actual size`}>
-                  <img src={screenSrc(graph, screen.assetFile)} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
-                </button>
-              )}
-              <Callouts screen={screen} markers={markers} activePin={activePin} onActive={setActivePin} />
-            </div>
+            <ScreenShot graph={graph} screen={screen} markers={markers} activePin={activePin} onActivePin={setActivePin} onZoom={() => setZoomed(true)} />
           </div>
         </figure>
 
