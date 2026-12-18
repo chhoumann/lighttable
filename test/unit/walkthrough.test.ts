@@ -118,3 +118,65 @@ test("fromDataPack is strict: a block kind outside the vocabulary or a field nob
   verdict.core.meta.verdict = { status: "HOLD", title: "Fix it." }
   assert.throws(() => fromDataPack(verdict), /^Error: meta\.verdict is not a field here; use repository, /)
 })
+
+test("a codepath's steps cite their hunks, screens, payloads and runs, a diagram's mapped nodes their hunks, and its title and labels count toward the pace", () => {
+  const walkthrough = [
+    {
+      id: "s",
+      title: "S",
+      blocks: [
+        {
+          kind: "codepath",
+          title: "One refund",
+          steps: [
+            { id: "page", label: "The page", kind: "screen", screenId: "s1", hunkId: "h1", receiptId: "r1", atMs: 0 },
+            { id: "row", label: "The row", kind: "payload", specimenId: "rows", scenarioId: "after", receiptId: "r2", hunkId: "h2", lineRange: { start: 3, end: 4, side: "old" } },
+          ],
+        },
+        { kind: "diagram", source: "flowchart LR\n  A --> B", nodeHunks: { B: ["h3", "h4"] } },
+      ],
+    },
+  ]
+  assert.deepEqual(narrativeRefs({ walkthrough }), [
+    { where: "walkthrough section s blocks[0] step page", ref: { kind: "hunk", id: "h1" } },
+    { where: "walkthrough section s blocks[0] step page", ref: { kind: "screen", id: "s1" } },
+    { where: "walkthrough section s blocks[0] step page", ref: { kind: "receipt", id: "r1" } },
+    { where: "walkthrough section s blocks[0] step row", ref: { kind: "hunk", id: "h2" } },
+    { where: "walkthrough section s blocks[0] step row", ref: { kind: "specimen", id: "rows" } },
+    { where: "walkthrough section s blocks[0] step row", ref: { kind: "receipt", id: "r2" } },
+    { where: "walkthrough section s blocks[1].nodeHunks.B", ref: { kind: "hunk", id: "h3" } },
+    { where: "walkthrough section s blocks[1].nodeHunks.B", ref: { kind: "hunk", id: "h4" } },
+  ])
+  assert.deepEqual(
+    narrativeTexts({ walkthrough }).map((text) => [text.where, text.text]),
+    [
+      ["walkthrough section s blocks[0].title", "One refund"],
+      ["walkthrough section s blocks[0] step page label", "The page"],
+      ["walkthrough section s blocks[0] step row label", "The row"],
+    ],
+  )
+})
+
+test("fromDataPack reads a codepath, linked notes and node maps strictly", () => {
+  const data = pack()
+  const step = { id: "row", label: "The row", kind: "payload", specimenId: "ledger-lines", scenarioId: "lines", receiptId: "reverse-head", hunkId: "reversal-tx", lineRange: { start: 81, end: 90 } }
+  data.walkthrough.sections[0].blocks.push({ kind: "codepath", title: "One reversal", steps: [step] })
+  data.walkthrough.sections[0].blocks.push({ kind: "diagram", source: "flowchart LR\n  A --> B", nodeHunks: { B: ["reversal-tx"] } })
+  data.core.hunks[0].annotations[0] = { ...data.core.hunks[0].annotations[0], endLine: data.core.hunks[0].annotations[0].line, traceId: "mirror-choice", receiptId: "reverse-head", decisionId: "mirror-entry" }
+  const review = fromDataPack(data)
+  assert.deepEqual(review.walkthrough![0]!.blocks.at(-2), { kind: "codepath", title: "One reversal", steps: [step] })
+  assert.deepEqual(review.walkthrough![0]!.blocks.at(-1), { kind: "diagram", source: "flowchart LR\n  A --> B", nodeHunks: { B: ["reversal-tx"] } })
+  for (const [mutate, error] of [
+    [(d: ReturnType<typeof pack>) => (d.walkthrough.sections[0].blocks.at(-2).steps[0].lineRange.end = "90"), /steps\[0\]\.lineRange\.end must be a safe integer >= 1/],
+    [(d: ReturnType<typeof pack>) => (d.walkthrough.sections[0].blocks.at(-2).steps[0].lineRange.start = 0), /steps\[0\]\.lineRange\.start must be a safe integer >= 1/],
+    [(d: ReturnType<typeof pack>) => (d.walkthrough.sections[0].blocks.at(-2).steps[0].kind = "image"), /steps\[0\]\.kind: "image" is not one of screen, payload/],
+    [(d: ReturnType<typeof pack>) => (d.walkthrough.sections[0].blocks.at(-2).steps[0].screenId = "s1"), /steps\[0\]\.screenId is not a field here/],
+    [(d: ReturnType<typeof pack>) => (d.walkthrough.sections[0].blocks.at(-1).nodeHunks.B = "reversal-tx"), /nodeHunks\.B must be an array/],
+    [(d: ReturnType<typeof pack>) => (d.core.hunks[0].annotations[0].side = null), /hunks\[0\]\.annotations\[0\]\.side: "null" is not one of old, new/],
+    [(d: ReturnType<typeof pack>) => (d.core.hunks[0].annotations[0].endLine = 1.5), /hunks\[0\]\.annotations\[0\]\.endLine must be a safe integer >= 1/],
+  ] as const) {
+    const bad = JSON.parse(JSON.stringify(data))
+    mutate(bad)
+    assert.throws(() => fromDataPack(bad), error)
+  }
+})

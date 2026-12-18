@@ -1,10 +1,12 @@
 import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
-import type { ModelCheck, WalkthroughBlock } from "../types/review"
+import type { CodepathBlock, JourneyScreen, ModelCheck, WalkthroughBlock } from "../types/review"
+import { ltAnchor } from "../kit/anchors"
+import { failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { narrativeTexts, plainText, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { CODE, narrativeOf, TALLY, tally, type Index, type ReviewData } from "./gates"
+import { checkScope, CODE, isSlug, narrativeOf, TALLY, tally, type Index, type ReviewData } from "./gates"
 
 /*
   The gates of the reading flow's prose: the walkthrough, the primers, the
@@ -27,6 +29,59 @@ export interface WalkthroughSpend {
   diagrams: number
   maps: number
   checks: number
+}
+
+const RECORDING = /\.(?:mp4|webm)$/i
+/** A codepath's title and labels render as plain text, so they hold no code span or citation. */
+const plain = (text: string) => tokenize(text).every((token) => token.kind === "text")
+
+/**
+ * A codepath: titled, with uniquely named, labeled steps, each showing lines its hunk has. A screen step shows a
+ * screen its journey lists, with every file of it pinned by a digest, reached from the screen step before it by one
+ * of the journey's transitions. A time marks only a recording, whose steps then all carry one, run together from
+ * 0 ms and increase. A payload step shows a scenario its specimen has. The refs themselves resolve in checkRefs.
+ */
+function checkCodepath(r: Report, block: CodepathBlock, where: string, review: ReviewData, index: Index): void {
+  r.require(filled(block.title) && plain(block.title), `${where} needs a plain title`)
+  r.require(block.steps.length > 0, `${where} has no steps`)
+  const ids = new Set<string>()
+  const recordings = new Map<string, { step: number; atMs?: number }[]>()
+  let previous: JourneyScreen | undefined
+  for (const [i, step] of block.steps.entries()) {
+    const at = `${where} step ${step.id}`
+    if (!isSlug(step.id)) r.fail(`${where} steps[${i}]: an id is lowercase letters, digits and dashes`)
+    else if (ids.has(step.id)) r.fail(`${where} has two steps "${step.id}"`)
+    ids.add(step.id)
+    r.require(filled(step.label) && plain(step.label), `${at} needs a plain label`)
+    const hunk = index.hunks.get(step.hunkId)
+    const read = hunk && step.lineRange ? readLines(hunk) : null
+    const found = read && !failed(read) ? locate(read, step.lineRange) : null
+    if (found && failed(found)) r.fail(`${at} shows lines of hunk ${step.hunkId}: ${found.error}`)
+    if (step.kind === "payload") {
+      const specimen = index.specimens.get(step.specimenId)
+      if (specimen) r.require(specimen.scenarios.some((scenario) => scenario.id === step.scenarioId), `${at} shows scenario "${step.scenarioId}", which specimen ${step.specimenId} does not have`)
+      continue
+    }
+    const screen = index.screens.get(step.screenId)
+    if (!screen) continue
+    const journey = list(review.journeys?.journeys).find((item) => item.id === screen.journeyId)
+    r.require(journey?.screenIds.includes(screen.id), `${at} shows screen ${screen.id}, which journey ${screen.journeyId} does not list`)
+    r.require(screen.assetSha256 && (!screen.asset2xFile || screen.asset2xSha256), `${at} shows screen ${screen.id}; give each of its files a sha256, so verify can match what the reader sees`)
+    if (RECORDING.test(screen.assetFile) || screen.mediaKind === "video") recordings.set(screen.id, [...(recordings.get(screen.id) ?? []), { step: i, atMs: step.atMs }])
+    else if (step.atMs !== undefined) r.fail(`${at} marks ${step.atMs} ms on screen ${screen.id}, which is a still image`)
+    if (previous && previous.id !== screen.id && !list(review.journeys?.transitions).some((item) => item.source === previous!.id && item.target === screen.id)) {
+      r.fail(`${at} goes from screen ${previous.id} to ${screen.id}, but no transition of the journey leads there`)
+    }
+    previous = screen
+  }
+  for (const [screen, uses] of recordings) {
+    const timed = uses.filter((use) => use.atMs !== undefined)
+    if (!timed.length) continue
+    if (timed.length !== uses.length) r.fail(`${where} shows recording ${screen} with and without a time; mark a time on each of its steps, or on none`)
+    else if (uses.some((use, k) => k > 0 && use.step !== uses[k - 1]!.step + 1)) r.fail(`${where}: the timed steps of recording ${screen} must follow one another`)
+    else if (timed[0]!.atMs !== 0) r.fail(`${where}: the first timed step of recording ${screen} starts at ${timed[0]!.atMs} ms; start it at 0`)
+    else if (timed.some((use, k) => k > 0 && use.atMs! <= timed[k - 1]!.atMs!)) r.fail(`${where}: the times on recording ${screen} must increase from step to step`)
+  }
 }
 
 function checkBlock(r: Report, block: WalkthroughBlock, where: string, review: ReviewData, index: Index, visuals: ReadonlySet<string>): void {
@@ -65,6 +120,13 @@ function checkBlock(r: Report, block: WalkthroughBlock, where: string, review: R
       for (const id of Object.keys(block.nodeLinks ?? {})) {
         if (drawn instanceof Set) r.require(drawn.has(id), `${where}.nodeLinks names node "${id}", which the diagram does not draw; it draws ${[...drawn].join(", ")}`)
       }
+      for (const [id, hunks] of Object.entries(block.nodeHunks ?? {})) {
+        const at = `${where}.nodeHunks.${id}`
+        if (drawn instanceof Set) r.require(drawn.has(id), `${at} names node "${id}", which the diagram does not draw; it draws ${[...drawn].join(", ")}`)
+        r.require(ltAnchor.node("d", id) !== null, `${at}: a node that opens its changes needs an id of letters, digits, dots, colons, dashes and underscores`)
+        r.require(!block.nodeLinks?.[id], `${where} names node "${id}" in both nodeLinks and nodeHunks; a node opens one thing`)
+        checkScope(r, hunks, at, index.hunks)
+      }
       break
     }
     case "visual":
@@ -92,6 +154,9 @@ function checkBlock(r: Report, block: WalkthroughBlock, where: string, review: R
       r.require(filled(block.alt), `${where} needs alt text that says what the media shows`)
       r.require((block.screenId === undefined) !== (block.src === undefined), `${where} needs exactly one of screenId and src`)
       if (block.src !== undefined) r.require(/^[\w.-]+\.(?:webp|png|jpe?g|avif|gif|svg|mp4|webm)$/i.test(block.src) && review.screenFiles.has(block.src), `${where} shows screens/${block.src}, which does not exist`)
+      break
+    case "codepath":
+      checkCodepath(r, block, where, review, index)
       break
     default:
       block satisfies never

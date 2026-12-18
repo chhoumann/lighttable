@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import type { ArchitectureGraph, ArchitectureNode, AuthoredCodeHunk, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
+import type { ArchitectureGraph, ArchitectureNode, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
 import { parsePacket, type PacketData } from "../schema/packet"
 import { isObject } from "../schema/runtime"
-import { REF_GRAMMAR } from "../kit/narrative/inline"
+import { REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { excerptLines, isCommitSha, matchesCommit, parseAnchor, shortSha, tryParseAnchor, type ParsedAnchor } from "../kit/code/anchors"
 import { envelope, failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
@@ -21,6 +21,7 @@ import {
   type Index,
   checkBrief,
   checkBudget,
+  checkScope,
   checkCited,
   checkClaims,
   checkAnchorIds,
@@ -153,6 +154,11 @@ function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids)
   const layers = r.index(architecture.layers, "architecture.layers")
   for (const [i, node] of list(architecture.nodes).entries()) {
     r.refs([node.layer], layers, `architecture.nodes[${i}].layer`)
+    if (node.hunkIds === undefined) continue
+    const at = `architecture node ${node.id} hunkIds`
+    r.refs(node.hunkIds, ids.hunks, at)
+    r.require(node.status !== "unchanged", `architecture node ${node.id} is unchanged, so it has no changes to open; drop its hunkIds`)
+    checkScope(r, node.hunkIds, at, ids.hunks)
   }
   for (const [i, edge] of list(architecture.edges).entries()) {
     r.refs([edge.source, edge.target], ids.nodes, `architecture.edges[${i}]`)
@@ -314,14 +320,28 @@ function checkCounts(r: Report, core: PacketData["core"], fileTree?: FileTreeNod
   return sources.map(([name]) => name)
 }
 
+/** Markup a note renders as literal text. */
+const MARKUP = /<\/?[a-z][^>]*>/i
+
 /**
  * Sparse, specific notes, each on lines its hunk shows, and no two starting on one row, so no card hides another. A
  * diff's allowance counts the source rows it shows and a run of notes counts within one section, so lines a diff
- * leaves out cannot make room for more notes.
+ * leaves out cannot make room for more notes. A note that links a trace, run or decision names one that exists, in
+ * plain words, and its trace's excerpt is in the trace file exactly once, so the drawer marks the words it means.
  */
-function checkAnnotations(r: Report, hunks: AuthoredCodeHunk[]): number {
+function checkAnnotations(r: Report, review: ReviewData, index: Index): number {
   let notes = 0
-  for (const hunk of hunks) {
+  const traceText = new Map<string, string | null>()
+  const occurrences = (id: string) => {
+    const trace = index.traces.get(id)!
+    if (!traceText.has(id)) {
+      const file = path.join(review.packetDir, trace.file)
+      traceText.set(id, existsSync(file) ? readFileSync(file, "utf8") : null)
+    }
+    const text = traceText.get(id)
+    return typeof text !== "string" || !trace.excerpt ? null : text.split(trace.excerpt).length - 1
+  }
+  for (const hunk of list(review.core.hunks)) {
     const read = tryParseAnchor(hunk.anchor) ? readLines(hunk) : null
     if (!read || failed(read)) continue
     const annotations = list(hunk.annotations)
@@ -330,12 +350,26 @@ function checkAnnotations(r: Report, hunks: AuthoredCodeHunk[]): number {
     if (annotations.length > Math.max(2, Math.ceil(rowCount / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${rowCount} lines reads as line-by-line narration`)
     const starts = new Map<number, number>()
     for (const note of annotations) {
-      const at = locate(read, { start: note.line, end: note.line })
-      if (failed(at)) r.fail(`hunk ${hunk.id}: note on line ${note.line}: ${at.error}`)
-      else if (starts.has(at.rows[0]!)) r.fail(`hunk ${hunk.id}: two notes start on line ${note.line}; one card would hide the other`)
-      else starts.set(at.rows[0]!, note.line)
-      r.require(typeof note.text === "string" && note.text.trim().length >= 12, `hunk ${hunk.id}: note on line ${note.line} is too short to say anything`)
-      r.require(!FILLER_NOTE.test(note.text ?? ""), `hunk ${hunk.id}: note on line ${note.line} restates the code ("${String(note.text).slice(0, 40)}")`)
+      const at = `hunk ${hunk.id}: note on line ${note.line}`
+      const found = locate(read, { start: note.line, end: note.endLine ?? note.line, side: note.side })
+      if (failed(found)) r.fail(`${at}: ${found.error}`)
+      else if (starts.has(found.rows[0]!)) r.fail(`hunk ${hunk.id}: two notes start on line ${note.line}; one card would hide the other`)
+      else starts.set(found.rows[0]!, note.line)
+      r.require(typeof note.text === "string" && note.text.trim().length >= 12, `${at} is too short to say anything`)
+      r.require(!FILLER_NOTE.test(note.text ?? ""), `${at} restates the code ("${String(note.text).slice(0, 40)}")`)
+      if (note.traceId !== undefined) {
+        if (!index.traces.has(note.traceId)) r.fail(`${at} links trace "${note.traceId}", which does not exist`)
+        else {
+          const count = occurrences(note.traceId)
+          if (count !== null && count !== 1) r.fail(`${at} links trace ${note.traceId}, whose excerpt is in its file ${count} times; quote a longer slice that appears once`)
+        }
+      }
+      if (note.receiptId !== undefined) r.require(index.receipts.has(note.receiptId), `${at} links receipt "${note.receiptId}", which does not exist`)
+      if (note.decisionId !== undefined) r.require(index.decisions.has(note.decisionId), `${at} links decision "${note.decisionId}", which does not exist`)
+      if (note.traceId || note.receiptId || note.decisionId) {
+        const tokens = tokenize(note.text ?? "")
+        r.require(tokens.every((token) => token.kind === "text") && !MARKUP.test(note.text ?? ""), `${at} links evidence, so it reads as plain words: no code span, citation or markup`)
+      }
     }
     const rows = [...starts.keys()].sort((a, b) => a - b)
     let run = 1
@@ -663,7 +697,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(formatCited(checkCited(r, review, index)))
   const counted = checkCounts(r, core, fileTree)
   r.pass(`${countOf(core.meta.fileCount, "file")}, +${core.meta.additions} / -${core.meta.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
-  r.pass(`${countOf(checkAnnotations(r, list(core.hunks)), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
+  r.pass(`${countOf(checkAnnotations(r, review, index), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
   const verbatim = new Set<string>(
     [
       ...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]),

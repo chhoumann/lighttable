@@ -206,6 +206,8 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
         </figure>
       )
     }
+    case "codepath":
+      return null
     default:
       block satisfies never
       return null

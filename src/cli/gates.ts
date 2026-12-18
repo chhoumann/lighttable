@@ -5,7 +5,7 @@ import { BRIEF_WORDS, BUDGET_SECONDS, countWords, READING_PATH_WORDS, readingSec
 import type { PacketData } from "../schema/packet"
 import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
-import { failed, locate, readLines } from "../kit/code/lines"
+import { failed, locate, readLines, scopeOf } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative } from "../kit/narrative/inline"
@@ -82,6 +82,8 @@ const SHA256 = /^[0-9a-f]{64}$/
  * holds hundreds of pages of text. A raw agent session log runs to megabytes and ships to every reader of the site.
  */
 export const TRACE_MAX_BYTES = 256 * 1024
+/** An id a feedback anchor or a step is built from: lowercase letters, digits and dashes. */
+export const isSlug = (id: string) => ID.test(id)
 
 /** The ids of the comparisons `lighttable extract` stored in a packet's projections/ folder. */
 export function storedProjections(packetDir: string): string[] {
@@ -323,6 +325,28 @@ export function checkRefs(r: Report, review: ReviewData, index: Index): void {
   }
 }
 
+/**
+ * The changes a map node opens: one or more diff hunks, each named once, and no edit shown by two of them, so its
+ * totals count each changed line once. A hunk that does not exist is named where the node's ref is checked.
+ */
+export function checkScope(r: Report, ids: readonly string[], where: string, hunks: ReadonlyMap<string, AuthoredCodeHunk>): void {
+  r.require(ids.length > 0, `${where} maps no hunks; map the diff hunks the node opens, or leave the node out`)
+  const named = new Set<string>()
+  const found: AuthoredCodeHunk[] = []
+  for (const id of ids) {
+    if (named.has(id)) {
+      r.fail(`${where} names hunk ${id} twice`)
+      continue
+    }
+    named.add(id)
+    const hunk = hunks.get(id)
+    if (!hunk) continue
+    if (typeof hunk.diff !== "string") r.fail(`${where} maps hunk ${id}, an excerpt; a node opens what changed, so map a diff hunk`)
+    else found.push(hunk)
+  }
+  for (const { at, hunks: [a, b] } of scopeOf(found).overlaps) r.fail(`${where}: hunks ${a} and ${b} both show the edit at ${at}`)
+}
+
 /* Prose */
 
 interface ProseField {
@@ -380,6 +404,20 @@ function plainFields(review: ReviewData): ProseField[] {
     add(`primer ${primer.id} summary`, primer.summary, { hedge: true, symbols: "teaching", narrative: true })
   }
   for (const trace of list(review.traces?.traces)) add(`trace ${trace.id} title`, trace.title, { symbols: "plain" })
+  for (const section of list(review.walkthrough?.sections)) {
+    for (const [j, block] of section.blocks.entries()) {
+      if (block.kind !== "codepath") continue
+      const at = `walkthrough section ${section.id} blocks[${j}]`
+      add(`${at}.title`, block.title, { hedge: true, symbols: "plain", narrative: true })
+      for (const step of block.steps) add(`${at} step ${step.id} label`, step.label, { hedge: true, symbols: "plain", narrative: true })
+    }
+  }
+  // A note that links evidence states a reason the reader can check, so it reads as a claim.
+  for (const hunk of list(review.core.hunks)) {
+    for (const note of list(hunk.annotations)) {
+      if (note.traceId || note.receiptId || note.decisionId) add(`hunk ${hunk.id} note on line ${note.line}`, note.text, { hedge: true })
+    }
+  }
   return fields
 }
 
@@ -516,7 +554,7 @@ export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): str
 
 /* Citations */
 
-/** The views the reading flow cites, by kind and id: what the brief's example shows, every ref, and what a cited view carries. */
+/** The views the reading flow cites, by kind and id: what the brief's example shows, every ref, what a cited view carries, and what the notes on a cited hunk link. */
 function citedViews(review: ReviewData, index: Index) {
   const cited = { hunk: new Set<string>(), specimen: new Set<string>(), screen: new Set<string>(), receipt: new Set<string>(), view: new Set<string>(), trace: new Set<string>() }
   const example = review.core.brief.example
@@ -547,7 +585,17 @@ function citedViews(review: ReviewData, index: Index) {
   if (cited.view.has("database")) {
     for (const item of [...list(review.databaseSchema?.tables), ...list(review.databaseSchema?.migrations)]) if (item.hunkId) cited.hunk.add(item.hunkId)
   }
-  if (cited.view.has("system")) for (const edge of list(review.architecture?.edges)) if (edge.specimenId) cited.specimen.add(edge.specimenId)
+  if (cited.view.has("system")) {
+    for (const edge of list(review.architecture?.edges)) if (edge.specimenId) cited.specimen.add(edge.specimenId)
+    for (const node of list(review.architecture?.nodes)) for (const id of list(node.hunkIds)) cited.hunk.add(id)
+  }
+  // A line note's evidence is read only on a hunk the reader reaches, so an orphan note cannot vouch for an orphan trace.
+  for (const id of cited.hunk) {
+    for (const note of list(index.hunks.get(id)?.annotations)) {
+      if (note.traceId) cited.trace.add(note.traceId)
+      if (note.receiptId) cited.receipt.add(note.receiptId)
+    }
+  }
   return cited
 }
 

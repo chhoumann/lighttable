@@ -121,6 +121,8 @@ function blocks(reader: Reader, items: WalkthroughBlock[]): string[] {
         const screen = block.screenId ? index.screens.get(block.screenId) : undefined
         return [`[${screen ? `Screen: ${screen.title}` : (block.title ?? "Media")}] ${block.alt}`, ...caption(block.caption), ""]
       }
+      case "codepath":
+        return [`[Codepath: ${block.title}]`, "", ...block.steps.map((step, i) => `${i + 1}. ${step.label}`), ""]
     }
   })
 }

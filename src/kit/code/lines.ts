@@ -1,4 +1,4 @@
-import type { CodeAnchor } from "../../types/review"
+import type { CodeAnchor, CodeRange, LineSide } from "../../types/review"
 import { excerptLines, tryParseAnchor } from "./anchors.ts"
 
 /*
@@ -9,15 +9,6 @@ import { excerptLines, tryParseAnchor } from "./anchors.ts"
   it shows; an excerpt numbers its rows from its anchor's start. Pure row
   math: no HTML, git or React.
 */
-
-export type LineSide = "old" | "new"
-
-/** Lines `start` through `end` of one side. An excerpt names no side; a diff defaults to the new side. */
-export interface LineRange {
-  start: number
-  end: number
-  side?: LineSide
-}
 
 export type LineKind = "context" | "add" | "del" | "header"
 
@@ -156,7 +147,7 @@ export function readLines(hunk: { anchor: CodeAnchor; code?: string; diff?: stri
 }
 
 /** The side and lines a diff's anchor must name: its new lines, or its old lines when it shows none. */
-export function envelope({ lines }: Lines): LineRange & { side: LineSide } {
+export function envelope({ lines }: Lines): CodeRange & { side: LineSide } {
   const side: LineSide = lines.some((line) => line.newLine !== undefined) ? "new" : "old"
   const numbers = lines.flatMap((line) => (side === "new" ? (line.newLine ?? []) : (line.oldLine ?? [])))
   return { side, start: Math.min(...numbers), end: Math.max(...numbers) }
@@ -175,13 +166,13 @@ export interface Located {
  * reversed range, a line the hunk does not show, or a range across an @@ header is an error, and an excerpt's range
  * names no side and stays inside it.
  */
-export function locate({ lines, diff }: Lines, range?: LineRange): Read<Located> {
+export function locate({ lines, diff }: Lines, range?: CodeRange): Read<Located> {
   if (!range) return { rows: diff ? lines.flatMap((line, i) => (line.kind === "add" || line.kind === "del" ? [i] : [])) : [] }
   const { start, end } = range
   const span = start === end ? `line ${start}` : `lines ${start}-${end}`
   if (end < start) return { error: `${span} run backwards` }
   if (!diff) {
-    if (range.side) return { error: `an excerpt shows one revision, so ${span} name no side` }
+    if (range.side) return { error: "an excerpt shows one revision, so its lines name no side" }
     const first = lines[0]?.newLine ?? 0
     const last = lines.at(-1)?.newLine ?? 0
     if (start < first || end > last) return { error: `${span} ${start === end ? "is" : "are"} outside the excerpt's ${first}-${last}` }
@@ -200,4 +191,46 @@ export function locate({ lines, diff }: Lines, range?: LineRange): Read<Located>
   }
   if (new Set(found.map((row) => lines[row]!.section)).size > 1) return { error: `${span} cross an @@ header` }
   return { side, rows: found }
+}
+
+export interface Scope {
+  /** Files in the order the scope first names them, each with its hunks in source order. */
+  files: { path: string; hunks: string[] }[]
+  /** Changed rows shown, each file line counted once: a replacement is one deletion and one addition. */
+  additions: number
+  deletions: number
+  /** Edits two hunks both show, as `<path> <side> line <n>`, with the two hunk ids. */
+  overlaps: { at: string; hunks: [string, string] }[]
+}
+
+/**
+ * The changes a node opens: its hunks grouped by file, and totals counted from unique changed rows by file, side and
+ * line, never from headers, context or newline markers. Hunks whose lines do not read count nothing.
+ */
+export function scopeOf(hunks: readonly { id: string; anchor: CodeAnchor; code?: string; diff?: string }[]): Scope {
+  const files = new Map<string, { id: string; first: number }[]>()
+  const seen = new Map<string, string>()
+  const overlaps: Scope["overlaps"] = []
+  let additions = 0
+  let deletions = 0
+  for (const hunk of hunks) {
+    const anchor = tryParseAnchor(hunk.anchor)
+    const read = readLines(hunk)
+    if (!anchor || failed(read)) continue
+    const file = files.get(anchor.path) ?? files.set(anchor.path, []).get(anchor.path)!
+    file.push({ id: hunk.id, first: anchor.start })
+    for (const line of read.lines) {
+      if (line.kind !== "add" && line.kind !== "del") continue
+      const key = `${anchor.path} ${line.kind === "add" ? `new line ${line.newLine}` : `old line ${line.oldLine}`}`
+      const other = seen.get(key)
+      if (other !== undefined) {
+        if (other !== hunk.id && !overlaps.some((item) => item.hunks[0] === other && item.hunks[1] === hunk.id)) overlaps.push({ at: key, hunks: [other, hunk.id] })
+        continue
+      }
+      seen.set(key, hunk.id)
+      if (line.kind === "add") additions++
+      else deletions++
+    }
+  }
+  return { files: [...files].map(([path, items]) => ({ path, hunks: items.sort((a, b) => a.first - b.first).map((item) => item.id) })), additions, deletions, overlaps }
 }

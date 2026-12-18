@@ -113,7 +113,7 @@ function owners(narrative: Narrative) {
   ]
 }
 
-/** Every rich-text string of the reading flow. Titles and labels are plain and not listed. */
+/** Every rich-text string of the reading flow. Titles and labels are plain and not listed, but for a codepath's, which a reader steps through. */
 export function narrativeTexts(narrative: Narrative): NarrativeText[] {
   const out: NarrativeText[] = []
   for (const { part, item, owner, where } of owners(narrative)) {
@@ -144,6 +144,11 @@ export function narrativeTexts(narrative: Narrative): NarrativeText[] {
       const name = `blocks[${j}]`
       add(`${name}.text`, block.text)
       add(`${name}.caption`, block.caption)
+      // A codepath's title and step labels are the words a reader steps through, so they count toward the pace.
+      if (block.kind === "codepath") {
+        add(`${name}.title`, block.title)
+        for (const [k, step] of items(block.steps).entries()) add(`${name} step ${idOf(step, k)} label`, step.label)
+      }
       for (const [r, row] of (Array.isArray(block.rows) ? block.rows : []).entries()) {
         for (const [c, cell] of (Array.isArray(row) ? row : []).entries()) add(`${name}.rows[${r}][${c}]`, cell)
       }
@@ -161,8 +166,9 @@ export function narrativeTexts(narrative: Narrative): NarrativeText[] {
 }
 
 /**
- * Every ref the reading flow cites: inline in its text (a story example's included), in `evidence` and `see` lists, the specimens and screens its
- * blocks show, the maps its inline map blocks draw, and what its diagrams' nodes open. A diagram's nodeLinks are ref
+ * Every ref the reading flow cites: inline in its text (a story example's included), in `evidence` and `see` lists, the
+ * specimens and screens its blocks show, the maps its inline map blocks draw, what its diagrams' nodes open, and each
+ * codepath step's code, screen or payload and run. A diagram's nodeLinks are ref
  * strings in walkthrough.json and parsed refs once loaded; a string that is not a ref is left for verify to name.
  */
 export function narrativeRefs(narrative: Narrative): NarrativeRef<ViewRef>[] {
@@ -184,6 +190,20 @@ export function narrativeRefs(narrative: Narrative): NarrativeRef<ViewRef>[] {
         for (const [node, raw] of Object.entries(block.nodeLinks)) {
           const ref = typeof raw === "string" ? parseRef(raw) : raw
           if (ref) out.push({ where: `${at}.nodeLinks.${node}`, ref })
+        }
+      }
+      // A diagram node that zooms into its changes opens each of its hunks.
+      if (block.kind === "diagram" && block.nodeHunks && typeof block.nodeHunks === "object") {
+        for (const [node, ids] of Object.entries(block.nodeHunks)) for (const id of strings(ids)) out.push({ where: `${at}.nodeHunks.${node}`, ref: { kind: "hunk", id } })
+      }
+      // Each codepath step shows its hunk, its screen or payload, and the run it cites.
+      if (block.kind === "codepath") {
+        for (const [k, step] of items(block.steps).entries()) {
+          const where = `${at} step ${idOf(step, k)}`
+          if (typeof step.hunkId === "string") out.push({ where, ref: { kind: "hunk", id: step.hunkId } })
+          if (step.kind === "screen" && typeof step.screenId === "string") out.push({ where, ref: { kind: "screen", id: step.screenId } })
+          if (step.kind === "payload" && typeof step.specimenId === "string") out.push({ where, ref: { kind: "specimen", id: step.specimenId } })
+          if (typeof step.receiptId === "string") out.push({ where, ref: { kind: "receipt", id: step.receiptId } })
         }
       }
     }

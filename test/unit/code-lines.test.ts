@@ -2,7 +2,8 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { envelope, failed, locate, readDiff, readLines, type LineRange, type Lines } from "../../src/kit/code/lines.ts"
+import { envelope, failed, locate, readDiff, readLines, type Lines } from "../../src/kit/code/lines.ts"
+import type { CodeRange } from "../../src/types/review.ts"
 import { FIXTURES, ROOT } from "../helpers.ts"
 
 /*
@@ -21,7 +22,7 @@ const errorOf = (diff: string) => {
   const read = readDiff(diff)
   return failed(read) ? read.error : null
 }
-const at = (read: Lines, range?: LineRange) => {
+const at = (read: Lines, range?: CodeRange) => {
   const found = locate(read, range)
   return failed(found) ? found.error : found
 }
@@ -110,7 +111,7 @@ test("an excerpt numbers rows from its anchor, holds exactly the lines it names,
   assert.deepEqual(rows(read), [["context", null, 10, "a"], ["context", null, 11, "b"], ["context", null, 12, "c"]])
   assert.deepEqual(at(read, { start: 11, end: 12 }), { rows: [1, 2] })
   assert.equal(at(read, { start: 9, end: 9 }), "line 9 is outside the excerpt's 10-12")
-  assert.equal(at(read, { start: 11, end: 11, side: "new" }), "an excerpt shows one revision, so line 11 name no side")
+  assert.equal(at(read, { start: 11, end: 11, side: "new" }), "an excerpt shows one revision, so its lines name no side")
   assert.deepEqual(at(read), { rows: [] })
   const short = readLines({ anchor: `${SHA}:src/a.ts:10-14`, code: "a\nb\nc" })
   assert.deepEqual(short, { error: "the excerpt holds 3 lines, but its anchor names 5 (10-14)" })

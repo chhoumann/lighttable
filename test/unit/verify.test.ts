@@ -433,6 +433,31 @@ interface Mutant {
 const FAKE_TOKEN = ["gh", "p_", "Z9".repeat(18)].join("")
 const REAL_LOOKING_EMAIL = ["dana", "@", "acme-mail", ".io"].join("")
 
+/** A codepath over the clean packet's screen and specimen: the order page beside the remainder line, then the stored row beside the migration. */
+function withCodepath(p: Packet) {
+  const block = {
+    kind: "codepath",
+    title: "One refund from the page to the table",
+    steps: [
+      { id: "order", label: "The order page shows what is left", kind: "screen", screenId: "s1", hunkId: "refundable-fn", lineRange: { start: 12, end: 12 } },
+      { id: "row", label: "The stored row keeps the refunded total", kind: "payload", specimenId: "refund-row", scenarioId: "two-refunds", receiptId: "tests-head", hunkId: "migration-sql", lineRange: { start: 1, end: 6 } },
+    ] as Record<string, any>[],
+  }
+  section(p).blocks.push(block)
+  return block
+}
+const REC = Buffer.from("a stand-in for a recording; verify reads only its bytes")
+/** A recording on the journey after the order page, and a codepath that steps through it at the given times. */
+function withRecording(p: Packet, times: (number | undefined)[]) {
+  p.files["screens/rec.webm"] = REC
+  p.journeys.journeys[0].screenIds.push("rec")
+  p.journeys.screens.push({ id: "rec", journeyId: "j1", title: "Refund", caption: "The refund dialog, recorded.", assetFile: "rec.webm", assetSha256: createHash("sha256").update(REC).digest("hex"), pins: [] })
+  p.journeys.transitions.push({ id: "t-rec", source: "s1", target: "rec", kind: "next", label: "Refund" })
+  const block = withCodepath(p)
+  block.steps.splice(1, 1, ...times.map((atMs, i) => ({ id: `rec-${i}`, label: "The dialog takes the refund", kind: "screen", screenId: "rec", hunkId: "refundable-fn", ...(atMs === undefined ? {} : { atMs }) })))
+  return block
+}
+const note = (p: Packet) => (p.core.hunks[0]!.annotations as Record<string, any>[])[0]!
 const invalidTable = { kind: "table", table: "orders", columns: ["total"], rows: [{ change: "added", cells: { total: 5 } }] }
 
 /*
@@ -788,6 +813,99 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL hunk refundable-fn: the edit at new line 11 follows old line 9, but git's follows old line 8$/m,
   },
 
+  /* Codepath blocks, linked line notes and node-to-hunk maps */
+  { defect: "a codepath step on lines its hunk does not show", mutate: (p) => (withCodepath(p).steps[0]!.lineRange = { start: 40, end: 40 }), expect: /FAIL walkthrough section remainder blocks\[\d+\] step order shows lines of hunk refundable-fn: line 40 is outside the excerpt's 11-13$/m },
+  { defect: "two codepath steps with one id", mutate: (p) => (withCodepath(p).steps[1]!.id = "order"), expect: /FAIL walkthrough section remainder blocks\[\d+\] has two steps "order"$/m },
+  { defect: "a codepath payload on a scenario its specimen lacks", mutate: (p) => (withCodepath(p).steps[1]!.scenarioId = "three-refunds"), expect: /FAIL walkthrough section remainder blocks\[\d+\] step row shows scenario "three-refunds", which specimen refund-row does not have$/m },
+  { defect: "a codepath payload citing a run that does not exist", mutate: (p) => (withCodepath(p).steps[1]!.receiptId = "tests-base"), expect: /FAIL walkthrough section remainder blocks\[\d+\] step row points at receipt "tests-base", which does not exist$/m },
+  { defect: "a codepath payload with no run", mutate: (p) => delete withCodepath(p).steps[1]!.receiptId, expect: /FAIL walkthrough section remainder blocks\[\d+\]\.steps\[1\]\.receiptId must be a string$/m },
+  { defect: "a time on a payload step", mutate: (p) => (withCodepath(p).steps[1]!.atMs = 0), expect: /FAIL walkthrough section remainder blocks\[\d+\]\.steps\[1\]\.atMs is not a field here; use /m },
+  { defect: "a codepath line written as a string", mutate: (p) => (withCodepath(p).steps[0]!.lineRange = { start: "12", end: 12 }), expect: /FAIL walkthrough section remainder blocks\[\d+\]\.steps\[0\]\.lineRange\.start must be a safe integer >= 1$/m },
+  { defect: "a time on a still screen", mutate: (p) => (withCodepath(p).steps[0]!.atMs = 0), expect: /FAIL walkthrough section remainder blocks\[\d+\] step order marks 0 ms on screen s1, which is a still image$/m },
+  {
+    defect: "a codepath screen with no digest",
+    mutate: (p) => {
+      withCodepath(p)
+      delete p.journeys.screens[0].assetSha256
+    },
+    expect: /FAIL walkthrough section remainder blocks\[\d+\] step order shows screen s1; give each of its files a sha256, so verify can match what the reader sees$/m,
+  },
+  {
+    defect: "a codepath that jumps between screens no transition joins",
+    mutate: (p) => {
+      withRecording(p, [undefined])
+      p.journeys.transitions.pop()
+    },
+    expect: /FAIL walkthrough section remainder blocks\[\d+\] step rec-0 goes from screen s1 to rec, but no transition of the journey leads there$/m,
+  },
+  { defect: "a recording whose first marker is not at 0 ms", mutate: (p) => withRecording(p, [100, 900]), expect: /FAIL walkthrough section remainder blocks\[\d+\]: the first timed step of recording rec starts at 100 ms; start it at 0$/m },
+  { defect: "a recording whose markers go back in time", mutate: (p) => withRecording(p, [0, 900, 900]), expect: /FAIL walkthrough section remainder blocks\[\d+\]: the times on recording rec must increase from step to step$/m },
+  { defect: "a recording with timed and untimed steps", mutate: (p) => withRecording(p, [0, undefined]), expect: /FAIL walkthrough section remainder blocks\[\d+\] shows recording rec with and without a time; mark a time on each of its steps, or on none$/m },
+  { defect: "a codepath label holding a citation", mutate: (p) => (withCodepath(p).steps[0]!.label = "The page shows [what is left](trace:why-store)"), expect: /FAIL walkthrough section remainder blocks\[\d+\] step order needs a plain label$/m },
+  { defect: "a multi-line note that runs backwards", mutate: (p) => (note(p).endLine = 11), expect: /FAIL hunk refundable-fn: note on line 12: lines 12-11 run backwards$/m },
+  { defect: "an excerpt note naming a side", mutate: (p) => (note(p).side = "old"), expect: /FAIL hunk refundable-fn: note on line 12: an excerpt shows one revision, so its lines name no side$/m },
+  { defect: "a note side that is not old or new", mutate: (p) => (note(p).side = "both"), expect: /FAIL hunks\[0\]\.annotations\[0\]\.side: "both" is not one of old, new$/m },
+  { defect: "a note linking a trace that does not exist", mutate: (p) => (note(p).traceId = "why-not"), expect: /FAIL hunk refundable-fn: note on line 12 links trace "why-not", which does not exist$/m },
+  { defect: "a note linking a decision that does not exist", mutate: (p) => (note(p).decisionId = "keep-a-sum"), expect: /FAIL hunk refundable-fn: note on line 12 links decision "keep-a-sum", which does not exist$/m },
+  {
+    defect: "a note linking a trace whose quote appears twice",
+    mutate: (p) => {
+      note(p).traceId = "why-store"
+      setTrace(p, `${TRACE}agent: again, ${TRACE_QUOTE}\n`)
+    },
+    expect: /FAIL hunk refundable-fn: note on line 12 links trace why-store, whose excerpt is in its file 2 times; quote a longer slice that appears once$/m,
+  },
+  {
+    defect: "a linked note holding a citation",
+    mutate: (p) => Object.assign(note(p), { traceId: "why-store", text: "Subtracts what was refunded, as [the notes](trace:why-store) say." }),
+    expect: /FAIL hunk refundable-fn: note on line 12 links evidence, so it reads as plain words: no code span, citation or markup$/m,
+  },
+  { defect: "a linked note that hedges", mutate: (p) => Object.assign(note(p), { traceId: "why-store", text: "Subtracts what was refunded, which might go below zero." }), expect: /FAIL hunk refundable-fn note on line 12 hedges \("might"\)/m },
+  { defect: "a diagram node mapped to an excerpt", mutate: (p) => (section(p).blocks[4].nodeHunks = { R: ["refundable-fn"] }), expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.R maps hunk refundable-fn, an excerpt; a node opens what changed, so map a diff hunk$/m },
+  {
+    defect: "a diagram node in both nodeLinks and nodeHunks",
+    mutate: (p) => {
+      withDiff(p)
+      section(p).blocks[4].nodeHunks = { T: ["refunded-field"] }
+    },
+    expect: /FAIL walkthrough section remainder blocks\[4\] names node "T" in both nodeLinks and nodeHunks; a node opens one thing$/m,
+  },
+  {
+    defect: "a diagram node mapped to a node it does not draw",
+    mutate: (p) => {
+      withDiff(p)
+      section(p).blocks[4].nodeHunks = { X: ["refunded-field"] }
+    },
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.X names node "X", which the diagram does not draw; it draws R, O, T$/m,
+  },
+  { defect: "a diagram node that maps no hunks", mutate: (p) => (section(p).blocks[4].nodeHunks = { O: [] }), expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.O maps no hunks; map the diff hunks the node opens, or leave the node out$/m },
+  {
+    defect: "a diagram node naming one hunk twice",
+    mutate: (p) => {
+      withDiff(p)
+      section(p).blocks[4].nodeHunks = { O: ["refunded-field", "refunded-field"] }
+    },
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.O names hunk refunded-field twice$/m,
+  },
+  {
+    defect: "a node whose hunks show one edit twice",
+    mutate: (p) => {
+      const hunk = withDiff(p)
+      p.core.hunks.push({ ...hunk, id: "refunded-again", annotations: [] })
+      section(p).blocks[4].nodeHunks = { O: ["refunded-field", "refunded-again"] }
+    },
+    expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.O: hunks refunded-field and refunded-again both show the edit at src\/orders\.ts new line 4$/m,
+  },
+  {
+    defect: "an unchanged system node that opens changes",
+    mutate: (p) => {
+      withDiff(p)
+      Object.assign(p.architecture.nodes[0], { status: "unchanged", hunkIds: ["refunded-field"] })
+    },
+    expect: /FAIL architecture node orders is unchanged, so it has no changes to open; drop its hunkIds$/m,
+  },
+  { defect: "a system node opening a hunk that does not exist", mutate: (p) => (p.architecture.nodes[0].hunkIds = ["refunded-fields"]), expect: /FAIL architecture node orders hunkIds points at "refunded-fields", which does not exist$/m },
+
   /* Against git */
   {
     defect: "witness quote not at its anchor",
@@ -819,6 +937,43 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS walkthrough: 1 section, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 2 inline maps, 1 model check$/m)
   assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
   assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
+})
+
+test("a codepath, linked line notes and node-to-hunk maps pass verify offline and against git", () => {
+  const packet = cleanPacket()
+  withDiff(packet)
+  withRecording(packet, [0, 400])
+  Object.assign(note(packet), { endLine: 13, traceId: "why-store", receiptId: "tests-head", decisionId: "store-refunded" })
+  section(packet).blocks[4].nodeHunks = { O: ["refunded-field"] }
+  packet.architecture.nodes[0].hunkIds = ["refunded-field"]
+  for (const targetRepo of [false, true]) {
+    const result = verify(packet, { targetRepo })
+    assert.equal(result.code, 0, result.output)
+  }
+})
+
+test("a line note's trace counts as read only on a hunk the reader reaches", () => {
+  // The trace's citations in the prose and the decision go; a note on a cited hunk then carries it.
+  const uncite = (p: Packet) => {
+    section(p).blocks[0].text = section(p).blocks[0].text.replace(", as [the notes](trace:why-store) and", ", as")
+    decision(p, "store-refunded").evidence = [{ kind: "hunk", id: "refundable-fn" }]
+  }
+  const reached = cleanPacket()
+  uncite(reached)
+  note(reached).traceId = "why-store"
+  const ok = verify(reached, { targetRepo: false })
+  assert.equal(ok.code, 0, ok.output)
+
+  // On a hunk nothing cites, the same note vouches for nothing. The hunk stays browsable in the evidence drawer, but
+  // the trace is the only one of its kind, so nothing in the reading flow rests on any trace.
+  const orphan = cleanPacket()
+  uncite(orphan)
+  orphan.core.hunks.push({ id: "orphan", title: "An orphan", anchor: `${head}:src/orders.ts:7-9`, code: "export function orderTotal(order: Order): number {\n  return order.totalCents\n}", annotations: [{ line: 8, kind: "note", text: "Kept for the order page.", traceId: "why-store" }] })
+  const result = verify(orphan, { targetRepo: false })
+  assert.equal(result.code, 1, result.output)
+  assert.doesNotMatch(result.stdout, /nothing cites hunk/)
+  assert.match(result.stdout, /^FAIL nothing cites trace "why-store"/m)
+  assert.match(result.stdout, /verify acme-shop-pr9: 1 failure$/m)
 })
 
 test("a full CI SHA matches an abbreviated packet head", () => {
@@ -865,7 +1020,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 141)
+  assert.equal(ran, 171)
 })
 
 test("a packet with no index.tsx, primers, decisions or traces is its data alone", () => {
