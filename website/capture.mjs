@@ -53,31 +53,82 @@ async function pan(tab, selector, dx, dy, origin = { xOffset: 40, yRatio: 0.5 })
   await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
 }
 
+const CODEPATH_PAYLOAD = '[data-codepath][aria-label="From mirror entry to HTTP replay"]'
+
+/** Wait for async Pele diagrams in PR #42 to finish laying out before scrolling below them. */
+const waitForDiagrams = async (tab) => {
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
+  await tab.settle()
+}
+
+const prepareCodepathDesktop = async (tab) => {
+  await waitForDiagrams(tab)
+  await scrollTo(tab, CODEPATH_PAYLOAD, 76)
+  await tab.settle()
+  await tab.click(`${CODEPATH_PAYLOAD} [data-lt-line="81"] [data-note-dot]`)
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector(".cv-popover [data-note-trace]"))), { what: "inline provenance card" })
+  await tab.settle()
+  await scrollTo(tab, CODEPATH_PAYLOAD, 76)
+}
+
+const prepareCodepathMobile = async (tab) => {
+  await waitForDiagrams(tab)
+  await scrollTo(tab, CODEPATH_PAYLOAD, 68)
+}
+
+const prepareNodeDiffDesktop = async (tab) => {
+  await waitForDiagrams(tab)
+  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
+  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-node-diff="tx"]'))), { what: "click-to-zoom NodeDiff" })
+  await tab.settle()
+  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
+}
+
+const prepareNodeDiffMobile = async (tab) => {
+  await waitForDiagrams(tab)
+  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 68)
+  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-node-diff="tx"]'))), { what: "click-to-zoom NodeDiff" })
+  await tab.settle()
+  await scrollTo(tab, '[data-node-diff="tx"]', 68)
+}
+
 const prepareDecisionsDesktop = async (tab) => {
+  await waitForDiagrams(tab)
   await scrollTo(tab, '[data-decision="inline-webhook"]', 72)
   await tab.click('[data-decision-options="inline-webhook"] [data-option-pick="inline-with-fix"]')
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
+  await tab.settle()
   await scrollTo(tab, '[data-decision-options="inline-webhook"]', 265)
 }
 
 const prepareDecisionsMobile = async (tab) => {
+  await waitForDiagrams(tab)
   await scrollTo(tab, '[data-decision-options="inline-webhook"]', 72)
   await tab.click('[data-decision-options="inline-webhook"] [data-option-pick="inline-with-fix"]')
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
+  await tab.settle()
   await scrollTo(tab, '[data-decision-options="inline-webhook"]', 68)
 }
 
-const prepareWalkthroughDesktop = async (tab) => {
+const prepareWalkthroughReadme = async (tab) => {
+  await waitForDiagrams(tab)
   await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
-  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
+  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="req"]')
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-code-viewer]"))), { what: "docked HTTP handler diff" })
+  await tab.settle()
   await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
 }
 
 const prepareProofDesktop = async (tab) => {
+  await waitForDiagrams(tab)
   await scrollTo(tab, '[data-question="signing-key-default"]', 72)
   await tab.click('[data-question="signing-key-default"] [data-proof-chip]')
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] summary"))), { what: "probe source toggle" })
   await tab.click("[data-evidence-drawer] [data-probe-source] summary")
+  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source][open]"))), { what: "expanded probe source" })
+  await tab.settle()
   await scrollTo(tab, '[data-question="signing-key-default"]', 72)
 }
 
@@ -85,26 +136,29 @@ const prepareProofDesktop = async (tab) => {
 const WEBSITE_SHOTS = [
   { name: "brief", route: "r/acme-ledger-pr42" },
   {
+    name: "codepath",
+    route: "r/acme-ledger-pr42",
+    prepare: prepareCodepathDesktop,
+    mobilePrepare: prepareCodepathMobile,
+  },
+  {
+    name: "nodediff",
+    route: "r/acme-ledger-pr42",
+    prepare: prepareNodeDiffDesktop,
+    mobilePrepare: prepareNodeDiffMobile,
+  },
+  {
     name: "decisions",
     route: "r/acme-ledger-pr42",
     prepare: prepareDecisionsDesktop,
     mobilePrepare: prepareDecisionsMobile,
   },
   {
-    name: "walkthrough",
-    route: "r/acme-ledger-pr42",
-    // Show the Pele flow diagram with a linked code node opened in the evidence drawer.
-    prepare: prepareWalkthroughDesktop,
-    mobilePrepare: async (tab) => {
-      await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 68)
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
-    },
-  },
-  {
     name: "proof",
     route: "r/acme-ledger-pr42",
     prepare: prepareProofDesktop,
     mobilePrepare: async (tab) => {
+      await waitForDiagrams(tab)
       await scrollTo(tab, '[data-question="signing-key-default"]', 72)
       await tab.click('[data-question="signing-key-default"] [data-proof-chip]')
       await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] summary"))), { what: "probe source toggle" })
@@ -135,17 +189,20 @@ const README_SHOTS = [
   {
     name: "primers",
     route: "r/acme-ledger-pr42",
-    prepare: (tab) => scrollTo(tab, "[data-primers]", 68),
+    prepare: async (tab) => {
+      await waitForDiagrams(tab)
+      await scrollTo(tab, "[data-primers]", 68)
+    },
+  },
+  {
+    name: "walkthrough",
+    route: "r/acme-ledger-pr42",
+    prepare: prepareWalkthroughReadme,
   },
   {
     name: "decisions",
     route: "r/acme-ledger-pr42",
     prepare: prepareDecisionsDesktop,
-  },
-  {
-    name: "walkthrough",
-    route: "r/acme-ledger-pr42",
-    prepare: prepareWalkthroughDesktop,
   },
   {
     name: "evidence",
