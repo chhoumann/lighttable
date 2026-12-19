@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.6.0](https://github.com/chhoumann/lighttable/compare/v0.5.0...v0.6.0) (2026-12-19)
+
+
+### Features
+
+* **kit,website:** polish mobile kit UI and restore real /demo/ hero captures ([#30](https://github.com/chhoumann/lighttable/issues/30)) ([3146522](https://github.com/chhoumann/lighttable/commit/31465226aaecbc2ebc53796ac049fad130cd9022))
+* **website:** redesign mobile hero demo showcase for iOS viewports ([#29](https://github.com/chhoumann/lighttable/issues/29)) ([a7a4f33](https://github.com/chhoumann/lighttable/commit/a7a4f338bc96bf0a81471d97c0caab2bddf8e304))
+
+
+### Bug Fixes
+
+* **prove,init:** preserve evidence handoff provenance across worktrees ([#27](https://github.com/chhoumann/lighttable/issues/27)) ([4c4df74](https://github.com/chhoumann/lighttable/commit/4c4df741caebc5ffb6b0ef24a10bcc0dd7a392ba))
+
 ## [0.5.0](https://github.com/chhoumann/lighttable/compare/v0.4.0...v0.5.0) (2026-12-19)
 
 
