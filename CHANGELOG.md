@@ -1,0 +1,33 @@
+# Changelog
+
+## [0.5.0](https://github.com/chhoumann/lighttable/compare/v0.4.0...v0.5.0) (2026-12-19)
+
+
+### ⚠ BREAKING CHANGES
+
+* the verdict, findings and quiz are gone, along with reviewer notes, reviewed marks, conceptMap, feedbackEndpoint and the 0.4 packet shims. defineReview and the explicit entry are removed: export `packet = definePacket({ ... })` and lighttable loads data/ itself. Packets must move to the new brief, primers.json, decisions.json, traces.json and openQuestions, and unknown fields now fail at load.
+
+### Features
+
+* add scrub-synced codepath player, inline diff provenance, and click-to-zoom node diffs ([#16](https://github.com/chhoumann/lighttable/issues/16)) ([a2e99ba](https://github.com/chhoumann/lighttable/commit/a2e99bab0b6e960c9f862d1551786faf40fc5d61))
+* **brief:** move Decisions below How it works ([#19](https://github.com/chhoumann/lighttable/issues/19)) ([4475e3e](https://github.com/chhoumann/lighttable/commit/4475e3e24bbf806bb5cbdcca7ee7536de903b23e))
+* **brief:** rename Before you judge section to Key concepts ([#26](https://github.com/chhoumann/lighttable/issues/26)) ([dd12ed3](https://github.com/chhoumann/lighttable/commit/dd12ed321884c481bb0fb10e6edb283456b6e08a))
+* redesign Lighttable vNext around Observer/Teacher pipeline, primers, decisions, traces, and portable feedback ([#10](https://github.com/chhoumann/lighttable/issues/10)) ([3d73738](https://github.com/chhoumann/lighttable/commit/3d73738cf1698f535036841b5f9aaebb994fe5d0))
+* unhobble Lighttable Teacher prose, add story brief example and reader-text cold-reader gate ([#15](https://github.com/chhoumann/lighttable/issues/15)) ([a4e06a0](https://github.com/chhoumann/lighttable/commit/a4e06a056c3a5c3370c3c7775b89186c0fc25b0b))
+* **verify:** enforce 7-minute unfolded page budget and tighten demos, skill, and website ([#25](https://github.com/chhoumann/lighttable/issues/25)) ([6698e4b](https://github.com/chhoumann/lighttable/commit/6698e4bef8752d1131e9713fef2f76f9f0d0fec2))
+
+
+### Bug Fixes
+
+* **codepath:** follow interrupted video seeks and keep QA failures visible ([#23](https://github.com/chhoumann/lighttable/issues/23)) ([acb8ac6](https://github.com/chhoumann/lighttable/commit/acb8ac6503aa037dc39966f7bb7b6dbdf4bf0bcd))
+* **codepath:** preserve empty lines in highlighted diffs ([#21](https://github.com/chhoumann/lighttable/issues/21)) ([e61e27e](https://github.com/chhoumann/lighttable/commit/e61e27e6f67a50bfa2abafeb0c50ba3dc620cee4))
+* **init:** keep packet commands on the invoking CLI ([#20](https://github.com/chhoumann/lighttable/issues/20)) ([1b4e310](https://github.com/chhoumann/lighttable/commit/1b4e310ec56756a14c8ca7a5bf7adae80a7447f8))
+* **qa:** isolate and mute every disposable Chrome launch ([#5](https://github.com/chhoumann/lighttable/issues/5)) ([99b4a28](https://github.com/chhoumann/lighttable/commit/99b4a28d193cc05d939899e95b17c62e35e6c2c9))
+* verify packets with the app loader and preserve review links ([#7](https://github.com/chhoumann/lighttable/issues/7)) ([54b49c4](https://github.com/chhoumann/lighttable/commit/54b49c49ed2a7a8627009d2c8d205296aa698964))
+* **verify:** avoid quadratic email scans on long trace lines ([#24](https://github.com/chhoumann/lighttable/issues/24)) ([70a2b89](https://github.com/chhoumann/lighttable/commit/70a2b897650f80c5395ca3b8e303e282bd95bb06))
+* **verify:** separate core validation errors from structural diff group ([#11](https://github.com/chhoumann/lighttable/issues/11)) ([dd6460b](https://github.com/chhoumann/lighttable/commit/dd6460b72c434d0b98c02a342c11175dd3e5d866))
+
+
+### Performance Improvements
+
+* **qa:** run isolated viewports concurrently and cache browser checks ([#9](https://github.com/chhoumann/lighttable/issues/9)) ([4632938](https://github.com/chhoumann/lighttable/commit/463293859c12c85f41eb68e73d6111259671dc30))
