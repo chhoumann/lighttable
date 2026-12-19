@@ -29,6 +29,8 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
   const receiptsPath = path.join(reviews, "acme-ledger-pr57", "data", "receipts.json")
   const receiptsJson = JSON.parse(readFileSync(receiptsPath, "utf8"))
   for (const receipt of receiptsJson.receipts) receipt.setup = { "kept-state-head": LONG_SETUP, "tests-head": "npm ci" }[receipt.id as string]
+  // The short run also passed one variable with its value and one by name only.
+  receiptsJson.receipts.find((receipt: { id: string }) => receipt.id === "tests-head").env = ["MODE=strict", "INHERITED_KEY"]
   // One run exits 1, as a probe that proves a failure does, so its citations show it before they open.
   receiptsJson.receipts.find((receipt: { id: string }) => receipt.id === "kept-state-head").exitCode = 1
   writeFileSync(receiptsPath, JSON.stringify(receiptsJson, null, 2) + "\n")
@@ -161,13 +163,13 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     await waitFor(async () => (await probeFold()).source !== undefined, { what: "the kept-state probe source" })
     const probeSource = readFileSync(path.join(reviews, "acme-ledger-pr57", "receipts", "probes", "kept-state-head-kept-state.mjs"), "utf8")
     assert.deepEqual(await probeFold(), { open: true, summary: "Hide probe sourcekept-state.mjs", sourceShown: true, source: probeSource })
-    // A short setup stays inline above its command.
+    // A short setup and the run's variables stay inline above its command.
     await tab.click('[aria-label="All evidence"]')
     await tab.click('[data-evidence-item="tests-head"]')
     await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-evidence-drawer] [data-receipt-log="tests-head"]'))), { what: "the tests-head run in the evidence drawer" })
     assert.deepEqual(
       await tab.evaluate(() => [...document.querySelectorAll("[data-evidence-drawer] .ev-command")].map((pre) => pre.textContent)),
-      ["set up: npm ci", "$ node --test"],
+      ["set up: npm ci", "env: MODE=strict INHERITED_KEY", "$ node --test"],
     )
     await tab.click('[aria-label="Close evidence"]')
 

@@ -185,9 +185,10 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   }
   console.log(`Write the brief in data/${PACKET_DATA_FILES.core}: verify rejects it empty. Add primers, decisions and a walkthrough only where the change needs them.`)
   const home = gitHome(dir)
-  if (home && !home.ignored) {
+  if (home) {
     const shownDir = shownPath(dir)
-    console.log(`${shownDir}/ is inside the git repository at ${home.root}. If that is the repo under review, add ${shownDir}/ to its .gitignore: a packet is never committed there.`)
+    console.log(`${shownDir}/ is inside the git worktree at ${home.root}: the packet does not travel with git and is deleted with that worktree. For a handoff to another checkout, pass --dir an absolute path outside disposable worktrees.`)
+    if (!home.ignored) console.log(`If that is the repo under review, add ${shownDir}/ to its .gitignore: a packet is never committed there.`)
   }
   console.log(`Next: ${cli} dev${dirFlag} --review ${slug}`)
   return 0

@@ -65,11 +65,42 @@ test("init tells a packet inside a git repository to be ignored there, and says 
   assert.equal(run("git", ["init", "-q"], { cwd: repo }).code, 0)
   const inside = lighttable(["init", "acme-api-pr7", "--repo", "acme/api", "--pr", "7"], { cwd: repo })
   assert.equal(inside.code, 0, inside.output)
-  assert.match(inside.stdout, /\.lighttable\/ is inside the git repository at .+\. If that is the repo under review, add \.lighttable\/ to its \.gitignore/)
+  assert.match(inside.stdout, /\.lighttable\/ is inside the git worktree at .+\nIf that is the repo under review, add \.lighttable\/ to its \.gitignore/)
   writeFileSync(path.join(repo, ".gitignore"), ".lighttable/\n")
   const ignored = lighttable(["init", "acme-api-pr8", "--repo", "acme/api", "--pr", "8"], { cwd: repo })
   assert.equal(ignored.code, 0, ignored.output)
   assert.doesNotMatch(ignored.stdout, /gitignore/)
+})
+
+const WORKTREE_WARNING = /is inside the git worktree at .+: the packet does not travel with git and is deleted with that worktree\. For a handoff to another checkout, pass --dir an absolute path outside disposable worktrees\./
+
+test("init warns that a packet inside a git worktree is lost with it, ignored or not, and stays quiet for a --dir outside", () => {
+  const repo = tempDir("init-worktree")
+  const git = (args: string[]) => {
+    const result = run("git", ["-C", repo, "-c", "user.name=Acme Bot", "-c", "user.email=bot@acme.example", ...args])
+    assert.equal(result.code, 0, result.output)
+  }
+  git(["init", "-q", "-b", "main"])
+  writeFileSync(path.join(repo, "a.txt"), "a\n")
+  git(["add", "."])
+  git(["commit", "-q", "-m", "base"])
+  writeFileSync(path.join(repo, "a.txt"), "b\n")
+  git(["commit", "-q", "-am", "head"])
+  const init = (slug: string, dir: string) => lighttable(["init", slug, "--dir", dir, "--target-repo", repo, "--repo", "acme/api", "--base", "HEAD~1", "--head", "HEAD"], { cwd: repo })
+
+  const inside = init("inside", path.join(repo, ".lighttable"))
+  assert.equal(inside.code, 0, inside.output)
+  assert.match(inside.stdout, WORKTREE_WARNING)
+  assert.match(inside.stdout, /add \.lighttable\/ to its \.gitignore/)
+  writeFileSync(path.join(repo, ".gitignore"), ".lighttable/\n")
+  const ignored = init("ignored", path.join(repo, ".lighttable"))
+  assert.equal(ignored.code, 0, ignored.output)
+  assert.match(ignored.stdout, WORKTREE_WARNING, "ignoring the folder keeps it out of git, so it still dies with the worktree")
+  assert.doesNotMatch(ignored.stdout, /gitignore/)
+
+  const outside = init("outside", tempDir("init-handoff"))
+  assert.equal(outside.code, 0, outside.output)
+  assert.doesNotMatch(outside.stdout, /git worktree|gitignore/)
 })
 
 test("init scaffolds one packet folder and nothing else, and verify holds it to real SHAs and a written brief", () => {

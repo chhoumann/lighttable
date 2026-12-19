@@ -139,7 +139,7 @@ const COMMANDS: Command[] = [
         name: "env",
         value: "<name>[=<value>]",
         repeat: true,
-        help: "Pass one more environment variable to --setup and the command, from this shell or as given. They otherwise see only PATH, HOME, temp dirs, locale, terminal, CI and color switches, and XDG_*. Repeatable.",
+        help: "Pass one more environment variable to --setup and the command, from this shell or as given. They otherwise see only PATH, HOME, temp dirs, locale, terminal, CI and color switches, and XDG_*. The receipt records each as given, a name from this shell without its value. Repeatable.",
       },
       { name: "rm", value: "<id>", help: "Delete this receipt, its log and its probe snapshots, and run nothing." },
     ],
