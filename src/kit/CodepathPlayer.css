@@ -160,6 +160,41 @@
   overflow-y: auto;
 }
 
+@media (max-width: 640px) {
+  .cdp {
+    --cdp-stage: 27dvh;
+    --cdp-code: 38dvh;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .cdp .ds {
+    gap: 8px;
+  }
+
+  .cdp .ds-table caption {
+    padding: 7px 10px;
+  }
+
+  .cdp .ds-table th,
+  .cdp .ds-table td {
+    padding: 6px 10px;
+  }
+
+  .cdp-stage {
+    min-height: 212px;
+  }
+
+  .cdp-code .cv {
+    min-height: 244px;
+  }
+
+  .cdp-code .cv-notes {
+    max-height: 38%;
+    padding: 6px 8px;
+  }
+}
+
 @container (min-width: 49rem) {
   .cdp-split {
     grid-template-columns: minmax(20rem, 2fr) minmax(28rem, 3fr);

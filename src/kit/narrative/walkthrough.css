@@ -223,4 +223,14 @@
   .wt-lead {
     font-size: var(--text-body);
   }
+
+  .wt-table th,
+  .wt-table td {
+    padding: 8px 10px;
+  }
+
+  .wt-table tbody th .lt-inline-code {
+    white-space: nowrap;
+    overflow-wrap: normal;
+  }
 }

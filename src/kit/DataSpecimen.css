@@ -13,12 +13,13 @@
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px;
   min-width: 0;
 }
 
 .ds-head-text {
   display: grid;
+  flex: 1;
   gap: 6px;
   min-width: 0;
 }
@@ -439,10 +440,6 @@
 }
 
 @container (max-width: 640px) {
-  .ds-head {
-    flex-wrap: wrap;
-  }
-
   .ds-takeaways li {
     grid-template-columns: minmax(0, 1fr);
     gap: 2px;
@@ -462,6 +459,12 @@
   .ds-http-headers dt {
     white-space: normal;
     overflow-wrap: anywhere;
+  }
+
+  .ds-table caption,
+  .ds-table th,
+  .ds-table td {
+    padding: 8px 10px;
   }
 }
 

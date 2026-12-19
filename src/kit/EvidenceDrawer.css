@@ -253,6 +253,10 @@
     grid-column: 2;
     justify-self: start;
   }
+
+  .ev-receipt-facts {
+    gap: 8px 20px;
+  }
 }
 
 /* A projection proof: digest and rules badges, then the extracted changes. */

@@ -97,30 +97,41 @@ function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
   const wide = Math.max(...xs) + nodeWidth + 48 > maxWidth
   const columns = wide ? [...new Set(xs)].sort((a, b) => a - b) : []
   const fits = columns.filter((x) => x + nodeWidth + 48 <= maxWidth).length || 1
+  const stacked = wide && fits === 1
+  const boxW = stacked ? Math.min(nodeWidth, 256) : nodeWidth
+  const boxH = stacked ? Math.min(nodeHeight, 118) : nodeHeight
+  const rowGap = stacked ? 68 : MIN_ROW_GAP
+  const layerGap = stacked ? 96 : MIN_ROW_GAP
+  const bandTop = stacked ? 36 : BAND_TOP
+  const bandBottom = stacked ? 16 : BAND_BOTTOM
+  const padRight = stacked ? 18 : 48
 
   const boxes = new Map<string, Box>()
   const bands: Layout["bands"] = []
-  let nextY = BAND_TOP + 16
+  let nextY = bandTop + (stacked ? 12 : 16)
   for (const layer of graph.layers) {
     const nodes = graph.nodes.filter((node) => node.layer === layer.id)
-    const y = Math.max(layer.y ?? nextY, nextY)
+    const y = stacked ? nextY : Math.max(layer.y ?? nextY, nextY)
     let rows = 1
     nodes.forEach((node, index) => {
       let x = columnX(node, index)
       let row = 0
-      if (wide) {
+      if (stacked) {
+        row = index
+        x = 14
+      } else if (wide) {
         const column = columns.indexOf(x)
         row = Math.floor(column / fits)
         x = columns[column % fits]!
       }
       rows = Math.max(rows, row + 1)
-      boxes.set(node.id, { x, y: y + row * (nodeHeight + MIN_ROW_GAP), w: nodeWidth, h: nodeHeight })
+      boxes.set(node.id, { x, y: y + row * (boxH + rowGap), w: boxW, h: boxH })
     })
-    const bottom = y + rows * nodeHeight + (rows - 1) * MIN_ROW_GAP
-    bands.push({ id: layer.id, label: layer.label, y: y - BAND_TOP, h: bottom - y + BAND_TOP + BAND_BOTTOM })
-    nextY = bottom + MIN_ROW_GAP
+    const bottom = y + rows * boxH + (rows - 1) * rowGap
+    bands.push({ id: layer.id, label: layer.label, y: y - bandTop, h: bottom - y + bandTop + bandBottom })
+    nextY = bottom + layerGap
   }
-  const right = Math.max(...[...boxes.values()].map((box) => box.x + box.w)) + 48
+  const right = Math.max(...[...boxes.values()].map((box) => box.x + box.w)) + padRight
   return { boxes, bands, width: right }
 }
 
@@ -408,8 +419,8 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   viewBox="0 0 10 10"
                   refX="9"
                   refY="5"
-                  markerWidth="7"
-                  markerHeight="7"
+                  markerWidth="8"
+                  markerHeight="8"
                   orient="auto-start-reverse"
                   className="am-marker"
                   data-tone={tone}

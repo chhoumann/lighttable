@@ -67,3 +67,16 @@
   gap: 12px;
   min-width: 0;
 }
+
+@media (max-width: 640px) {
+  .nd {
+    gap: 10px;
+    padding: 0 10px 10px;
+  }
+
+  .nd-crumb {
+    margin: 0 -10px;
+    padding: 10px 10px 9px;
+    font-size: var(--text-sm);
+  }
+}

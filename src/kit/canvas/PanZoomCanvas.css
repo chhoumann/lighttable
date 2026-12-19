@@ -73,7 +73,7 @@
 .lt-edge {
   fill: none;
   stroke: var(--edge-color, var(--line-strong));
-  stroke-width: 1.5;
+  stroke-width: 1.65;
   vector-effect: non-scaling-stroke;
   transition: opacity 160ms ease, stroke 160ms ease;
 }

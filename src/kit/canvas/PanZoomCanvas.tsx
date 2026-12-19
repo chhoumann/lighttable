@@ -99,6 +99,10 @@ export function PanZoomCanvas({
   // The inner height fit() gave an auto-height frame. A reveal that runs right after a fit,
   // before that height reaches the DOM, measures against it.
   const fitHeight = useRef<number | null>(null)
+  const activeMinZoom = useRef(fitMinZoom)
+
+  const padFor = (frameWidth: number) => (frameWidth <= 540 ? 12 : PADDING)
+  const fitWidthFor = (frameWidth: number) => (frameWidth - 2 * padFor(frameWidth)) / (frameWidth <= 540 ? Math.max(fitMinZoom, 0.72) : fitMinZoom)
 
   const fit = () => {
     const el = frame.current
@@ -107,23 +111,27 @@ export function PanZoomCanvas({
     const width = Math.max(1, right - left)
     const tall = Math.max(1, bottom - top)
     const frameWidth = el.clientWidth
+    const pad = padFor(frameWidth)
     const above = topRoom(el)
     // One rule for both directions: the largest zoom that shows the whole drawing across the frame and within its
-    // height, kept between the zoom limits. An auto-height frame then takes the drawing's height at that zoom, so a
-    // drawing too tall to fit under autoHeight.max without falling below the minimum zoom grows the frame instead.
-    const across = (frameWidth - 2 * PADDING) / width
-    const down = ((autoHeight?.max ?? el.clientHeight) - above - PADDING) / tall
-    let zoom = clamp(Math.min(across, down), fitMinZoom, fitMaxZoom)
+    // height, kept between the zoom limits. On narrow screens where a tall map stacks vertically, keep the zoom
+    // legible horizontally instead of shrinking a single column down to the desktop min-zoom floor.
+    const across = (frameWidth - 2 * pad) / width
+    const down = ((autoHeight?.max ?? el.clientHeight) - above - pad) / tall
+    const minZoom = autoHeight && frameWidth <= 540 && tall > width * 1.4 ? Math.min(across, Math.max(fitMinZoom, 0.82)) : fitMinZoom
+    activeMinZoom.current = minZoom
+    el.dataset.minZoom = String(minZoom)
+    let zoom = clamp(Math.min(across, down), minZoom, fitMaxZoom)
     let frameHeight = el.clientHeight
     if (autoHeight) {
-      frameHeight = Math.max(autoHeight.min, Math.round(tall * zoom + above + PADDING))
+      frameHeight = Math.max(autoHeight.min, Math.round(tall * zoom + above + pad))
       fitHeight.current = frameHeight - (el.offsetHeight - el.clientHeight)
       setHeight(frameHeight)
     }
-    const room = frameHeight - above - PADDING
+    const room = frameHeight - above - pad
     // The frame's height is whole pixels; a frame rounded down takes the drawing a hair smaller to match.
-    zoom = Math.max(fitMinZoom, Math.min(zoom, room / tall))
-    const x = width * zoom <= frameWidth - 2 * PADDING ? (frameWidth - width * zoom) / 2 - left * zoom : PADDING - left * zoom
+    zoom = Math.max(minZoom, Math.min(zoom, room / tall))
+    const x = width * zoom <= frameWidth - 2 * pad ? (frameWidth - width * zoom) / 2 - left * zoom : pad - left * zoom
     const y = tall * zoom <= room ? above + (room - tall * zoom) / 2 - top * zoom : above - top * zoom
     handle.api.viewport.setViewport({ x, y, zoom })
   }
@@ -131,8 +139,10 @@ export function PanZoomCanvas({
   const reveal = (rect: CanvasRect) => {
     const el = frame.current
     if (!el) return
+    const pad = padFor(el.clientWidth)
+    const minZoom = activeMinZoom.current
     const height = fitHeight.current ?? el.clientHeight
-    const room = { left: PADDING, top: topRoom(el), right: el.clientWidth - inspectorCover(el) - PADDING, bottom: height - PADDING }
+    const room = { left: pad, top: topRoom(el), right: el.clientWidth - inspectorCover(el) - pad, bottom: height - pad }
     const onScreen = (box: CanvasRect) => {
       const { x, y, zoom } = handle.api.viewport.get()
       return { left: x + box.left * zoom, top: y + box.top * zoom, right: x + box.right * zoom, bottom: y + box.bottom * zoom }
@@ -143,7 +153,7 @@ export function PanZoomCanvas({
     const { zoom } = handle.api.viewport.get()
     const width = drawing.right - drawing.left
     const tall = drawing.bottom - drawing.top
-    const fits = clamp(Math.min((room.right - room.left) / width, (room.bottom - room.top) / tall), fitMinZoom, zoom)
+    const fits = clamp(Math.min((room.right - room.left) / width, (room.bottom - room.top) / tall), minZoom, zoom)
     // Panning would push part of a whole drawing out of the frame: zoom it out to fit beside the inspector instead.
     if (whole && fits < zoom && onScreen(rect).right > room.right) {
       const x = room.left + (room.right - room.left - width * fits) / 2 - drawing.left * fits
@@ -178,12 +188,12 @@ export function PanZoomCanvas({
     const el = frame.current
     if (!el) return
     let width = el.clientWidth
-    onFitWidth?.((width - 2 * PADDING) / fitMinZoom)
+    onFitWidth?.(fitWidthFor(width))
     fit()
     const observer = new ResizeObserver(() => {
       if (Math.abs(el.clientWidth - width) < 1) return
       width = el.clientWidth
-      onFitWidth?.((width - 2 * PADDING) / fitMinZoom)
+      onFitWidth?.(fitWidthFor(width))
       fit()
     })
     observer.observe(el)

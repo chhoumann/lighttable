@@ -132,16 +132,12 @@ function setupSheet() {
   prevButton?.addEventListener("click", () => stepBy(-1))
   nextButton?.addEventListener("click", () => stepBy(1))
 
-  const mobileQuery = window.matchMedia("(max-width: 640px)")
-  if (mobileQuery.matches) revealPanels()
-
   place()
   syncScrollFade()
   indicator.getBoundingClientRect()
   tablist.dataset.ready = ""
 
   const observer = new ResizeObserver(() => {
-    if (mobileQuery.matches) revealPanels()
     place()
     syncScrollFade()
   })
