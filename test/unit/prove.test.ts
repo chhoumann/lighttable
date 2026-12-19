@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
 import { lighttable, run, tempDir } from "../helpers.ts"
@@ -199,6 +199,56 @@ test("the command and --setup see none of the caller's secrets unless --env name
   for (const id of ["env-default", "env-named", "env-given"]) assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", id]).code, 0)
 })
 
+test("a receipt records each --env by name, with a value only when one was given, so a rerun sees the same variables", () => {
+  const env = { ...process.env, INHERITED_KEY: "inherited-secret-value" }
+  const show = "console.log(`mode=${process.env.MODE} inherited=${process.env.INHERITED_KEY ? 'set' : 'unset'}`)"
+  const result = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--target-repo", repo, "--id", "env-recorded", "--sha", "head", "--env", "MODE=strict", "--env", "INHERITED_KEY", "--", "node", "-e", show], { env })
+  assert.equal(result.code, 0, result.output)
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "env-recorded.log"), "utf8"), "mode=strict inherited=set\n")
+  assert.deepEqual(receipts().find((item) => item.id === "env-recorded")!.env, ["MODE=strict", "INHERITED_KEY"])
+  assert.doesNotMatch(readFileSync(path.join(packetDir(), "data", "receipts.json"), "utf8"), /inherited-secret-value/, "an inherited value never reaches the packet")
+  assert.ok(receipts().filter((item) => item.id !== "env-recorded").every((item) => !("env" in item)), "a run without --env records no env")
+})
+
+test("prove refuses a command, --setup or --env that points into the target repo's worktree, and --with snapshots such a file instead", () => {
+  const link = path.join(tempDir("prove-link"), "repo-link")
+  symlinkSync(repo, link)
+  const refused = (extra: string[], command: string[], targetRepo = repo) =>
+    lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--target-repo", targetRepo, "--id", "worktree-file", "--sha", "head", ...extra, "--", ...command])
+  const cases: [string, string[], string[], string?][] = [
+    ["the command", [], ["cat", path.join(repo, "local.txt")]],
+    ["the command", [], ["ls", repo]],
+    ["the command", [], ["node", "total.mjs", `--input=${repo}/local.txt`]],
+    ["--setup", ["--setup", `cp '${repo}/local.txt' .`], ["node", "total.mjs"]],
+    ["--env", ["--env", `INPUT=${repo}/local.txt`], ["node", "total.mjs"]],
+    ["--env", ["--env", `TOOLS=/usr/bin:${repo}/bin`], ["node", "total.mjs"]],
+    // A symlinked --target-repo is caught by its own path and by the real path behind it.
+    ["the command", [], ["cat", path.join(repo, "local.txt")], link],
+    ["the command", [], ["cat", path.join(link, "local.txt")], link],
+  ]
+  for (const [where, extra, command, targetRepo] of cases) {
+    const result = refused(extra, command, targetRepo)
+    assert.equal(result.code, 2, result.output)
+    assert.match(result.stderr, new RegExp(`${where.replace(/-/g, "\\-")} names .+, inside --target-repo .+\\. prove runs in a git archive export of the pinned commit, so a worktree-local file is not there, and an independent clone will not have it either\\. Snapshot the file into the export with --with <path>\\[:<dest>\\] and refer to it by <dest>\\.`))
+  }
+  assert.ok(!receipts().some((item) => item.id === "worktree-file"))
+  assert.ok(!existsSync(path.join(packetDir(), "receipts", "worktree-file.log")))
+
+  // A sibling whose name only starts with the repo's path is not inside it.
+  const sibling = prove("sibling", "head", ["node", "-e", "console.log('sibling ok')", `${repo}-sibling`])
+  assert.equal(sibling.code, 0, sibling.output)
+  assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "sibling"]).code, 0)
+
+  const snapshot = prove("worktree-file", "head", ["cat", "local.txt"], ["--with", path.join(repo, "local.txt")])
+  assert.equal(snapshot.code, 0, snapshot.output)
+  const receipt = receipts().find((item) => item.id === "worktree-file")!
+  assert.equal(receipt.excerpt, "not committed")
+  assert.deepEqual(receipt.probeFiles, ["receipts/probes/worktree-file-local.txt"])
+  assert.deepEqual(receipt.probeSha256, [createHash("sha256").update("not committed\n").digest("hex")])
+  assert.equal(readFileSync(path.join(packetDir(), "receipts", "probes", "worktree-file-local.txt"), "utf8"), "not committed\n")
+  assert.equal(lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "worktree-file"]).code, 0)
+})
+
 test("--rm deletes a receipt, its log and its probe snapshots", () => {
   const probes = tempDir("prove-rm")
   writeFileSync(path.join(probes, "scratch.mjs"), "console.log('scratch')\n")
@@ -254,7 +304,7 @@ test("a packet whose open questions and decisions cite those receipts passes ver
   writeFileSync(path.join(packetDir(), "data", "decisions.json"), JSON.stringify(decisions, null, 2) + "\n")
   const result = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /PASS 5 receipts matching their logs, 0 trace excerpts matching their files/)
+  assert.match(result.stdout, /PASS 6 receipts matching their logs, 0 trace excerpts matching their files/)
 
   // Citing a receipt and then removing it leaves verify a dangling ref to report.
   const cited = lighttable(["prove", "acme-calc-pr1", "--dir", reviews, "--rm", "checked-head"])

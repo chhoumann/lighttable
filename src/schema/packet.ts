@@ -60,7 +60,7 @@ const proof = tagged(vocab.PROOF_KINDS, {
 })
 const openQuestion = object({ id: text, title: text, summary: text, question: optText, proof: optional(proof), see: optional(refs) })
 const receipt = object({
-  id: text, label: optText, command: text, setup: optText, probeFiles: optStrings, probeSha256: optStrings,
+  id: text, label: optText, command: text, setup: optText, env: optStrings, probeFiles: optStrings, probeSha256: optStrings,
   exitCode: num, sha: text, excerpt: text, log: text, logSha256: text, durationMs: count,
 })
 const receipts = object({ receipts: array(receipt) })

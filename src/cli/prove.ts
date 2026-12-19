@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import type { Receipt } from "../types/review"
@@ -30,7 +30,15 @@ import { shortSha } from "../kit/code/anchors"
 
   The command and --setup run the PR's code, so they get only the variables
   a toolchain needs to find itself, its home, a temp dir, the locale and the
-  terminal, never the caller's tokens. --env passes one more on purpose.
+  terminal, never the caller's tokens. --env passes one more on purpose, and
+  the receipt keeps each --env as given: NAME=value whole, a NAME taken from
+  this shell by name only.
+
+  The export exists so a receipt reruns from the commit alone, so prove
+  refuses a command, --setup or --env value that names a path inside
+  --target-repo: that file is not in the export, and an independent clone
+  will not have it. --with snapshots it instead. This reads the literal
+  arguments only; a path a script builds while it runs cannot be seen here.
 */
 
 const ID = /^[a-z0-9][a-z0-9-]*$/
@@ -52,6 +60,28 @@ function scrubbedEnv(source: NodeJS.ProcessEnv, extra: readonly string[]): NodeJ
     else throw new UsageError(`--env ${name}: this shell does not set ${name}; pass --env ${name}=<value>.`)
   }
   return env
+}
+
+/** The first literal path inside one of the repo's paths (as given and behind any symlink): the path itself or a descendant, standing alone or after `=`, `:`, a quote or a space. */
+function worktreePath(text: string, repoPaths: readonly string[]): string | undefined {
+  for (const repoPath of repoPaths) {
+    const escaped = repoPath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const match = new RegExp(`(?<![^\\s='":])${escaped}(?:/[^\\s'"]*)?(?![^\\s'"/:;&|)])`).exec(text)
+    if (match) return match[0]
+  }
+  return undefined
+}
+
+/** Refuses a run whose command, --setup or --env names a file in the target repo's worktree, which the export and an independent clone both lack. */
+function refuseWorktreePaths(repo: string, places: readonly [where: string, text: string][]) {
+  const repoPaths = [...new Set([repo, realpathSync(repo)])]
+  for (const [where, text] of places) {
+    const found = worktreePath(text, repoPaths)
+    if (found === undefined) continue
+    throw new UsageError(
+      `${where} names ${found}, inside --target-repo ${repo}. prove runs in a git archive export of the pinned commit, so a worktree-local file is not there, and an independent clone will not have it either. Snapshot the file into the export with --with <path>[:<dest>] and refer to it by <dest>.`,
+    )
+  }
 }
 
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
@@ -173,9 +203,15 @@ export async function prove(args: ParsedArgs): Promise<number> {
   // Named after where the file lands, so rerunning from a snapshot keeps its name.
   const snapshots = copies.map(({ dest }) => `receipts/probes/${id}-${path.basename(dest)}`)
   if (new Set(snapshots).size !== snapshots.length) throw new UsageError("Two --with files land under one name; give each its own destination name.")
-  const env = scrubbedEnv(process.env, args.all("env"))
+  const envFlags = args.all("env")
+  const env = scrubbedEnv(process.env, envFlags)
   const label = args.get("label")
   const setup = args.get("setup")
+  refuseWorktreePaths(repo, [
+    ...args.rest.map((arg): [string, string] => ["the command", arg]),
+    ...(setup === undefined ? [] : [["--setup", setup] as [string, string]]),
+    ...envFlags.map((entry): [string, string] => ["--env", entry.slice(entry.indexOf("=") + 1)]),
+  ])
   const pinned = pinnedRange(packet!)[side]
   const before = snapshotRepoState(repo)
   const sha = resolveCommit(repo, pinned)
@@ -232,6 +268,7 @@ export async function prove(args: ParsedArgs): Promise<number> {
       ...(label !== undefined && { label }),
       command: shellJoin(args.rest),
       ...(setup !== undefined && { setup }),
+      ...(envFlags.length > 0 && { env: envFlags }),
       ...(snapshots.length > 0 && { probeFiles: snapshots, probeSha256 }),
       exitCode: run.exitCode,
       sha,

@@ -443,6 +443,8 @@ export interface Receipt {
   command: string
   /** What ran before the command to prepare the export, e.g. a dependency install. Not part of the log. */
   setup?: string
+  /** Each --env the run passed, as given: `NAME=value` for a value set on the command line, `NAME` alone for one taken from the caller's shell, whose value is never kept. */
+  env?: string[]
   /** Snapshots of the local files copied into the export, `receipts/probes/<id>-<name>`, so the receipt reruns without them. */
   probeFiles?: string[]
   /** Each snapshot's SHA-256, in probeFiles order, so verify catches a probe swapped after the run. */

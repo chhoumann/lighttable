@@ -109,6 +109,7 @@ function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
         </div>
       </dl>
       {receipt.setup && !foldSetup && <pre className="ev-command">set up: {receipt.setup}</pre>}
+      {receipt.env?.length ? <pre className="ev-command">env: {receipt.env.join(" ")}</pre> : null}
       <pre className="ev-command">$ {receipt.command}</pre>
       {receipt.setup && foldSetup && (
         <Fold what="setup command" data-receipt-setup="">
