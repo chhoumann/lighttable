@@ -5,8 +5,9 @@
   before it is copied in.
 */
 
-/** An address outside a URL's userinfo: `https://user:pass@api.example.com` names a host, not a person. */
-export const EMAIL = /(?<!:\/\/[^\s/@]*)[\w.+-]+@(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
+// Only the line and domain are reported. Match the last local-part character
+// and @ first so the URL userinfo check runs once per @, even on long lines.
+export const EMAIL = /[\w.+-]@(?<!:\/\/[^\s/@]*@)(?!\dx\.)[a-z\d][a-z\d.-]*\.[a-z]{2,}/gi
 export const FICTIONAL_EMAIL = /@(?:[\w-]+\.)*(?:example|test|invalid|localhost)$|@example\.(?:com|org|net)$|@users\.noreply\.github\.com$/i
 export const CREDENTIAL =
   /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:gh[pousr]_[a-z\d]{20,}|github_pat_[a-z\d_]{25,}|sk-(?:proj-|ant-)?[a-z\d_-]{24,}|xox[baprs]-[a-z\d-]{20,}|AKIA[A-Z\d]{16}|AIza[\w-]{35})\b|\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}/i
