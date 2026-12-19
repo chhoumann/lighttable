@@ -92,6 +92,8 @@ npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
+`init` keeps its follow-up commands on the CLI you ran. If a shell wrapper runs `exec node /path/to/dist/cli.js`, set `LIGHTTABLE_CLI="$0"` on that command to show the wrapper's name or path instead.
+
 From the repository under review:
 
 ```sh

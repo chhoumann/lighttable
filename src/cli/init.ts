@@ -7,6 +7,7 @@ import { PACKET_DATA_FILES } from "../kit/packet"
 import type { SubsystemEntry } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "./git"
+import { lighttableCommand, shellJoin } from "./shell"
 
 /*
   Scaffolds <dir>/<slug>/ with README.md, data/review-core.json and
@@ -37,7 +38,14 @@ function gitHome(dir: string): { root: string; ignored: boolean } | null {
   return root === null ? null : { root: root.trim(), ignored: git(dir, ["check-ignore", "-q", "."]) !== null }
 }
 
-function readme({ slug, repo, pr, dirFlag }: { slug: string; repo: string; pr: number; dirFlag: string }): string {
+function readme({ slug, repo, pr, cli, dirFlag, target }: {
+  slug: string
+  repo: string
+  pr: number
+  cli: string
+  dirFlag: string
+  target: string
+}): string {
   return `# ${repo} #${pr}
 
 A lighttable review packet.
@@ -45,10 +53,10 @@ A lighttable review packet.
 | File | Holds |
 | --- | --- |
 | \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts), the \`brief\` (\`touches\`, \`before\`, \`after\`, a before-and-after \`example\`, and the \`judgment\` the reader makes), \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`, and \`openQuestions\` when the review could not settle something. |
-| \`data/${PACKET_DATA_FILES.receipts}\` | What \`lighttable prove\` ran. Never typed by hand. |
+| \`data/${PACKET_DATA_FILES.receipts}\` | What \`${cli} prove\` ran. Never typed by hand. |
 | \`data/${PACKET_DATA_FILES.primers}\` | Optional: the concepts a reader needs before judging, each in plain words. |
 | \`data/${PACKET_DATA_FILES.decisions}\` | Optional: the choices the change made, \`judgment\` calls to weigh and \`routine\` ones on record, each citing what shows it. |
-| \`data/${PACKET_DATA_FILES.traces}\` | What \`lighttable trace\` recorded: verified excerpts of where a decision was made. Never typed by hand. |
+| \`data/${PACKET_DATA_FILES.traces}\` | What \`${cli} trace\` recorded: verified excerpts of where a decision was made. Never typed by hand. |
 | \`data/${PACKET_DATA_FILES.walkthrough}\` | Optional: the change explained outside in, with diagrams, inline maps and model \`checks\`. |
 | \`index.tsx\` | Only when the packet has \`visuals\`, \`qaStates\` or \`kinds\`: \`export const packet = definePacket({ ... })\`. lighttable loads \`data/\` itself. |
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
@@ -57,9 +65,9 @@ A lighttable review packet.
 Every map, data example, screen and visual must be shown by the brief or the reading flow. Cite at least one of the code hunks, runs and trace excerpts each; the evidence drawer lists the rest.
 
 \`\`\`sh
-npx lighttable prove ${slug}${dirFlag} --target-repo <path to a clone> --id tests-head --sha head -- npm test
-npx lighttable verify${dirFlag} --review ${slug} --target-repo <path to a clone>
-npx lighttable qa${dirFlag} --review ${slug}
+${cli} prove ${slug}${dirFlag} --target-repo ${target} --id tests-head --sha head -- npm test
+${cli} verify${dirFlag} --review ${slug} --target-repo ${target}
+${cli} qa${dirFlag} --review ${slug}
 \`\`\`
 `
 }
@@ -135,9 +143,11 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   const pinned = targetRepo === undefined ? null : pinRange(targetRepo, baseRef!, headRef!)
   const base = pinned?.base ?? baseRef ?? ZERO_SHA
   const head = pinned?.head ?? headRef ?? ZERO_SHA
-  const dirFlag = args.get("dir") === undefined ? "" : ` --dir ${args.get("dir")}`
+  const cli = lighttableCommand()
+  const dirArg = args.get("dir")
+  const dirFlag = dirArg === undefined ? "" : ` --dir ${shellJoin([dirArg])}`
   const files: Record<string, string> = {
-    "README.md": readme({ slug, repo, pr, dirFlag }),
+    "README.md": readme({ slug, repo, pr, cli, dirFlag, target: target ? shellJoin([target]) : "<path to a clone>" }),
     [`data/${PACKET_DATA_FILES.core}`]: json({
       meta: {
         repository: repo,
@@ -171,7 +181,7 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
     console.log(`Pinned ${shortSha(base)}..${shortSha(head)} in ${targetRepo}: ${countOf(counts.fileCount, "file")}, +${counts.additions} / -${counts.deletions}, in ${countOf(subsystems.length, "subsystem")} by top-level folder.`)
     console.log(`Write each subsystem's one-sentence summary in data/${PACKET_DATA_FILES.core}, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.`)
   } else if (baseRef === undefined || headRef === undefined) {
-    console.log(`Fill in meta.base and meta.head in data/${PACKET_DATA_FILES.core}, or rerun init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.`)
+    console.log(`Fill in meta.base and meta.head in data/${PACKET_DATA_FILES.core}, or rerun ${cli} init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.`)
   }
   console.log(`Write the brief in data/${PACKET_DATA_FILES.core}: verify rejects it empty. Add primers, decisions and a walkthrough only where the change needs them.`)
   const home = gitHome(dir)
@@ -179,6 +189,6 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
     const shownDir = shownPath(dir)
     console.log(`${shownDir}/ is inside the git repository at ${home.root}. If that is the repo under review, add ${shownDir}/ to its .gitignore: a packet is never committed there.`)
   }
-  console.log(`Next: npx lighttable dev${dirFlag} --review ${slug}`)
+  console.log(`Next: ${cli} dev${dirFlag} --review ${slug}`)
   return 0
 }

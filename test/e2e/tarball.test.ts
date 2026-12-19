@@ -100,6 +100,11 @@ async function consumerFlow(manager: "npm" | "pnpm") {
 
   const init = npx(["init", "acme-api-pr3", "--repo", "acme/api", "--pr", "3", "--base", BASE, "--head", HEAD])
   assert.equal(init.code, 0, init.output)
+  if (manager === "npm") {
+    assert.match(init.stdout, /^Next: npx lighttable dev --review acme-api-pr3$/m)
+    const readme = readFileSync(path.join(consumer, ".lighttable/acme-api-pr3/README.md"), "utf8")
+    assert.match(readme, /^npx lighttable verify --review acme-api-pr3 /m)
+  }
   // A fresh packet is held to a written brief before it verifies.
   const empty = npx(["verify"])
   assert.equal(empty.code, 1, empty.output)

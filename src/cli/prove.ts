@@ -7,6 +7,7 @@ import type { Receipt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { resolveCommit, sameRepoState, snapshotRepoState } from "./git"
 import { citersOf, dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "./reviews"
+import { shellJoin } from "./shell"
 import { shortSha } from "../kit/code/anchors"
 
 /*
@@ -33,7 +34,6 @@ import { shortSha } from "../kit/code/anchors"
 */
 
 const ID = /^[a-z0-9][a-z0-9-]*$/
-const SAFE_ARG = /^[\w@%+=:,./-]+$/
 
 /** What a toolchain needs to run: where binaries, home and temp files are, the locale, the terminal, and CI and color switches. */
 const PASSED_ENV = new Set(["PATH", "HOME", "TMPDIR", "TEMP", "TMP", "USER", "SHELL", "LANG", "LC_ALL", "TERM", "TZ", "NODE_ENV", "CI", "FORCE_COLOR", "NO_COLOR"])
@@ -57,11 +57,6 @@ function scrubbedEnv(source: NodeJS.ProcessEnv, extra: readonly string[]): NodeJ
 const sha256 = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex")
 
 const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n"
-
-/** The command as a shell would take it back, so a reader can rerun it. */
-export function shellJoin(argv: readonly string[]): string {
-  return argv.map((arg) => (SAFE_ARG.test(arg) ? arg : `'${arg.replace(/'/g, `'\\''`)}'`)).join(" ")
-}
 
 /** Runs argv in cwd, echoing its output as it comes and keeping stdout and stderr interleaved in one log. */
 function runLogged(argv: readonly string[], cwd: string, env: NodeJS.ProcessEnv): Promise<{ exitCode: number; log: Buffer; durationMs: number }> {
