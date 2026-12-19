@@ -7,14 +7,12 @@ import { fileURLToPath } from "node:url"
 import { Cdp, Tab, waitFor } from "../src/cli/cdp.ts"
 
 /*
-  Recaptures the landing page's demo screenshots (desktop and mobile), OG
-  image, and README media PNGs from the built demo, so every image matches
-  the current release:
+  Recaptures the landing page's desktop demo screenshots, OG image, and README
+  media PNGs from the built demo, so every image matches the current release:
 
     pnpm build:website && node website/capture.mjs
 
   Desktop website captures use 1360x900 at 2x (website/src/shots/<name>-<scheme>.webp).
-  Mobile website captures use 480x640 at 2x (website/src/shots/<name>-mobile-<scheme>.webp).
   README captures use 1360x900 at 2x (docs/media/<name>-<scheme>.png).
   og.png is a 1200x630 card: the site's wordmark and headline beside a
   framed crop of the light desktop brief that ends below its judgment.
@@ -27,7 +25,6 @@ const SITE = path.join(WEBSITE_DIR, "dist")
 const SRC = path.join(WEBSITE_DIR, "src")
 const DOCS_MEDIA = path.join(ROOT, "docs", "media")
 const DESKTOP_VIEWPORT = { width: 1360, height: 900 }
-const MOBILE_VIEWPORT = { width: 480, height: 640 }
 /** The Open Graph image size every network renders a large link card at. */
 const OG = { width: 1200, height: 630 }
 
@@ -71,11 +68,6 @@ const prepareCodepathDesktop = async (tab) => {
   await scrollTo(tab, CODEPATH_PAYLOAD, 76)
 }
 
-const prepareCodepathMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, CODEPATH_PAYLOAD, 68)
-}
-
 const prepareNodeDiffDesktop = async (tab) => {
   await waitForDiagrams(tab)
   await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
@@ -85,15 +77,6 @@ const prepareNodeDiffDesktop = async (tab) => {
   await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
 }
 
-const prepareNodeDiffMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 68)
-  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-node-diff="tx"]'))), { what: "click-to-zoom NodeDiff" })
-  await tab.settle()
-  await scrollTo(tab, '[data-node-diff="tx"]', 68)
-}
-
 const prepareDecisionsDesktop = async (tab) => {
   await waitForDiagrams(tab)
   await scrollTo(tab, '[data-decision="inline-webhook"]', 72)
@@ -101,15 +84,6 @@ const prepareDecisionsDesktop = async (tab) => {
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
   await tab.settle()
   await scrollTo(tab, '[data-decision-options="inline-webhook"]', 265)
-}
-
-const prepareDecisionsMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, '[data-decision-options="inline-webhook"]', 72)
-  await tab.click('[data-decision-options="inline-webhook"] [data-option-pick="inline-with-fix"]')
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
-  await tab.settle()
-  await scrollTo(tab, '[data-decision-options="inline-webhook"]', 68)
 }
 
 const prepareWalkthroughReadme = async (tab) => {
@@ -132,40 +106,28 @@ const prepareProofDesktop = async (tab) => {
   await scrollTo(tab, '[data-question="signing-key-default"]', 72)
 }
 
-/** Each website shot opens a route in the demo hub, then `prepare` / `mobilePrepare` sets up its state and framing. */
+/** Each website shot opens a route in the demo hub, then `prepare` sets up its state and framing. */
 const WEBSITE_SHOTS = [
   { name: "brief", route: "r/acme-ledger-pr42" },
   {
     name: "codepath",
     route: "r/acme-ledger-pr42",
     prepare: prepareCodepathDesktop,
-    mobilePrepare: prepareCodepathMobile,
   },
   {
     name: "nodediff",
     route: "r/acme-ledger-pr42",
     prepare: prepareNodeDiffDesktop,
-    mobilePrepare: prepareNodeDiffMobile,
   },
   {
     name: "decisions",
     route: "r/acme-ledger-pr42",
     prepare: prepareDecisionsDesktop,
-    mobilePrepare: prepareDecisionsMobile,
   },
   {
     name: "proof",
     route: "r/acme-ledger-pr42",
     prepare: prepareProofDesktop,
-    mobilePrepare: async (tab) => {
-      await waitForDiagrams(tab)
-      await scrollTo(tab, '[data-question="signing-key-default"]', 72)
-      await tab.click('[data-question="signing-key-default"] [data-proof-chip]')
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] summary"))), { what: "probe source toggle" })
-      await tab.settle()
-      await tab.click("[data-evidence-drawer] [data-probe-source] summary")
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source][open]"))), { what: "expanded probe source" })
-    },
   },
   {
     name: "map",
@@ -175,10 +137,6 @@ const WEBSITE_SHOTS = [
       await tab.click('[aria-label="Zoom out"]')
       await tab.evaluate(() => window.scrollTo(0, 100))
       await pan(tab, ".lt-canvas", 0, -55)
-    },
-    mobilePrepare: async (tab) => {
-      await scrollTo(tab, '[role="tablist"]', 60)
-      await pan(tab, ".lt-canvas", -15, -360, { xOffset: 20, yRatio: 0.2 })
     },
   },
 ]
@@ -347,12 +305,6 @@ try {
       const file = path.join(SRC, "shots", `${shot.name}-${scheme}.webp`)
       await writeFile(file, Buffer.from(data, "base64"))
       console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
-
-      await capture(tab, base, shot, scheme, { viewport: MOBILE_VIEWPORT, prepare: shot.mobilePrepare })
-      const mobileShot = await tab.send("Page.captureScreenshot", { format: "webp", quality: 85 })
-      const mobileFile = path.join(SRC, "shots", `${shot.name}-mobile-${scheme}.webp`)
-      await writeFile(mobileFile, Buffer.from(mobileShot.data, "base64"))
-      console.log(`${path.relative(process.cwd(), mobileFile)} ${(await stat(mobileFile)).size} bytes`)
     }
   }
   for (const shot of README_SHOTS) {
