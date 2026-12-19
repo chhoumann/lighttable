@@ -1040,6 +1040,24 @@ test("each single-defect mutant fails verify with one failure that names its def
   assert.equal(ran, 173)
 })
 
+for (const [shape, text] of [
+  ["one line", TRACE_QUOTE.padEnd(300 * 1024, "x")],
+  ["short lines", TRACE_QUOTE.padEnd(99, "x") + "\n" + ("x".repeat(99) + "\n").repeat(3071)],
+] as const) {
+  test(`verify rejects a 300 KB trace on ${shape} without stalling in the privacy scan`, () => {
+    const packet = cleanPacket()
+    setTrace(packet, text)
+    const start = performance.now()
+    const result = verify(packet, { targetRepo: false })
+    const elapsed = performance.now() - start
+    assert.equal(result.code, 1, result.output)
+    assert.match(result.stdout, /^FAIL trace why-store: traces\/why-store\.txt is 300 KB, over the 256 KB a trace excerpt may take; keep only the lines around the excerpt$/m)
+    assert.match(result.stdout, /^verify acme-shop-pr9: 1 failure$/m)
+    // The geometric midpoint between the measured 240 ms short-line run and 102 s single-line stall.
+    assert.ok(elapsed < 5_000, `privacy scan stalled on ${shape} of a 300 KB trace (${elapsed} ms)`)
+  })
+}
+
 test("a packet with no index.tsx, primers, decisions or traces is its data alone", () => {
   const alone = cleanPacket()
   alone.index = null
