@@ -39,8 +39,8 @@ test("reader-text prints the demo's brief page top to bottom, with citation labe
     "## Example",
     "## Not checked",
     "## Before you judge",
-    "## Decisions",
     "## How it works",
+    "## Decisions",
     "## Open questions",
   ])
   assert.deepEqual(order, [...order].sort((a, b) => a - b), "the parts print in the page's order")

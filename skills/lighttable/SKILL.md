@@ -114,11 +114,7 @@ Author the packet in four parts:
 2. **Concept primers ("Qualify the judge", `data/primers.json`):**
    Actively teach any non-obvious domain mechanic the reader needs before weighing the decisions.
    Teach every primer with a clear red thread: (1) why the problem or mechanism exists (`summary` and opening of `explanation`), (2) how it works in natural flowing sentences, (3) a concrete everyday character `scenario` (`setup` + `steps` where each step logically causes the next, never terse log fragments) and/or an inline `example` (`SpecimenView`), and `whyItMatters` tying the concept directly to this PR.
-3. **Implicit decisions and tradeoffs (`data/decisions.json`):**
-   - Mark human-weighable calls as `judgment`: include concrete `scenario` (the situation forcing the choice), `choice` (what the PR does), `alternatives`, `why`, `impact`, optional `recommendation`, and `evidence` citing `trace:`, `receipt:`, `hunk:`, `screen:`, or `view:`.
-   - When the reviewer should pick between concrete paths, attach two or more `options` (`id`, `label`, `summary`, optional `pros`, `cons`, `media` from `screens/` as image or `.mp4`/`.webm` video, `specimenId`, and `recommended: true` on at most one). Make every option concrete enough to choose without opening source code.
-   - Mark mechanical engineering calls as `routine` so they stay folded into one quiet list on record.
-4. **Outside-in walkthrough (`data/walkthrough.json`):**
+3. **Outside-in walkthrough (`data/walkthrough.json`):**
    Teach how the change works outside in, from proven facts only, without narrating the diff file by file or repeating the decisions word for word.
    - Start with the user or product goal and the invariant that must hold; show changed APIs or wire formats directly in `table` or `payload` blocks.
    - Walk the before flow and after flow in execution order using inline `system-map`, `schema`, `journey`, `media` (images and `.mp4`/`.webm` recordings), `specimen`, `codepath`, and declarative Pele `diagram` blocks (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with clickable `nodeLinks` or `nodeHunks`:
@@ -140,6 +136,10 @@ Author the packet in four parts:
      `ModelCheck` renders a separate `Correct` / `Not quite` pill above `choice.feedback`, so write `choice.feedback` as a clean explanation without leading `"Correct."`, `"Yes."`, or `"No."`.
    - Add a rollout section only when shipping requires care (migrations, flags, mixed versions).
    - Keep `data/file-tree.json` and `openQuestions` strictly optional and contextual. Zero open questions is valid when nothing remains unsettled.
+4. **Implicit decisions and tradeoffs (`data/decisions.json`):**
+   - Mark human-weighable calls as `judgment`: include concrete `scenario` (the situation forcing the choice), `choice` (what the PR does), `alternatives`, `why`, `impact`, optional `recommendation`, and `evidence` citing `trace:`, `receipt:`, `hunk:`, `screen:`, or `view:`.
+   - When the reviewer should pick between concrete paths, attach two or more `options` (`id`, `label`, `summary`, optional `pros`, `cons`, `media` from `screens/` as image or `.mp4`/`.webm` video, `specimenId`, and `recommended: true` on at most one). Make every option concrete enough to choose without opening source code.
+   - Mark mechanical engineering calls as `routine` so they stay folded into one quiet list on record.
 
 ### Agent 4: Mandatory cold-reader comprehension gate (`lighttable reader-text`)
 

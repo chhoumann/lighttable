@@ -11,7 +11,9 @@ import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
 /*
   The brief's contents in the rail, in Google Chrome over a built demo
   review: a link opens the brief at its section from another page and marks
-  that section current, and on a phone the menu closes on the section.
+  that section current, the mark follows the page's order down to the
+  decisions below the walkthrough, and on a phone the menu closes on the
+  section.
 */
 
 const DEMO = path.join(ROOT, "examples", "demo")
@@ -28,16 +30,16 @@ function freePort(): Promise<number> {
   })
 }
 
-/** Where the section's top sits, and which contents link is marked current, once the page stops scrolling. */
-async function settledSection(tab: Tab) {
+/** Where the element's top sits, and which contents link is marked current, once the page stops scrolling. */
+async function settledSection(tab: Tab, elementId = `wt-${SECTION}`) {
   let last = ""
   const settled = await waitFor(
     async () => {
       const now = await tab.evaluate((id: string) => {
-        const top = document.getElementById(`wt-${id}`)?.getBoundingClientRect().top ?? null
+        const top = document.getElementById(id)?.getBoundingClientRect().top ?? null
         const current = document.querySelector('[data-contents-link][aria-current="location"]')?.getAttribute("data-contents-link") ?? null
         return JSON.stringify({ hash: location.hash, top: top === null ? null : Math.round(top), current, sheet: Boolean(document.querySelector(".lt-nav-sheet")) })
-      }, SECTION)
+      }, elementId)
       const still = now === last
       last = now
       return still ? (JSON.parse(now) as { hash: string; top: number | null; current: string | null; sheet: boolean }) : undefined
@@ -69,12 +71,17 @@ test("a contents link in the rail opens the brief at its section from another pa
     tabs.push(tab)
     await tab.configure(desktop)
     await tab.load(`${base}#/architecture`)
-    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-contents-link]").length), 8, "the primers, decisions, walkthrough with its four sections, and open questions under Brief")
+    assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-contents-link]").length), 8, "the primers, walkthrough with its four sections, decisions, and open questions under Brief")
     await tab.click(`.lt-rail [data-contents-link="${SECTION}"]`)
     const landed = await settledSection(tab)
     assert.equal(landed.hash, "#/", "the link opened the brief")
     assert.ok(landed.top !== null && landed.top >= 56 && landed.top <= 120, `the section's top sits under the top bar, at ${landed.top}px`)
     assert.equal(landed.current, SECTION, "the rail marks the section in view")
+    // The decisions sit below the walkthrough, so the mark moves past its last section to Decisions.
+    await tab.click('.lt-rail [data-contents-link="decisions"]')
+    const decisions = await settledSection(tab, "br-decisions")
+    assert.ok(decisions.top !== null && decisions.top >= 56 && decisions.top <= 120, `the decisions' top sits under the top bar, at ${decisions.top}px`)
+    assert.equal(decisions.current, "decisions", "the rail marks Decisions in view")
     // Scrolling back to the first screen clears the mark.
     await tab.evaluate(() => window.scrollTo(0, 0))
     await sleep(300)

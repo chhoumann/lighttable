@@ -24,8 +24,8 @@ import "./brief.css"
   the change touches, what was broken or missing, what changed for users,
   and what the reader is asked to judge, in plain words, then one real
   before and after, and what the review did not check. Under it, only what
-  this change has: the concepts a reader needs before judging, the
-  decisions it made, a walkthrough that explains it outside in, and the
+  this change has: the concepts a reader needs before judging, a
+  walkthrough that explains it outside in, the decisions it made, and the
   questions the review could not settle. Where the files went stays folded
   at the bottom.
 */
@@ -317,8 +317,8 @@ export function BriefPage() {
       <Example />
       {review.unchecked && review.unchecked.length > 0 && <Unchecked facts={review.unchecked} />}
       {review.primers && review.primers.length > 0 && <Primers primers={review.primers} />}
-      {review.decisions && review.decisions.length > 0 && <Decisions decisions={review.decisions} />}
       {review.walkthrough && review.walkthrough.length > 0 && <Walkthrough sections={review.walkthrough} />}
+      {review.decisions && review.decisions.length > 0 && <Decisions decisions={review.decisions} />}
       {questions.length > 0 && (
         <section className="br-questions" id={BRIEF_ANCHORS.questions} aria-labelledby="br-questions-title">
           <h2 className="lt-block-title" id="br-questions-title">

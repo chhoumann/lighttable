@@ -26,8 +26,8 @@ import type { FeedbackTransport } from "./feedback.js"
   (reviews/<slug>/data/), and src/schema/packet.ts parses exactly these
   shapes; test/types/parity.ts fails the typecheck when the two drift.
   A review is a change brief a reader with no context can judge from, the
-  concepts they need first, the decisions the change made, and a walkthrough
-  that teaches it. Maps, screens, data examples, traces and visuals exist
+  concepts they need first, a walkthrough that teaches the change, and the
+  decisions it made. Maps, screens, data examples, traces and visuals exist
   only as views something cites, and `lighttable verify` fails one that
   nothing cites.
 */
