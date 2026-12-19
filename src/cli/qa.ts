@@ -824,7 +824,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add("codepath-video", "", async (tab) => {
       const { scope, steps, timed } = recorded
       const [first, second] = [timed[0]!, timed[1]!]
-      const at = (sel: string) => tab.evaluate((s: string) => window.__ltqa.codepathState(s), sel)
+      const at = () => tab.evaluate((s: string) => window.__ltqa.codepathState(s), scope)
       const goTo = async (index: number) => {
         await tab.evaluate(
           (sel: string, value: number) => {
@@ -838,20 +838,34 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       }
       await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "center" }), scope)
       const problems: string[] = []
+      const stepLabel = (index: number) => index < 0 ? "unknown step" : `step ${index + 1} (marker ${steps[index]!.atMs} ms)`
+      const checkSeek = async (index: number, ms: number) => {
+        const expected = `${stepLabel(index)} at ${ms} ms`
+        let actual = "no player state"
+        await waitFor(async () => {
+          const { step, video } = await at()
+          actual = stepLabel(steps.findIndex((item) => item.id === step))
+          if (!video) {
+            actual += " without a recording"
+            return false
+          }
+          actual += ` at ${video.ms} ms (paused=${video.paused}, seeking=${video.seeking}, readyState=${video.readyState}, duration=${video.duration} ms)`
+          // currentTime reflects a requested seek before the browser finishes it.
+          return step === steps[index]!.id && Number.isFinite(video.duration) && video.paused && !video.seeking && Math.abs(video.ms - ms) <= 1
+        }, { what: expected }).catch(() => problems.push(`codepath-video: expected ${expected}, saw ${actual}`))
+      }
       for (const mark of [first, second]) {
         await goTo(mark.index)
-        await waitFor(async () => {
-          const video = (await at(scope)).video
-          return Boolean(video && Number.isFinite(video.duration) && video.paused && Math.abs(video.ms - mark.ms) <= 1)
-        }, { what: `the recording at ${mark.ms} ms` }).catch(() => problems.push(`codepath-video: step ${steps[mark.index]!.id} did not seek the recording to ${mark.ms} ms`))
+        await checkSeek(mark.index, mark.ms)
       }
-      const duration = (await at(scope)).video?.duration ?? 0
+      const duration = (await at()).video?.duration ?? 0
       if (duration <= second.ms) problems.push(`codepath-video: the recording lasts ${duration} ms, not past its marker at ${second.ms} ms`)
       // A native seek between the two markers selects the first.
+      const between = Math.round((first.ms + second.ms) / 2)
       await tab.evaluate((sel: string, ms: number) => {
         document.querySelector<HTMLVideoElement>(`${sel} video`)!.currentTime = ms / 1000
-      }, scope, Math.round((first.ms + second.ms) / 2))
-      await waitFor(async () => (await at(scope)).step === steps[first.index]!.id, { what: "the step to follow the playhead" }).catch(() => problems.push(`codepath-video: a seek between the markers did not select step ${steps[first.index]!.id}`))
+      }, scope, between)
+      await checkSeek(first.index, between)
       return { problems }
     })
   }

@@ -1,13 +1,13 @@
 import assert from "node:assert/strict"
 import type { ChildProcess } from "node:child_process"
-import { existsSync, readFileSync, rmSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
-import { CLI, lighttable, runAsync, tempDir } from "../helpers.ts"
+import { CLI, lighttable, qaFailure, runAsync, tempDir } from "../helpers.ts"
 
 /*
   A packet of JSON and files alone, over a tiny pinned git repo: verify
@@ -75,8 +75,21 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
 
   const out = path.join(work, "qa")
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", CODEPATH_SLUG, "--out", out])
-  assert.equal(qa.code, 0, qa.output.slice(-4000))
-  const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+  const reportPath = path.join(out, "report.json")
+  assert.ok(existsSync(reportPath), qaFailure(qa))
+  const report = JSON.parse(readFileSync(reportPath, "utf8"))
+  // Keep only the video assertions in CI, without paths, browser logs or packet contents.
+  const failures = process.env.LIGHTTABLE_QA_VIDEO_FAILURES
+  if (failures && qa.code !== 0) {
+    const lines = report.interactions.flatMap(({ id, config, result }: { id: string; config: string; result?: { problems: string[] } }) =>
+      id === "codepath-video" ? result?.problems.map((problem) => `${config} ${problem}`) ?? [] : [],
+    )
+    if (lines.length) {
+      mkdirSync(path.dirname(failures), { recursive: true })
+      writeFileSync(failures, lines.join("\n") + "\n")
+    }
+  }
+  assert.equal(qa.code, 0, qaFailure(qa))
   for (const id of STATES) {
     const captures = report.interactions.filter((capture: { id: string }) => capture.id === id)
     assert.deepEqual(
@@ -144,6 +157,19 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     // The last step marks the removed line of a replacement, on its old side.
     await desktop.click(`${page} [data-step-next]`)
     assert.deepEqual(await read(), { count: "4/4", hunk: "web-button", side: "old", rows: ["  return `<button data-order=\"${order.id}\">Refund</button>`"], columns: 2, windowY: y })
+
+    // Interrupt the command to the 1000 ms marker before Chrome can finish it.
+    await desktop.evaluate((sel: string) => {
+      document.querySelector(sel)!.addEventListener("seeking", (event) => {
+        const video = event.target as HTMLVideoElement
+        video.currentTime = 0.5
+      }, { capture: true, once: true })
+    }, page)
+    await desktop.click(`${page} [data-step-previous]`)
+    await waitFor(() => desktop.evaluate((sel: string) => {
+      const video = document.querySelector<HTMLVideoElement>(`${sel} video`)!
+      return !video.seeking && video.currentTime === 0.5 && video.paused && document.querySelector(`${sel} [data-step]`)?.getAttribute("data-step") === "type"
+    }, page), { what: "a native seek to 500 ms to supersede the pending 1000 ms step command and select step 2/4" })
 
     // 2. The system map: a node opens exactly its changes, and Back finds the map as it was, its node focused.
     await desktop.load(hub.replace(/#.*/, `#/r/${CODEPATH_SLUG}/architecture`))

@@ -58,8 +58,6 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
   const [activePin, setActivePin] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
-  // The moment the latest command seeks to, until the recording reports it got there; native time updates wait for it.
-  const seeking = useRef<number | null>(null)
   const count = block.steps.length
   const step = block.steps[current]!
   const hunk = index.hunks.get(step.hunkId)
@@ -78,10 +76,7 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
     const ms = step.atMs
     player.pause()
     const seek = () => {
-      // Already there: no seek, so no seeked event to wait for.
-      if (Math.abs(player.currentTime * 1000 - ms) < 1) return void (seeking.current = null)
-      seeking.current = ms
-      player.currentTime = ms / 1000
+      if (Math.abs(player.currentTime * 1000 - ms) >= 1) player.currentTime = ms / 1000
     }
     if (player.readyState >= HTMLMediaElement.HAVE_METADATA) {
       seek()
@@ -97,12 +92,10 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
     if (!player || !recording) return
     const marks = markers(block.steps, recording.id)
     if (!marks.length) return
-    const follow = (event: Event) => {
+    const follow = () => {
+      // A native seek can supersede a command. Only the final position gets a seeked event.
+      if (player.seeking) return
       const ms = player.currentTime * 1000
-      if (seeking.current !== null) {
-        if (event.type === "seeked" && Math.abs(ms - seeking.current) < 1) seeking.current = null
-        return
-      }
       const passed = marks.findLast((mark) => mark.ms <= ms + 1) ?? marks[0]!
       setCurrent((now) => (now === passed.index ? now : passed.index))
     }

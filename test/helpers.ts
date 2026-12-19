@@ -44,3 +44,8 @@ export function runAsync(command: string, args: string[], options: { cwd?: strin
 export function tempDir(prefix: string): string {
   return realpathSync(mkdtempSync(path.join(tmpdir(), `lighttable-test-${prefix}-`)))
 }
+
+export function qaFailure(qa: Run): string {
+  // The summary lists capture names only. Keep the assertions even when later viewports pass.
+  return qa.stdout.match(/^FAIL  .+$/gm)?.join("\n") ?? qa.output
+}
