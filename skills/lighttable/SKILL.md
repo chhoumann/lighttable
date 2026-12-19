@@ -36,10 +36,13 @@ Lighttable separates building a change from explaining it for a human decision.
 Scaffold the packet first so every step pins the same merge base and commits:
 
 ```sh
-<cli> init <slug> --target-repo <path> --base <ref> --head <ref> [--pr <n>]
+<cli> init <slug> [--dir <abs-dir>] --target-repo <path> --base <ref> --head <ref> [--pr <n>]
 ```
 
 `<cli> init --target-repo` resolves refs to 40-hex SHAs, pins `meta.base` to the merge base, and records diff counts and top-level subsystems.
+
+- **Shared `--dir` outside disposable worktrees:** When handing work across worktrees, pass one absolute `--dir` outside every disposable worktree (shared across Observer, Teacher, and Cold-Reader) so deleting a worker worktree never deletes the packet (`<cli> init` warns when `--dir` sits inside a git worktree).
+- **Self-contained handoff:** Keep everything the Teacher and reviewer need inside the packet or shared dossier directory with no references to disposable worker worktrees or `/tmp` copies. Make helper and audit scripts take the target repo path as an argument, and verify handoff integrity by running `<cli> verify --dir <dir> --review <slug> --target-repo <clone>` against an independent checkout when handing off.
 
 ### Agent 1: Trace archaeologist
 
@@ -80,6 +83,9 @@ Agent 2 is not read-only, though it never modifies the PR's source code (`HEAD` 
   - **Structural diffs** (schema, public API, service graph): If a `githubnext/projections` comparison exists, import it with `<cli> extract` (`--write-db` or `--write-map` keeps drawn views aligned).
     Projections prove structural change, not runtime behavior; any failing structural rule must be cited by a judgment call or an open question.
   - **CI or external specs:** Use `ci-check` (at pinned `headSha`) or `doc-citation` (with quote).
+- **Separate Git-reproducible checks from original local evidence:**
+  - **Git-reproducible checks:** `<cli> prove` receipts (with snapshotted `--with` probes and recorded `--env` flags) and pinned diff/code anchors (`--target-repo`). `<cli> prove` refuses any command, `--setup`, or `--env` value naming a path inside `--target-repo` (snapshot local files with `--with <path>[:<dest>]` instead) and records explicit `NAME=value` plus inherited `NAME` without leaking inherited values.
+  - **Original local evidence:** Implementer-local captures (screenshots and videos), exported trace source files, host audit logs, and CI or API pulls. Label these explicitly in `provenance` or `unchecked` as recorded snapshots from the original session rather than Git-reproducible reruns, and have every capture receipt print each saved screen's `sha256` into its log so `assetSha256` links back to the run.
 - **Monorepo `<cli> prove` isolation:** When a fresh install in `--setup` is too slow, never symlink the target repo's entire `node_modules` into the `git archive` export.
   Workspace symlinks point back at the target checkout and silently execute head code under `--sha base`.
   Link only third-party packages, let workspace packages resolve inside the export, and confirm one probe produces different output at base and head before trusting results.
@@ -193,13 +199,13 @@ Lighttable renders deterministic `data-lt-anchor` attributes on every reviewable
 Run verification, browser QA, and the cold-reader gate until all three pass cleanly:
 
 ```sh
-<cli> verify --review <slug> --target-repo <path> [--sem-jiff]
-<cli> qa --review <slug> --out /tmp/<slug>-qa
+<cli> verify [--dir <dir>] --review <slug> --target-repo <path> [--sem-jiff]
+<cli> qa [--dir <dir>] --review <slug> --out /tmp/<slug>-qa
 <cli> reader-text --dir <dir> --review <slug>
 ```
 
 After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, key concepts, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
 
 ```sh
-<cli> build --review <slug> --out <distDir>
+<cli> build [--dir <dir>] --review <slug> --out <distDir>
 ```
