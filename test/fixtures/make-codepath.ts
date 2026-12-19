@@ -46,6 +46,8 @@ const HEAD: Record<string, string> = {
   if (req.body.amount > left) return { status: 422, body: { left } }
   order.refundedCents += req.body.amount
   store.refunds.push({ orderId: order.id, amount: req.body.amount })
+
+\x20
   return { status: 201, body: { left: left - req.body.amount } }
 }
 `,
@@ -165,7 +167,7 @@ export function makeCodepathPacket(dir: string) {
   write(packet, "traces/why-clamp.jsonl", TRACE)
 
   json("review-core", {
-    meta: { repository: "acme/refunds", pullRequest: 3, title: "Refund only what is left on an order", base, head, fileCount: 4, additions: 54, deletions: 2 },
+    meta: { repository: "acme/refunds", pullRequest: 3, title: "Refund only what is left on an order", base, head, fileCount: 4, additions: 56, deletions: 2 },
     brief: {
       touches: "The refund button on an order and the handler that records each refund.",
       before: "A refund retried after a timeout was recorded twice, and the customer got back more than they paid.",
@@ -175,7 +177,7 @@ export function makeCodepathPacket(dir: string) {
     },
     subsystems: [
       { id: "web", label: "Order page", summary: "The button says how much is left.", fileCount: 1, additions: 3, deletions: 1 },
-      { id: "server", label: "Refund handler and ledger", summary: "The handler clamps a refund and the ledger posts it.", fileCount: 3, additions: 51, deletions: 1 },
+      { id: "server", label: "Refund handler and ledger", summary: "The handler clamps a refund and the ledger posts it.", fileCount: 3, additions: 53, deletions: 1 },
     ],
     hunks: [
       {
@@ -191,8 +193,8 @@ export function makeCodepathPacket(dir: string) {
       {
         id: "refunds-handler",
         title: "The handler refunds only what is left",
-        anchor: `${head}:server/refunds.js:2-9`,
-        diff: "@@ -2,5 +2,8 @@ export function handleRefund(req, store) {\n   const order = store.orders.get(req.body.orderId)\n   if (!order) return { status: 404 }\n+  const left = order.totalCents - order.refundedCents\n+  if (req.body.amount > left) return { status: 422, body: { left } }\n+  order.refundedCents += req.body.amount\n   store.refunds.push({ orderId: order.id, amount: req.body.amount })\n-  return { status: 201 }\n+  return { status: 201, body: { left: left - req.body.amount } }\n }",
+        anchor: `${head}:server/refunds.js:2-11`,
+        diff: "@@ -2,5 +2,10 @@ export function handleRefund(req, store) {\n   const order = store.orders.get(req.body.orderId)\n   if (!order) return { status: 404 }\n+  const left = order.totalCents - order.refundedCents\n+  if (req.body.amount > left) return { status: 422, body: { left } }\n+  order.refundedCents += req.body.amount\n   store.refunds.push({ orderId: order.id, amount: req.body.amount })\n-  return { status: 201 }\n+\n+ \n+  return { status: 201, body: { left: left - req.body.amount } }\n }",
         annotations: [
           { line: 4, endLine: 6, kind: "invariant", text: "A second refund of the same request finds nothing left, so it cannot pay out twice.", traceId: "why-clamp", receiptId: "replay", decisionId: "clamp-left" },
         ],
@@ -267,7 +269,7 @@ export function makeCodepathPacket(dir: string) {
     nodes: [
       { id: "browser", label: "Browser", layer: "client", status: "unchanged" },
       { id: "button", label: "Refund button", layer: "client", status: "modified", fileCount: 1, additions: 3, deletions: 1, hunkIds: ["web-button"] },
-      { id: "handler", label: "Refund handler", layer: "server", status: "modified", fileCount: 2, additions: 40, deletions: 1, hunkIds: ["refunds-handler", "limits-table"] },
+      { id: "handler", label: "Refund handler", layer: "server", status: "modified", fileCount: 2, additions: 42, deletions: 1, hunkIds: ["refunds-handler", "limits-table"] },
       { id: "ledger", label: "Ledger", layer: "server", status: "added", fileCount: 1, additions: 11, deletions: 0, hunkIds: ["ledger-post", "ledger-mirror"] },
     ],
     edges: [
@@ -289,7 +291,7 @@ export function makeCodepathPacket(dir: string) {
             steps: [
               { id: "open", label: "The order page names what is left", kind: "screen", screenId: "order", hunkId: "web-button", lineRange: { start: 2, end: 4 } },
               { id: "type", label: "The customer types an amount", kind: "screen", screenId: "dialog", atMs: 0, hunkId: "refunds-handler", lineRange: { start: 4, end: 5 } },
-              { id: "send", label: "The handler records what is left", kind: "screen", screenId: "dialog", atMs: 1000, hunkId: "refunds-handler", lineRange: { start: 6, end: 8 }, receiptId: "refund-tests" },
+              { id: "send", label: "The handler records what is left", kind: "screen", screenId: "dialog", atMs: 1000, hunkId: "refunds-handler", lineRange: { start: 6, end: 10 }, receiptId: "refund-tests" },
               { id: "after", label: "The old button is gone", kind: "screen", screenId: "done", hunkId: "web-button", lineRange: { start: 2, end: 2, side: "old" } },
             ],
           },

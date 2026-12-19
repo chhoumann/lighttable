@@ -814,6 +814,23 @@ const MUTANTS: Mutant[] = [
   },
 
   /* Codepath blocks, linked line notes and node-to-hunk maps */
+  {
+    defect: "a highlighted blank diff line replaced with one space",
+    targetRepo: true,
+    mutate: (p) => {
+      const hunk = withDiff(p, FIELD_DIFF + " ")
+      Object.assign(withCodepath(p).steps[0]!, { hunkId: hunk.id, lineRange: { start: 4, end: 6 } })
+    },
+    expect: /FAIL hunk refunded-field: the diff's old side differs from .* at line 5: git has "", the hunk has " "$/m,
+  },
+  {
+    defect: "a codepath range one line past the blank line ending a diff",
+    mutate: (p) => {
+      const hunk = withDiff(p)
+      Object.assign(withCodepath(p).steps[0]!, { hunkId: hunk.id, lineRange: { start: 4, end: 7 } })
+    },
+    expect: /FAIL walkthrough section remainder blocks\[\d+\] step order shows lines of hunk refunded-field: new line 7 is not in the diff$/m,
+  },
   { defect: "a codepath step on lines its hunk does not show", mutate: (p) => (withCodepath(p).steps[0]!.lineRange = { start: 40, end: 40 }), expect: /FAIL walkthrough section remainder blocks\[\d+\] step order shows lines of hunk refundable-fn: line 40 is outside the excerpt's 11-13$/m },
   { defect: "two codepath steps with one id", mutate: (p) => (withCodepath(p).steps[1]!.id = "order"), expect: /FAIL walkthrough section remainder blocks\[\d+\] has two steps "order"$/m },
   { defect: "a codepath payload on a scenario its specimen lacks", mutate: (p) => (withCodepath(p).steps[1]!.scenarioId = "three-refunds"), expect: /FAIL walkthrough section remainder blocks\[\d+\] step row shows scenario "three-refunds", which specimen refund-row does not have$/m },
@@ -1020,7 +1037,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 171)
+  assert.equal(ran, 173)
 })
 
 test("a packet with no index.tsx, primers, decisions or traces is its data alone", () => {

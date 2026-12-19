@@ -2,6 +2,9 @@ import assert from "node:assert/strict"
 import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
+import { CodeViewer } from "@chhoumann/lighttable"
+import { createElement } from "react"
+import { renderToStaticMarkup } from "react-dom/server"
 import { envelope, failed, locate, readDiff, readLines, scopeOf, type Lines } from "../../src/kit/code/lines.ts"
 import type { CodeRange } from "../../src/types/review.ts"
 import { FIXTURES, ROOT } from "../helpers.ts"
@@ -52,6 +55,13 @@ test("a zero count consumes no lines and the side sits after its start", () => {
   const deletion = diffOf("@@ -5,2 +4,0 @@\n-a\n-b")
   assert.deepEqual(rows(deletion).slice(1), [["del", 5, null, "a"], ["del", 6, null, "b"]])
   assert.deepEqual(deletion.lines[1]!.at, { old: 5, new: 5 })
+})
+
+test("CodeViewer keeps an empty diff line distinct from one and two spaces", () => {
+  const hunk = { id: "gap", title: "Two paragraphs", anchor: `${SHA}:notes.txt:1-5`, diff: "@@ -0,0 +1,5 @@\n+one\n+\n+ \n+  \n+two" }
+  const html = renderToStaticMarkup(createElement(CodeViewer, { hunk, focusRange: { start: 1, end: 5 } }))
+  const code = [...html.matchAll(/<span class="cv-code">(.*?)<\/span>/g)].map((match) => match[1])
+  assert.deepEqual(code, ["@@ -0,0 +1,5 @@", "one", "", " ", "  ", "two"])
 })
 
 test("each malformed diff fails with where and why", () => {

@@ -151,9 +151,22 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     await desktop.click(`${page} [data-step-next]`)
     const y = (await read()).windowY
     assert.deepEqual(await read(), { count: "2/4", hunk: "refunds-handler", side: "new", rows: ["  const left = order.totalCents - order.refundedCents", "  if (req.body.amount > left) return { status: 422, body: { left } }"], columns: 2, windowY: y })
-    // The same hunk, another range: new lines 6 to 8 skip the removed line between them.
+    // The same hunk, another range: new lines 6 to 10 skip the removed line between them.
     await desktop.click(`${page} [data-step-next]`)
-    assert.deepEqual((await read()).rows, ["  order.refundedCents += req.body.amount", "  store.refunds.push({ orderId: order.id, amount: req.body.amount })", "  return { status: 201, body: { left: left - req.body.amount } }"])
+    assert.deepEqual((await read()).rows, [
+      "  order.refundedCents += req.body.amount",
+      "  store.refunds.push({ orderId: order.id, amount: req.body.amount })",
+      "",
+      " ",
+      "  return { status: 201, body: { left: left - req.body.amount } }",
+    ])
+    const focused = await desktop.evaluate((sel: string) =>
+      [...document.querySelectorAll(`${sel} .cv-row[data-focus]`)].map((row) => ({
+        line: row.querySelectorAll(".cv-num")[1]!.textContent,
+        height: row.getBoundingClientRect().height,
+      })), page)
+    assert.deepEqual(focused.map((row) => row.line), ["6", "7", "8", "9", "10"])
+    assert.ok(focused.every((row) => row.height > 0 && row.height === focused[0]!.height), "blank lines keep a full code row")
     // The last step marks the removed line of a replacement, on its old side.
     await desktop.click(`${page} [data-step-next]`)
     assert.deepEqual(await read(), { count: "4/4", hunk: "web-button", side: "old", rows: ["  return `<button data-order=\"${order.id}\">Refund</button>`"], columns: 2, windowY: y })
@@ -179,7 +192,7 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
         return detail && { text: detail.querySelector(".nd-crumb")!.textContent, files: [...detail.querySelectorAll<HTMLElement>("[data-node-diff-file]")].map((file) => file.dataset.nodeDiffFile) }
       })
     for (const [node, expected] of [
-      ["handler", { text: "Architecture→Refund handler(2 files, +40/−1)", files: ["server/refunds.js", "server/limits.js"] }],
+      ["handler", { text: "Architecture→Refund handler(2 files, +42/−1)", files: ["server/refunds.js", "server/limits.js"] }],
       ["button", { text: "Architecture→Refund button(1 file, +3/−1)", files: ["web/refund.js"] }],
       ["ledger", { text: "Architecture→Ledger(1 file, +10/−0)", files: ["server/ledger.js"] }],
     ] as const) {
