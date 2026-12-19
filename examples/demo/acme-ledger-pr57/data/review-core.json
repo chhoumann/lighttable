@@ -11,15 +11,15 @@
     "pullRequestUrl": "https://github.com/acme/ledger/pull/57"
   },
   "brief": {
-    "touches": "Acme's ledger is the internal bookkeeping service that stores accounts, balanced journal entries, and audit logs for treasury systems. This pull request is a pure internal refactor that breaks up the single storage module and reorganizes the web and background-worker folders.",
-    "before": "Every in-memory table lived in one large storage file. Changing how journal entries were stored meant editing the exact same module that managed API clients, accounts, and audit rows, while HTTP handlers and the outbox worker sat in mismatched folders.",
-    "after": "Storage now splits into three focused repositories behind one unchanged store facade, while the HTTP layer and outbox worker move into matching transport and events folders. External behavior stays identical, and failed transactions continue rolling back cleanly across all three repositories.",
+    "touches": "Acme's ledger stores accounts, balanced journal entries, and audit logs for treasury systems. This pull request is an internal refactor splitting the single storage module and reorganizing the transport and worker folders.",
+    "before": "Every in-memory table lived in one storage file, so editing journal entries touched accounts and audit logs too. HTTP handlers and the outbox worker sat in mismatched folders.",
+    "after": "Storage now splits into three repositories behind the unchanged store facade, while HTTP and worker code move into matching folders. External behavior and transaction rollback stay identical.",
     "example": {
       "kind": "story",
-      "title": "A treasury batch hits an error while the storage layer splits in three",
-      "setup": "A treasury client reads account balances, submits an unbalanced payment entry, and triggers a failed write inside a transaction while engineers separate Acme's storage layer into three repositories.",
-      "before": "One storage module owned every table, so changing journal entries meant editing the same file as accounts and audit logs. When a write threw inside a transaction, that single module restored its saved snapshot and external API callers saw zero leftover writes.",
-      "after": "Accounts, journal entries, and event logs live in three separate repositories behind the same 16-method store object. External API requests return the exact same bytes, and a failed transaction still rolls back to zero leftover entries because every repository asks the unit of work for live state on each call.",
+      "title": "A treasury batch fails mid-transaction after the storage split",
+      "setup": "A treasury client reads balances, posts an unbalanced entry, and triggers a mid-transaction error.",
+      "before": "When a write threw, the single storage module restored its saved snapshot and API callers saw zero leftover writes.",
+      "after": "Accounts, journal entries, and event logs live in three modules behind the same 16-method facade. API responses match byte for byte, and a failed transaction still rolls back cleanly because each repository fetches live state on every call.",
       "evidence": [
         {
           "kind": "receipt",
@@ -38,7 +38,7 @@
         }
       ]
     },
-    "judgment": "Decide whether keeping one flat store facade and one shared state object across the three repositories is the right boundary for this refactor, and whether to land it now or wait until the open reversals branch rebases cleanly on top."
+    "judgment": "Decide whether one flat facade and one shared state object are the right boundary, and whether to land before rebasing the open reversals branch."
   },
   "unchecked": [
     "The open reversals branch has not been rebased onto this split."
@@ -168,15 +168,15 @@
   "openQuestions": [
     {
       "id": "reversals-rebase",
-      "title": "The open reversals branch has not been rebased onto this split",
-      "summary": "This change moves the storage module and web handlers that the open reversals pull request edits. Whether that branch rebases cleanly and passes its tests here is untested.",
-      "question": "Rebase the reversals branch onto this commit, move its storage methods into `journalRepo.js`, and run `node --test`."
+      "title": "Open reversals branch still targets the old layout",
+      "summary": "The reversals pull request edits the storage module and web handlers moved here; rebase compatibility is untested.",
+      "question": "Rebase the reversals branch onto this split (moving its storage methods into `journalRepo.js` and running `node --test`) before merging, or land this refactor first?"
     },
     {
       "id": "status-codes-in-core",
       "title": "HTTP status codes now live in the core errors file",
-      "summary": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, introducing a dependency from the core bookkeeping layer onto HTTP status codes.",
-      "question": "Confirm whether keeping HTTP status mappings inside `src/core/` is acceptable, or move the table back to `src/transport/`.",
+      "summary": "`src/core/errors.js` defines `HTTP_STATUS_BY_CODE`, coupling core bookkeeping to HTTP status codes.",
+      "question": "Keep HTTP mappings in `src/core/`, or move them back to `src/transport/`?",
       "proof": {
         "kind": "static-witness",
         "anchor": "53270279f:src/core/errors.js:10-10",

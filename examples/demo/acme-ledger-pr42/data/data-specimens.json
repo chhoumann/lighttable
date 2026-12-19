@@ -3,7 +3,7 @@
     {
       "id": "ledger-lines",
       "title": "Entry je_1004 before and after reversal",
-      "provenance": "Recorded by the reversal probe at head (receipts/reverse-head.log).",
+      "provenance": "From the reversal probe at head.",
       "scenarios": [
         {
           "id": "lines",
@@ -67,7 +67,7 @@
     {
       "id": "wire-replay-responses",
       "title": "Observed wire responses for first request and replay",
-      "provenance": "Recorded over loopback HTTP with a stubbed webhook transport at head (receipts/wire-replay-head.log).",
+      "provenance": "Loopback HTTP probe at head.",
       "scenarios": [
         {
           "id": "first-post",

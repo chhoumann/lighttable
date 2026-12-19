@@ -3,17 +3,17 @@
     {
       "id": "mirror-entry",
       "title": "Why ledgers undo entries by posting a mirror",
-      "summary": "A financial ledger never edits or deletes a posted entry. Instead, it undoes a mistake by appending a second entry whose debit and credit lines point the opposite way.",
-      "explanation": "In double-entry bookkeeping, every transaction balances: what one account gains as a debit, another gives up as a credit. If you erased a mistaken row in place, auditors and downstream reports would lose the record of what the books showed yesterday. Posting a mirror entry with the exact same amounts and swapped directions brings both account balances back to where they started while keeping every historical state intact.",
+      "summary": "A financial ledger never alters or deletes posted entries; it cancels mistakes by appending an opposite entry.",
+      "explanation": "Every double-entry transaction balances debits against credits. Erasing a mistaken row destroys what the books showed yesterday for auditors and reports. Appending a mirror entry with identical amounts and swapped directions zeroes the net balance while keeping history intact.",
       "scenario": {
-        "setup": "Dana, a treasury clerk, accidentally books a $14,250.00 customer payment against account 1020 instead of account 1030.",
+        "setup": "Dana accidentally books a $14,250.00 payment to account 1020 instead of 1030.",
         "steps": [
-          "Dana opens the mistaken entry in the treasury console and submits a reversal instead of editing the numbers.",
-          "The ledger keeps the original entry untouched, posts a second entry with the debit and credit lines swapped, and links the two records together.",
-          "Because the two entries cancel out dollar for dollar, both account balances return to where they started while auditors still see both the original posting and the correction."
+          "She submits a reversal in the console instead of editing the row.",
+          "The ledger keeps the original intact, posts swapped debit and credit lines, and links both records.",
+          "Account balances return to where they started while auditors still see both postings."
         ]
       },
-      "whyItMatters": "Every database constraint, transaction guard, and webhook notice in this pull request exists to make sure that mirror entry posts cleanly once and stays permanently linked to its original; [the mirror-entry decision](decision:mirror-entry) explains why the change keeps history immutable.",
+      "whyItMatters": "This pull request keeps that mirror entry atomic and linked; see [the mirror-entry decision](decision:mirror-entry).",
       "evidence": [
         {
           "kind": "specimen",
@@ -24,16 +24,8 @@
     {
       "id": "idempotency-keys",
       "title": "How idempotency keys stop double reversals",
-      "summary": "An idempotency key is a unique request ticket that lets the ledger recognize a retried call and return the original reversal instead of posting a second one.",
-      "explanation": "Payment networks often drop a response right after the database commits. From the caller's side, a dropped reply looks identical to a request that never reached the server, so the caller safely tries again. Without a tracking key, the ledger treats that retry as a brand new order and posts a second mirror entry, swinging the account balance the wrong way. By storing each client's `Idempotency-Key` alongside a fingerprint of the request fields, the ledger returns the saved reversal on exact retries and blocks reusing an old key for a different change.",
-      "scenario": {
-        "setup": "The treasury service sends a reversal for entry `je_1004` with the request key `idem-01`. The ledger commits the reversal, then the network drops before the reply gets back.",
-        "steps": [
-          "Because Treasury never received a confirmation, it retries the exact same reversal request carrying the same key `idem-01`.",
-          "The ledger finds `idem-01` in its reversal table, sees that the request fingerprint matches, skips writing anything new, and sends back the original reversal record.",
-          "Later, a clerk edits the reason code to a different value while still sending `idem-01`; the fingerprint mismatch stops the call with an HTTP 409 conflict instead of quietly returning the wrong result."
-        ]
-      },
+      "summary": "An idempotency key lets the ledger recognize a retry and return the saved reversal instead of posting a second one.",
+      "explanation": "Networks often drop replies right after a database commit, so callers safely retry. Without a tracking key, the ledger posts a second mirror entry and pushes balances the wrong way. Storing each client's `Idempotency-Key` with a request fingerprint replays identical retries and rejects altered ones.",
       "example": {
         "kind": "table",
         "table": "idempotency_outcomes",
@@ -77,7 +69,7 @@
           }
         ]
       },
-      "whyItMatters": "This pull request answers identical retries with HTTP 200 instead of repeating the original HTTP 201, which directly affects how treasury clients check for success in [the replay status decision](decision:replay-200).",
+      "whyItMatters": "Identical retries answer HTTP 200 instead of repeating 201, which affects client checks in [the replay status decision](decision:replay-200).",
       "evidence": [
         {
           "kind": "receipt",
