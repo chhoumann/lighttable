@@ -24,7 +24,7 @@ import "./brief.css"
   the change touches, what was broken or missing, what changed for users,
   and what the reader is asked to judge, in plain words, then one real
   before and after, and what the review did not check. Under it, only what
-  this change has: the concepts a reader needs before judging, a
+  this change has: key concepts as a crisp TLDR right before the walkthrough, a
   walkthrough that explains it outside in, the decisions it made, and the
   questions the review could not settle. Where the files went stays folded
   at the bottom.

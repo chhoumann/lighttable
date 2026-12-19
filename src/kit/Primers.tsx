@@ -7,10 +7,10 @@ import { BRIEF_ANCHORS, primerAnchor } from "./viewRefs"
 import "./Primers.css"
 
 /*
-  "Before you judge": the concepts a reader with no context needs before the
-  decisions make sense, each explained in plain words, made concrete with a
-  short scenario or a real data example, and tied to why this change
-  depends on it. Sources stay behind quiet citations.
+  "Key concepts": a crisp zero-context TLDR right before "How it works" of
+  the domain rules a reader needs, each explained in plain words, made
+  concrete with a short scenario or a real data example, and tied to why
+  this change depends on it. Sources stay behind quiet citations.
 */
 
 function Primer({ primer }: { primer: ConceptPrimer }) {
@@ -58,7 +58,7 @@ export function Primers({ primers }: { primers: ConceptPrimer[] }) {
   return (
     <section className="prs" id={BRIEF_ANCHORS.primers} data-primers="" aria-labelledby="prs-title">
       <h2 className="lt-block-title" id="prs-title">
-        Before you judge
+        Key concepts
       </h2>
       <ol className="prs-list">
         {primers.map((primer) => (

@@ -209,7 +209,7 @@ export interface PrimerScenario {
   steps: string[]
 }
 
-/** Teach one concept needed for judgment. Give one concrete case as a scenario or example, without retelling it. */
+/** Teach one key concept as a crisp zero-context TLDR right before How it works. Give one concrete case as a scenario or example, without retelling it. */
 export interface ConceptPrimer {
   id: string
   title: string

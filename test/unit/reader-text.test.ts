@@ -38,7 +38,7 @@ test("reader-text prints the demo's brief page top to bottom, with citation labe
     "## Ready for your judgment",
     "## Example",
     "## Not checked",
-    "## Before you judge",
+    "## Key concepts",
     "## How it works",
     "## Decisions",
     "## Open questions",

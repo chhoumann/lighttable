@@ -54,7 +54,7 @@ A lighttable review packet.
 | --- | --- |
 | \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts), the \`brief\` (\`touches\`, \`before\`, \`after\`, a before-and-after \`example\`, and the \`judgment\` the reader makes), \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`, and \`openQuestions\` when the review could not settle something. |
 | \`data/${PACKET_DATA_FILES.receipts}\` | What \`${cli} prove\` ran. Never typed by hand. |
-| \`data/${PACKET_DATA_FILES.primers}\` | Optional: the concepts a reader needs before judging, each in plain words. |
+| \`data/${PACKET_DATA_FILES.primers}\` | Optional: key concepts (a crisp zero-context TLDR right before How it works), each in plain words. |
 | \`data/${PACKET_DATA_FILES.decisions}\` | Optional: the choices the change made, \`judgment\` calls to weigh and \`routine\` ones on record, each citing what shows it. |
 | \`data/${PACKET_DATA_FILES.traces}\` | What \`${cli} trace\` recorded: verified excerpts of where a decision was made. Never typed by hand. |
 | \`data/${PACKET_DATA_FILES.walkthrough}\` | Optional: the change explained outside in, with diagrams, inline maps and model \`checks\`. |

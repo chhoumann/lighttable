@@ -1,6 +1,6 @@
 ---
 name: lighttable
-description: Build or update a @chhoumann/lighttable pull request review packet (change brief, concept primers, trace-backed decisions, outside-in walkthrough, command receipts, and trace excerpts). Use when asked to produce or edit a lighttable review packet for a finished pull request. Do not use for plain chat PR reviews, GitHub review comments, typo fixes, or one-line diffs.
+description: Build or update a @chhoumann/lighttable pull request review packet (change brief, key concepts, trace-backed decisions, outside-in walkthrough, command receipts, and trace excerpts). Use when asked to produce or edit a lighttable review packet for a finished pull request. Do not use for plain chat PR reviews, GitHub review comments, typo fixes, or one-line diffs.
 ---
 
 # lighttable
@@ -92,7 +92,7 @@ Agent 2 is not read-only, though it never modifies the PR's source code (`HEAD` 
 Agent 3 starts in a fresh context (never inheriting the implementer's session) and reads only the verified dossier: pinned diff metadata, verified receipts, sanitized trace excerpts, implicit decisions, architecture and schema facts, and visual captures.
 Write the way a sharp colleague explains a change: whole sentences, plain words, each fact said once.
 
-- **Say it once.** The brief says what changed and what to decide. A primer teaches one concept the decisions need. How it works shows the mechanism and adds only what its tables, diagrams, payloads, and codepaths cannot show. A decision gives the call, why, and the impact. An open question gives only what is unsettled. Never restate an earlier part; cite it (`[the replay primer](primer:idempotency-keys)`). `<cli> verify` rejects any 8-word run repeated across shown strings.
+- **Say it once.** The brief says what changed and what to decide. Key concepts (`data/primers.json`) give a crisp zero-context TLDR right before How it works, teaching only the domain rules needed to follow the walkthrough and decisions. How it works shows the mechanism and adds only what its tables, diagrams, payloads, and codepaths cannot show. A decision gives the call, why, and the impact. An open question gives only what is unsettled. Never restate an earlier part; cite it (`[the replay primer](primer:idempotency-keys)`). `<cli> verify` rejects any 8-word run repeated across shown strings.
 - **Short, not clipped.** Leads are one or two sentences, paragraphs at most three, each decision field one. "Clerks had to type the opposite entry by hand" beats both "Manual offset entry." and five sentences of history.
 - **Show, then stop.** A caption gives the one takeaway its visual cannot, or nothing. Never explain how to use the page ("Click a node to zoom"); the page does that.
 - **Budgets are ceilings, not targets.** Write the smallest page that passes the cold reader, and report `<cli> verify`'s page tally with every draft.
@@ -109,17 +109,18 @@ Write the way a sharp colleague explains a change: whole sentences, plain words,
   Supporting receipts, hunks, and trace excerpts stay browsable in the Evidence Drawer; do not cram dozens of inline links into paragraphs just to check a box.
   `<cli> verify` requires every map, specimen, screen, and visual to be shown, and at least one citation of each evidence kind the packet contains (`hunk`, `receipt`, `trace`).
 
-Write the brief always; add primers, a walkthrough, and decisions only where they say something the brief cannot:
+Write the brief always; add key concepts, a walkthrough, and decisions only where they say something the brief cannot:
 
 1. **Zero-context change brief (`data/review-core.json`):**
    Write `touches` (two sentences: what the product does first, then what this PR changes), `before`, `after`, and `judgment` (one or two sentences each), at most 130 words across the four brief fields (each at most 57 words), plus one Screen 1 `example` (`story`, `screens`, `specimen`, or `receipts`).
    `Not checked` (`unchecked`) renders as its own calm section below the example so caveats never crowd the call.
    `<cli> qa` checks that the first line of `before` sits on the first screen everywhere, the first line of `judgment` sits on the first desktop screen, and `example` begins within two screens everywhere.
-2. **Concept primers ("Qualify the judge", `data/primers.json`):**
-   Add a primer only for a non-obvious domain mechanic the decisions need (at most 172 words shown per primer).
+2. **Key concepts (`data/primers.json`):**
+   Renders as the `Key concepts` section right before `How it works` - treat it as a crisp, zero-context TLDR of the non-obvious domain rules a reader needs to follow the walkthrough and weigh the decisions (at most 172 words shown per entry).
+   Add an entry only for a mechanic the reader cannot infer from Screen 1.
    Keep a tight red thread: `summary` one sentence (at most 38 words), `explanation` at most three sentences (at most 57 words), one concrete case as a `scenario` or an `example` (never both, and neither when Screen 1 or a walkthrough table already shows it), and `whyItMatters` one sentence tying the concept to this PR.
 3. **Outside-in walkthrough (`data/walkthrough.json`):**
-   Start where the brief and primers stop; never re-teach them, narrate the diff file by file, or repeat the decisions.
+   Start where the brief and key concepts stop; never re-teach them, narrate the diff file by file, or repeat the decisions.
    Each section stays at or under 345 words (90 s), leads at most 38 words, paragraphs at most 57 words.
    - Show changed APIs or wire formats directly in `table` or `payload` blocks instead of narrating them in prose.
    - Walk the mechanism in execution order using inline `system-map`, `schema`, `journey`, `media` (images and `.mp4`/`.webm` recordings), `specimen`, `codepath`, and declarative Pele `diagram` blocks (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with clickable `nodeLinks` or `nodeHunks`:
@@ -160,7 +161,7 @@ Agent 4 scores six pass/fail checks:
 
 1. **Screen 1 grounding:** Can I state in one sentence what this product does and why this PR matters using only Screen 1?
 2. **No Screen 1 ambush:** Did Screen 1 throw any unexplained jargon, OS/test-harness fixture, or cryptic key at me before teaching it?
-3. **Primer red thread:** Does each primer flow why -> how -> one concrete case, told once?
+3. **Key concepts red thread:** Does each entry in Key concepts work as a crisp TLDR before How it works (why -> how -> one concrete case, told once)?
 4. **Actionable decisions:** Are every judgment decision and its options concrete enough that I could choose right now without reading code?
 5. **Blocking stalls:** Quote any sentence where you misread a fact, hit a contradiction, or could not go on without rereading. Style preferences are notes, not stalls.
 6. **Signal-to-noise:** Quote every sentence that (a) repeats something the page already said (cite both places), (b) narrates what an adjacent table, diagram, payload, or codepath shows, (c) tells you how to use the page, or (d) you could cut without losing anything needed to judge, and name the section you would cut first. Any (a) or (b) fails; more than two (c) or (d) fails.
@@ -197,7 +198,7 @@ Run verification, browser QA, and the cold-reader gate until all three pass clea
 <cli> reader-text --dir <dir> --review <slug>
 ```
 
-After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, primers, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
+After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, key concepts, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
 
 ```sh
 <cli> build --review <slug> --out <distDir>
