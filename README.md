@@ -47,7 +47,7 @@ These captures come from the bundled demo reviewing two pull requests in `acme/l
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/walkthrough-dark.png">
-  <img alt="Inside the walkthrough: a clickable Pele flow diagram of the reversal commit boundary with the atomic transaction code docked in the evidence drawer" src="docs/media/walkthrough-light.png">
+  <img alt="Inside the walkthrough: a clickable Pele flow diagram of the reversal commit boundary with the HTTP handler diff docked in the evidence drawer" src="docs/media/walkthrough-light.png">
 </picture>
 
 **Decisions, options, and draft dock.** Judgment calls present tradeoffs with trace and run citations, side-by-side option cards, and a bottom dock that batches picks and notes before sending.

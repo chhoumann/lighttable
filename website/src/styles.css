@@ -1073,11 +1073,20 @@ figcaption {
 
   .tabs {
     justify-content: space-between;
-    margin-inline: -10px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -6px;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .tab {
+    flex: none;
     height: 44px;
+    padding: 0 6px;
+    font-size: 13.5px;
   }
 
   .tab-num {
