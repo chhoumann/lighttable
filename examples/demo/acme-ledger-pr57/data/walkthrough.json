@@ -3,15 +3,11 @@
     {
       "id": "one-front-desk",
       "title": "One store object, three repositories behind it",
-      "lead": "Every layer of the ledger talks to storage through one `store` object. This PR keeps that public surface identical while splitting the implementation behind it.",
+      "lead": "Callers keep using one `store` object while three domain repositories run behind it.",
       "blocks": [
         {
           "kind": "prose",
-          "text": "Before this PR, a single module held every in-memory table: API clients, accounts, journal entries and lines, the outbox, and the audit log. Changing how journal entries worked meant opening the same file that managed accounts."
-        },
-        {
-          "kind": "prose",
-          "text": "Now [the unit of work](hunk:h57-uow) wires up three repositories (accounts and clients, journal entries, outbox and audit log) and spreads their methods onto one flat `store` object. Callers still call `store.postJournalEntry(...)` without caring which repository handles it."
+          "text": "[The unit of work](hunk:h57-uow) creates repositories for accounts, journal entries, and event logs, then spreads their methods onto one flat `store` facade."
         },
         {
           "kind": "system-map",
@@ -23,8 +19,7 @@
             "n-app",
             "n-transport",
             "n-events"
-          ],
-          "caption": "Changed layers stay highlighted while surrounding callers and the HTTP server remain dim."
+          ]
         },
         {
           "kind": "table",
@@ -55,34 +50,30 @@
               "`src/storage/unitOfWork.js`"
             ]
           ],
-          "caption": "All sixteen store methods match at both commits: [the base run](receipt:surface-base) and [the head run](receipt:surface-head) print the same list."
+          "caption": "All sixteen store methods match at [base](receipt:surface-base) and [head](receipt:surface-head)."
         }
       ]
     },
     {
       "id": "rollback",
       "title": "How a failed transaction undoes its writes",
-      "lead": "Because storage lives in memory, a transaction clones the full state before running and swaps that snapshot back in whenever the callback throws.",
+      "lead": "Rollback reassigns `state = snapshot` inside `unitOfWork.js`, leaving the aborted object untouched in memory.",
       "blocks": [
         {
           "kind": "prose",
-          "text": "That pointer swap is the subtle invariant in this split. Rollback does not reverse individual writes on the mutated object; it reassigns `state = snapshot` inside the shared context. The aborted object still sits in memory with its failed writes intact. Any code calling `ctx.getState()` sees the clean snapshot, whereas code that cached an earlier reference keeps reading aborted data."
-        },
-        {
-          "kind": "prose",
-          "text": "Every repository in this pull request calls `ctx.getState()` on each operation, so [the rollback run](receipt:rollback-head) leaves zero new entries after a throw. Step through both paths below."
+          "text": "All three repositories read live state via `ctx.getState()` inside each method instead of caching it at startup, so [the rollback run](receipt:rollback-head) leaves zero leftover entries."
         },
         {
           "kind": "visual",
           "slot": "rollback-lab",
-          "caption": "Both paths come from recorded runs: [fetching live state](receipt:rollback-head) leaves zero new entries, while [a repository that kept its state reference](receipt:kept-state-head) still lists the failed write."
+          "caption": "Recorded runs: [live state](receipt:rollback-head) leaves zero entries; [cached state](receipt:kept-state-head) keeps the failed write."
         }
       ],
       "checks": [
         {
           "id": "kept-object",
           "kind": "predict",
-          "prompt": "A teammate adds a fourth repository that runs `const state = ctx.getState()` once at startup and keeps it. Inside `store.transaction()`, that repository posts an entry and the transaction throws. How many new entries does it list afterwards?",
+          "prompt": "A fourth repository caches `const state = ctx.getState()` once at startup, posts an entry inside `store.transaction()`, and the transaction throws. How many new entries does it list afterwards?",
           "choices": [
             {
               "id": "zero",
@@ -101,7 +92,7 @@
               "feedback": "Plain JavaScript `Map` objects have no invalidation guard, so reads against the abandoned object succeed silently."
             }
           ],
-          "reveal": "In [the kept-state run](receipt:kept-state-head), giving `journalRepo` a cached state object leaves 1 phantom entry after a failed transaction, while fetching `ctx.getState()` leaves 0. Every repository function must read live state from `ctx` on every call.",
+          "reveal": "In [the kept-state run](receipt:kept-state-head), caching state leaves 1 phantom entry after a throw, while calling `ctx.getState()` leaves 0.",
           "evidence": [
             {
               "kind": "receipt",
@@ -119,7 +110,7 @@
     {
       "id": "moves",
       "title": "What moved, and what stayed the same",
-      "lead": "Most of the diff relocates files into cleaner folders. Across the probed HTTP requests, base and head return byte-identical responses.",
+      "lead": "Most changes move files into matching folders; probed HTTP responses stay byte-identical.",
       "blocks": [
         {
           "kind": "table",
@@ -146,22 +137,22 @@
             ],
             [
               "`src/http/responseHelpers.js`",
-              "Removed; its status-code table moved to `src/core/errors.js`"
+              "Removed; status table moved to `src/core/errors.js`"
             ]
           ],
-          "caption": "Open the [file tree](view:file-tree) to filter pure file moves separately from behavioral edits."
+          "caption": "Pure moves and behavioral edits are separated in [the file tree](view:file-tree)."
         },
         {
           "kind": "prose",
-          "text": "The surface probe reads the trial balance, submits an unbalanced entry, and requests a missing ID. Base and head emit identical bytes across all three responses, error codes included: compare [base](receipt:surface-base) and [head](receipt:surface-head). The full test suite also passes at [base](receipt:tests-base) and [head](receipt:tests-head) with all assertions preserved."
+          "text": "Trial balance, unbalanced entry, and missing-ID probes return identical bytes at [base](receipt:surface-base) and [head](receipt:surface-head). The test suite passes at [base](receipt:tests-base) and [head](receipt:tests-head)."
         }
       ],
       "checks": [
         {
           "id": "same-bytes-scope",
           "kind": "spot-flaw",
-          "prompt": "A reviewer writes: \"The probe returned byte-identical output at base and head, so this refactor is proven free of behavior changes.\" What is overstated in that claim?",
-          "reveal": "The probe only checks the three HTTP requests it sends and the 16 exported store function names. Everything else rests on the test suite passing at both commits, and the open reversals branch (which modifies the moved storage and web files) has not yet been rebased or tested on top of this split.",
+          "prompt": "A reviewer says: \"Byte-identical probe output proves this refactor changes zero behavior.\" What is overstated?",
+          "reveal": "The probe checks three HTTP calls and the 16 exported store names. Everything else rests on the test suite, and the open reversals branch has not been rebased onto this split.",
           "evidence": [
             {
               "kind": "receipt",

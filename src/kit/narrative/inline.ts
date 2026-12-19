@@ -1,4 +1,4 @@
-import type { ArchitectureTab, ViewRef } from "../../types/review"
+import type { ArchitectureTab, DataSpecimenItem, JourneyScreen, Receipt, ViewRef } from "../../types/review"
 import { ARCHITECTURE_TABS } from "../../types/vocab.ts"
 
 /*
@@ -66,9 +66,8 @@ export function proseOf(text: string): string {
     .join(" ")
 }
 
-/** The parts of a packet that hold rich text: the brief's example when it is a story, the walkthrough, primers, decisions and open questions. */
+/** The parts of the Brief page that hold authored text. */
 export interface Narrative {
-  /** The brief's example. Only a story holds prose. */
   example?: unknown
   walkthrough?: unknown
   primers?: unknown
@@ -79,14 +78,19 @@ export interface Narrative {
 /** Which part of the reading flow a string sits in, for the budgets. */
 export type NarrativePart = "example" | "walkthrough" | "primer" | "decision" | "question"
 
-/** One rich-text string, named the way a verify failure names it. */
+/** One authored string, named the way a verify failure names it. */
 export interface NarrativeText {
   where: string
   text: string
   part: NarrativePart
   /** The example, walkthrough section, primer, decision or question it belongs to, for its budget. */
   owner: string
-  /** Shown only after the reader answers or reveals a model check, or opens a folded routine decision, so it is off the scrolling pace. */
+  /** A title or label rendered literally, without inline citations. */
+  plain?: true
+  lead?: true
+  /** Parallel answers to the same check can share wording. */
+  choiceGroup?: string
+  /** Requires an interaction, such as opening a disclosure, answering or advancing a step. */
   hidden?: true
 }
 
@@ -103,62 +107,109 @@ const strings = (value: unknown): string[] => (Array.isArray(value) ? value.filt
 
 /** Each part's items, named as verify names them. */
 function owners(narrative: Narrative) {
-  const example = items([narrative.example]).filter((item) => item.kind === "story")
+  const example = items([narrative.example])
   return [
     ...example.map((item) => ({ part: "example" as const, item, owner: "example", where: "brief.example" })),
-    ...items(narrative.walkthrough).map((item, i) => ({ part: "walkthrough" as const, item, owner: idOf(item, i), where: `walkthrough section ${idOf(item, i)}` })),
     ...items(narrative.primers).map((item, i) => ({ part: "primer" as const, item, owner: idOf(item, i), where: `primer ${idOf(item, i)}` })),
+    ...items(narrative.walkthrough).map((item, i) => ({ part: "walkthrough" as const, item, owner: idOf(item, i), where: `walkthrough section ${idOf(item, i)}` })),
     ...items(narrative.decisions).map((item, i) => ({ part: "decision" as const, item, owner: idOf(item, i), where: `decision ${idOf(item, i)}` })),
     ...items(narrative.openQuestions).map((item, i) => ({ part: "question" as const, item, owner: idOf(item, i), where: `open question ${idOf(item, i)}` })),
   ]
 }
 
-/** Every rich-text string of the reading flow. Titles and labels are plain and not listed, but for a codepath's, which a reader steps through. */
-export function narrativeTexts(narrative: Narrative): NarrativeText[] {
+/** The words around embedded evidence are prose. The raw payload, code and logs are data. */
+interface InlineEvidence {
+  specimens: ReadonlyMap<string, DataSpecimenItem>
+  screens: ReadonlyMap<string, JourneyScreen>
+  receipts: ReadonlyMap<string, Receipt>
+}
+
+export function narrativeTexts(narrative: Narrative, index?: InlineEvidence): NarrativeText[] {
   const out: NarrativeText[] = []
   for (const { part, item, owner, where } of owners(narrative)) {
-    const add = (name: string, text: unknown, hidden?: boolean) => {
-      if (typeof text === "string") out.push({ where: `${where} ${name}`, text, part, owner, ...(hidden && { hidden: true as const }) })
-    }
-    if (part === "example") for (const key of ["setup", "before", "after"]) add(key, item[key])
-    // A routine decision is folded into a list of one-liners: only its summary shows until the reader opens it.
+    // The entire routine list, including its summaries, starts closed.
     const folded = part === "decision" && item.kind === "routine"
-    for (const key of ["lead", "summary", "explanation", "scenario", "choice", "recommendation", "why", "impact", "whyItMatters", "question"]) {
-      if (key === "scenario" && part === "primer") continue
-      add(key, item[key], folded && key !== "summary")
+    const add = (name: string, text: unknown, flags?: Pick<NarrativeText, "plain" | "lead" | "hidden" | "choiceGroup">) => {
+      if (typeof text === "string") out.push({ where: `${where} ${name}`, text, part, owner, ...(folded && { hidden: true }), ...flags })
     }
+    const literal = (name: string, text: unknown) => add(name, text, { plain: true })
+    const viewLabels = (name: string, view: unknown) => {
+      if (!view || typeof view !== "object") return
+      for (const key of ["label", "beforeLabel", "afterLabel"]) literal(`${name} ${key}`, (view as Loose)[key])
+    }
+    const specimen = (name: string, ref: Loose) => {
+      const data = index?.specimens.get(String(ref.specimenId))
+      if (!data) return
+      const scenario = ref.scenarioId ? data.scenarios.find((row) => row.id === ref.scenarioId) : data.scenarios[0]
+      const tabs = part === "walkthrough" && !ref.scenarioId && data.scenarios.length > 1
+      const sameTitle = (text?: string) => text?.trim().toLowerCase() === data.title.trim().toLowerCase()
+      if (part !== "decision") {
+        literal(`${name} title`, data.title)
+        if (!sameTitle(data.summary)) literal(`${name} summary`, data.summary)
+      }
+      if (tabs) for (const row of data.scenarios) literal(`${name} ${row.id} label`, row.label)
+      else if (part === "decision" || !sameTitle(scenario?.label)) literal(`${name} label`, scenario?.label)
+      literal(`${name} note`, scenario?.note)
+      viewLabels(`${name} view`, scenario?.view)
+      for (const [i, takeaway] of (data.takeaways ?? []).entries()) literal(`${name} takeaways[${i}]`, takeaway.text)
+      literal(`${name} provenance`, data.provenance)
+    }
+    literal("title", item.title)
+    // Only explicit citation labels are authored here. The kit supplies the other chip names.
+    for (const list of ["evidence", "see"]) for (const [i, ref] of items(item[list]).entries()) literal(`${list}[${i}] label`, ref.label)
+    if (part === "primer") viewLabels("example", item.example)
+    if (part === "example") {
+      if (item.kind === "story") for (const key of ["setup", "before", "after"]) add(key, item[key])
+      if (item.kind === "specimen") specimen("specimen", item)
+      if (item.kind === "screens") for (const side of ["before", "after"]) literal(side, index?.screens.get(String(item[`${side}ScreenId`]))?.title)
+      if (item.kind === "receipts") for (const side of ["base", "head"]) literal(side, index?.receipts.get(String(item[`${side}ReceiptId`]))?.label)
+      continue
+    }
+    add("lead", item.lead, { lead: true })
+    add("summary", item.summary, part === "question" ? undefined : { lead: true })
+    for (const key of ["explanation", "scenario", "choice", "recommendation", "why", "impact", "whyItMatters", "question"]) add(key, item[key])
     if (part === "primer" && item.scenario && typeof item.scenario === "object") {
       const scenario = item.scenario as Loose
       add("scenario.setup", scenario.setup)
       for (const [i, step] of strings(scenario.steps).entries()) add(`scenario.steps[${i}]`, step)
     }
-    for (const [i, alternative] of strings(item.alternatives).entries()) add(`alternatives[${i}]`, alternative, folded)
+    for (const [i, alternative] of strings(item.alternatives).entries()) add(`alternatives[${i}]`, alternative)
     // An option's trade-offs fold behind a disclosure; its label and summary show side by side with the others.
     for (const option of items(item.options)) {
       const at = `option ${option.id}`
-      add(`${at} label`, option.label, folded)
-      add(`${at} summary`, option.summary, folded)
-      for (const list of ["pros", "cons"]) for (const [i, text] of strings(option[list]).entries()) add(`${at} ${list}[${i}]`, text, true)
+      add(`${at} label`, option.label)
+      add(`${at} summary`, option.summary, { lead: true })
+      if (option.specimenId) specimen(`${at} specimen`, option)
+      for (const list of ["pros", "cons"]) for (const [i, text] of strings(option[list]).entries()) add(`${at} ${list}[${i}]`, text, { hidden: true })
     }
     for (const [j, block] of items(item.blocks).entries()) {
       const name = `blocks[${j}]`
+      if (block.kind !== "codepath") literal(`${name}.title`, block.title)
+      if (block.kind === "specimen") specimen(name, block)
+      if (block.kind === "payload") viewLabels(`${name}.view`, block.view)
+      for (const [i, column] of strings(block.columns).entries()) literal(`${name}.columns[${i}]`, column)
       add(`${name}.text`, block.text)
       add(`${name}.caption`, block.caption)
-      // A codepath's title and step labels are the words a reader steps through, so they count toward the pace.
+      // The player opens at the first step. Later labels still get the local checks.
       if (block.kind === "codepath") {
         add(`${name}.title`, block.title)
-        for (const [k, step] of items(block.steps).entries()) add(`${name} step ${idOf(step, k)} label`, step.label)
+        for (const [k, step] of items(block.steps).entries()) {
+          const at = `${name} step ${idOf(step, k)}`
+          add(`${at} label`, step.label, k ? { hidden: true } : undefined)
+          if (k === 0 && step.kind === "payload") specimen(at, step)
+        }
       }
       for (const [r, row] of (Array.isArray(block.rows) ? block.rows : []).entries()) {
         for (const [c, cell] of (Array.isArray(row) ? row : []).entries()) add(`${name}.rows[${r}][${c}]`, cell)
       }
     }
     for (const check of items(item.checks)) {
-      add(`check ${check.id} prompt`, check.prompt, folded)
-      add(`check ${check.id} reveal`, check.reveal, true)
+      literal(`check ${check.id} title`, check.title)
+      add(`check ${check.id} prompt`, check.prompt)
+      add(`check ${check.id} reveal`, check.reveal, { hidden: true })
       for (const choice of items(check.choices)) {
-        add(`check ${check.id} choice ${choice.id} label`, choice.label, folded)
-        add(`check ${check.id} choice ${choice.id} feedback`, choice.feedback, true)
+        add(`check ${check.id} choice ${choice.id} label`, choice.label, { choiceGroup: `${where} check ${check.id}` })
+        add(`check ${check.id} choice ${choice.id} feedback`, choice.feedback, { hidden: true })
       }
     }
   }
@@ -174,6 +225,7 @@ export function narrativeTexts(narrative: Narrative): NarrativeText[] {
 export function narrativeRefs(narrative: Narrative): NarrativeRef<ViewRef>[] {
   const out: NarrativeRef[] = []
   for (const text of narrativeTexts(narrative)) {
+    if (text.plain) continue
     for (const token of tokenize(text.text)) if (token.kind === "ref") out.push({ where: text.where, ref: token.ref })
   }
   for (const { item, where } of owners(narrative)) {

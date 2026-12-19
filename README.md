@@ -21,15 +21,15 @@ When agents author reviews, lighttable separates engineering from explanation so
 
 1. **Trace archaeologist.** Reads the implementer's raw working trace directly (Claude Code, Codex, Antigravity, chat logs, or design threads) with no custom format normalizer. It verifies claims against raw tool output, separates routine engineering choices from implicit judgment calls, and records small redacted excerpts via `lighttable trace`.
 2. **Independent verifier and evidence producer.** Never modifies PR source code (`HEAD` and `git status` stay untouched), runs reproducible probes with `lighttable prove`, captures missing screenshots or `.mp4`/`.webm` recordings, surfaces failing runs (`exit !== 0`) with a calm `exit N` badge on their citations, and enforces a hard **bounce-back gate**: if a claim breaks or an edge case fails, the PR goes back to the implementer instead of publishing an unfinished review to the human.
-3. **Zero-context teacher.** Starts from a fresh context with only the verified dossier and writes the review packet in unhurried, conversational human English, using plain-English `story` examples on Screen 1 for backend or infrastructure PRs instead of raw test fixtures, teaching unfamiliar concepts before asking for judgment, and keeping supporting evidence quietly browsable in the evidence drawer.
-4. **Cold-reader comprehension gate (`lighttable reader-text`).** Before any packet is published or shared, `lighttable reader-text` prints the brief page top to bottom as plain Markdown with no JSON, source code, or traces. A fresh zero-context reader agent audits that Markdown across five comprehension checks; any confusion bounces back to the teacher for a rewrite until a clear pass.
+3. **Zero-context teacher.** Starts from a fresh context with only the verified dossier and writes the review packet in crisp, direct human English where every fact is said once, using plain-English `story` examples on Screen 1 for backend or infrastructure PRs instead of raw test fixtures, teaching unfamiliar concepts before asking for judgment, and keeping supporting evidence quietly browsable in the evidence drawer.
+4. **Cold-reader gate (`lighttable reader-text`).** Before any packet is published or shared, `lighttable reader-text` prints the brief page top to bottom as plain Markdown with no JSON, source code, or traces. A fresh zero-context reader agent audits that Markdown across six comprehension and signal-to-noise checks; any stall, repetition, or visual narration bounces back to the teacher under an anti-inflation rule until a clear pass.
 
 ## The reading flow and review surface
 
-- **One-minute change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (a plain-words `story` of one case, a data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing, in whole sentences of at most 260 words. What the review did not check follows the example.
-- **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with concrete character scenarios and inline data examples before asking for a decision.
-- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
-- **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, alternatives, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards show summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and an optional recommended pick.
+- **Zero-context change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (a plain-words `story` of one case, a data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing, in whole sentences of at most 130 words. What the review did not check follows the example.
+- **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with one concrete scenario or inline data example before asking for a decision.
+- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and optional **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
+- **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards replace `alternatives` and `recommendation` with summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and at most one recommended pick.
 - **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
 
 ## What a review looks like
@@ -138,11 +138,11 @@ Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git w
 | Proof | a log, probe snapshot, or trace excerpt fails its SHA-256 digest, a trace excerpt exceeds 256 KB or omits its quote, or a run missed `base` or `head` |
 | Quotes (`--target-repo`) | a quoted hunk, two-sided diff hunk, line range, or static-witness quote does not match git verbatim at its anchor |
 | Diff (`--target-repo`) | file or line counts disagree with the pinned diff, or `data/structural.json` is stale under `--sem-jiff` |
-| Decisions | a decision cites no evidence, a routine call carries options or a model check, or a judgment call marks more than one option recommended |
+| Decisions | a decision cites no evidence, a routine call carries options or a model check, a judgment call marks more than one option recommended, or a decision with `options` repeats `alternatives` or (with a recommended option) `recommendation` |
 | Plain words | a path, `name()`, `snake_case`, `a.b`, backticks, or camelCase code identifier appears in the brief or a title, or outside a backticked code span in a story or a primer/decision/option summary |
 | No guessing | hedge words ("could", "might", "probably") appear on the reading path, or runtime claims ("crash", "race", "slow") sit on a static-only open question |
-| Budgets | brief over 260 words, a primer or decision card over 345 words, an open question over 76 words, a title over 90 characters, or reading path over 2,800 words (12 min) |
-| Walkthrough | a block misses required fields, a `codepath` step has an invalid range/screen/payload/video marker, a Pele diagram fails to parse or overlaps `nodeLinks` with `nodeHunks`, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, prose has boilerplate, or pacing exceeds 40s (153 words) per paragraph, 4 min per section, or 15 min total |
+| Budgets | brief over 130 words, a primer or decision card over 172 words (45 s), a walkthrough section over 345 words (90 s), a lead or summary over 38 words (10 s), a paragraph over 57 words (15 s), an open question over 57 words (15 s), a title over 90 characters, any 8 consecutive words repeated across shown strings, or the unfolded Brief page over 1,610 words (7.0 min) |
+| Walkthrough | a block misses required fields, a `codepath` step has an invalid range/screen/payload/video marker, a Pele diagram fails to parse or overlaps `nodeLinks` with `nodeHunks`, an inline map focuses missing ids, a visual slot is unregistered, a model check marks other than one right answer, or prose contains boilerplate |
 | Privacy | any authored text or trace excerpt contains an em dash, credential pattern, or non-example email address |
 | Cited | a map, specimen, screen, or visual goes unshown, or a packet with code hunks, runs, or trace excerpts cites none of a kind; the rest stay browsable in the evidence drawer |
 | Stored data (`--target-repo`) | the diff changes migrations or schema files and the reading flow does not show the database schema |
@@ -175,8 +175,7 @@ In `data/walkthrough.json`, declarative Pele `diagram` blocks draw Mermaid diagr
           "nodeHunks": {
             "tx": ["reversal-tx", "rules-flip"],
             "post": ["reversal-post-commit", "webhook-dispatcher"]
-          },
-          "caption": "Click a mapped node to zoom into its scoped diff, or click an outlined node for its run."
+          }
         }
       ]
     }
@@ -253,11 +252,11 @@ Run `lighttable <command> --help` for flags.
 
 | | PR #42, a feature | PR #57, a refactor |
 | --- | --- | --- |
-| Change brief | 198 words | 162 words |
-| Reading path | 1,504 words, 6.5 min | 890 words, 3.9 min |
+| Change brief | 114 words | 111 words |
+| Unfolded Brief page | 1,433 words, 6.2 min | 901 words, 3.9 min |
 | Primers, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
 | Open questions | 6 | 2 |
-| Walkthrough | 1,239 words, 5.4 min, 4 sections, 2 codepaths, 2 diagrams, 1 inline map, 2 inline visuals | 491 words, 2.1 min, 3 sections, 1 inline map, 1 inline visual |
+| How it works | 535 words, 4 sections, 2 codepaths, 2 diagrams, 1 inline map, 2 inline visuals, 2 model checks | 274 words, 3 sections, 1 inline map, 1 inline visual, 2 model checks |
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable

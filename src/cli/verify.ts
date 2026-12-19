@@ -31,7 +31,6 @@ import {
   checkSchemaShown,
   checkTraces,
   formatCited,
-  formatSpend,
   staticWitnesses,
   type ReviewData,
 } from "./gates"
@@ -46,9 +45,9 @@ import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
   (src/cli/gates.ts and src/cli/narrative.ts): a plain-words change brief
   with one real example, open questions whose proofs hold, decisions that
   each cite what shows them, receipts and trace excerpts that match their
-  files, prose that states what is true, a reading path inside its time
+  files, prose that states what is true, one unfolded Brief page inside its time
   budget, a walkthrough whose blocks, citations, visuals, inline maps and
-  model checks hold together inside its pacing caps, no specimen, screen,
+  model checks hold together, no specimen, screen,
   visual or map that nothing shows, and of the code hunks, runs and trace
   excerpts the evidence drawer lists, at least one of each kind cited. The
   structure: the data/*.json files parse with the app's own strict parser
@@ -690,8 +689,8 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   }
   checkProse(r, review)
   const checks = checkNarrative(r, review)
-  r.pass(`plain prose: no hedge, code symbol, filler, boilerplate, internal code, process tally or wall of text; ${countOf(checks, "model check")} with one right answer`)
-  r.pass(formatSpend(checkBudget(r, review)))
+  r.pass(`plain prose: no hedge, code symbol, filler, boilerplate, internal code or process tally; ${countOf(checks, "model check")} with one right answer`)
+  r.pass(checkBudget(r, review, index))
   const walk = checkWalkthrough(r, review, index)
   if (walk) r.pass(formatWalkthroughSpend(walk))
   r.pass(formatCited(checkCited(r, review, index)))

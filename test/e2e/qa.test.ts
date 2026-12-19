@@ -152,14 +152,14 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   rmSync(reviews, { recursive: true, force: true })
 })
 
-/** A brief near its 260-word cap, in whole sentences: what a reader with no context needs before the call. */
+/** A brief near its 130-word cap, in whole sentences. */
 const FULL_BRIEF = {
   touches:
-    "Acme's ledger is the bookkeeping service that treasury systems post balanced debit and credit entries to. This change touches how a clerk undoes a mistaken entry from the console, and how the ledger tells the systems that read those entries that something was undone.",
+    "Acme's ledger records the money a business receives and pays out. This change lets treasury clerks correct a mistaken journal entry from the console.",
   before:
-    "A clerk who booked an entry to the wrong account had no way to undo it. They typed the opposite lines by hand as a brand new entry, so the books balanced again, but nothing linked the two entries. An auditor reading the journal later saw two unrelated entries for the same money. Systems that mirror the ledger never heard that anything was undone, so their copies kept the mistake until someone fixed them by hand.",
+    "A clerk had to type the opposite lines by hand as a new entry. Auditors saw two unrelated entries, and systems that copied the ledger kept showing the original mistake.",
   after:
-    "A clerk now reverses an entry with one action in the console. The ledger posts a mirror entry with the debit and credit lines swapped, marks the original as reversed, and links the two records, so an auditor sees one correction instead of two strangers. Then it sends a signed notice to every subscribed system. A retried request with the same key returns the first reversal instead of posting a second one.",
+    "The ledger swaps the debits and credits in a new entry, links it to the original and sends a signed notice to subscribers. A retry with the same key returns the first reversal.",
   example: {
     kind: "story",
     setup: "Dana, a treasury clerk, booked a payment of 14,250 dollars to the wrong account.",
@@ -167,7 +167,7 @@ const FULL_BRIEF = {
     after: "She reverses the entry once, and the reporting system hears about it within a second.",
   },
   judgment:
-    "Decide whether the notice can go out right after the database commit, inside the request, or whether it needs a background worker that retries until each subscriber answers. The first is simpler to run, and the second never loses a notice when the server stops mid-send.",
+    "Decide whether to send the notice during the request or use a background worker that retries until each subscriber answers. Sending it immediately is simpler, but a server restart can interrupt delivery.",
 }
 
 test("the fold gate takes a full brief on a phone, and fails one whose opening or call starts below the first screen", async () => {
@@ -175,7 +175,7 @@ test("the fold gate takes a full brief on a phone, and fails one whose opening o
   const out = tempDir("qa-fold-out")
   const words = (text: string) => text.split(/\s+/).length
   const briefWords = ["touches", "before", "after", "judgment"].reduce((sum, key) => sum + words(FULL_BRIEF[key as keyof typeof FULL_BRIEF] as string), 0)
-  assert.ok(briefWords > 230 && briefWords <= 260, `the full brief is ${briefWords} words, near its cap`)
+  assert.ok(briefWords > 115 && briefWords <= 130, `the full brief is ${briefWords} words, near its cap`)
   // A brief whose first field alone is a 240-word wall: on a phone it pushes what was broken off the first screen, and on a desktop the call.
   const wall = { ...FULL_BRIEF, touches: Array(40).fill("The ledger service records every payment.").join(" "), before: "Clerks could not undo an entry.", after: "Clerks now can." }
   for (const [slug, brief] of [["acme-fold-pr1", FULL_BRIEF], ["acme-fold-pr2", wall]] as const) {
@@ -191,14 +191,14 @@ test("the fold gate takes a full brief on a phone, and fails one whose opening o
   type Fold = { briefLine: number; briefLimit: number; judgmentLine: number; judgmentLimit: number | null; exampleTop: number; exampleLimit: number }
   const briefs = (slug: string) => report.pages.filter((page: Capture & { fold?: Fold }) => page.route === `#/r/${slug}`) as (Capture & { fold: Fold })[]
 
-  // The full brief passes everywhere. On a phone its call starts below the first screen, which the gate allows there.
+  // This brief fits its call on the first screen even on phones, where only the opening is required.
   const full = briefs("acme-fold-pr1")
   assert.deepEqual(full.map((page) => page.config), ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"])
   for (const page of full) {
     assert.deepEqual(page.problems, [], `${page.config}: ${page.problems.join("; ")}`)
     assert.ok(page.fold.briefLine <= page.fold.briefLimit && page.fold.exampleTop <= page.fold.exampleLimit, `${page.config} ${JSON.stringify(page.fold)}`)
   }
-  for (const page of full.filter((item) => item.config.startsWith("mobile-"))) assert.ok(page.fold.judgmentLimit === null && page.fold.judgmentLine > 844, `${page.config} ${JSON.stringify(page.fold)}`)
+  for (const page of full.filter((item) => item.config.startsWith("mobile-"))) assert.ok(page.fold.judgmentLimit === null && page.fold.judgmentLine <= 844, `${page.config} ${JSON.stringify(page.fold)}`)
   for (const page of full.filter((item) => item.config.startsWith("desktop-"))) assert.ok(page.fold.judgmentLimit === 900 && page.fold.judgmentLine <= 900, `${page.config} ${JSON.stringify(page.fold)}`)
 
   // The wall fails: its opening on a phone, and its call on a desktop.
