@@ -2,18 +2,13 @@
   "decisions": [
     {
       "id": "one-refund-wins",
-      "title": "Lock the order so only one refund of the last euros goes through",
+      "title": "Should refunds on one order wait for each other?",
       "kind": "judgment",
-      "summary": "Two agents refunding the same order at once cannot both go through: the second waits for the first.",
-      "scenario": "Two agents open the same order and each refunds the last 20 euros within a second of each other.",
-      "choice": "`refundOrder()` locks the order row before it reads the refundable balance, so the second refund waits and then sees the first.",
-      "alternatives": [
-        "Check the balance without a lock and let the provider reject the second refund.",
-        "Queue refunds per order and run them one at a time."
-      ],
-      "recommendation": "Keep the lock; a refund holds it for one provider call, which the tests show stays short.",
-      "why": "The provider does not know the shop's balance, so only the shop can stop a double refund, and a row lock is the smallest place to do it.",
-      "impact": "A refund waits while another refund of the same order talks to the provider.",
+      "summary": "The shop can prevent a double refund without running a separate queue.",
+      "scenario": "Two agents each try to refund the last 20 euros on one order.",
+      "choice": "`refundOrder()` locks the order row before reading the balance.",
+      "why": "Only the shop knows how much the customer can still get back.",
+      "impact": "The lock lasts through the provider call.",
       "evidence": [
         {
           "kind": "hunk",

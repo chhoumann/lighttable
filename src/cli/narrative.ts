@@ -1,12 +1,11 @@
-import { countWords, readingSeconds, WALKTHROUGH_SECONDS, wordBudget } from "../types/budgets"
 import type { CodepathBlock, JourneyScreen, ModelCheck, WalkthroughBlock } from "../types/review"
 import { ltAnchor } from "../kit/anchors"
 import { failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
-import { narrativeTexts, plainText, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
+import { narrativeTexts, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkScope, CODE, isSlug, narrativeOf, TALLY, tally, type Index, type ReviewData } from "./gates"
+import { checkScope, CODE, isSlug, narrativeOf, TALLY, type Index, type ReviewData } from "./gates"
 
 /*
   The gates of the reading flow's prose: the walkthrough, the primers, the
@@ -14,8 +13,7 @@ import { checkScope, CODE, isSlug, narrativeOf, TALLY, tally, type Index, type R
   kind needs; pele can draw every diagram, and each node a diagram links is
   one it draws; every visual slot is one the packet registers; every inline
   map has the data it draws; each model check has a prompt, a reveal and at
-  most one right answer; the prose is specific; no paragraph is a wall; and
-  the walkthrough keeps its pacing caps.
+  most one right answer; the prose is specific.
 */
 
 /** Phrases that fill space instead of saying something. */
@@ -23,7 +21,6 @@ const BOILERPLATE =
   /\b(let'?s (?:dive|explore|take a (?:closer )?look)|dive (?:deep )?into|delves?|it(?:'s| is) worth (?:noting|mentioning)|in conclusion|in summary|to summari[sz]e|needless to say|as (?:we|you) can see|at the end of the day|game[- ]?changer|seamless(?:ly)?|cutting[- ]edge|state[- ]of[- ]the[- ]art)\b/i
 
 export interface WalkthroughSpend {
-  words: number
   sections: number
   visuals: number
   diagrams: number
@@ -196,11 +193,11 @@ function checkModelChecks(r: Report, review: ReviewData): number {
   return count
 }
 
-/** The prose of the whole reading flow: refs that parse, no boilerplate, codes or tallies, and no paragraph over its cap. */
+/** The prose of the whole reading flow: refs that parse, no boilerplate, codes or tallies. */
 export function checkNarrative(r: Report, review: ReviewData): number {
   const texts = narrativeTexts(narrativeOf(review))
-  const paragraph = wordBudget(WALKTHROUGH_SECONDS.paragraph)
-  for (const { where, text } of texts) {
+  for (const { where, text, plain } of texts) {
+    if (plain) continue
     for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write ${REF_GRAMMAR}`)
     const words = proseOf(text)
     const boilerplate = BOILERPLATE.exec(words)
@@ -209,8 +206,6 @@ export function checkNarrative(r: Report, review: ReviewData): number {
     if (code) r.fail(`${where} names an internal code ("${code[0]}"); say what it is in words`)
     const tallied = TALLY.exec(words)
     if (tallied) r.fail(`${where} holds a process tally ("${tallied[0]}"); counts belong in a receipt`)
-    const count = countWords(plainText(text))
-    r.require(count <= paragraph, `${where} is ${count} of ${paragraph} words (${WALKTHROUGH_SECONDS.paragraph} s); cut ${count - paragraph}, or split it`)
   }
   return checkModelChecks(r, review)
 }
@@ -235,28 +230,10 @@ export function checkWalkthrough(r: Report, review: ReviewData, index: Index): W
     }
   }
 
-  // Pacing: a section, the whole. A model check's answer stays folded, so it is off the scrolling pace.
-  const perSection = new Map<string, [string, number][]>()
-  for (const { where, text, owner, part, hidden } of narrativeTexts(narrativeOf(review))) {
-    if (part !== "walkthrough" || hidden) continue
-    perSection.set(owner, [...(perSection.get(owner) ?? []), [where.replace(/^walkthrough section \S+ /, ""), countWords(plainText(text))]])
-  }
-  const sectionWords: [string, number][] = []
-  for (const section of doc.sections) {
-    const parts: [string, number][] = [["title", countWords(section.title)], ...(perSection.get(section.id) ?? [])]
-    const words = parts.reduce((sum, [, count]) => sum + count, 0)
-    sectionWords.push([`section ${section.id}`, words])
-    const budget = wordBudget(WALKTHROUGH_SECONDS.section)
-    r.require(words <= budget, `walkthrough section ${section.id} is ${words} of ${budget} words (${WALKTHROUGH_SECONDS.section / 60} min), the longest ${tally(parts, true).split(" + ").slice(0, 4).join(", ")}; cut ${words - budget}, or split it into two sections`)
-  }
-  const total = sectionWords.reduce((sum, [, words]) => sum + words, 0)
-  const totalBudget = wordBudget(WALKTHROUGH_SECONDS.total)
-  r.require(total <= totalBudget, `walkthrough is ${total} of ${totalBudget} words (${WALKTHROUGH_SECONDS.total / 60} min): ${tally(sectionWords)}; cut ${total - totalBudget} the reader does not need to judge this PR`)
   const checks = list(doc.sections).reduce((sum, section) => sum + list(section.checks).length, 0)
-  return { words: total, sections: doc.sections.length, ...counts, checks }
+  return { sections: doc.sections.length, ...counts, checks }
 }
 
 export function formatWalkthroughSpend(spend: WalkthroughSpend): string {
-  const minutes = (readingSeconds(spend.words) / 60).toFixed(1)
-  return `walkthrough: ${countOf(spend.sections, "section")}, ${minutes} of ${(WALKTHROUGH_SECONDS.total / 60).toFixed(1)} min (${spend.words} of ${wordBudget(WALKTHROUGH_SECONDS.total)} words), ${countOf(spend.visuals, "inline visual")}, ${countOf(spend.diagrams, "diagram")}, ${countOf(spend.maps, "inline map")}, ${countOf(spend.checks, "model check")}`
+  return `walkthrough: ${countOf(spend.sections, "section")}, ${countOf(spend.visuals, "inline visual")}, ${countOf(spend.diagrams, "diagram")}, ${countOf(spend.maps, "inline map")}, ${countOf(spend.checks, "model check")}`
 }

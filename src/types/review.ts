@@ -125,7 +125,7 @@ export type BriefExample =
   | {
       kind: "story"
       title?: string
-      /** Who or what is involved, in a sentence or two. */
+      /** Introduce one concrete case in a sentence. Let it add to the brief without repeating it. */
       setup: string
       /** What happened to them before the change. */
       before: string
@@ -138,16 +138,16 @@ export type BriefExample =
   | { kind: "screens"; beforeScreenId: string; afterScreenId: string }
   | { kind: "receipts"; baseReceiptId: string; headReceiptId: string }
 
-/** The change brief: what a reader with no context needs to judge the change, in plain words and no code symbols. */
+/** Give a newcomer the change and the call in plain words, without code symbols. Aim for one sentence per field. */
 export interface Brief {
-  /** What part of the system this touches, in one sentence. */
+  /** What the product does, then which part changes. Use two sentences if needed. */
   touches: string
-  /** What was broken or missing, in one or two sentences. */
+  /** What was broken or missing for users. */
   before: string
-  /** What changed for users, in one or two sentences. */
+  /** What users can do now. */
   after: string
   example: BriefExample
-  /** What the reader is being asked to decide, in one or two sentences. */
+  /** The call the reader needs to make. */
   judgment: string
 }
 
@@ -209,16 +209,17 @@ export interface PrimerScenario {
   steps: string[]
 }
 
-/** A concept the reader needs before they can judge the change, explained with no jargon. */
+/** Teach one concept needed for judgment. Give one concrete case as a scenario or example, without retelling it. */
 export interface ConceptPrimer {
   id: string
   title: string
   /** The concept in one plain sentence. */
   summary: string
+  /** How it works, in one short paragraph. */
   explanation: string
   scenario?: PrimerScenario
   example?: SpecimenView
-  /** Why judging this change depends on it. */
+  /** Why this matters to the call, in one sentence. */
   whyItMatters: string
   evidence?: ViewRef[]
   checks?: ModelCheck[]
@@ -230,7 +231,7 @@ export type DecisionKind = (typeof DECISION_KINDS)[number]
 export interface DecisionOption {
   id: string
   label: string
-  /** The option in one or two plain sentences. */
+  /** One sentence on what distinguishes this option. */
   summary: string
   /** The option the author would pick. At most one per decision. */
   recommended?: boolean
@@ -242,20 +243,20 @@ export interface DecisionOption {
   specimenId?: string
 }
 
-/** A choice the implementation made, grounded in the code, a run, or the trace where it was made. */
+/** Ground the choice in evidence. Give each field one sentence and a distinct job. */
 export interface DecisionItem {
   id: string
   title: string
   kind: DecisionKind
-  /** The decision in one plain sentence. */
+  /** Frame the tradeoff without restating the choice. */
   summary: string
   /** The situation that forced the choice. */
   scenario?: string
   /** What the change does. */
   choice: string
-  /** What it could have done instead. */
+  /** Other paths, only when there are no options. */
   alternatives?: string[]
-  /** What the reader might do about it, when anything. */
+  /** Advice for the reader. Omit when an option is marked recommended. */
   recommendation?: string
   why: string
   impact?: string
@@ -360,11 +361,11 @@ export type WalkthroughBlock =
   | { kind: "media"; title?: string; caption?: string; screenId?: string; src?: string; alt: string; mediaKind?: MediaKind }
   | CodepathBlock
 
-/** One section of the walkthrough, which explains the change outside in. */
+/** Show one part of the mechanism. Add only what earlier sections and the visuals leave unexplained. */
 export interface WalkthroughSection {
   id: string
   title: string
-  /** One or two plain sentences that orient the reader. */
+  /** Orient the reader in one sentence. */
   lead?: string
   blocks: WalkthroughBlock[]
   /** Model checks shown after the section's blocks. */
@@ -420,15 +421,15 @@ export type Proof =
   | { kind: "doc-citation"; url: string; quote: string; title?: string }
   | ProjectionProof
 
-/** Something the review could not settle and puts to the reader, shown only when a packet has any. */
+/** Raise one unsettled point without repeating a decision. */
 export interface OpenQuestion {
   /** A stable slug. */
   id: string
   /** Plain words, no code symbols, at most 90 characters. */
   title: string
-  /** What is true, in the present tense. Symbols are fine here. */
+  /** State the relevant fact in one sentence. Symbols are fine here. */
   summary: string
-  /** What the reader is asked to decide or check. */
+  /** Ask what the reader should decide or check, once. */
   question?: string
   proof?: Proof
   see?: ViewRef[]

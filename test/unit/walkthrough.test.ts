@@ -66,8 +66,8 @@ test("the reading flow's citations include inline refs, evidence and see lists, 
   const primers = [{ id: "p", summary: "S", explanation: "E", whyItMatters: "W", scenario: { setup: "Read [it](primer:p2).", steps: ["One"] } }]
   const openQuestions = [{ id: "q", title: "Q", summary: "S", see: [{ kind: "view", view: "database" }] }]
   assert.deepEqual(narrativeRefs({ walkthrough, decisions, primers, openQuestions }), [
-    { where: "walkthrough section s lead", ref: { kind: "receipt", id: "r1" } },
     { where: "primer p scenario.setup", ref: { kind: "primer", id: "p2" } },
+    { where: "walkthrough section s lead", ref: { kind: "receipt", id: "r1" } },
     { where: "decision d summary", ref: { kind: "trace", id: "t1" } },
     { where: "walkthrough section s check c evidence[0]", ref: { kind: "hunk", id: "h" } },
     { where: "walkthrough section s blocks[0]", ref: { kind: "specimen", id: "rows" } },
@@ -85,10 +85,10 @@ test("the reading flow's citations include inline refs, evidence and see lists, 
   assert.ok(narrativeRefs({ walkthrough: loaded }).some((item) => item.where === "walkthrough section s blocks[0].nodeLinks.A" && item.ref.kind === "receipt" && item.ref.id === "r2"))
 })
 
-test("a routine decision shows only its summary until opened, so the rest is off the reading pace", () => {
+test("the routine list hides even the summaries until opened", () => {
   const decisions = [{ id: "r", kind: "routine", summary: "S", choice: "C", why: "W", alternatives: ["A"] }, { id: "j", kind: "judgment", summary: "S", choice: "C", why: "W" }]
   const shown = narrativeTexts({ decisions }).filter((text) => !text.hidden).map((text) => text.where)
-  assert.deepEqual(shown, ["decision r summary", "decision j summary", "decision j choice", "decision j why"])
+  assert.deepEqual(shown, ["decision j summary", "decision j choice", "decision j why"])
 })
 
 test("fromDataPack parses a diagram's node links into refs, and fails one that is not a ref", () => {
@@ -119,7 +119,7 @@ test("fromDataPack is strict: a block kind outside the vocabulary or a field nob
   assert.throws(() => fromDataPack(verdict), /^Error: meta\.verdict is not a field here; use repository, /)
 })
 
-test("a codepath's steps cite their hunks, screens, payloads and runs, a diagram's mapped nodes their hunks, and its title and labels count toward the pace", () => {
+test("a codepath cites every step but initially shows just its title and first step beside the diagram", () => {
   const walkthrough = [
     {
       id: "s",
@@ -148,11 +148,12 @@ test("a codepath's steps cite their hunks, screens, payloads and runs, a diagram
     { where: "walkthrough section s blocks[1].nodeHunks.B", ref: { kind: "hunk", id: "h4" } },
   ])
   assert.deepEqual(
-    narrativeTexts({ walkthrough }).map((text) => [text.where, text.text]),
+    narrativeTexts({ walkthrough }).map((text) => [text.where, text.text, Boolean(text.hidden)]),
     [
-      ["walkthrough section s blocks[0].title", "One refund"],
-      ["walkthrough section s blocks[0] step page label", "The page"],
-      ["walkthrough section s blocks[0] step row label", "The row"],
+      ["walkthrough section s title", "S", false],
+      ["walkthrough section s blocks[0].title", "One refund", false],
+      ["walkthrough section s blocks[0] step page label", "The page", false],
+      ["walkthrough section s blocks[0] step row label", "The row", true],
     ],
   )
 })

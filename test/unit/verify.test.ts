@@ -199,7 +199,6 @@ function cleanPacket() {
           kind: "judgment",
           summary: "The order stores how much was already refunded, instead of adding up refunds on each request.",
           choice: "A new `refundedCents` column on the order.",
-          alternatives: ["Sum the refunds table on every request."],
           why: "One read answers what is left, and the row lock already covers it.",
           impact: "The column must stay in step with the refunds table.",
           evidence: [{ kind: "hunk", id: "refundable-fn" }, { kind: "trace", id: "why-store" }],
@@ -372,7 +371,7 @@ const setTrace = (p: Packet, text: string) => {
   trace(p).sha256 = createHash("sha256").update(text).digest("hex")
 }
 /** A paragraph of `n` plain words. */
-const words = (n: number) => Array(n).fill("refunds").join(" ")
+const words = (n: number, word = "refunds") => Array(n).fill(word).join(" ")
 /** A story for the brief's example: the case of one order in plain words, with the data that shows it. */
 const STORY = {
   kind: "story",
@@ -558,9 +557,10 @@ const MUTANTS: Mutant[] = [
   { defect: "a code span in the brief, which shows as typed", mutate: (p) => (p.core.brief.after = "Each order now keeps `refundedCents`, so a new refund takes only what is left."), expect: /FAIL brief\.after names a code symbol \("`refundedCents`"\); use plain words/ },
   {
     defect: "brief over its word cap",
-    mutate: (p) => (p.core.brief.touches = words(250)),
-    expect: /FAIL brief is 2\d\d of 260 words: touches 250 \+ before \d+ \+ after \d+ \+ judgment \d+; cut \d+, keeping what changed for a user and the call to make/,
+    mutate: (p) => Object.assign(p.core.brief, { touches: words(57), before: words(41, "orders") }),
+    expect: /FAIL brief is 131 of 130 words: touches 57 \+ before 41 \+ after 18 \+ judgment 15; cut 1/,
   },
+  { defect: "brief field over its paragraph cap", mutate: (p) => (p.core.brief.after = words(58)), expect: /FAIL brief\.after is 58 of 57 words \(15 s\); cut 1/ },
 
   /* A story as the brief's example */
   { defect: "a story with no setup", mutate: (p) => delete story(p).setup, expect: /FAIL brief\.example\.setup must be a string/ },
@@ -570,7 +570,7 @@ const MUTANTS: Mutant[] = [
   { defect: "a hedge in a story", mutate: (p) => (story(p).before = "A second refund might go past what Sam paid."), expect: /FAIL brief\.example before hedges \("might"\)/ },
   { defect: "a story citing a run that does not exist", mutate: (p) => (story(p).evidence = [{ kind: "receipt", id: "tests-base" }]), expect: /FAIL brief\.example evidence\[0\] points at receipt "tests-base", which does not exist/ },
   { defect: "a story citing inline a primer that does not exist", mutate: (p) => (story(p).setup += " See [the primer](primer:missing)."), expect: /FAIL brief\.example setup points at primer "missing", which does not exist/ },
-  { defect: "a story paragraph over its 40 seconds", mutate: (p) => (story(p).setup = words(160)), expect: /FAIL brief\.example setup is 160 of 153 words \(40 s\); cut 7, or split it/ },
+  { defect: "a story paragraph over its 15 seconds", mutate: (p) => (story(p).setup = words(58)), expect: /FAIL brief\.example setup is 58 of 57 words \(15 s\); cut 1/ },
 
   /* Open questions and their proofs */
   { defect: "open question with an empty summary", mutate: (p) => (question(p, "partial-refund").summary = " "), expect: /FAIL open question partial-refund needs a title and a summary/ },
@@ -586,7 +586,7 @@ const MUTANTS: Mutant[] = [
   { defect: "internal code in a question", mutate: (p) => (question(p, "remainder").question = "Same root as T01?"), expect: /FAIL open question remainder question names an internal code \("T01"\)/ },
   { defect: "process tally in a question", mutate: (p) => (question(p, "partial-refund").summary = "Refund tests pass: 2/2 tests green."), expect: /FAIL open question partial-refund summary holds a process tally \("2\/2 tests"\)/ },
   { defect: "question title over 90 characters", mutate: (p) => (question(p, "remainder").title = "Nothing floors the refundable remainder at zero before it reaches the provider form for agents"), expect: /FAIL open question remainder title is 9\d of 90 characters; cut \d/ },
-  { defect: "question over its 20 seconds", mutate: (p) => (question(p, "remainder").question = words(80)), expect: /FAIL open question remainder is 85 of 76 words \(20 s\); cut 9, or move detail into the walkthrough or its evidence/ },
+  { defect: "question over its 15 seconds", mutate: (p) => (question(p, "remainder").question = words(46)), expect: /FAIL open question remainder is 58 of 57 words \(15 s\); cut 1/ },
   { defect: "CI at another SHA", mutate: (p) => (question(p, "ci-green").proof.headSha = base), expect: () => new RegExp(`FAIL open question ci-green: CI ran at ${base}, not the pinned head`) },
   { defect: "doc citation without a quote", mutate: (p) => (question(p, "default-rewrite").proof.quote = ""), expect: /FAIL open question default-rewrite: a doc citation needs an https url and a quote/ },
   { defect: "dangling receipt on a question", mutate: (p) => (question(p, "partial-refund").proof.receiptId = "tests-base"), expect: /FAIL open question partial-refund cites receipt "tests-base", which receipts\.json does not have/ },
@@ -650,7 +650,7 @@ const MUTANTS: Mutant[] = [
   /* Decisions and primers */
   { defect: "decision with no evidence", mutate: (p) => (decision(p, "no-clamp").evidence = []), expect: /FAIL decision no-clamp cites no evidence; point at the code, a run or a trace excerpt that shows the choice/ },
   { defect: "unknown decision kind", mutate: (p) => (decision(p, "no-clamp").kind = "shortcut"), expect: /FAIL decision no-clamp\.kind: "shortcut" is not one of judgment, routine/ },
-  { defect: "a routine call with a model check", mutate: (p) => (decision(p, "no-clamp").checks = [{ ...decision(p, "store-refunded").checks[0], id: "routine-check" }]), expect: /FAIL decision no-clamp is a routine call, which folds away on record and teaches nothing/ },
+  { defect: "a routine call with a model check", mutate: (p) => (decision(p, "no-clamp").checks = [{ ...decision(p, "store-refunded").checks[0], id: "routine-check" }]), expect: /FAIL decision no-clamp is a routine call; drop its model check/ },
   { defect: "options on a routine call", mutate: (p) => (decision(p, "no-clamp").options = decision(p, "store-refunded").options), expect: /FAIL decision no-clamp is a routine call, which offers the reviewer no choice; move its options to a judgment call/ },
   { defect: "a decision with one option", mutate: (p) => decision(p, "store-refunded").options.splice(1), expect: /FAIL decision store-refunded offers 1 option; offer two or more, or none/ },
   { defect: "two recommended options", mutate: (p) => (decision(p, "store-refunded").options[1].recommended = true), expect: /FAIL decision store-refunded recommends column and sum; recommend one option at most/ },
@@ -662,16 +662,23 @@ const MUTANTS: Mutant[] = [
   { defect: "symbol in an option summary", mutate: (p) => (decision(p, "store-refunded").options[1].summary = "Every refund sums refundedCents again."), expect: /FAIL decision store-refunded option sum summary names a code symbol \("refundedCents"\)/ },
   { defect: "an unknown option field", mutate: (p) => (decision(p, "store-refunded").options[0].tradeoffs = []), expect: /FAIL decision store-refunded option column\.tradeoffs is not a field here; use id, label, summary, recommended, pros, cons, media, specimenId/ },
   { defect: "an open question id no selector takes as it is", mutate: (p) => (p.core.openQuestions[0]!.id = "Lock wait"), expect: /FAIL open question Lock wait: an id is lowercase letters, digits and dashes/ },
-  { defect: "decision with an empty alternative", mutate: (p) => decision(p, "store-refunded").alternatives.push(" "), expect: /FAIL decision store-refunded lists an empty alternative/ },
+  { defect: "decision with an empty alternative", mutate: (p) => (decision(p, "no-clamp").alternatives = [" "]), expect: /FAIL decision no-clamp lists an empty alternative/ },
+  { defect: "alternatives alongside options", mutate: (p) => (decision(p, "store-refunded").alternatives = ["Sum the refunds."]), expect: /FAIL decision store-refunded .*drop alternatives/ },
+  { defect: "recommendation alongside a recommended option", mutate: (p) => (decision(p, "store-refunded").recommendation = "Keep the column."), expect: /FAIL decision store-refunded .*drop recommendation/ },
   { defect: "symbol in a decision summary", mutate: (p) => (decision(p, "store-refunded").summary = "The order stores refundedCents."), expect: /FAIL decision store-refunded summary names a code symbol \("refundedCents"\)/ },
   {
-    defect: "decision card over its minute and a half",
-    mutate: (p) => {
-      decision(p, "store-refunded").why = words(150)
-      decision(p, "store-refunded").impact = words(150)
-    },
-    expect: /FAIL decision store-refunded is 3\d\d of 345 words \(90 s\); cut \d+, or move detail into the walkthrough or its evidence/,
+    defect: "decision card over its 45 seconds",
+    mutate: (p) => Object.assign(decision(p, "store-refunded"), { why: words(48), impact: words(45, "returns") }),
+    expect: /FAIL decision store-refunded is 173 of 172 words \(45 s\); cut 1/,
   },
+  {
+    defect: "primer over its 45 seconds",
+    mutate: (p) => p.primers.primers[0]!.scenario.steps.push(words(48), words(48, "orders")),
+    expect: /FAIL primer remainder is 173 of 172 words \(45 s\); cut 1/,
+  },
+  { defect: "primer summary over its 10 seconds", mutate: (p) => (p.primers.primers[0]!.summary = words(39)), expect: /FAIL primer remainder summary is 39 of 38 words \(10 s\); cut 1/ },
+  { defect: "option summary over its 10 seconds", mutate: (p) => (decision(p, "store-refunded").options[1].summary = words(39)), expect: /FAIL decision store-refunded option sum summary is 39 of 38 words \(10 s\); cut 1/ },
+  { defect: "folded summary over its 10 seconds", mutate: (p) => (decision(p, "no-clamp").summary = words(39)), expect: /FAIL decision no-clamp summary is 39 of 38 words \(10 s\); cut 1/ },
   { defect: "a code span in a decision title, which shows as typed", mutate: (p) => (decision(p, "store-refunded").title = "Hold a `flock` while refunding"), expect: /FAIL decision store-refunded title names a code symbol \("`flock`"\); use plain words/ },
   { defect: "primer without why it matters", mutate: (p) => delete p.primers.primers[0]!.whyItMatters, expect: /FAIL primer remainder\.whyItMatters must be a string/ },
   { defect: "primer scenario with no steps", mutate: (p) => (p.primers.primers[0]!.scenario.steps = []), expect: /FAIL primer remainder: a scenario needs a setup and at least one step/ },
@@ -751,24 +758,20 @@ const MUTANTS: Mutant[] = [
   },
   {
     defect: "model check id used twice",
-    mutate: (p) => (decision(p, "store-refunded").checks = [{ ...check(p) }]),
+    mutate: (p) => (decision(p, "store-refunded").checks[0].id = check(p).id),
     expect: /FAIL decision store-refunded check second-refund: id "second-refund" is also a check in walkthrough section remainder/,
   },
   { defect: "boilerplate in the walkthrough", mutate: (p) => (section(p).blocks[1].text = "Let's dive into the refund flow."), expect: /FAIL walkthrough section remainder blocks\[1\]\.text is boilerplate \("Let's dive"\); say the specific thing/ },
   { defect: "process tally in the walkthrough", mutate: (p) => (section(p).lead = "Both refund tests pass, 2/2 tests green."), expect: /FAIL walkthrough section remainder lead holds a process tally \("2\/2 tests"\)/ },
-  { defect: "paragraph over its 40 seconds", mutate: (p) => (section(p).blocks[0].text = words(160)), expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 160 of 153 words \(40 s\); cut 7, or split it/ },
-  { defect: "a primer paragraph over its 40 seconds", mutate: (p) => (p.primers.primers[0]!.explanation = words(160)), expect: /FAIL primer remainder explanation is 160 of 153 words \(40 s\); cut 7, or split it/ },
+  { defect: "paragraph over its 15 seconds", mutate: (p) => (section(p).blocks[0].text = words(58)), expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 58 of 57 words \(15 s\); cut 1/ },
+  { defect: "a primer paragraph over its 15 seconds", mutate: (p) => (p.primers.primers[0]!.explanation = words(58)), expect: /FAIL primer remainder explanation is 58 of 57 words \(15 s\); cut 1/ },
   {
-    defect: "section over its 4 minutes",
-    mutate: (p) => section(p).blocks.push(...Array(9).fill(0).map(() => ({ kind: "prose", text: words(100) }))),
-    expect: /FAIL walkthrough section remainder is \d+ of 920 words \(4 min\), the longest blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100, blocks\[\d+\]\.text 100; cut \d+, or split it into two sections/,
+    defect: "section over its 90 seconds",
+    mutate: (p) => p.walkthrough.sections.push({ id: "more", title: "Four words of title", blocks: Array.from({ length: 6 }, (_, i) => ({ kind: "prose", text: words(57, `case${i}`) })) }),
+    expect: /FAIL walkthrough section more is 346 of 345 words \(90 s\); cut 1/,
   },
-  { defect: "model check reveal over its 40 seconds", mutate: (p) => (check(p).reveal = words(160)), expect: /FAIL walkthrough section remainder check second-refund reveal is 160 of 153 words \(40 s\); cut 7, or split it/ },
-  {
-    defect: "walkthrough over its 15 minutes",
-    mutate: (p) => p.walkthrough.sections.push(...Array(6).fill(0).map((_, i) => ({ id: `more-${i}`, title: "More", blocks: Array(6).fill(0).map(() => ({ kind: "prose", text: words(100) })) }))),
-    expect: /FAIL walkthrough is 3\d\d\d of 3450 words \(15 min\): section remainder \d+ \+ section more-0 \d+ .*; cut \d+ the reader does not need to judge this PR/,
-  },
+  { defect: "model check reveal over its 15 seconds", mutate: (p) => (check(p).reveal = words(58)), expect: /FAIL walkthrough section remainder check second-refund reveal is 58 of 57 words \(15 s\); cut 1/ },
+  { defect: "section lead over its 10 seconds", mutate: (p) => (section(p).lead = words(39)), expect: /FAIL walkthrough section remainder lead is 39 of 38 words \(10 s\); cut 1/ },
   /* Diff hunks: both sides, their headers and the lines a note or citation names */
   { defect: "a note on a line the diff does not show", mutate: (p) => (withDiff(p).annotations[0].line = 999), expect: /FAIL hunk refunded-field: note on line 999: line 999 is not in the diff$/m },
   {
@@ -950,8 +953,8 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS the app loads data\/ as lighttable dev, build and qa will$/m)
   assert.match(result.stdout, /^PASS 1 receipt matching its log, 1 trace excerpt matching its file$/m)
   assert.match(result.stdout, /^PASS brief, 1 primer, 1 judgment call, 1 routine call and 5 open questions, every ref resolving$/m)
-  assert.match(result.stdout, /^PASS budget: brief \d+ of 260 words, reading path \d\.\d of 12\.2 min \(\d+ of 2800 words\), off-path \d+ words$/m)
-  assert.match(result.stdout, /^PASS walkthrough: 1 section, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 2 inline maps, 1 model check$/m)
+  assert.match(result.stdout, /^PASS page 2\.2 of 7\.0 min \(506 of 1610 words\): brief 59 \+ example 7 \+ unchecked 9 \+ primers 77 \+ how it works 122 \+ decisions 103 \+ open questions 129, off-path \d+ words$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 1 section, 1 inline visual, 1 diagram, 2 inline maps, 1 model check$/m)
   assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
   assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
 })
@@ -1037,7 +1040,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 173)
+  assert.equal(ran, 180)
 })
 
 for (const [shape, text] of [
@@ -1096,18 +1099,92 @@ test("a hunk the prose does not cite stays in the evidence drawer, and verify co
   assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 4 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
 })
 
-test("a story example passes verify: its words count on the reading path, its evidence counts as cited, and its code spans are allowed", () => {
+test("a story example passes verify: its words count on the page, its evidence counts as cited, and its code spans are allowed", () => {
   const packet = cleanPacket()
   story(packet)
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS budget: brief \d+ of 260 words, reading path/m)
+  // Title 5, setup 13, before 18 and after 22, with the code span counted as one word.
+  assert.match(result.stdout, /^PASS page .*brief 59 \+ example 58 \+ unchecked 9/m)
   assert.match(result.stdout, /; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
+})
 
-  // Its words land on the reading path: title 5, setup 13, before 18 and after 22, the code span read as one word.
-  for (let i = 0; i < 70; i++) packet.core.openQuestions.push({ id: `more-${i}`, title: "One more question", summary: words(40) })
+test("the page counts authored labels around data, excluding raw values and later codepath steps", () => {
+  const packet = cleanPacket()
+  story(packet).evidence[0].label = "Real example"
+  packet.primers.primers[0]!.example = { kind: "json", label: "After the refund", value: { raw: words(100) } }
+  const codepath = withCodepath(packet)
+  codepath.steps[1]!.label = packet.core.brief.after
+  const result = verify(packet, { targetRepo: false })
+  // The codepath adds eight words of title and seven from its first step.
+  assert.match(result.stdout, /^PASS page .*example 60 .*primers 80 .*how it works 137 /m)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("walkthrough sections share the 1610-word page budget even when each section fits", () => {
+  const packet = cleanPacket()
+  // The packet starts at 506. Each additional section adds a title and five distinct paragraphs, 276 words.
+  for (let i = 0; i < 4; i++) {
+    const blocks = Array.from({ length: 5 }, (_, j) => ({ kind: "prose", text: words(55, `case${i}-step${j}`) }))
+    packet.walkthrough.sections.push({ id: `more-${i}`, title: "More", blocks })
+  }
+  const exact = verify(packet, { targetRepo: false })
+  assert.equal(exact.code, 0, exact.output)
+  packet.walkthrough.sections.at(-1)!.title += " detail"
   const over = verify(packet, { targetRepo: false })
-  assert.match(over.stdout, /^FAIL reading path is \d+\.\d of 12\.2 min \(\d+ of 2800 words\): brief \d+ \+ example 58 \+ unchecked \d+ \+ primers \d+ \+ decisions \d+ \+ open questions \d+;/m)
+  assert.match(over.stdout, /^FAIL page 7\.0 of 7\.0 min \(1611 of 1610 words\): brief 59 \+ example 7 \+ unchecked 9 \+ primers 77 \+ how it works 1227 \+ decisions 103 \+ open questions 129/m)
+  assert.match(over.stdout, /cut 1.*largest.*how it works 1227/)
+  assert.match(over.stdout, /verify acme-shop-pr9: 1 failure$/m)
+  assert.equal(over.code, 1)
+})
+
+test("verify tells the author to cut without moving text into the walkthrough or splitting sections", () => {
+  const packet = cleanPacket()
+  decision(packet, "store-refunded").why = words(350)
+  decision(packet, "no-clamp").checks = [{ ...check(packet), id: "routine-check" }]
+  section(packet).blocks.push({ kind: "prose", text: words(930, "orders") })
+  const result = verify(packet, { targetRepo: false })
+  assert.doesNotMatch(result.stdout, /\bmove .*walkthrough|split it/i)
+  assert.match(result.stdout, /FAIL decision store-refunded is .*; cut /)
+  assert.match(result.stdout, /FAIL walkthrough section remainder blocks\[7\]\.text is .*; cut /)
+  assert.match(result.stdout, /FAIL walkthrough section remainder is .*; cut /)
+})
+
+test("eight normalized words repeated across sections fail, seven pass and folded text stays out", () => {
+  const packet = cleanPacket()
+  section(packet).lead = "Each [refund](hunk:refundable-fn) waits, `in storage` until the previous one finishes."
+  decision(packet, "no-clamp").summary = "Each refund waits until the previous one finishes."
+  const block = { kind: "prose", text: "Each refund waits until the previous one completes." }
+  packet.walkthrough.sections.push({ id: "timing", title: "Timing", blocks: [block] })
+  const seven = verify(packet, { targetRepo: false })
+  assert.equal(seven.code, 0, seven.output)
+  block.text = "Now EACH refund waits  until the previous one finishes!"
+  const eight = verify(packet, { targetRepo: false })
+  assert.match(eight.stdout, /FAIL walkthrough section timing blocks\[0\]\.text repeats "each refund waits until the previous one finishes" from walkthrough section remainder lead; say it once/)
+  assert.match(eight.stdout, /verify acme-shop-pr9: 1 failure$/m)
+})
+
+test("parallel choice labels are exempt only within the same model check", () => {
+  const packet = cleanPacket()
+  const run = "A second refund reads the balance of the order"
+  check(packet).choices[0].label = run + " before the lock."
+  check(packet).choices[1].label = run + " after the lock."
+  const same = verify(packet, { targetRepo: false })
+  assert.equal(same.code, 0, same.output)
+  decision(packet, "store-refunded").checks[0].choices[0].label = run
+  const other = verify(packet, { targetRepo: false })
+  assert.match(other.stdout, /FAIL decision store-refunded check third-refund choice all label repeats .* from walkthrough section remainder check second-refund choice all label; say it once/)
+  assert.match(other.stdout, /verify acme-shop-pr9: 1 failure$/m)
+})
+
+test("a recommendation can stand alone when no option is recommended", () => {
+  const packet = cleanPacket()
+  const call = decision(packet, "store-refunded")
+  call.options[0].recommended = false
+  call.recommendation = "Keep the column."
+  call.alternatives = []
+  const result = verify(packet, { targetRepo: false })
+  assert.equal(result.code, 0, result.output)
 })
 
 test("teaching prose may name a real term in a code span, and the brief takes acronyms and product names as words", () => {
@@ -1118,7 +1195,7 @@ test("teaching prose may name a real term in a code span, and the brief takes ac
   packet.primers.primers[0]!.summary = "Gmail gives every mailbox state a bookmark number (`historyId`), and a refund reads the remainder the same way."
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS plain prose: no hedge, code symbol, filler, boilerplate, internal code, process tally or wall of text; /m)
+  assert.match(result.stdout, /^PASS plain prose: no hedge, code symbol, filler, boilerplate, internal code or process tally; /m)
 
   // Outside a code span the same symbols still fail, each naming the field.
   decision(packet, "store-refunded").summary = "Each order keeps orders.refunded_cents."
@@ -1136,14 +1213,14 @@ test("a section's pace counts what the reader sees: folded model check answers s
     kind: "predict",
     prompt: "What does a second refund see?",
     choices: [
-      { id: "all", label: "The total", feedback: words(110) },
-      { id: "rest", label: "The remainder", correct: true, feedback: words(110) },
+      { id: "all", label: "The total", feedback: words(57) },
+      { id: "rest", label: "The remainder", correct: true, feedback: words(57) },
     ],
-    reveal: words(110),
+    reveal: words(57),
   }))
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS walkthrough: 1 section, \d\.\d of 15\.0 min \(\d+ of 3450 words\), 1 inline visual, 1 diagram, 2 inline maps, 3 model checks$/m)
+  assert.match(result.stdout, /^PASS walkthrough: 1 section, 1 inline visual, 1 diagram, 2 inline maps, 3 model checks$/m)
 })
 
 test("a URL's userinfo is no email, and run logs and probe snapshots keep the addresses their fixtures use", () => {
@@ -1267,7 +1344,7 @@ for (const { state, mutate, lines, failures } of [
 }
 
 test("a guess that passed as a review fails verify, naming each defect", () => {
-  // A judgment resting on a guess, a question that reports nothing, and eighty open questions that overflow the reading path.
+  // A judgment resting on a guess, a question that reports nothing, and eighty open questions that overflow the page.
   const packet = cleanPacket()
   packet.core.brief.judgment = "Decide whether it might run out of memory."
   for (let i = 0; i < 80; i++) {
@@ -1284,7 +1361,8 @@ test("a guess that passed as a review fails verify, naming each defect", () => {
     /^FAIL brief\.judgment hedges \("might"\)/m,
     /^FAIL open question filler-0 title reports nothing \("Nothing to report"\); delete the question$/m,
     /^FAIL open question filler-39 summary reports nothing/m,
-    /^FAIL reading path is \d+\.\d of 12\.2 min \(\d+ of 2800 words\): brief \d+ \+ unchecked \d+ \+ primers \d+ \+ decisions \d+ \+ open questions \d+; cut \d+, starting with the largest: open questions \d+, decisions \d+, primers \d+$/m,
+    /^FAIL page .* of 7\.0 min \(\d+ of 1610 words\): brief \d+ \+ example \d+ \+ unchecked \d+ \+ primers \d+ \+ how it works \d+ \+ decisions \d+ \+ open questions \d+/m,
+    /cut \d+.*largest.*open questions \d+/,
   ]) {
     assert.match(result.stdout, expected)
   }

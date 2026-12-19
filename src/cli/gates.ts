@@ -1,14 +1,14 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import { BRIEF_WORDS, BUDGET_SECONDS, countWords, READING_PATH_WORDS, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
+import { BRIEF_WORDS, BUDGET_SECONDS, countWords, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
 import type { PacketData } from "../schema/packet"
 import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { failed, locate, readLines, scopeOf } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
-import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative } from "../kit/narrative/inline"
+import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative, type NarrativeText } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 
 /*
@@ -16,9 +16,9 @@ import { filled, list, type Report } from "./check"
   change brief with one real example, open questions that rest on a proof
   when they claim one, decisions that each point at what shows them,
   receipts and trace excerpts that match their files, prose that states
-  what is true, a reading path inside its time budget, no view that
-  nothing shows, and evidence the reading flow cites. The prose and pacing
-  gates of the reading flow are in narrative.ts.
+  what is true, a Brief page inside its time budget, no view that
+  nothing shows, and evidence the reading flow cites. The walkthrough and rich-text
+  checks are in narrative.ts.
 */
 
 export interface ReviewData extends PacketData {
@@ -243,6 +243,8 @@ function checkOptions(r: Report, review: ReviewData, decision: DecisionItem, at:
   r.require(options.length >= 2, `${at} offers ${countOf(options.length, "option")}; offer two or more, or none`)
   r.index(options, `${at} options`)
   const recommended = options.filter((option) => option.recommended).map((option) => option.id)
+  if (decision.alternatives?.length) r.fail(`${at} already lists options; drop alternatives`)
+  if (recommended.length && filled(decision.recommendation)) r.fail(`${at} already marks a recommended option; drop recommendation`)
   r.require(recommended.length <= 1, `${at} recommends ${recommended.join(" and ")}; recommend one option at most`)
   for (const option of options) {
     const where = `${at} option ${option.id}`
@@ -283,7 +285,7 @@ export function checkClaims(r: Report, review: ReviewData, index: Index): void {
     r.require(missing.length === 0, `${at} needs ${missing.join(", ")}`)
     r.require(decision.evidence.length > 0, `${at} cites no evidence; point at the code, a run or a trace excerpt that shows the choice`)
     r.require(list(decision.alternatives).every(filled), `${at} lists an empty alternative`)
-    r.require(decision.kind === "judgment" || decision.checks === undefined, `${at} is a routine call, which folds away on record and teaches nothing; move its model check to a judgment call or the walkthrough`)
+    r.require(decision.kind === "judgment" || decision.checks === undefined, `${at} is a routine call; drop its model check`)
     if (decision.options) checkOptions(r, review, decision, at)
   }
   for (const primer of list(review.primers?.primers)) {
@@ -484,59 +486,83 @@ function proseWords(value: unknown, key = ""): number {
 
 const minutes = (words: number) => (readingSeconds(words) / 60).toFixed(1)
 
-/** The parts a budget counted, each with its words, largest first when `bySize`: "before 44 + touches 31". */
-export function tally(parts: readonly (readonly [string, number])[], bySize = false): string {
-  const counted = parts.filter(([, words]) => words > 0)
-  return (bySize ? [...counted].sort((a, b) => b[1] - a[1]) : counted).map(([name, words]) => `${name} ${words}`).join(" + ")
+const tally = (parts: readonly (readonly [string, number])[]) => parts.map(([name, words]) => `${name} ${words}`).join(" + ")
+
+function checkLimit(r: Report, where: string, count: number, seconds: number): void {
+  const budget = wordBudget(seconds)
+  if (count > budget) r.fail(`${where} is ${count} of ${budget} words (${seconds} s); cut ${count - budget}`)
 }
 
-export interface Spend {
-  briefWords: number
-  pathWords: number
-  offPathWords: number
-}
+// Eight consecutive words catch repeated claims while allowing short shared terms.
+const REPEATED_WORDS = 8
+type BudgetText = Omit<NarrativeText, "part" | "owner">
 
-export function checkBudget(r: Report, review: ReviewData): Spend {
-  const { core } = review
-  const words = (text: unknown) => (typeof text === "string" ? countWords(plainText(text)) : 0)
-  const briefParts = BRIEF_FIELDS.map((key) => [key, words(core.brief[key])] as const)
-  const briefWords = briefParts.reduce((sum, [, count]) => sum + count, 0)
-  r.require(briefWords <= BRIEF_WORDS, `brief is ${briefWords} of ${BRIEF_WORDS} words: ${tally(briefParts)}; cut ${briefWords - BRIEF_WORDS}, keeping what changed for a user and the call to make`)
-
-  // What the example and each card and question show before the reader unfolds anything.
-  const shown = new Map<string, number>()
-  let exampleWords = 0
-  for (const text of narrativeTexts(narrativeOf(review))) {
-    if (text.part === "walkthrough" || text.hidden) continue
-    if (text.part === "example") {
-      exampleWords += countWords(plainText(text.text))
-      continue
+function checkRestatements(r: Report, shown: BudgetText[]): void {
+  const seen = new Map<string, BudgetText>()
+  for (const field of shown) {
+    const words = proseOf(field.text).toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu, "").match(/\S+/g) ?? []
+    // Report only the first match per string, but index the rest for later strings.
+    let reported = false
+    for (let i = 0; i + REPEATED_WORDS <= words.length; i++) {
+      const run = words.slice(i, i + REPEATED_WORDS).join(" ")
+      const first = seen.get(run)
+      if (!first) seen.set(run, field)
+      else if (!reported && first !== field && !(field.choiceGroup && field.choiceGroup === first.choiceGroup)) {
+        r.fail(`${field.where} repeats "${run}" from ${first.where}; say it once`)
+        reported = true
+      }
     }
-    const key = `${text.part === "question" ? "open question" : text.part} ${text.owner}`
-    shown.set(key, (shown.get(key) ?? 0) + countWords(plainText(text.text)))
   }
-  const card = wordBudget(BUDGET_SECONDS.card)
-  const question = wordBudget(BUDGET_SECONDS.question)
-  for (const [key, count] of shown) {
-    const [budget, seconds] = key.startsWith("open question ") ? [question, BUDGET_SECONDS.question] : [card, BUDGET_SECONDS.card]
-    r.require(count <= budget, `${key} is ${count} of ${budget} words (${seconds} s); cut ${count - budget}, or move detail into the walkthrough or its evidence`)
+}
+
+const OWNER_LIMITS = {
+  primer: ["primer", BUDGET_SECONDS.card],
+  walkthrough: ["walkthrough section", BUDGET_SECONDS.section],
+  decision: ["decision", BUDGET_SECONDS.card],
+  question: ["open question", BUDGET_SECONDS.question],
+} as const
+
+export function checkBudget(r: Report, review: ReviewData, index: Index): string {
+  const { core } = review
+  const shown: BudgetText[] = []
+  const measure = (field: BudgetText) => {
+    const count = countWords(field.plain ? field.text : plainText(field.text))
+    checkLimit(r, field.where, count, field.lead ? BUDGET_SECONDS.lead : BUDGET_SECONDS.paragraph)
+    if (field.hidden) return 0
+    shown.push(field)
+    return count
   }
-  const partWords = (prefix: string) => [...shown].filter(([key]) => key.startsWith(prefix)).reduce((sum, [, count]) => sum + count, 0)
-  if (core.brief.example.kind === "story") exampleWords += words(core.brief.example.title)
-  const pathParts = [
-    ["brief", briefWords],
-    ["example", exampleWords],
-    ["unchecked", list(core.unchecked).reduce((sum: number, line) => sum + words(line), 0)],
-    ["primers", partWords("primer ")],
-    ["decisions", partWords("decision ")],
-    ["open questions", partWords("open question ")],
-  ] as const
-  const pathWords = pathParts.reduce((sum, [, count]) => sum + count, 0)
-  const largest = tally(pathParts, true).split(" + ").slice(0, 3).join(", ")
-  r.require(
-    pathWords <= READING_PATH_WORDS,
-    `reading path is ${minutes(pathWords)} of ${minutes(READING_PATH_WORDS)} min (${pathWords} of ${READING_PATH_WORDS} words): ${tally(pathParts)}; cut ${pathWords - READING_PATH_WORDS}, starting with the largest: ${largest}`,
-  )
+
+  const briefParts = BRIEF_FIELDS.map((key) => [key, measure({ where: `brief.${key}`, text: core.brief[key], plain: true })] as const)
+  const brief = briefParts.reduce((sum, [, count]) => sum + count, 0)
+  if (brief > BRIEF_WORDS) r.fail(`brief is ${brief} of ${BRIEF_WORDS} words: ${tally(briefParts)}; cut ${brief - BRIEF_WORDS}; aim for one sentence per field`)
+
+  const { example, ...rest } = narrativeOf(review)
+  const exampleWords = narrativeTexts({ example }, index).reduce((sum, field) => sum + measure(field), 0)
+  const unchecked = list(core.unchecked).reduce((sum, text, i) => sum + measure({ where: `unchecked[${i}]`, text, plain: true }), 0)
+  const parts = { example: exampleWords, primer: 0, walkthrough: 0, decision: 0, question: 0 }
+  const owners = new Map<string, { count: number; seconds: number }>()
+  for (const field of narrativeTexts(rest, index)) {
+    const { part, owner } = field
+    const count = measure(field)
+    parts[part] += count
+    if (part === "example" || field.hidden) continue
+    const [name, seconds] = OWNER_LIMITS[part]
+    const key = `${name} ${owner}`
+    owners.set(key, { count: (owners.get(key)?.count ?? 0) + count, seconds })
+  }
+  for (const [where, { count, seconds }] of owners) checkLimit(r, where, count, seconds)
+  checkRestatements(r, shown)
+
+  const pageParts = Object.entries({ brief, example: parts.example, unchecked, primers: parts.primer, "how it works": parts.walkthrough, decisions: parts.decision, "open questions": parts.question })
+    .filter(([, count]) => count > 0)
+  const total = pageParts.reduce((sum, [, count]) => sum + count, 0)
+  const budget = wordBudget(BUDGET_SECONDS.page)
+  const page = `page ${minutes(total)} of ${minutes(budget)} min (${total} of ${budget} words)`
+  if (total > budget) {
+    const largest = pageParts.toSorted((a, b) => b[1] - a[1]).slice(0, 3)
+    r.fail(`${page}; cut ${total - budget}, starting with the largest parts: ${tally(largest)}`)
+  }
   const offPathWords =
     proseWords(review.architecture) +
     proseWords(review.specimens) +
@@ -545,14 +571,10 @@ export function checkBudget(r: Report, review: ReviewData): Spend {
     proseWords(review.databaseSchema) +
     proseWords(core.subsystems) +
     proseWords(list(core.hunks).map((hunk) => hunk.annotations))
-  return { briefWords, pathWords, offPathWords }
+  return `${page}: ${tally(pageParts)}, off-path ${countOf(offPathWords, "word")}`
 }
 
-export function formatSpend({ briefWords, pathWords, offPathWords }: Spend): string {
-  return `budget: brief ${briefWords} of ${BRIEF_WORDS} words, reading path ${minutes(pathWords)} of ${minutes(READING_PATH_WORDS)} min (${pathWords} of ${READING_PATH_WORDS} words), off-path ${countOf(offPathWords, "word")}`
-}
-
-/* Citations */
+/* Cited views and evidence */
 
 /** The views the reading flow cites, by kind and id: what the brief's example shows, every ref, what a cited view carries, and what the notes on a cited hunk link. */
 function citedViews(review: ReviewData, index: Index) {
