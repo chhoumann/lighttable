@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { colorReader, layersFor, over, ratio, touchResult } from "../../src/cli/qa-page.ts"
+import { qaFailure } from "../helpers.ts"
 
 test("computed RGB and alpha parse without a canvas, including transparent", () => {
   const rgba = colorReader()
@@ -80,4 +81,11 @@ test("an unreadable pinch zoom explains the failure even when a swipe scrolls co
     const result = touchResult("Map", -100, { scrollY: 0, transform: before }, { scrollY: 0, transform: after }, { scrollY: 100, transform: after })
     assert.match(result.problems.join(" "), /touch: cannot read pinch zoom on Map/, "NaN zoom left a failed touch check without a reason")
   }
+})
+
+test("the first failing QA assertion survives later captures without printing the report path", () => {
+  const first = "FAIL  desktop-light example state:codepath-video  expected step 2 at 500 ms, saw step 3"
+  const last = "FAIL  mobile-dark   example state:codepath-video  expected 1000 ms, saw 0 ms"
+  const stdout = [first, "PASS  desktop-dark  example state:codepath-back\n".repeat(100), last, "Report: /private/test/report.json"].join("\n")
+  assert.equal(qaFailure({ code: 1, stdout, stderr: "", output: stdout }), [first, last].join("\n"), "the early desktop-light failure was lost")
 })

@@ -402,7 +402,7 @@ function codepathState(scope: string) {
     inside,
     scenario: root?.querySelector<HTMLElement>("[data-scenario]")?.dataset.scenario ?? null,
     receipt: root?.querySelector<HTMLElement>("[data-step-receipt]")?.dataset.stepReceipt ?? null,
-    video: video ? { ms: Math.round(video.currentTime * 1000), paused: video.paused, duration: Math.round(video.duration * 1000) } : null,
+    video: video ? { ms: Math.round(video.currentTime * 1000), paused: video.paused, seeking: video.seeking, readyState: video.readyState, duration: Math.round(video.duration * 1000) } : null,
     windowY: Math.round(scrollY),
   }
 }

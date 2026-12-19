@@ -115,6 +115,7 @@ jobs:
         env:
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/qa/demo
+          LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
         run: npm run test:e2e | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:

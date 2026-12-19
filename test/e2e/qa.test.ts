@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { CLI, FIXTURES, ROOT, runAsync, tempDir } from "../helpers.ts"
+import { CLI, FIXTURES, ROOT, qaFailure, runAsync, tempDir } from "../helpers.ts"
 
 /*
   lighttable qa for real, in Google Chrome, over both fixture packets and
@@ -55,7 +55,7 @@ interface Capture {
 test("qa passes every gate in all four viewports over the fixture packets", async () => {
   rmSync(OUT, { recursive: true, force: true })
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", FIXTURES, "--all", "--out", OUT])
-  assert.equal(qa.code, 0, qa.output.slice(-4000))
+  assert.equal(qa.code, 0, qaFailure(qa))
   const report = JSON.parse(readFileSync(path.join(OUT, "report.json"), "utf8"))
   const summary = report.summary
   assert.equal(report.pass, true)
@@ -138,7 +138,7 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
   assert.match(verify.stdout, /^FAIL walkthrough section flow blocks\[0\]\.source: pele cannot draw it \(syntax\): line 2, column \d+: "A\[Client\] -->"; Expecting /m)
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-flow-pr1", "--out", out])
-  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  assert.equal(qa.code, 1, qaFailure(qa))
   assert.match(qa.stdout, /FAIL\s+desktop-light acme-flow-pr1 state:walkthrough-diagrams .*diagram flow-0 shows a render error/)
   const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
   assert.equal(report.summary.diagramsChecked, 4)
@@ -186,7 +186,7 @@ test("the fold gate takes a full brief on a phone, and fails one whose opening o
   }
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--out", out])
-  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  assert.equal(qa.code, 1, qaFailure(qa))
   const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
   type Fold = { briefLine: number; briefLimit: number; judgmentLine: number; judgmentLimit: number | null; exampleTop: number; exampleLimit: number }
   const briefs = (slug: string) => report.pages.filter((page: Capture & { fold?: Fold }) => page.route === `#/r/${slug}`) as (Capture & { fold: Fold })[]
@@ -234,7 +234,7 @@ test("qa fails a phone page that Chrome widens its viewport to fit", async () =>
   writeFileSync(path.join(reviews, "acme-wide-pr1", "data", "walkthrough.json"), JSON.stringify(WIDE_WALKTHROUGH))
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-wide-pr1", "--out", out])
-  assert.equal(qa.code, 1, qa.output.slice(-4000))
+  assert.equal(qa.code, 1, qaFailure(qa))
   const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
   const failed = report.pages.filter((page: Capture & { overflow: { pass: boolean } }) => !page.overflow.pass)
   assert.deepEqual(
@@ -253,7 +253,7 @@ test("qa fails a phone page that Chrome widens its viewport to fit", async () =>
 test("qa passes every gate in all four viewports over both demo reviews", async () => {
   rmSync(DEMO_OUT, { recursive: true, force: true })
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", DEMO, "--all", "--out", DEMO_OUT])
-  assert.equal(qa.code, 0, qa.output.slice(-4000))
+  assert.equal(qa.code, 0, qaFailure(qa))
   const report = JSON.parse(readFileSync(path.join(DEMO_OUT, "report.json"), "utf8"))
   const summary = report.summary
   assert.equal(report.pass, true)
@@ -315,7 +315,7 @@ test("qa over a system map written by extract --write-map: its source opens the 
   writeFileSync(corePath, JSON.stringify(core))
 
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", slug, "--out", out])
-  assert.equal(qa.code, 0, qa.output.slice(-4000))
+  assert.equal(qa.code, 0, qaFailure(qa))
   const report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
   // A packet with no code hunks measures no code viewer shift, so the report's own verdict covers every gate it ran.
   assert.equal(report.pass, true)
