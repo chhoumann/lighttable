@@ -15,7 +15,7 @@ import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
   `lighttable reader-text`: the words a reader meets on a review's brief
   page, top to bottom, as Markdown. The title and the pull request, the
   change brief and its call, the example, what was not checked, the
-  primers, the decisions, the walkthrough and the open questions, each
+  primers, the walkthrough, the decisions and the open questions, each
   with the labels the page gives them. A citation keeps its label in
   brackets and drops its target, code keeps its backticks, and a part the
   page folds says so, so an agent auditing comprehension reads the review
@@ -298,11 +298,11 @@ export function readerTextOf(review: AuthoredReview, projectionFiles: Record<str
   ]
   if (review.unchecked?.length) lines.push("## Not checked", "", ...review.unchecked.map((fact) => `- ${fact}`), "")
   if (review.primers?.length) lines.push("## Before you judge", "", ...review.primers.flatMap((primer, i) => primerText(reader, primer, i + 1)))
+  if (review.walkthrough?.length) lines.push("## How it works", "", ...review.walkthrough.flatMap((section) => sectionText(reader, section)))
   if (review.decisions?.length) {
     lines.push("## Decisions", "", ...judgments.flatMap((decision) => judgmentText(reader, decision)))
     if (routine.length) lines.push(`### ${countOf(routine.length, "routine call")}, folded`, "", ...routine.flatMap((decision) => routineText(reader, decision)), "")
   }
-  if (review.walkthrough?.length) lines.push("## How it works", "", ...review.walkthrough.flatMap((section) => sectionText(reader, section)))
   if (review.openQuestions?.length) lines.push("## Open questions", "", ...review.openQuestions.flatMap((question) => questionText(reader, question)))
   // One blank line between blocks, and none at the end.
   return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n"

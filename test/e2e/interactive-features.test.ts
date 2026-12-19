@@ -77,7 +77,7 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     assert.deepEqual(rail, ["Brief", "Architecture"])
     assert.deepEqual(
       await tab.evaluate(() => [...document.querySelectorAll(".lt-rail [data-contents-link]")].map((link) => link.textContent)),
-      ["Before you judge", "Decisions", "How it works", "One store object, three repositories behind it", "How a failed transaction undoes its writes", "What moved, and what stayed the same", "Open questions"],
+      ["Before you judge", "How it works", "One store object, three repositories behind it", "How a failed transaction undoes its writes", "What moved, and what stayed the same", "Decisions", "Open questions"],
     )
     // The top bar holds search, the evidence drawer and the theme: no quiz and no feedback button. The badge counts 4 code hunks, 6 runs and 1 trace excerpt.
     assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-button], [data-feedback-button]").length), 0)
@@ -85,13 +85,13 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     assert.equal(await tab.evaluate(() => document.querySelector("[data-pr-link]")?.getAttribute("href")), "https://github.com/acme/ledger/pull/57")
     assert.equal(await tab.evaluate(() => document.querySelector("[data-counts]")?.getAttribute("data-counts")), "3/1", "a visual reads decisions and traces through the public hooks")
 
-    // The change brief and its judgment, then the example, primers, decisions, walkthrough and open questions, top to bottom.
+    // The change brief and its judgment, then the example, primers, walkthrough, decisions and open questions, top to bottom.
     assert.ok(
       await tab.evaluate(() => {
-        const order = ["[data-change-brief]", "[data-judgment]", "[data-brief-example]", "[data-primers]", "[data-decisions]", "[data-walkthrough]", "#br-questions"].map((sel) => document.querySelector(sel)!.getBoundingClientRect().top)
+        const order = ["[data-change-brief]", "[data-judgment]", "[data-brief-example]", "[data-primers]", "[data-walkthrough]", "[data-decisions]", "#br-questions"].map((sel) => document.querySelector(sel)!.getBoundingClientRect().top)
         return order.every((top, i) => i === 0 || top > order[i - 1]!)
       }),
-      "brief, judgment, example, primers, decisions, walkthrough, open questions",
+      "brief, judgment, example, primers, walkthrough, decisions, open questions",
     )
     assert.match(String(await tab.evaluate(() => document.querySelector("[data-judgment]")?.textContent)), /^Ready for your judgment.*2 judgment calls.*2 open questions/)
 

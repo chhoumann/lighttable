@@ -36,6 +36,31 @@ function scrollToAnchor(anchor: string) {
 }
 
 /**
+ * Runs `restore` each time the reading column's height changes, until the
+ * reader scrolls, taps, clicks or types, and returns the stop. Diagrams and
+ * maps size themselves a frame after mount or a width change, so a place
+ * held only once drifts when one of them sits above it.
+ */
+function holdWhileSettling(restore: () => void): () => void {
+  const main = document.getElementById("main")
+  if (!main || typeof ResizeObserver === "undefined") return () => {}
+  const interactions = ["wheel", "touchstart", "pointerdown", "keydown"] as const
+  let lastHeight = main.scrollHeight
+  const observer = new ResizeObserver(() => {
+    if (main.scrollHeight === lastHeight) return
+    lastHeight = main.scrollHeight
+    restore()
+  })
+  const stop = () => {
+    observer.disconnect()
+    for (const name of interactions) window.removeEventListener(name, stop)
+  }
+  observer.observe(main)
+  for (const name of interactions) window.addEventListener(name, stop, { passive: true, once: true })
+  return stop
+}
+
+/**
  * The anchor whose section the reader is in: the last one whose top has
  * passed a line a quarter of the way down the viewport, or null above the
  * first. Null when the brief is not showing.
@@ -83,9 +108,9 @@ function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
   const entries = useMemo(
     () => [
       ...(review.primers?.length ? [{ id: "primers", label: "Before you judge", anchor: BRIEF_ANCHORS.primers, depth: 0 }] : []),
-      ...(review.decisions?.length ? [{ id: "decisions", label: "Decisions", anchor: BRIEF_ANCHORS.decisions, depth: 0 }] : []),
       ...(sections.length ? [{ id: "walkthrough", label: "How it works", anchor: BRIEF_ANCHORS.walkthrough, depth: 0 }] : []),
       ...sections.map((section) => ({ id: section.id, label: section.title, anchor: sectionAnchor(section.id), depth: 1 })),
+      ...(review.decisions?.length ? [{ id: "decisions", label: "Decisions", anchor: BRIEF_ANCHORS.decisions, depth: 0 }] : []),
       ...(review.openQuestions?.length ? [{ id: "questions", label: "Open questions", anchor: BRIEF_ANCHORS.questions, depth: 0 }] : []),
     ],
     [review, sections],
@@ -369,22 +394,7 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
       return
     }
     scrollToAnchor(anchor)
-    // Lazy diagrams and maps above the target can grow after mount; keep the target pinned until layout settles or the reader interacts.
-    const main = document.getElementById("main")
-    if (!main || typeof ResizeObserver === "undefined") return
-    let lastHeight = main.scrollHeight
-    const stop = () => {
-      observer.disconnect()
-      for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.removeEventListener(name, stop)
-    }
-    const observer = new ResizeObserver(() => {
-      if (main.scrollHeight === lastHeight) return
-      lastHeight = main.scrollHeight
-      document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: "auto" })
-    })
-    observer.observe(main)
-    for (const name of ["wheel", "touchstart", "pointerdown", "keydown"] as const) window.addEventListener(name, stop, { passive: true, once: true })
-    return stop
+    return holdWhileSettling(() => document.getElementById(anchor)?.scrollIntoView({ block: "start", behavior: "auto" }))
   }, [route.page])
 
   useEffect(() => {
@@ -458,7 +468,12 @@ export function ReviewShell({ review, route, base, reviews }: ReviewShellProps) 
     else resizer.setLayout([100, 0])
     const place = held.current
     held.current = null
-    if (place?.anchor.isConnected) window.scrollBy(0, place.anchor.getBoundingClientRect().top - place.top)
+    if (!place?.anchor.isConnected) return
+    const restore = () => {
+      if (place.anchor.isConnected) window.scrollBy(0, place.anchor.getBoundingClientRect().top - place.top)
+    }
+    restore()
+    return holdWhileSettling(restore)
   }, [evidence === null, narrow, resizer])
 
   const nav = useMemo<ReviewNav>(() => {

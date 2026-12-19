@@ -28,9 +28,9 @@ When agents author reviews, lighttable separates engineering from explanation so
 
 - **One-minute change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (a plain-words `story` of one case, a data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing, in whole sentences of at most 260 words. What the review did not check follows the example.
 - **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with concrete character scenarios and inline data examples before asking for a decision.
+- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
 - **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, alternatives, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards show summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and an optional recommended pick.
 - **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
-- **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and skippable **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
 
 ## What a review looks like
 
@@ -43,18 +43,18 @@ These captures come from the bundled demo reviewing two pull requests in `acme/l
   <img alt="Before you judge: two concept primers teaching mirror-entry ledger reversals and idempotency keys with concrete scenarios and an outcomes table" src="docs/media/primers-light.png">
 </picture>
 
-**Decisions, options, and draft dock.** Judgment calls present tradeoffs with trace and run citations, side-by-side option cards, and a bottom dock that batches picks and notes before sending.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/decisions-dark.png">
-  <img alt="A judgment decision comparing inline webhook delivery against an outbox worker with side-by-side option cards, a picked option, and the bottom draft dock" src="docs/media/decisions-light.png">
-</picture>
-
 **Outside-in walkthrough.** Clickable Pele diagrams trace execution flow and open cited code hunks or proving runs in the docked evidence drawer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/walkthrough-dark.png">
   <img alt="Inside the walkthrough: a clickable Pele flow diagram of the reversal commit boundary with the atomic transaction code docked in the evidence drawer" src="docs/media/walkthrough-light.png">
+</picture>
+
+**Decisions, options, and draft dock.** Judgment calls present tradeoffs with trace and run citations, side-by-side option cards, and a bottom dock that batches picks and notes before sending.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/decisions-dark.png">
+  <img alt="A judgment decision comparing inline webhook delivery against an outbox worker with side-by-side option cards, a picked option, and the bottom draft dock" src="docs/media/decisions-light.png">
 </picture>
 
 **Recorded proofs on demand.** Every command run stays behind a quiet citation until clicked, then opens with its commit SHA, exit code, probe source, and highlighted output.
