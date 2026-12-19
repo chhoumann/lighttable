@@ -55,7 +55,7 @@ export function CommandPalette() {
         })),
       },
       {
-        label: "Primers",
+        label: "Key concepts",
         entries: (review.primers ?? []).map((primer) => ({
           value: `primer:${primer.id}`,
           label: primer.title,

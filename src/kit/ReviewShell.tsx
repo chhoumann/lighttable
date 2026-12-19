@@ -107,7 +107,7 @@ function BriefContents({ onJump }: { onJump: (anchor: string) => void }) {
   const sections = review.walkthrough ?? []
   const entries = useMemo(
     () => [
-      ...(review.primers?.length ? [{ id: "primers", label: "Before you judge", anchor: BRIEF_ANCHORS.primers, depth: 0 }] : []),
+      ...(review.primers?.length ? [{ id: "primers", label: "Key concepts", anchor: BRIEF_ANCHORS.primers, depth: 0 }] : []),
       ...(sections.length ? [{ id: "walkthrough", label: "How it works", anchor: BRIEF_ANCHORS.walkthrough, depth: 0 }] : []),
       ...sections.map((section) => ({ id: section.id, label: section.title, anchor: sectionAnchor(section.id), depth: 1 })),
       ...(review.decisions?.length ? [{ id: "decisions", label: "Decisions", anchor: BRIEF_ANCHORS.decisions, depth: 0 }] : []),

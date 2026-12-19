@@ -77,8 +77,9 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     assert.deepEqual(rail, ["Brief", "Architecture"])
     assert.deepEqual(
       await tab.evaluate(() => [...document.querySelectorAll(".lt-rail [data-contents-link]")].map((link) => link.textContent)),
-      ["Before you judge", "How it works", "One store object, three repositories behind it", "How a failed transaction undoes its writes", "What moved, and what stayed the same", "Decisions", "Open questions"],
+      ["Key concepts", "How it works", "One store object, three repositories behind it", "How a failed transaction undoes its writes", "What moved, and what stayed the same", "Decisions", "Open questions"],
     )
+    assert.equal(await tab.evaluate(() => document.querySelector("#prs-title")?.textContent?.trim()), "Key concepts")
     // The top bar holds search, the evidence drawer and the theme: no quiz and no feedback button. The badge counts 4 code hunks, 6 runs and 1 trace excerpt.
     assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-button], [data-feedback-button]").length), 0)
     assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "11")

@@ -27,7 +27,7 @@ When agents author reviews, lighttable separates engineering from explanation so
 ## The reading flow and review surface
 
 - **Zero-context change brief** (`data/review-core.json`): `touches`, `before`, `after`, one concrete before-and-after `example` (a plain-words `story` of one case, a data specimen, screenshots or `.mp4`/`.webm` recordings, or base/head command runs), and calm `judgment` framing, in whole sentences of at most 130 words. What the review did not check follows the example.
-- **Before you judge: concept primers** (`data/primers.json`): teach unfamiliar domain mechanics up front in plain words with one concrete scenario or inline data example before asking for a decision.
+- **Key concepts** (`data/primers.json`): a crisp, zero-context TLDR right before **How it works** that explains unfamiliar domain rules in plain words with one concrete scenario or inline data example.
 - **Outside-in walkthrough** (`data/walkthrough.json`): prose, callouts, wire payloads, comparison tables, scrub-synced `codepath` players (stepping UI screenshots, timed `.mp4`/`.webm` recordings, or backend payloads alongside exact diff ranges without moving the page), clickable **Pele diagrams** (`flowchart`, `sequenceDiagram`, `stateDiagram-v2`, `classDiagram`, `erDiagram`) with `nodeLinks` or click-to-zoom `nodeHunks`, inline elevated `system-map`, `schema`, `journey`, and `media` blocks, optional interactive React `visual` slots, and optional **Check your model** cards (`predict`, `spot-flaw`, `devils-advocate`). Linked line annotations on code diffs open inline provenance cards that jump straight to a centered quote in the agent trace, a proving run, or a decision and restore focus on return. Proof receipts stay tucked behind quiet inline citations until clicked; the file tree and `openQuestions` appear only when the PR warrants them.
 - **Decisions and interactive options** (`data/decisions.json`): separate `judgment` calls (situation, choice, why, impact, and `trace:`/`receipt:`/`hunk:` citations) from folded `routine` one-liners. When a decision offers paths to choose between, side-by-side `options` cards replace `alternatives` and `recommendation` with summaries, folded trade-offs, screenshots or looping `.mp4`/`.webm` clips, specimens, and at most one recommended pick.
 - **Draft-then-send dock and anchored Ask/Note popover**: pick options (`1`-`9` or arrows, `N` to add a note), highlight any text, click diagram nodes (`Alt`-click linked nodes), drag a region on a screenshot, or pause a video at a timestamp to ask an agent or pin a note. Every item stages in one quiet dock at the foot of the page until sent together as a `FeedbackBundle`.
@@ -36,11 +36,11 @@ When agents author reviews, lighttable separates engineering from explanation so
 
 These captures come from the bundled demo reviewing two pull requests in `acme/ledger`, a generated sample repository.
 
-**Concept primers.** Teach the domain rules a cold reviewer needs before judging, with concrete scenarios and data tables.
+**Key concepts.** A crisp, zero-context TLDR right before How it works, teaching unfamiliar domain rules with concrete scenarios and data tables.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/primers-dark.png">
-  <img alt="Before you judge: two concept primers teaching mirror-entry ledger reversals and idempotency keys with concrete scenarios and an outcomes table" src="docs/media/primers-light.png">
+  <img alt="Key concepts: two entries teaching mirror-entry ledger reversals and idempotency keys with concrete scenarios and an outcomes table" src="docs/media/primers-light.png">
 </picture>
 
 **Outside-in walkthrough.** Clickable Pele diagrams trace execution flow and open cited code hunks or proving runs in the docked evidence drawer.
@@ -254,7 +254,7 @@ Run `lighttable <command> --help` for flags.
 | --- | --- | --- |
 | Change brief | 114 words | 111 words |
 | Unfolded Brief page | 1,433 words, 6.2 min | 901 words, 3.9 min |
-| Primers, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
+| Key concepts, judgment calls, routine calls | 2, 3 (2 with options), 3 | 1, 2, 1 |
 | Open questions | 6 | 2 |
 | How it works | 535 words, 4 sections, 2 codepaths, 2 diagrams, 1 inline map, 2 inline visuals, 2 model checks | 274 words, 3 sections, 1 inline map, 1 inline visual, 2 model checks |
 

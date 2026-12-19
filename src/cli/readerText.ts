@@ -297,7 +297,7 @@ export function readerTextOf(review: AuthoredReview, projectionFiles: Record<str
     "",
   ]
   if (review.unchecked?.length) lines.push("## Not checked", "", ...review.unchecked.map((fact) => `- ${fact}`), "")
-  if (review.primers?.length) lines.push("## Before you judge", "", ...review.primers.flatMap((primer, i) => primerText(reader, primer, i + 1)))
+  if (review.primers?.length) lines.push("## Key concepts", "", ...review.primers.flatMap((primer, i) => primerText(reader, primer, i + 1)))
   if (review.walkthrough?.length) lines.push("## How it works", "", ...review.walkthrough.flatMap((section) => sectionText(reader, section)))
   if (review.decisions?.length) {
     lines.push("## Decisions", "", ...judgments.flatMap((decision) => judgmentText(reader, decision)))
