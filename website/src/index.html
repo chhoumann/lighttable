@@ -113,6 +113,7 @@
           <div class="frame-stage">
             <div class="frame-panel" id="panel-brief" role="tabpanel" aria-labelledby="tab-brief" aria-describedby="caption-brief" data-panel="brief" data-active>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/brief-mobile-light.webp" width="780" height="1200" />
                 <img
                   src="./shots/brief-light.webp"
                   alt="Change brief for demo PR #42 showing what changed for clerks, the judgment asked, and the contents rail"
@@ -123,6 +124,7 @@
                 />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/brief-mobile-dark.webp" width="780" height="1200" />
                 <img
                   src="./shots/brief-dark.webp"
                   alt="Change brief for demo PR #42 showing what changed for clerks, the judgment asked, and the contents rail"
@@ -132,259 +134,56 @@
                   fetchpriority="high"
                 />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="brief">
-                <div class="md-head">
-                  <span class="md-repo">acme/ledger <strong>#42</strong></span>
-                  <span class="md-stat">27 files <span class="added">+1,187</span> <span class="removed">&minus;56</span></span>
-                </div>
-                <div class="md-body">
-                  <div class="md-kv">
-                    <span class="md-label">Before</span>
-                    <p>Mistaken entries had no undo path. Clerks typed opposite lines by hand, leaving no link to the original mistake.</p>
-                  </div>
-                  <div class="md-kv">
-                    <span class="md-label">After</span>
-                    <p>Reverse any entry in one atomic call. Swapped lines post together, retries stay idempotent, and a signed webhook fires after commit.</p>
-                  </div>
-                  <div class="md-callout">
-                    <span class="md-eyebrow">Ready for your judgment</span>
-                    <p class="md-callout-copy">Decide whether webhooks stay inline or move to an outbox worker, and whether retries return HTTP 200 instead of 201.</p>
-                    <div class="md-tags">
-                      <span class="md-tag md-tag-accent">3 judgment calls</span>
-                      <span class="md-tag">6 open questions</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="frame-panel" id="panel-codepath" role="tabpanel" aria-labelledby="tab-codepath" aria-describedby="caption-codepath" data-panel="codepath" hidden>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/codepath-mobile-light.webp" width="780" height="1200" />
                 <img src="./shots/codepath-light.webp" alt="Codepath player in demo PR #42 pairing recorded journal lines with the reversal service diff and an inline provenance card" width="2720" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/codepath-mobile-dark.webp" width="780" height="1200" />
                 <img src="./shots/codepath-dark.webp" alt="Codepath player in demo PR #42 pairing recorded journal lines with the reversal service diff and an inline provenance card" width="2720" height="1800" loading="lazy" />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="codepath">
-                <div class="md-head">
-                  <span class="md-repo">Codepath <span class="md-sep">&middot;</span> Step 2 of 4</span>
-                  <span class="md-stat">5ead60774</span>
-                </div>
-                <div class="md-body">
-                  <p class="md-title">Post the swapped mirror entry atomically</p>
-                  <div class="md-ledger">
-                    <div class="md-ledger-row">
-                      <span class="md-mono-strong">je_1004</span>
-                      <span class="md-ledger-mid">debit acct_1010 &middot; $14,250</span>
-                      <span class="md-pill">reversed</span>
-                    </div>
-                    <div class="md-ledger-row md-ledger-row-added">
-                      <span class="md-mono-strong">je_1011</span>
-                      <span class="md-ledger-mid">credit acct_1010 &middot; $14,250</span>
-                      <span class="md-pill md-pill-added">reversal</span>
-                    </div>
-                  </div>
-                  <div class="md-codebox">
-                    <div class="md-code-head">
-                      <span>reversalService.js</span>
-                      <span>L81-84</span>
-                    </div>
-                    <div class="md-diff">
-                      <div class="md-diff-line md-diff-mark"><span class="md-ln">81</span><span class="md-sign">+</span><span>const lines = buildMirrorLines(orig)</span></div>
-                      <div class="md-diff-line"><span class="md-ln">82</span><span class="md-sign">+</span><span>const posted = store.postEntry({</span></div>
-                      <div class="md-diff-line"><span class="md-ln">83</span><span class="md-sign">+</span><span>  reference: `REV-${orig.ref}`,</span></div>
-                      <div class="md-diff-line"><span class="md-ln">84</span><span class="md-sign">+</span><span>  lifecycleState: 'reversal',</span></div>
-                    </div>
-                  </div>
-                  <div class="md-trace">
-                    <div class="md-trace-head">
-                      <span class="md-tag md-tag-accent">Trace</span>
-                      <span class="md-mono-muted">mirror-choice.jsonl</span>
-                    </div>
-                    <p>&ldquo;I will post a mirror entry with debit and credit swapped and link it to the original instead.&rdquo;</p>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="frame-panel" id="panel-nodediff" role="tabpanel" aria-labelledby="tab-nodediff" aria-describedby="caption-nodediff" data-panel="nodediff" hidden>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/nodediff-mobile-light.webp" width="780" height="1200" />
                 <img src="./shots/nodediff-light.webp" alt="In-place NodeDiff expanded from the transaction diagram node in demo PR #42 showing scoped diff hunks" width="2720" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/nodediff-mobile-dark.webp" width="780" height="1200" />
                 <img src="./shots/nodediff-dark.webp" alt="In-place NodeDiff expanded from the transaction diagram node in demo PR #42 showing scoped diff hunks" width="2720" height="1800" loading="lazy" />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="nodediff">
-                <div class="md-head">
-                  <span class="md-repo">Walkthrough <span class="md-sep">&middot;</span> One reversal</span>
-                  <span class="md-stat">2 hunks</span>
-                </div>
-                <div class="md-body">
-                  <div class="md-flow" aria-hidden="true">
-                    <span class="md-node">POST /reverse</span>
-                    <span class="md-flow-arrow">&rarr;</span>
-                    <span class="md-node md-node-active"><span class="md-dot"></span>DB tx</span>
-                    <span class="md-flow-arrow">&rarr;</span>
-                    <span class="md-node">Webhook</span>
-                  </div>
-                  <div class="md-codebox md-codebox-focus">
-                    <div class="md-code-head">
-                      <span>reversalService.js</span>
-                      <span>L42-47</span>
-                    </div>
-                    <div class="md-diff">
-                      <div class="md-diff-line"><span class="md-ln">42</span><span class="md-sign">+</span><span>txResult = store.transaction(() =&gt; {</span></div>
-                      <div class="md-diff-line"><span class="md-ln">43</span><span class="md-sign">+</span><span>  const hit = store.findByKey(key)</span></div>
-                      <div class="md-diff-line md-diff-mark"><span class="md-ln">44</span><span class="md-sign">+</span><span>  if (hit?.fingerprint === fp) {</span></div>
-                      <div class="md-diff-line"><span class="md-ln">45</span><span class="md-sign">+</span><span>    return { replayed: true, hit }</span></div>
-                      <div class="md-diff-line"><span class="md-ln">46</span><span class="md-sign">+</span><span>  }</span></div>
-                      <div class="md-diff-line"><span class="md-ln">47</span><span class="md-sign">+</span><span>  throw new LedgerError(409)</span></div>
-                    </div>
-                  </div>
-                  <div class="md-trace">
-                    <div class="md-trace-head">
-                      <span class="md-tag md-tag-accent">Contract</span>
-                      <span class="md-mono-muted">line 44</span>
-                    </div>
-                    <p>Reusing a key with altered parameters rejects with <code>409 IDEMPOTENCY_CONFLICT</code>.</p>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="frame-panel" id="panel-decisions" role="tabpanel" aria-labelledby="tab-decisions" aria-describedby="caption-decisions" data-panel="decisions" hidden>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/decisions-mobile-light.webp" width="780" height="1200" />
                 <img src="./shots/decisions-light.webp" alt="Judgment call in demo PR #42 with side-by-side option cards, a picked option, and the bottom draft dock" width="2720" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/decisions-mobile-dark.webp" width="780" height="1200" />
                 <img src="./shots/decisions-dark.webp" alt="Judgment call in demo PR #42 with side-by-side option cards, a picked option, and the bottom draft dock" width="2720" height="1800" loading="lazy" />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="decisions">
-                <div class="md-head">
-                  <span class="md-repo">Judgment call <span class="md-sep">&middot;</span> 1 of 3</span>
-                  <span class="md-stat">inline-webhook</span>
-                </div>
-                <div class="md-body">
-                  <p class="md-title">Send webhooks inline after commit instead of from an outbox worker?</p>
-                  <div class="md-options">
-                    <div class="md-option md-option-picked">
-                      <span class="md-radio md-radio-on" aria-hidden="true"></span>
-                      <div class="md-option-content">
-                        <div class="md-option-top">
-                          <span class="md-option-name">Keep inline send + sweep</span>
-                          <span class="md-pill md-pill-accent">Recommended</span>
-                        </div>
-                        <p class="md-option-meta"><span class="added">+ Immediate status</span> &middot; <span class="removed">&minus; Up to 4s stall</span></p>
-                      </div>
-                    </div>
-                    <div class="md-option">
-                      <span class="md-radio" aria-hidden="true"></span>
-                      <div class="md-option-content">
-                        <div class="md-option-top">
-                          <span class="md-option-name">Deliver from an outbox worker</span>
-                        </div>
-                        <p class="md-option-meta"><span class="added">+ Crash-safe</span> &middot; <span class="removed">&minus; Extra worker to run</span></p>
-                      </div>
-                    </div>
-                  </div>
-                  <div class="md-dock">
-                    <span class="md-mono-muted">1 of 3 decided</span>
-                    <span class="md-dock-btn">Export JSON</span>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="frame-panel" id="panel-proof" role="tabpanel" aria-labelledby="tab-proof" aria-describedby="caption-proof" data-panel="proof" hidden>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/proof-mobile-light.webp" width="780" height="1200" />
                 <img src="./shots/proof-light.webp" alt="Recorded command run, probe source, and highlighted log docked open in the evidence drawer" width="2720" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/proof-mobile-dark.webp" width="780" height="1200" />
                 <img src="./shots/proof-dark.webp" alt="Recorded command run, probe source, and highlighted log docked open in the evidence drawer" width="2720" height="1800" loading="lazy" />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="proof">
-                <div class="md-head">
-                  <span class="md-repo">Proof receipt</span>
-                  <span class="md-stat"><span class="added">exit 0</span> &middot; 32 ms</span>
-                </div>
-                <div class="md-body">
-                  <div class="md-cmd"><span class="prompt" aria-hidden="true">$</span>node signing-key.mjs</div>
-                  <div class="md-codebox">
-                    <div class="md-code-head">
-                      <span>Probe source</span>
-                      <span>signing-key.mjs</span>
-                    </div>
-                    <pre class="md-pre"><code>import { createApp } from './src/app.js'
-const { webhookDispatcher } = createApp()
-console.log(webhookDispatcher.signingKey)</code></pre>
-                  </div>
-                  <div class="md-output">
-                    <span class="md-eyebrow">Recorded output</span>
-                    <p class="md-output-line">webhook signing key when unset:<br /><strong>acme-ledger-webhook-demo-hmac-v1</strong></p>
-                  </div>
-                  <div class="md-proof-foot">
-                    <span>head 5ead60774</span>
-                    <span>sha256 62b26a83</span>
-                    <span class="md-verified"><svg aria-hidden="true"><use href="#check" /></svg>Verified</span>
-                  </div>
-                </div>
-              </div>
             </div>
             <div class="frame-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" aria-describedby="caption-map" data-panel="map" hidden>
               <picture class="shot-light">
+                <source media="(max-width: 640px)" srcset="./shots/map-mobile-light.webp" width="780" height="1200" />
                 <img src="./shots/map-light.webp" alt="Before-and-after system map of refactored demo PR #57 showing unchanged, modified, and added layers" width="2720" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
+                <source media="(max-width: 640px)" srcset="./shots/map-mobile-dark.webp" width="780" height="1200" />
                 <img src="./shots/map-dark.webp" alt="Before-and-after system map of refactored demo PR #57 showing unchanged, modified, and added layers" width="2720" height="1800" loading="lazy" />
               </picture>
-              <div class="mobile-demo" data-mobile-demo="map">
-                <div class="md-head">
-                  <span class="md-repo">acme/ledger <strong>#57</strong></span>
-                  <span class="md-stat">Before &rarr; After</span>
-                </div>
-                <div class="md-body">
-                  <div class="md-legend">
-                    <span><i class="md-swatch md-swatch-added"></i>Added</span>
-                    <span><i class="md-swatch md-swatch-mod"></i>Modified</span>
-                    <span><i class="md-swatch md-swatch-same"></i>Unchanged</span>
-                  </div>
-                  <div class="md-layers">
-                    <div class="md-layer">
-                      <span class="md-eyebrow">Entrypoint &amp; transport</span>
-                      <div class="md-map-node md-map-mod">
-                        <div>
-                          <strong>HTTP Transport</strong>
-                          <span class="md-map-path">src/transport/*</span>
-                        </div>
-                        <span class="md-stat"><span class="added">+24</span> <span class="removed">&minus;64</span></span>
-                      </div>
-                    </div>
-                    <div class="md-layer">
-                      <span class="md-eyebrow">Core bookkeeping &amp; events</span>
-                      <div class="md-map-node md-map-mod">
-                        <div>
-                          <strong>Core &amp; Errors</strong>
-                          <span class="md-map-path">src/core/errors.js</span>
-                        </div>
-                        <span class="md-stat"><span class="added">+43</span> <span class="removed">&minus;12</span></span>
-                      </div>
-                      <div class="md-map-node md-map-mod">
-                        <div>
-                          <strong>Outbox Worker</strong>
-                          <span class="md-map-path">src/events/outboxWorker.js</span>
-                        </div>
-                        <span class="md-stat"><span class="added">+12</span> <span class="removed">&minus;10</span></span>
-                      </div>
-                    </div>
-                    <div class="md-layer">
-                      <span class="md-eyebrow">Storage &amp; repositories</span>
-                      <div class="md-map-node md-map-added">
-                        <div>
-                          <strong>Unit of Work &amp; Repos</strong>
-                          <span class="md-map-path">unitOfWork.js + 3 repos</span>
-                        </div>
-                        <span class="md-stat"><span class="added">+335</span> <span class="removed">&minus;299</span></span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
             </div>
           </div>
         </div>

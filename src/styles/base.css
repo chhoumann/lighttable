@@ -598,6 +598,7 @@ p {
   background: none;
   color: var(--accent);
   font: inherit;
+  text-align: left;
   /* A citation can name a file path, one unbreakable word wider than a phone. */
   overflow-wrap: anywhere;
   text-decoration: underline;

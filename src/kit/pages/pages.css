@@ -5,6 +5,12 @@
   min-width: 0;
 }
 
+@media (max-width: 640px) {
+  .lt-arch-tabs {
+    gap: 12px;
+  }
+}
+
 .lt-arch-panel {
   min-width: 0;
 }

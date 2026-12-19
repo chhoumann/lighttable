@@ -277,3 +277,18 @@
   width: 13px;
   height: 13px;
 }
+
+@container (max-width: 540px) {
+  .am-band-label {
+    font-size: 10.5px;
+    letter-spacing: 0.03em;
+  }
+
+  .am-node {
+    padding: 11px 13px 10px;
+  }
+
+  .am-node-foot {
+    padding-top: 6px;
+  }
+}

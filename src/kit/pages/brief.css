@@ -535,22 +535,27 @@
 
 @media (max-width: 720px) {
   .lt-page.br {
-    --br-group: 36px;
-    --br-break: 64px;
-    padding-top: 24px;
+    --br-group: 28px;
+    --br-break: 60px;
+    padding-top: 20px;
   }
 
   .lt-page.br > .br-story {
-    margin-top: 16px;
+    margin-top: 14px;
   }
 
   .br-story {
-    gap: 14px;
+    gap: 16px;
   }
 
   .br-judgment {
     gap: 8px;
     padding: 16px 18px 18px;
+  }
+
+  .br-judgment-links {
+    gap: 8px 18px;
+    margin-top: 2px;
   }
 
   .br-case {
@@ -562,20 +567,23 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  /* On a phone each label runs into its paragraph, so the brief reads as one block of prose. */
+  /* On a phone each label sits cleanly over its paragraph along the shared left rail. */
   .br-story > div {
-    display: block;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 3px;
   }
 
   .br-story dt {
-    display: inline;
-    margin-right: 6px;
     padding-top: 0;
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
 
   .br-story dd {
-    display: inline;
-    line-height: 1.6;
+    line-height: 1.58;
   }
 
   .br-pair {

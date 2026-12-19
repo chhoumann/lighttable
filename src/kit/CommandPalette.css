@@ -182,3 +182,9 @@
     display: none;
   }
 }
+
+@media (max-width: 720px) and (pointer: coarse) {
+  .cp-trigger {
+    width: 44px;
+  }
+}

@@ -339,6 +339,17 @@
   }
 }
 
+@media (max-width: 640px) {
+  .lt-topbar {
+    gap: 4px;
+    padding: 0 8px 0 12px;
+  }
+
+  .lt-topbar-actions {
+    gap: 4px;
+  }
+}
+
 /* Review switcher: the rail head in a hub build. */
 
 .lt-switcher {
