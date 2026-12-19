@@ -276,7 +276,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
                   </span>
                   {isDiff && <span className="cv-sign">{row.kind === "add" ? "+" : row.kind === "del" ? "−" : ""}</span>}
                 </span>
-                <span className="cv-code" dangerouslySetInnerHTML={{ __html: row.html || " " }} />
+                <span className="cv-code" dangerouslySetInnerHTML={{ __html: row.html }} />
                 {rowSpans && (
                   <span className="cv-row-tags" data-row-structural="">
                     {rowSpans.map((span, spanIdx) => {
