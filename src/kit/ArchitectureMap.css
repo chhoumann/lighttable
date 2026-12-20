@@ -253,6 +253,7 @@
 .am-edge-label[data-faded],
 .am-node-details[data-faded],
 .am-hub[data-faded],
+.am-hub-details[data-faded],
 .am-hub-key[data-faded] {
   opacity: 0.1;
 }
@@ -490,20 +491,55 @@
   margin-right: 4px;
 }
 
+.am-hub-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* A long hub name wraps inside its pill rather than pushing a phone's page sideways. */
 .am-hub {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  height: 30px;
-  padding: 0 11px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 5px 11px;
   border: 1px solid var(--line-strong);
   border-radius: 15px;
   background: var(--surface);
   color: var(--ink);
   font-size: var(--text-sm);
   font-weight: 500;
-  white-space: nowrap;
+  line-height: 1.35;
+  text-align: left;
   transition: opacity 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.am-hub-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.am-hub-key,
+.am-hub-count {
+  flex: none;
+}
+
+.am-hub-details {
+  flex: none;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+  transition: opacity 160ms ease, background-color 120ms ease;
+}
+
+.am-hub-details svg {
+  width: 13px;
+  height: 13px;
 }
 
 .am-hub[data-status="added"] {
@@ -620,6 +656,44 @@
 }
 
 .am-tip-counts {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.am-tip-symbols .am-tip-more {
+  background: transparent;
+  color: var(--ink-3);
+}
+
+/* A folded hub's references in its inspector: one flat entry each, spaced rather than boxed. */
+.am-refs {
+  display: grid;
+  gap: 14px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.am-refs > li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.am-refs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.am-inspector-section .am-refs-head .am-refs-node {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.am-refs-label {
   color: var(--ink-3);
   font-family: var(--font-mono);
   font-size: var(--text-xs);

@@ -76,23 +76,32 @@ function condense(ids: readonly string[], edges: readonly GraphEdge[]): Condense
   return { groups, groupOf, next }
 }
 
-/** The shortest path from `from` to `to` that does not take a direct `from -> to` edge, as node ids. */
-function detour(from: string, to: string, edges: readonly GraphEdge[]): string[] | undefined {
-  const out = new Map<string, string[]>()
-  for (const edge of edges) out.set(edge.source, [...(out.get(edge.source) ?? []), edge.target])
-  const previous = new Map<string, string>([[from, from]])
+/** The path that implies an edge: its nodes, source first, and the exact edges between them. */
+export interface Witness {
+  nodes: string[]
+  edges: string[]
+}
+
+/** The shortest path from `from` to `to` over `edges`, with the exact edge taken at each hop. */
+function shortestPath(from: string, to: string, edges: readonly GraphEdge[]): Witness | undefined {
+  const out = new Map<string, GraphEdge[]>()
+  for (const edge of edges) out.set(edge.source, [...(out.get(edge.source) ?? []), edge])
+  const previous = new Map<string, GraphEdge | null>([[from, null]])
   const queue = [from]
   for (let head = 0; head < queue.length; head++) {
-    const id = queue[head]!
-    for (const next of out.get(id) ?? []) {
-      if (previous.has(next) || (id === from && next === to)) continue
-      previous.set(next, id)
-      if (next === to) {
-        const path = [to]
-        while (path[0] !== from) path.unshift(previous.get(path[0]!)!)
-        return path
+    for (const edge of out.get(queue[head]!) ?? []) {
+      if (previous.has(edge.target)) continue
+      previous.set(edge.target, edge)
+      if (edge.target !== to) {
+        queue.push(edge.target)
+        continue
       }
-      queue.push(next)
+      const witness: Witness = { nodes: [to], edges: [] }
+      for (let step = previous.get(to); step; step = previous.get(step.source)) {
+        witness.nodes.unshift(step.source)
+        witness.edges.unshift(step.id)
+      }
+      return witness
     }
   }
   return undefined
@@ -100,11 +109,12 @@ function detour(from: string, to: string, edges: readonly GraphEdge[]): string[]
 
 /**
  * The edges another path of two or more hops already implies, each with the
- * shortest such path, source first. Only an edge between two different
- * components can be implied, and only by a path through a third component:
- * an edge inside a dependency cycle, or one parallel to it, always stays.
+ * shortest such path. Only an edge between two different components can be
+ * implied, and only by a path through a third component: an edge inside a
+ * dependency cycle, or one parallel to it, always stays. A path runs only over
+ * the edges that stay, so two hidden edges never explain each other.
  */
-export function transitiveReduction(ids: readonly string[], edges: readonly GraphEdge[]): Map<string, string[]> {
+export function transitiveReduction(ids: readonly string[], edges: readonly GraphEdge[]): Map<string, Witness> {
   const known = new Set(ids)
   const inside = edges.filter((edge) => known.has(edge.source) && known.has(edge.target))
   const { groups, groupOf, next } = condense(ids, inside)
@@ -118,15 +128,19 @@ export function transitiveReduction(ids: readonly string[], edges: readonly Grap
     }
     reach[group] = set
   })
-  const implied = new Map<string, string[]>()
-  for (const edge of inside) {
-    const from = groupOf.get(edge.source)!
-    const to = groupOf.get(edge.target)!
-    if (from === to) continue
-    const through = [...next[from]!].some((via) => via !== to && reach[via]!.has(to))
-    if (!through) continue
-    implied.set(edge.id, detour(edge.source, edge.target, inside)!)
-  }
+  const hidden = new Set(
+    inside
+      .filter((edge) => {
+        const from = groupOf.get(edge.source)!
+        const to = groupOf.get(edge.target)!
+        return from !== to && [...next[from]!].some((via) => via !== to && reach[via]!.has(to))
+      })
+      .map((edge) => edge.id),
+  )
+  // The kept edges reach everything the hidden ones did: within a component every edge stays, and between components the reduction keeps reachability.
+  const kept = inside.filter((edge) => !hidden.has(edge.id))
+  const implied = new Map<string, Witness>()
+  for (const edge of inside) if (hidden.has(edge.id)) implied.set(edge.id, shortestPath(edge.source, edge.target, kept)!)
   return implied
 }
 
@@ -143,13 +157,13 @@ const PICTURES = {
  * changed edge, since the change is the point, and hides an unchanged one
  * only when every picture holding both its ends implies it.
  */
-export function impliedEdges(mode: "diff" | "after" | "before", nodes: readonly { id: string; status: ChangeStatus }[], edges: readonly StatusEdge[]): Map<string, string[]> {
+export function impliedEdges(mode: "diff" | "after" | "before", nodes: readonly { id: string; status: ChangeStatus }[], edges: readonly StatusEdge[]): Map<string, Witness> {
   const pictures = (["after", "before"] as const).map((picture) => {
     const ids = nodes.filter((node) => PICTURES[picture].has(node.status)).map((node) => node.id)
     return { picture, ids: new Set(ids), implied: transitiveReduction(ids, edges.filter((edge) => PICTURES[picture].has(edge.status))) }
   })
   if (mode !== "diff") return pictures.find(({ picture }) => picture === mode)!.implied
-  const implied = new Map<string, string[]>()
+  const implied = new Map<string, Witness>()
   for (const edge of edges) {
     if (edge.status !== "unchanged") continue
     const holding = pictures.filter(({ ids }) => ids.has(edge.source) && ids.has(edge.target))
@@ -199,22 +213,25 @@ const FOUNDATION_CALLERS = 3
 
 /**
  * The shared modules the map folds into its Foundation Bar. A node with
- * `foundation: true` folds and one with `false` stays. Any other node folds
- * when it depends only on folded nodes, and at least three modules, and at
- * least a third of the others on the map, depend on it directly.
+ * `foundation: true` folds and one with `false` stays. Any other node at head
+ * folds when at least three modules, and at least a third of the other
+ * modules at head, depend on it there, and it depends, at base or at head,
+ * only on folded nodes, so the bar never hides a line it cannot draw.
  */
-export function foundationIds(nodes: readonly { id: string; foundation?: boolean }[], edges: readonly GraphEdge[]): Set<string> {
-  const ids = new Set(nodes.map((node) => node.id))
-  const inside = edges.filter((edge) => edge.source !== edge.target && ids.has(edge.source) && ids.has(edge.target))
+export function foundationIds(nodes: readonly { id: string; status: ChangeStatus; foundation?: boolean }[], edges: readonly StatusEdge[]): Set<string> {
+  const head = nodes.filter((node) => PICTURES.after.has(node.status))
+  const atHead = new Set(head.map((node) => node.id))
+  const known = new Set(nodes.map((node) => node.id))
   const callers = new Map<string, Set<string>>()
   const targets = new Map<string, Set<string>>()
-  for (const edge of inside) {
-    callers.set(edge.target, (callers.get(edge.target) ?? new Set()).add(edge.source))
+  for (const edge of edges) {
+    if (edge.source === edge.target || !known.has(edge.source) || !known.has(edge.target)) continue
     targets.set(edge.source, (targets.get(edge.source) ?? new Set()).add(edge.target))
+    if (PICTURES.after.has(edge.status) && atHead.has(edge.source) && atHead.has(edge.target)) callers.set(edge.target, (callers.get(edge.target) ?? new Set()).add(edge.source))
   }
-  const needed = Math.max(FOUNDATION_CALLERS, Math.ceil((nodes.length - 1) * FOUNDATION_SHARE))
+  const needed = Math.max(FOUNDATION_CALLERS, Math.ceil((head.length - 1) * FOUNDATION_SHARE))
   const folded = new Set(nodes.filter((node) => node.foundation === true).map((node) => node.id))
-  const candidates = nodes.filter((node) => node.foundation === undefined && (callers.get(node.id)?.size ?? 0) >= needed)
+  const candidates = head.filter((node) => node.foundation === undefined && (callers.get(node.id)?.size ?? 0) >= needed)
   // Folding a module can let the modules that depend only on it fold too, so repeat until nothing changes.
   for (let changed = true; changed; ) {
     changed = false

@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import type { ArchitectureEdge } from "../../types/review"
 import { countOf } from "../count"
@@ -15,9 +15,13 @@ export interface Rect {
 /** Room the tip keeps from the anchor and from the viewport's edges. */
 const GAP = 10
 const MARGIN = 8
+/** Symbols a tip shows before it counts the rest: about three rows of chips at its 340px width, a glance on a phone; the inspector lists them all. */
+const TIP_SYMBOLS = 8
 
 /** Why one module depends on another: the route, the reason, the exact symbols and how many files use them. */
 function EdgeFacts({ edge, from, to, via }: { edge: ArchitectureEdge; from: string; to: string; via?: string[] }) {
+  // One symbol left over takes as much room as the count that would replace it, so it shows.
+  const shown = (edge.symbols?.length ?? 0) > TIP_SYMBOLS + 1 ? TIP_SYMBOLS : (edge.symbols?.length ?? 0)
   return (
     <>
       <p className="am-tip-label">{edge.label}</p>
@@ -30,9 +34,10 @@ function EdgeFacts({ edge, from, to, via }: { edge: ArchitectureEdge; from: stri
       {edge.why && <p className="am-tip-why">{edge.why}</p>}
       {(edge.symbols?.length ?? 0) > 0 && (
         <ul className="am-tip-symbols" aria-label="Symbols">
-          {edge.symbols!.map((symbol) => (
+          {edge.symbols!.slice(0, shown).map((symbol) => (
             <li key={symbol}>{symbol}</li>
           ))}
+          {shown < edge.symbols!.length && <li className="am-tip-more">+{edge.symbols!.length - shown} more</li>}
         </ul>
       )}
       {((edge.symbols?.length ?? 0) > 0 || edge.fileCount !== undefined) && (
@@ -55,6 +60,13 @@ function EdgeFacts({ edge, from, to, via }: { edge: ArchitectureEdge; from: stri
 export function EdgeTip({ id, anchor, avoid, ...facts }: Parameters<typeof EdgeFacts>[0] & { id: string; anchor: Rect; avoid: readonly Rect[] }) {
   const tip = useRef<HTMLDivElement>(null)
   const [place, setPlace] = useState<{ left: number; top: number }>()
+  // A resize changes the room around the tip even when what it points at stays put.
+  const [viewport, setViewport] = useState(() => [window.innerWidth, window.innerHeight].join("x"))
+  useEffect(() => {
+    const resized = () => setViewport([window.innerWidth, window.innerHeight].join("x"))
+    window.addEventListener("resize", resized)
+    return () => window.removeEventListener("resize", resized)
+  }, [])
   useLayoutEffect(() => {
     const el = tip.current
     if (!el) return
@@ -87,7 +99,7 @@ export function EdgeTip({ id, anchor, avoid, ...facts }: Parameters<typeof EdgeF
     // Ties keep the earlier spot, so a tip with room for it sits above what it points at.
     const best = spots.filter(fits).sort((a, b) => covered(a) - covered(b))[0] ?? { left: clampX(spots[0]!.left), top: clampY(spots[0]!.top) }
     setPlace(best)
-  }, [anchor.left, anchor.top, anchor.right, anchor.bottom, facts.edge.id])
+  }, [anchor.left, anchor.top, anchor.right, anchor.bottom, facts.edge.id, viewport])
   return createPortal(
     <div ref={tip} id={id} className="am-tip" role="tooltip" data-edge-tip={facts.edge.id} style={place ? { left: place.left, top: place.top } : { left: 0, top: 0, visibility: "hidden" }}>
       <EdgeFacts {...facts} />

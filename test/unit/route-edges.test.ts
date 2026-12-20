@@ -56,3 +56,36 @@ test("no edge runs through a box that is not one of its ends, even where its cur
   }
   assert.deepEqual(through, [])
 })
+
+const box = (x: number, y: number, w: number, h: number): Box => ({ x, y, w, h })
+const ends = (path: string) => {
+  const points = [...path.matchAll(/(-?[\d.]+),(-?[\d.]+)/g)].map((m) => ({ x: Number(m[1]), y: Number(m[2]) }))
+  return { start: points[0]!, end: points[3]! }
+}
+
+test("a curve that would run through a band's label enters its target another way when that way runs clear, and keeps its way when none does", () => {
+  const pair = new Map([["a", box(300, 0, 200, 100)], ["b", box(0, 300, 200, 100)]])
+  const edge = [{ id: "a-b", source: "a", target: "b" }]
+  const measure = (text: string) => text.length * 7
+  // With nothing in the way the edge drops into b's top.
+  assert.equal(ends(routeEdges(pair, edge, measure)[0]!.path).end.y, 300)
+  // A label just above b covers that top, so the edge comes in on b's right side instead.
+  const label = box(-10, 260, 220, 20)
+  const around = ends(routeEdges(pair, edge, measure, Infinity, [label])[0]!.path)
+  assert.deepEqual([around.end.x, along(routeEdges(pair, edge, measure, Infinity, [label])[0]!.path).some((p) => p.x > label.x + 1 && p.x < label.x + label.w - 1 && p.y > label.y + 1 && p.y < label.y + label.h - 1)], [200, false])
+  // A label every way would cross leaves the edge as it was.
+  const wall = box(-400, 150, 1300, 20)
+  assert.equal(routeEdges(pair, edge, measure, Infinity, [wall])[0]!.path, routeEdges(pair, edge, measure)[0]!.path)
+})
+
+test("an edge label never covers an obstacle, and an obstacle far from every curve changes no route", () => {
+  const pair = new Map([["a", box(0, 0, 200, 100)], ["b", box(0, 400, 200, 100)]])
+  const edge = [{ id: "a-b", source: "a", target: "b", label: "calls" }]
+  const measure = (text: string) => text.length * 7
+  const free = routeEdges(pair, edge, measure)[0]!
+  const over = box(free.label!.x - 40, free.label!.y - 15, 80, 30)
+  const placed = routeEdges(pair, edge, measure, Infinity, [over])[0]!.label!
+  const covers = placed.x - placed.w / 2 < over.x + over.w && over.x < placed.x + placed.w / 2 && placed.y - placed.h / 2 < over.y + over.h && over.y < placed.y + placed.h / 2
+  assert.equal(covers, false)
+  assert.deepEqual(routeEdges(pair, edge, measure, Infinity, [box(2000, 2000, 50, 20)]), [free])
+})

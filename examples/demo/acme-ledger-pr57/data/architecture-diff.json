@@ -161,10 +161,10 @@
     },
     {
       "id": "n-uow",
-      "label": "Unit of Work Facade",
-      "subtitle": "src/storage/unitOfWork.js (replaces ledgerStore.js)",
+      "label": "Store Facade",
+      "subtitle": "src/storage/unitOfWork.js (was ledgerStore.js)",
       "layer": "storage",
-      "status": "added",
+      "status": "modified",
       "fileCount": 3,
       "additions": 55,
       "deletions": 299,
@@ -222,18 +222,28 @@
       "afterNote": "Imports from ./transport/*"
     },
     {
+      "id": "e57-app-dispatcher",
+      "source": "n-app",
+      "target": "n-events",
+      "label": "createOutboxDispatcher",
+      "status": "removed",
+      "why": "app.js built the outbox dispatcher over the store it created.",
+      "symbols": [
+        "createOutboxDispatcher"
+      ],
+      "fileCount": 1
+    },
+    {
       "id": "e57-app-events",
       "source": "n-app",
       "target": "n-events",
       "label": "createOutboxWorker",
-      "status": "modified",
+      "status": "added",
       "why": "app.js builds the outbox worker over the store it creates.",
       "symbols": [
         "createOutboxWorker"
       ],
-      "fileCount": 1,
-      "beforeNote": "Imported createOutboxDispatcher from ./outbox/dispatcher.js",
-      "afterNote": "Imports createOutboxWorker from ./events/outboxWorker.js"
+      "fileCount": 1
     },
     {
       "id": "e57-app-audit",
@@ -252,13 +262,14 @@
       "source": "n-app",
       "target": "n-uow",
       "label": "createLedgerStore()",
-      "status": "added",
+      "status": "modified",
       "why": "app.js creates the store unless the caller passes one in.",
       "symbols": [
         "createLedgerStore"
       ],
       "fileCount": 1,
-      "afterNote": "Imports createLedgerStore from ./storage/unitOfWork.js instead of ./storage/ledgerStore.js"
+      "beforeNote": "Imported createLedgerStore from ./storage/ledgerStore.js",
+      "afterNote": "Imports createLedgerStore from ./storage/unitOfWork.js"
     },
     {
       "id": "e57-app-core",
@@ -300,19 +311,31 @@
       "fileCount": 3
     },
     {
+      "id": "e57-transport-ledger",
+      "source": "n-transport",
+      "target": "n-core",
+      "label": "LedgerError & balances",
+      "status": "removed",
+      "why": "The handlers and the JSON helpers threw LedgerError and computed balances from the one bookkeeping module.",
+      "symbols": [
+        "LedgerError",
+        "computeAccountBalanceCents",
+        "computeTrialBalance"
+      ],
+      "fileCount": 4
+    },
+    {
       "id": "e57-transport-core",
       "source": "n-transport",
       "target": "n-core",
       "label": "Balance math",
-      "status": "modified",
+      "status": "added",
       "why": "The account and health handlers compute balances with the bookkeeping rules.",
       "symbols": [
         "computeAccountBalanceCents",
         "computeTrialBalance"
       ],
-      "fileCount": 2,
-      "beforeNote": "Also imported LedgerError from src/domain/ledger.js",
-      "afterNote": "Imports LedgerError from src/core/errors.js instead"
+      "fileCount": 2
     },
     {
       "id": "e57-transport-errors",
@@ -371,6 +394,21 @@
       "symbols": [
         "store.listOutboxEvents",
         "store.updateOutboxStatus"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-uow-core",
+      "source": "n-uow",
+      "target": "n-core",
+      "label": "Validation & LedgerError",
+      "status": "removed",
+      "why": "ledgerStore.js validated each write and threw LedgerError itself.",
+      "symbols": [
+        "LedgerError",
+        "validateAccountInput",
+        "validateBalancedLines",
+        "validateCurrency"
       ],
       "fileCount": 1
     },

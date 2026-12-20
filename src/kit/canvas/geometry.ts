@@ -28,9 +28,13 @@ export interface EdgeInput {
   label?: string
 }
 
+/** A cubic Bezier: start, two control points, end. */
+export type Curve = [Point, Point, Point, Point]
+
 export interface RoutedEdge {
   id: string
   path: string
+  curve: Curve
   /** Everything the curve and its label cover, for fitting the view. */
   extent: Box
   /** Label box, centered on `label.x`/`label.y`, with its text already broken into lines. */
@@ -79,13 +83,26 @@ const DIRECTION: Record<Side, Point> = {
   right: { x: 1, y: 0 },
 }
 
-function bezierAt(p: [Point, Point, Point, Point], t: number): Point {
+function bezierAt(p: Curve, t: number): Point {
   const u = 1 - t
   const [a, b, c, d] = p
   return {
     x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
     y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y,
   }
+}
+
+/** Points along a curve, CURVE_STEP canvas units apart or closer, ends left out. */
+export function pointsOn(curve: Curve): Point[] {
+  // The control polygon is never shorter than the curve, so its length gives enough steps.
+  const length = curve.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - curve[i]!.x, point.y - curve[i]!.y), 0)
+  const steps = Math.max(2, Math.ceil(length / CURVE_STEP))
+  return Array.from({ length: steps - 1 }, (_, i) => bezierAt(curve, (i + 1) / steps))
+}
+
+/** A point strictly inside a box, a unit in from its edges. */
+export function inside(point: Point, box: Box): boolean {
+  return point.x > box.x + 1 && point.x < box.x + box.w - 1 && point.y > box.y + 1 && point.y < box.y + box.h - 1
 }
 
 export function intersects(a: Box, b: Box, margin = 0): boolean {
@@ -109,11 +126,17 @@ export function wrapLabel(text: string, maxWidth: number, measure: (text: string
   return lines
 }
 
+/**
+ * `obstacles` are boxes that are not nodes, such as a band's label: no curve
+ * runs through one where another way to draw it runs clear, and no edge
+ * label covers one.
+ */
 export function routeEdges(
   boxes: ReadonlyMap<string, Box>,
   edges: readonly EdgeInput[],
   measure: (text: string) => number,
   maxLabelWidth = Infinity,
+  obstacles: readonly Box[] = [],
 ): RoutedEdge[] {
   const nodeBoxes = [...boxes.values()]
   const blocked = (from: Point, to: Point, skip: Box[]) =>
@@ -198,7 +221,7 @@ export function routeEdges(
     }
     return slots
   }
-  const curveOf = ({ edge, source, target, sourceSide, targetSide, detour }: End, slots: Map<string, [number, number]>): [Point, Point, Point, Point] => {
+  const curveOf = ({ edge, source, target, sourceSide, targetSide, detour }: End, slots: Map<string, [number, number]>): Curve => {
     const [sourceSlot, sourceSlots] = slots.get(`${edge.id}:s`) ?? [0, 1]
     const [targetSlot, targetSlots] = slots.get(`${edge.id}:t`) ?? [0, 1]
     const start = port(source, sourceSide, sourceSlot, sourceSlots)
@@ -223,25 +246,37 @@ export function routeEdges(
     return [start, c1, c2, end]
   }
   // The test above draws a straight line between centered ports; the curve leaves from its own port and bows. One that still runs through a box swings around instead, until none does.
-  const crosses = (curve: [Point, Point, Point, Point], skip: Box[]) => {
-    // The control polygon is never shorter than the curve, so its length gives enough steps.
-    const length = curve.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - curve[i]!.x, point.y - curve[i]!.y), 0)
-    const steps = Math.max(2, Math.ceil(length / CURVE_STEP))
-    const points = Array.from({ length: steps - 1 }, (_, i) => bezierAt(curve, (i + 1) / steps))
-    return nodeBoxes.some(
-      (box) => !skip.includes(box) && points.some((point) => point.x > box.x + 1 && point.x < box.x + box.w - 1 && point.y > box.y + 1 && point.y < box.y + box.h - 1),
-    )
+  /** How badly a curve runs through what it must not: each node box it enters outweighs every obstacle it does. */
+  const crossings = (curve: Curve, skip: Box[]) => {
+    // A cubic stays inside its control points' hull, so only boxes that meet the hull's bounds need a test.
+    const hull = boxOf(curve.map((point) => ({ ...point, w: 0, h: 0 })))
+    const near = (box: Box) => intersects(box, hull) && !skip.includes(box)
+    const nodes = nodeBoxes.filter(near)
+    const others = obstacles.filter(near)
+    if (!nodes.length && !others.length) return 0
+    const points = pointsOn(curve)
+    const hit = (box: Box) => points.some((point) => inside(point, box))
+    return nodes.filter(hit).length * (obstacles.length + 1) + others.filter(hit).length
   }
   let slotOf = slotsFor(ends)
-  // An edge whose curve runs through a box takes its next way to be drawn; one with none left keeps its first.
+  // An edge whose curve runs through a box or an obstacle takes its next way to be drawn; one with none left keeps the way that crossed least, the first on a tie.
+  // Only a box is worth a detour: a curve that crosses nothing but an obstacle tries the other ways into its ends and keeps its line if none runs clear.
+  const best = options.map(() => ({ index: 0, score: Infinity }))
   const settled = new Set<number>()
   for (;;) {
-    const through = ends.flatMap((end, i) => (!settled.has(i) && crosses(curveOf(end, slotOf), [end.source, end.target]) ? [i] : []))
+    const through = ends.flatMap((end, i) => {
+      if (settled.has(i)) return []
+      const score = crossings(curveOf(end, slotOf), [end.source, end.target])
+      if (score < best[i]!.score) best[i] = { index: picked[i]!, score }
+      return score ? [{ i, boxes: score > obstacles.length }] : []
+    })
     if (!through.length) break
-    for (const i of through) {
-      picked[i] = picked[i]! + 1
-      if (picked[i]! >= options[i]!.length) {
-        picked[i] = 0
+    for (const { i, boxes } of through) {
+      let next = picked[i]! + 1
+      while (!boxes && next < options[i]!.length && options[i]![next]!.detour !== undefined) next++
+      if (next < options[i]!.length) picked[i] = next
+      else {
+        picked[i] = best[i]!.index
         settled.add(i)
       }
     }
@@ -254,10 +289,10 @@ export function routeEdges(
   return ends.map((end) => {
     const { edge } = end
     const [start, c1, c2, finish] = curveOf(end, slotOf)
-    const curve: [Point, Point, Point, Point] = [start, c1, c2, finish]
+    const curve: Curve = [start, c1, c2, finish]
     const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`
     const hull = curve.map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
-    if (!edge.label) return { id: edge.id, path, extent: boxOf(hull) }
+    if (!edge.label) return { id: edge.id, path, curve, extent: boxOf(hull) }
 
     const lines = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
     const w = Math.ceil(Math.max(...lines.map(measure))) + LABEL_PADDING_X
@@ -268,7 +303,8 @@ export function routeEdges(
     }
     const clear = (box: Box) =>
       !placed.some((other) => intersects(box, other, LABEL_GAP)) &&
-      !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP))
+      !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP)) &&
+      !obstacles.some((obstacle) => intersects(box, obstacle, LABEL_GAP))
     let box = LABEL_STOPS.map(boxAt).find(clear)
     if (!box) {
       const mid = bezierAt(curve, 0.5)
@@ -293,6 +329,7 @@ export function routeEdges(
     return {
       id: edge.id,
       path,
+      curve,
       extent: boxOf([...hull, finalBox]),
       label: { x: finalBox.x + w / 2, y: finalBox.y + h / 2, w, h, lines },
     }
