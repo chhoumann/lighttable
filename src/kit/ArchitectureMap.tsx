@@ -1,7 +1,9 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { ArrowRight, Database, FileCode2, PanelRight, X } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
+import { EdgeTip, type Rect } from "./architecture/EdgeTip"
+import { foundationIds, impliedEdges, massOf, neighborhood, structureOf, type Mass } from "./architecture/graph"
 import { boundsOf, measureLabel, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
@@ -34,11 +36,16 @@ const VISIBLE: Record<ArchitectureMode, ReadonlySet<ChangeStatus>> = {
   before: new Set(["unchanged", "modified", "removed"]),
 }
 
+/** Foundation hubs past the validated key colors share one neutral key; their pills name them. */
+const HUB_KEYS = 3
+
 const BAND_TOP = 44
 /** The Details button a mapped node carries in its footer, in canvas units. */
 const DETAILS_WIDTH = 76
 const DETAILS_HEIGHT = 24
 const BAND_BOTTOM = 28
+/** A press that moves less than a native drag's threshold is a tap, not a pan. */
+const TAP_PX = 4
 
 export interface ArchitectureMapProps {
   graph: ArchitectureGraph
@@ -46,7 +53,7 @@ export interface ArchitectureMapProps {
   selectedId?: string
   onSelect?: (id: string | undefined) => void
   defaultMode?: ArchitectureMode
-  /** Sized for the reading column, with no scope switch, e.g. in a walkthrough block. */
+  /** Sized for the reading column, with no scope switch or structure checks, e.g. in a walkthrough block. */
   inline?: boolean
   /** Node ids to keep lit while nothing is selected. */
   focus?: string[]
@@ -69,14 +76,12 @@ const MIN_ROW_GAP = 112
  * wraps its columns into rows inside its band, so a narrow frame shows the
  * map whole instead of cutting it off at the edge.
  */
-function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
+function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], maxWidth = Infinity): Layout {
   const nodeWidth = Math.min(graph.layout?.nodeWidth ?? 284, 300)
   const nodeHeight = Math.min(graph.layout?.nodeHeight ?? 136, 146)
 
   // Spread explicit x columns cleanly if adjacent nodes would leave too little room for edge labels.
-  const rawXs = [...new Set(graph.nodes.map((n) => n.position?.x).filter((x): x is number => x !== undefined))].sort(
-    (a, b) => a - b,
-  )
+  const rawXs = [...new Set(nodes.map((n) => n.position?.x).filter((x): x is number => x !== undefined))].sort((a, b) => a - b)
   const mappedX = new Map<number, number>()
   let cursorX = rawXs[0] ?? 40
   for (let i = 0; i < rawXs.length; i++) {
@@ -93,7 +98,7 @@ function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
   }
   const columnX = (node: ArchitectureNode, index: number) => (node.position ? (mappedX.get(node.position.x) ?? node.position.x) : 40 + index * (nodeWidth + MIN_COL_GAP))
 
-  const xs = graph.layers.flatMap((layer) => graph.nodes.filter((node) => node.layer === layer.id).map(columnX))
+  const xs = graph.layers.flatMap((layer) => nodes.filter((node) => node.layer === layer.id).map(columnX))
   const wide = Math.max(...xs) + nodeWidth + 48 > maxWidth
   const columns = wide ? [...new Set(xs)].sort((a, b) => a - b) : []
   const fits = columns.filter((x) => x + nodeWidth + 48 <= maxWidth).length || 1
@@ -110,10 +115,11 @@ function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
   const bands: Layout["bands"] = []
   let nextY = bandTop + (stacked ? 12 : 16)
   for (const layer of graph.layers) {
-    const nodes = graph.nodes.filter((node) => node.layer === layer.id)
+    const inLayer = nodes.filter((node) => node.layer === layer.id)
+    if (!inLayer.length) continue
     const y = stacked ? nextY : Math.max(layer.y ?? nextY, nextY)
     let rows = 1
-    nodes.forEach((node, index) => {
+    inLayer.forEach((node, index) => {
       let x = columnX(node, index)
       let row = 0
       if (stacked) {
@@ -135,13 +141,45 @@ function layoutGraph(graph: ArchitectureGraph, maxWidth = Infinity): Layout {
   return { boxes, bands, width: right }
 }
 
+/** What a hover, keyboard focus or tap isolates: one node with its neighbors, or one edge with its ends or the path that implies it. */
+type Target = { kind: "node" | "edge"; id: string }
+const same = (a: Target | undefined, b: Target) => a?.kind === b.kind && a.id === b.id
+
+/** A foundation hub a node depends on: its order among the map's hubs, which picks its key, and whether the dependency is gone at head. */
+interface HubKey {
+  id: string
+  label: string
+  order: number
+  removed: boolean
+}
+
+/** A hub's key, by its order among the map's hubs; past the validated colors they share the neutral key. */
+const keyOf = (index: number) => (index < HUB_KEYS ? String(index + 1) : "other")
+
+interface Isolating {
+  /** Pointer and focus handlers that isolate the target while it is hovered or keyboard-focused. */
+  handlers: (target: Target) => {
+    onPointerEnter: (event: PointerEvent<Element>) => void
+    onPointerLeave: (event: PointerEvent<Element>) => void
+    onFocus: (event: FocusEvent<Element>) => void
+    onBlur: () => void
+  }
+  /** A first tap on a touchscreen isolates the target instead of acting; true when it did. */
+  tapped: (target: Target, event: MouseEvent<Element>) => boolean
+}
+
 function NodeCard({
   node,
   box,
   mode,
   selected,
   dimmed,
+  faded,
   mapped,
+  mass,
+  massMetric,
+  hubs,
+  isolating,
   onSelect,
   onFocus,
 }: {
@@ -150,11 +188,19 @@ function NodeCard({
   mode: ArchitectureMode
   selected: boolean
   dimmed: boolean
+  /** Outside the neighborhood a hover or focus isolates. */
+  faded: boolean
   /** The node opens its own changes; its details move to a button beside it. */
   mapped: boolean
+  mass: { value: number; share: number } | undefined
+  massMetric: Mass["metric"] | undefined
+  hubs: (HubKey & { faded: boolean })[]
+  isolating: Isolating
   onSelect: (node: HTMLElement) => void
   onFocus: () => void
 }) {
+  const target: Target = { kind: "node", id: node.id }
+  const isolate = isolating.handlers(target)
   return (
     <button
       type="button"
@@ -165,16 +211,38 @@ function NodeCard({
       data-status={mode === "diff" ? node.status : "neutral"}
       data-selected={selected ? "" : undefined}
       data-dimmed={dimmed ? "" : undefined}
+      data-faded={faded ? "" : undefined}
       data-mapped={mapped ? "" : undefined}
+      data-hubs={hubs.length || undefined}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
-      onClick={(event) => onSelect(event.currentTarget)}
-      onFocus={onFocus}
+      onClick={(event) => {
+        if (!isolating.tapped(target, event)) onSelect(event.currentTarget)
+      }}
+      {...isolate}
+      onFocus={(event) => {
+        isolate.onFocus(event)
+        onFocus()
+      }}
       aria-pressed={mapped ? undefined : selected}
       aria-label={mapped ? `${node.label}: open what changed` : undefined}
     >
       <span className="am-node-label">{node.label}</span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
+      {hubs.length > 0 && (
+        <span className="am-node-hubs" aria-hidden="true">
+          {hubs.map((hub) => (
+            <span key={hub.id} className="am-hub-key" data-hub-dot={hub.id} data-key={keyOf(hub.order)} data-removed={hub.removed ? "" : undefined} data-faded={hub.faded ? "" : undefined} />
+          ))}
+        </span>
+      )}
+      {hubs.length > 0 && <span className="lt-visually-hidden">Uses {hubs.map((hub) => hub.label).join(", ")}</span>}
       <span className="am-node-foot">
+        {mass && (
+          <>
+            <span className="am-node-mass" data-node-mass={mass.value} style={{ width: `${(mass.share * 100).toFixed(2)}%` }} aria-hidden="true" />
+            <span className="lt-visually-hidden">{massMetric === "loc" ? countOf(mass.value, "line") : countOf(mass.value, "changed line")}</span>
+          </>
+        )}
         {mode === "diff" ? <StatusMark status={node.status} /> : <span />}
         {(node.fileCount ?? 0) > 0 && (
           <span className="am-node-stats">
@@ -191,10 +259,12 @@ function Inspector({
   graph,
   mode,
   selectedId,
+  implied,
 }: {
   graph: ArchitectureGraph
   mode: ArchitectureMode
   selectedId: string | undefined
+  implied: ReadonlyMap<string, string[]>
 }) {
   const review = useOptionalNav()
   const packet = useOptionalPacket()
@@ -216,6 +286,7 @@ function Inspector({
               <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
             </span>
           )}
+          {node.loc !== undefined && <span>{countOf(node.loc, "line")}</span>}
         </div>
         {mode !== "after" && node.beforeSummary && (
           <section className="am-inspector-section">
@@ -252,16 +323,41 @@ function Inspector({
   }
 
   if (edge) {
+    const via = implied.get(edge.id)
     return (
       <div className="am-inspector-body" data-inspector-kind="edge">
-        <p className="lt-eyebrow">Connection</p>
+        <p className="lt-eyebrow">{via ? "Implied connection" : "Connection"}</p>
         <h3 className="am-inspector-title">{edge.label}</h3>
         <p className="am-inspector-route">
           {nodeLabel(edge.source)} <ArrowRight aria-hidden="true" /> {nodeLabel(edge.target)}
         </p>
         <div className="lt-meta">
           <StatusMark status={edge.status} />
+          {(edge.symbols?.length ?? 0) > 0 && <span>{countOf(edge.symbols!.length, "symbol")}</span>}
+          {edge.fileCount !== undefined && <span>{countOf(edge.fileCount, "file")}</span>}
         </div>
+        {via && (
+          <section className="am-inspector-section">
+            <h4>Implied via</h4>
+            <p>{via.slice(1, -1).map(nodeLabel).join(" → ")}</p>
+          </section>
+        )}
+        {edge.why && (
+          <section className="am-inspector-section">
+            <h4>Why</h4>
+            <p>{edge.why}</p>
+          </section>
+        )}
+        {(edge.symbols?.length ?? 0) > 0 && (
+          <section className="am-inspector-section">
+            <h4>Symbols</h4>
+            <ul className="am-tip-symbols">
+              {edge.symbols!.map((symbol) => (
+                <li key={symbol}>{symbol}</li>
+              ))}
+            </ul>
+          </section>
+        )}
         {mode !== "after" && edge.beforeNote && (
           <section className="am-inspector-section">
             <h4>Before</h4>
@@ -289,6 +385,41 @@ function Inspector({
   return null
 }
 
+/** The structure checks, computed from the map's own picture of the system: cycles, the longest chain, and how many of its references draw as lines. */
+function CheckStrip({ graph, mode, drawn, total }: { graph: ArchitectureGraph; mode: ArchitectureMode; drawn: number; total: number }) {
+  const label = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id
+  const measure = (picture: "after" | "before") => {
+    const ids = graph.nodes.filter((node) => VISIBLE[picture].has(node.status)).map((node) => node.id)
+    return structureOf(ids, graph.edges.filter((edge) => VISIBLE[picture].has(edge.status)))
+  }
+  const now = measure(mode === "before" ? "before" : "after")
+  // Before -> After says where the PR moved a check.
+  const base = mode === "diff" ? measure("before") : undefined
+  const was = (count: number, before: number | undefined) => (before !== undefined && before !== count ? `, was ${formatCount(before)}` : "")
+  const cycles = now.cycles.length
+  return (
+    <p className="am-checks lt-parts" data-check-strip="">
+      <span
+        data-check="cycles"
+        data-tone={cycles ? "warn" : undefined}
+        title={cycles ? now.cycles.map((cycle) => cycle.map(label).join(" ⇄ ")).join("\n") : undefined}
+      >
+        {countOf(cycles, "cycle")}
+        {was(cycles, base?.cycles.length)}
+      </span>
+      <span data-check="chain" title={now.chain.map((step) => step.map(label).join(" ⇄ ")).join(" → ")}>
+        Longest chain {formatCount(now.chain.length)}
+        {was(now.chain.length, base?.chain.length)}
+      </span>
+      {drawn < total && (
+        <span data-check="refs">
+          {formatCount(drawn)} of {countOf(total, "ref")} drawn
+        </span>
+      )}
+    </p>
+  )
+}
+
 export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height }: ArchitectureMapProps) {
   const [mode, setMode] = useState<ArchitectureMode>(defaultMode)
   // Unchanged nodes are the system around the change; the reader can drop them to see the change alone.
@@ -298,42 +429,145 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const [ownSelection, setOwnSelection] = useState<string | undefined>()
   const selected = onSelect ? selectedId : ownSelection
   const select = (id: string | undefined) => (onSelect ? onSelect(id) : setOwnSelection(id))
+  const [showImplied, setShowImplied] = useState(false)
+  const [isolate, setIsolate] = useState<{ target: Target; anchor?: Rect; avoid?: Rect[] }>()
+  const root = useRef<HTMLDivElement>(null)
   const fontsReady = useFontsReady()
   const canvas = useRef<PanZoomCanvasHandle>(null)
-  const markerId = useId().replace(/:/g, "")
+  const uid = useId().replace(/:/g, "")
 
+  // Folding is a property of the head system, so a hub keeps its place in the bar in every view.
+  const folded = useMemo(() => foundationIds(graph.nodes, graph.edges.filter((edge) => VISIBLE.after.has(edge.status))), [graph])
+  const mass = useMemo(() => massOf(graph.nodes), [graph])
+  const mainNodes = useMemo(() => graph.nodes.filter((node) => !folded.has(node.id)), [graph, folded])
   const [fitWidth, setFitWidth] = useState(Infinity)
-  const layout = useMemo(() => layoutGraph(graph, fitWidth), [graph, fitWidth])
-  const visibleNodes = graph.nodes.filter((node) => shown(node.status))
-  const visibleIds = new Set(visibleNodes.map((node) => node.id))
-  const visibleEdges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && visibleIds.has(edge.source) && visibleIds.has(edge.target))
+  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth), [graph, mainNodes, fitWidth])
+
+  const view = useMemo(() => {
+    const nodes = mainNodes.filter((node) => shown(node.status))
+    const hubs = graph.nodes.filter((node) => folded.has(node.id) && shown(node.status))
+    const ids = new Set(nodes.map((node) => node.id))
+    const all = new Set([...ids, ...hubs.map((hub) => hub.id)])
+    // Every reference in this picture between nodes it shows: drawn, implied, or into the Foundation Bar.
+    const edges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && all.has(edge.source) && all.has(edge.target))
+    const main = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+    const implied = impliedEdges(mode, nodes, main)
+    return { nodes, hubs, ids, edges, direct: main.filter((edge) => !implied.has(edge.id)), indirect: main.filter((edge) => implied.has(edge.id)), implied }
+    // shown derives from mode, scope and hasContext.
+  }, [graph, mainNodes, folded, mode, scope, hasContext])
+
   const routes = useMemo(() => {
-    const boxes = new Map([...layout.boxes].filter(([id]) => visibleIds.has(id)))
-    return new Map(routeEdges(boxes, visibleEdges, measureLabel, 148).map((route) => [route.id, route]))
-    // visibleIds and visibleEdges derive from graph, mode and scope.
-  }, [layout, graph, mode, scope, fontsReady])
+    const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
+    return new Map(routeEdges(boxes, view.direct, measureLabel, 148).map((route) => [route.id, route]))
+  }, [layout, view, fontsReady])
+  // Implied edges take ports beside the drawn ones, never instead of them, so showing them moves no drawn line or label.
+  const impliedRoutes = useMemo(() => {
+    if (!view.indirect.length) return new Map<string, ReturnType<typeof routeEdges>[number]>()
+    const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
+    const plain = [...view.direct, ...view.indirect].map(({ id, source, target }) => ({ id, source, target }))
+    return new Map(routeEdges(boxes, plain, measureLabel).filter((route) => view.implied.has(route.id)).map((route) => [route.id, route]))
+  }, [layout, view, fontsReady])
 
   // Nodes keep their place in every view; a layer with no node in this view is not in this picture, and the camera frames the ones that are.
-  const bands = layout.bands.filter((band) => visibleNodes.some((node) => node.layer === band.id))
+  const bands = layout.bands.filter((band) => view.nodes.some((node) => node.layer === band.id))
   const bounds = boundsOf(
     [
-      ...visibleNodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
+      ...view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
       ...bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })),
-      ...[...routes.values()].map((route) => route.extent),
+      ...[...routes.values(), ...impliedRoutes.values()].map((route) => route.extent),
     ],
     8,
   )
+
+  const labelOf = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id
+  const hubIndex = new Map(graph.nodes.filter((node) => folded.has(node.id)).map((node, index) => [node.id, index]))
+  const hubsOf = (id: string): HubKey[] =>
+    view.edges
+      .filter((edge) => edge.source === id && edge.target !== id && hubIndex.has(edge.target) && view.hubs.some((hub) => hub.id === edge.target))
+      .map((edge) => ({ id: edge.target, label: labelOf(edge.target), order: hubIndex.get(edge.target)!, removed: mode === "diff" && edge.status === "removed" }))
+      .filter((hub, index, all) => all.findIndex((other) => other.id === hub.id) === index)
+      .sort((a, b) => a.order - b.order)
+
+  // An edge keeps its two ends lit; an implied one, the whole path that implies it.
+  const lit = isolate
+    ? isolate.target.kind === "edge"
+      ? (() => {
+          const edge = view.edges.find((item) => item.id === isolate.target.id)
+          const path = view.implied.get(isolate.target.id) ?? (edge ? [edge.source, edge.target] : [])
+          const hops = path.slice(1).flatMap((to, i) => view.edges.find((item) => item.source === path[i] && item.target === to)?.id ?? [])
+          return { nodes: new Set(path), edges: new Set([isolate.target.id, ...hops]) }
+        })()
+      : neighborhood(isolate.target.id, view.edges)
+    : null
+  const faded = (id: string) => lit !== null && !lit.nodes.has(id)
+  const edgeFaded = (edge: ArchitectureEdge) => lit !== null && !lit.edges.has(edge.id)
+  const drawnImplied = view.indirect.filter((edge) => showImplied || lit?.edges.has(edge.id))
+
   const connected = (edge: ArchitectureEdge) => selected === edge.id || selected === edge.source || selected === edge.target
   const hasSelection = selected !== undefined && (graph.nodes.some((node) => node.id === selected) || graph.edges.some((edge) => edge.id === selected))
-  // With nothing selected, a focus keeps its nodes, and the connections between them, lit.
-  const lit = !hasSelection && focus?.length ? new Set(focus) : null
-  const edgeDimmed = (edge: ArchitectureEdge) => (hasSelection ? !connected(edge) : lit !== null && !(lit.has(edge.source) && lit.has(edge.target)))
+  // With nothing selected, a focus keeps its nodes, and the connections between them, lit. An isolated neighborhood replaces both while it lasts.
+  const focusLit = !hasSelection && focus?.length ? new Set(focus) : null
+  const edgeDimmed = (edge: ArchitectureEdge) =>
+    lit === null && (hasSelection ? !connected(edge) : focusLit !== null && !(focusLit.has(edge.source) && focusLit.has(edge.target)))
+  const nodeDimmed = (id: string) =>
+    lit === null && (hasSelection ? selected !== id && !view.edges.some((edge) => connected(edge) && (edge.source === id || edge.target === id)) : focusLit !== null && !focusLit.has(id))
   const edgeTone = (edge: ArchitectureEdge) => (mode === "diff" ? edge.status : "neutral")
   const changeScope = (next: ArchitectureScope) => {
     setScope(next)
     const item = graph.nodes.find((node) => node.id === selected) ?? graph.edges.find((edge) => edge.id === selected)
     if (next === "changed" && item?.status === "unchanged") select(undefined)
   }
+
+  // A tap is told from a mouse click and from a pan by the press that started it.
+  const press = useRef<{ type: string; x: number; y: number }>(undefined)
+  // A line is pointed at where the pointer meets it; a label or node by its whole box.
+  const anchorOf = (el: Element, event?: { clientX: number; clientY: number }): Rect =>
+    event && el instanceof SVGElement ? { left: event.clientX - 6, top: event.clientY - 6, right: event.clientX + 6, bottom: event.clientY + 6 } : el.getBoundingClientRect()
+  // An edge's tip keeps clear of the nodes it lights: its two ends, or the path that implies it.
+  const aim = (target: Target, el: Element, event?: { clientX: number; clientY: number }) => {
+    const edge = target.kind === "edge" ? graph.edges.find((item) => item.id === target.id) : undefined
+    const path = edge ? (view.implied.get(edge.id) ?? [edge.source, edge.target]) : []
+    const ends = path.flatMap((id) => [...(root.current?.querySelectorAll(`[data-node-id="${CSS.escape(id)}"]`) ?? [])])
+    return { target, anchor: anchorOf(el, event), avoid: ends.map((end) => end.getBoundingClientRect()) }
+  }
+  const isolating: Isolating = {
+    handlers: (target) => ({
+      onPointerEnter: (event) => {
+        if (event.pointerType !== "touch") setIsolate(aim(target, event.currentTarget, event))
+      },
+      onPointerLeave: (event) => {
+        if (event.pointerType !== "touch") setIsolate((current) => (same(current?.target, target) ? undefined : current))
+      },
+      // Keyboard focus isolates; the focus a click or tap leaves behind does not.
+      onFocus: (event) => {
+        if (event.currentTarget.matches(":focus-visible")) setIsolate(aim(target, event.currentTarget))
+      },
+      onBlur: () => setIsolate((current) => (same(current?.target, target) ? undefined : current)),
+    }),
+    tapped: (target, event) => {
+      if (press.current?.type !== "touch" || same(isolate?.target, target)) return false
+      setIsolate(aim(target, event.currentTarget, event))
+      return true
+    },
+  }
+  const onStageClick = (event: MouseEvent<HTMLElement>) => {
+    const start = press.current
+    if (!isolate || !start || Math.hypot(event.clientX - start.x, event.clientY - start.y) > TAP_PX) return
+    if ((event.target as Element).closest("[data-canvas-node], [data-edge-label], [data-edge-hit], [data-node-details], [data-inspector], .lt-canvas-tools")) return
+    setIsolate(undefined)
+  }
+  // A tip stays where its edge was; a scroll or zoom moves the edge away from it.
+  const tipEdge = isolate?.target.kind === "edge" ? graph.edges.find((edge) => edge.id === isolate.target.id) : undefined
+  useEffect(() => {
+    if (!tipEdge) return
+    const away = () => setIsolate((current) => (current?.target.kind === "edge" ? undefined : current))
+    window.addEventListener("scroll", away, { capture: true, passive: true })
+    window.addEventListener("wheel", away, { passive: true })
+    return () => {
+      window.removeEventListener("scroll", away, { capture: true })
+      window.removeEventListener("wheel", away)
+    }
+  }, [tipEdge])
 
   useEffect(() => {
     const box = selected ? layout.boxes.get(selected) : undefined
@@ -348,6 +582,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const zoomInto = (node: ArchitectureNode, origin: HTMLElement) => {
     const box = layout.boxes.get(node.id)
     const restore = canvas.current?.captureView?.(box && { left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h }) ?? (() => {})
+    setIsolate(undefined)
     setZoom({ node, origin, restore, scrollY: window.scrollY })
   }
   const leave = () => {
@@ -364,8 +599,31 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
     window.scrollTo(0, left.scrollY)
   }, [zoom])
 
+  const callers = (hub: string) => new Set(view.edges.filter((edge) => edge.target === hub && edge.source !== hub).map((edge) => edge.source)).size
+  const drawnCount = view.direct.length + (showImplied ? view.indirect.length : 0)
+  const tipId = `${uid}-tip`
+  const describedBy = (edge: ArchitectureEdge) => (tipEdge?.id === edge.id ? tipId : undefined)
+  const edgeAriaLabel = (edge: ArchitectureEdge) => {
+    const via = view.implied.get(edge.id)
+    return `${labelOf(edge.source)} depends on ${labelOf(edge.target)}${via ? `, implied via ${via.slice(1, -1).map(labelOf).join(", ")}` : ""}`
+  }
+  const selectEdge = (edge: ArchitectureEdge) => select(selected === edge.id ? undefined : edge.id)
+
   return (
-    <div className="am nd-host" data-architecture-map="" data-mode={mode} data-scope={hasContext ? scope : undefined} data-inline={inline ? "" : undefined} data-zoomed={zoom ? "" : undefined}>
+    <div
+      ref={root}
+      className="am nd-host"
+      data-architecture-map=""
+      data-mode={mode}
+      data-scope={hasContext ? scope : undefined}
+      data-inline={inline ? "" : undefined}
+      data-zoomed={zoom ? "" : undefined}
+      data-isolating={isolate ? "" : undefined}
+      onPointerDownCapture={(event) => (press.current = { type: event.pointerType, x: event.clientX, y: event.clientY })}
+      onKeyDown={(event: KeyboardEvent) => {
+        if (event.key === "Escape" && isolate && !zoom) setIsolate(undefined)
+      }}
+    >
       <div className="am-bar" inert={Boolean(zoom)}>
         <div className="am-controls">
           <SegmentedControl value={mode} onValueChange={(value) => value && setMode(value as ArchitectureMode)} aria-label="Architecture view">
@@ -386,18 +644,34 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               ))}
             </SegmentedControl>
           )}
+          {view.indirect.length > 0 && (
+            <button type="button" className="am-toggle" aria-pressed={showImplied} onClick={() => setShowImplied(!showImplied)} data-implied-toggle="">
+              <span className="am-key-implied" aria-hidden="true" />
+              Implied refs
+              <span className="am-toggle-count">{formatCount(view.indirect.length)}</span>
+            </button>
+          )}
         </div>
-        {mode === "diff" && (
+        {(mode === "diff" || (showImplied && view.indirect.length > 0)) && (
           <ul className="am-key" aria-label="Legend">
-            {(["added", "modified", "unchanged"] as const).filter((status) => shown(status)).map((status) => (
-              <li key={status}>
-                <StatusMark status={status} />
-              </li>
-            ))}
-            {graph.edges.some((edge) => edge.status === "removed") && (
+            {mode === "diff" &&
+              (["added", "modified", "unchanged"] as const)
+                .filter((status) => shown(status))
+                .map((status) => (
+                  <li key={status}>
+                    <StatusMark status={status} />
+                  </li>
+                ))}
+            {mode === "diff" && graph.edges.some((edge) => edge.status === "removed") && (
               <li>
                 <span className="am-key-dash" aria-hidden="true" />
                 {STATUS_LABEL.removed}
+              </li>
+            )}
+            {showImplied && view.indirect.length > 0 && (
+              <li>
+                <span className="am-key-implied" aria-hidden="true" />
+                Implied
               </li>
             )}
           </ul>
@@ -405,7 +679,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
         <ProjectionSource id={graph.sourceProjection} />
       </div>
 
-      <div className="lt-canvas-stage" inert={Boolean(zoom)}>
+      <div className="lt-canvas-stage" inert={Boolean(zoom)} onClick={onStageClick}>
         <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
           {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
@@ -415,7 +689,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               {(["unchanged", "modified", "added", "removed", "neutral"] as const).map((tone) => (
                 <marker
                   key={tone}
-                  id={`${markerId}-${tone}`}
+                  id={`${uid}-${tone}`}
                   viewBox="0 0 10 10"
                   refX="9"
                   refY="5"
@@ -429,7 +703,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 </marker>
               ))}
             </defs>
-            {visibleEdges.map((edge) => {
+            {view.direct.map((edge) => {
               const route = routes.get(edge.id)
               if (!route) return null
               return (
@@ -441,7 +715,57 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   data-tone={edgeTone(edge)}
                   data-dashed={edge.status === "removed" ? "" : undefined}
                   data-dimmed={edgeDimmed(edge) ? "" : undefined}
-                  markerEnd={`url(#${markerId}-${edgeTone(edge)})`}
+                  data-faded={edgeFaded(edge) ? "" : undefined}
+                  markerEnd={`url(#${uid}-${edgeTone(edge)})`}
+                />
+              )
+            })}
+            {drawnImplied.map((edge) => {
+              const route = impliedRoutes.get(edge.id)
+              if (!route) return null
+              return (
+                <path
+                  key={edge.id}
+                  d={route.path}
+                  className="lt-edge am-edge"
+                  data-route-ends={`${edge.source} ${edge.target}`}
+                  data-tone={edgeTone(edge)}
+                  data-implied=""
+                  data-dimmed={edgeDimmed(edge) ? "" : undefined}
+                  data-faded={edgeFaded(edge) ? "" : undefined}
+                  markerEnd={`url(#${uid}-${edgeTone(edge)})`}
+                />
+              )
+            })}
+          </svg>
+          {/* Wide transparent strokes over each drawn edge, so a line is easy to hover, tap and, when it has no label to focus, reach by keyboard. */}
+          <svg className="am-hits" width={layout.width} height={bounds.bottom}>
+            {[...view.direct.map((edge) => [edge, routes.get(edge.id)] as const), ...drawnImplied.map((edge) => [edge, impliedRoutes.get(edge.id)] as const)].map(([edge, route]) => {
+              if (!route) return null
+              const target: Target = { kind: "edge", id: edge.id }
+              const focusable = !route.label
+              return (
+                <path
+                  key={edge.id}
+                  d={route.path}
+                  className="am-edge-hit"
+                  data-edge-hit={edge.id}
+                  tabIndex={focusable ? 0 : -1}
+                  role={focusable ? "button" : undefined}
+                  aria-label={focusable ? edgeAriaLabel(edge) : undefined}
+                  aria-hidden={focusable ? undefined : true}
+                  aria-pressed={focusable ? selected === edge.id : undefined}
+                  aria-describedby={focusable ? describedBy(edge) : undefined}
+                  {...isolating.handlers(target)}
+                  onClick={(event) => {
+                    if (!isolating.tapped(target, event)) selectEdge(edge)
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault()
+                      selectEdge(edge)
+                    }
+                  }}
                 />
               )
             })}
@@ -451,7 +775,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               {band.label}
             </span>
           ))}
-          {visibleNodes.map((node) => {
+          {view.nodes.map((node) => {
             const box = layout.boxes.get(node.id)
             if (!box) return null
             const mapped = mappedNode(node)
@@ -464,9 +788,12 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 mode={mode}
                 selected={selected === node.id}
                 mapped={mapped}
-                dimmed={
-                  hasSelection ? selected !== node.id && !graph.edges.some((edge) => connected(edge) && (edge.source === node.id || edge.target === node.id)) : lit !== null && !lit.has(node.id)
-                }
+                dimmed={nodeDimmed(node.id)}
+                faded={faded(node.id)}
+                mass={mass?.of.get(node.id)}
+                massMetric={mass?.metric}
+                hubs={hubsOf(node.id).map((hub) => ({ ...hub, faded: faded(hub.id) }))}
+                isolating={isolating}
                 onSelect={(el) => (mapped ? zoomInto(node, el) : toggle())}
                 onFocus={() => canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })}
               />,
@@ -477,6 +804,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   className="lt-button am-node-details"
                   data-variant="ghost"
                   data-node-details={node.id}
+                  data-faded={faded(node.id) ? "" : undefined}
                   style={{ left: box.x + box.w - 12 - DETAILS_WIDTH, top: box.y + box.h - 10 - DETAILS_HEIGHT, width: DETAILS_WIDTH, height: DETAILS_HEIGHT }}
                   onClick={toggle}
                   aria-pressed={selected === node.id}
@@ -488,21 +816,28 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               ),
             ]
           })}
-          {visibleEdges.map((edge) => {
+          {view.direct.map((edge) => {
             const label = routes.get(edge.id)?.label
             if (!label) return null
+            const target: Target = { kind: "edge", id: edge.id }
             return (
               <button
                 key={edge.id}
                 type="button"
                 className="lt-edge-label am-edge-label"
                 data-edge-label=""
+                data-edge-id={edge.id}
                 data-tone={edgeTone(edge)}
                 data-selected={selected === edge.id ? "" : undefined}
                 data-dimmed={edgeDimmed(edge) ? "" : undefined}
+                data-faded={edgeFaded(edge) ? "" : undefined}
                 style={{ left: label.x, top: label.y, width: label.w, height: label.h }}
-                onClick={() => select(selected === edge.id ? undefined : edge.id)}
+                {...isolating.handlers(target)}
+                onClick={(event) => {
+                  if (!isolating.tapped(target, event)) selectEdge(edge)
+                }}
                 aria-pressed={selected === edge.id}
+                aria-describedby={describedBy(edge)}
               >
                 {label.lines.map((line) => (
                   <span key={line}>{line}</span>
@@ -517,10 +852,54 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
             <button type="button" className="lt-button lt-canvas-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => select(undefined)} aria-label="Close inspector">
               <X aria-hidden="true" />
             </button>
-            <Inspector graph={graph} mode={mode} selectedId={selected} />
+            <Inspector graph={graph} mode={mode} selectedId={selected} implied={view.implied} />
           </aside>
         )}
       </div>
+
+      {(view.hubs.length > 0 || !inline) && (
+        <div className="am-foot" inert={Boolean(zoom)}>
+          {view.hubs.length > 0 && (
+            <div className="am-foundation" role="group" aria-labelledby={`${uid}-foundation`} data-foundation-bar="">
+              <span className="am-foundation-label" id={`${uid}-foundation`}>
+                Foundation
+              </span>
+              {view.hubs.map((hub) => {
+                const target: Target = { kind: "node", id: hub.id }
+                const users = callers(hub.id)
+                return (
+                  <button
+                    key={hub.id}
+                    type="button"
+                    className="am-hub"
+                    data-foundation-hub={hub.id}
+                    data-status={mode === "diff" ? hub.status : "neutral"}
+                    data-selected={selected === hub.id ? "" : undefined}
+                    data-dimmed={nodeDimmed(hub.id) ? "" : undefined}
+                    data-faded={faded(hub.id) ? "" : undefined}
+                    aria-pressed={selected === hub.id}
+                    aria-label={`${hub.label}, used by ${countOf(users, "module")}`}
+                    title={`Used by ${countOf(users, "module")}`}
+                    {...isolating.handlers(target)}
+                    onClick={(event) => {
+                      if (!isolating.tapped(target, event)) select(selected === hub.id ? undefined : hub.id)
+                    }}
+                  >
+                    <span className="am-hub-key" data-key={keyOf(hubIndex.get(hub.id)!)} aria-hidden="true" />
+                    {hub.label}
+                    <span className="am-hub-count">{formatCount(users)}</span>
+                  </button>
+                )
+              })}
+            </div>
+          )}
+          {!inline && <CheckStrip graph={graph} mode={mode} drawn={drawnCount} total={view.edges.length} />}
+        </div>
+      )}
+
+      {tipEdge && isolate?.anchor && (
+        <EdgeTip id={tipId} edge={tipEdge} from={labelOf(tipEdge.source)} to={labelOf(tipEdge.target)} via={view.implied.get(tipEdge.id)?.slice(1, -1).map(labelOf)} anchor={isolate.anchor} avoid={isolate.avoid ?? []} />
+      )}
       {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
     </div>
   )

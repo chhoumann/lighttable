@@ -499,6 +499,11 @@ const MUTANTS: Mutant[] = [
   },
   { defect: "filler note", mutate: (p) => ((p.core.hunks[0]!.annotations as { text: string }[])[0]!.text = "Returns the refundable amount for the order."), expect: /FAIL hunk refundable-fn: note on line 12 restates the code/ },
   { defect: "bad vocabulary value", mutate: (p) => (p.architecture.nodes[0]!.status = "rewritten"), expect: /FAIL architecture\.nodes\[0\]\.status: "rewritten" is not one of unchanged, modified, added, removed/ },
+  {
+    defect: "a foundation that depends on a module left on the map",
+    mutate: (p) => (p.architecture.nodes[0]!.foundation = true),
+    expect: /FAIL architecture node orders folds into the Foundation Bar but depends on db, which stays on the map; set its foundation to false, or fold db too$/m,
+  },
   { defect: "credential", mutate: (p) => (p.core.subsystems[0]!.summary = `Orders track refunds with token ${FAKE_TOKEN}.`), expect: /FAIL data\/review-core\.json:\d+ looks like a credential/ },
   { defect: "real email", mutate: (p) => (p.core.subsystems[0]!.summary = `Asked ${REAL_LOOKING_EMAIL} first.`), expect: /FAIL data\/review-core\.json:\d+ holds a real-looking email address \(\.\.\.@acme-mail\.io\)/ },
   {
@@ -1040,7 +1045,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   }
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 180)
+  assert.equal(ran, 181)
 })
 
 for (const [shape, text] of [

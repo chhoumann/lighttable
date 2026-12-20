@@ -147,7 +147,8 @@ function checkContrast() {
     ...[...fields].filter((el) => fieldText(el).trim()),
   ])
   for (const el of candidates) {
-    if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
+    // [data-faded]: what a map steps back while the pointer or focus isolates one neighborhood. Every other state checks it at full strength.
+    if (el.closest("[hidden], [inert], [data-faded], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
     const rect = el.getBoundingClientRect()
     if (rect.width < 2 || rect.height < 2) continue
     const style = getComputedStyle(el)

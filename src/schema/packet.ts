@@ -112,10 +112,12 @@ const architecture = object({
   layers: array(object({ id: text, label: text, y: optNum })),
   nodes: array(object({
     id: text, label: text, subtitle: optText, layer: text, status, fileCount: optional(count), additions: optional(count), deletions: optional(count),
+    loc: optional(count), foundation: optBool,
     beforeSummary: optional(nullableText), afterSummary: optional(nullableText), dataCrossing: optText, anchors: optStrings, hunkIds: optStrings, position,
   })),
   edges: array(object({
-    id: text, source: text, target: text, label: text, status, beforeNote: optional(nullableText), afterNote: optional(nullableText), specimenId: optText,
+    id: text, source: text, target: text, label: text, status, why: optText, symbols: optStrings, fileCount: optional(count),
+    beforeNote: optional(nullableText), afterNote: optional(nullableText), specimenId: optText,
   })),
   layout: optional(object({ nodeWidth: num, nodeHeight: num })), sourceProjection: optText,
 })
