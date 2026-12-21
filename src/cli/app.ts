@@ -1,6 +1,6 @@
 import react from "@vitejs/plugin-react"
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync } from "node:fs"
+import { existsSync, readdirSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -266,15 +266,33 @@ export function serveUntilInterrupted(close: () => Promise<void>): Promise<numbe
   })
 }
 
-/** Refuses an output dir whose emptying would delete the reviews dir or the working directory. */
-export function checkOutDir(outDir: string, dir: string): void {
-  const inside = (child: string, parent: string) => {
-    const relative = path.relative(parent, child)
-    return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+/** A path with every symlink resolved, also one that does not exist yet: its nearest existing folder's real path, then the rest. */
+function realPath(target: string): string {
+  const missing: string[] = []
+  let existing = path.resolve(target)
+  while (!existsSync(existing)) {
+    missing.unshift(path.basename(existing))
+    existing = path.dirname(existing)
   }
-  if (inside(dir, outDir) || inside(process.cwd(), outDir)) {
-    throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${inside(dir, outDir) ? `the reviews dir ${dir}` : "the working directory"}.`)
+  return path.join(realpathSync(existing), ...missing)
+}
+
+const inside = (child: string, parent: string) => {
+  const relative = path.relative(parent, child)
+  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+}
+
+/**
+ * Refuses an output dir whose emptying would delete `dir` or the working directory. Paths compare with symlinks
+ * resolved, so an alias of either is refused too. `readOnly` also refuses an output dir inside `dir`, for a command
+ * that writes nothing there.
+ */
+export function checkOutDir(outDir: string, dir: string, { readOnly = false, what = "the reviews dir" }: { readOnly?: boolean; what?: string } = {}): void {
+  const [out, source, cwd] = [outDir, dir, process.cwd()].map(realPath) as [string, string, string]
+  if (inside(source, out) || inside(cwd, out)) {
+    throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${inside(source, out) ? `${what} ${dir}` : "the working directory"}.`)
   }
+  if (readOnly && inside(out, source)) throw new UsageError(`--out ${outDir} is inside ${what} ${dir}, which lighttable map only reads. Build the map outside it.`)
 }
 
 export function defaultOutDir(dir: string): string {

@@ -65,7 +65,7 @@ export async function map(args: ParsedArgs): Promise<number> {
   const out = args.get("out")
   if (out !== undefined) {
     const outDir = path.resolve(out)
-    checkOutDir(outDir, dir)
+    checkOutDir(outDir, dir, { readOnly: true, what: "the mapped folder" })
     const { data, ms } = timed(dir, limit)
     await build(mapConfig({ root: dir, read: () => data, outDir }))
     // A static host and lighttable preview serve index.html at the folder's root.

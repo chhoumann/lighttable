@@ -1,8 +1,8 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
+import { lighttable, ROOT, run, tempDir, writeRepo } from "../helpers.ts"
 
 const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "trace", "classify", "qa", "reader-text", "map", "skill"]
 
@@ -257,6 +257,48 @@ test("build refuses an --out whose emptying would delete the reviews dir", () =>
   assert.equal(result.code, 2)
   assert.match(result.stderr, /would be emptied before the build, and it holds the reviews dir/)
   assert.ok(existsSync(path.join(cwd, ".lighttable/acme-api-pr1/data/review-core.json")))
+})
+
+test("map --out refuses any folder whose emptying would touch the mapped repo, through a symlink too, and builds beside it", () => {
+  const project = writeRepo({ "src/app/main.ts": 'import { b } from "../lib/b"\nexport const a = b\n', "src/lib/b.ts": "export const b = 1\n", "SENTINEL.md": "keep\n" })
+  const parent = path.dirname(project)
+  const alias = path.join(parent, `${path.basename(project)}-alias`)
+  symlinkSync(project, alias)
+  const intact = () => {
+    assert.equal(readFileSync(path.join(project, "SENTINEL.md"), "utf8"), "keep\n")
+    assert.equal(readFileSync(path.join(project, "src/lib/b.ts"), "utf8"), "export const b = 1\n")
+    assert.equal(run("git", ["-C", project, "--no-optional-locks", "status", "--porcelain"]).stdout, "")
+  }
+  for (const [dir, out, message] of [
+    [alias, project, /would be emptied before the build, and it holds the mapped folder/],
+    [project, alias, /would be emptied before the build, and it holds the mapped folder/],
+    [project, path.join(project, "src"), /is inside the mapped folder .+, which lighttable map only reads/],
+    [project, path.join(alias, "src"), /is inside the mapped folder .+, which lighttable map only reads/],
+    [project, path.join(alias, "not-yet", "site"), /is inside the mapped folder .+, which lighttable map only reads/],
+  ] as const) {
+    const refused = lighttable(["map", dir, "--out", out], { cwd: parent })
+    assert.equal(refused.code, 2, `map ${dir} --out ${out}: ${refused.output}`)
+    assert.match(refused.stderr, message)
+    intact()
+  }
+  const site = path.join(parent, `${path.basename(project)}-site`)
+  const built = lighttable(["map", project, "--out", site], { cwd: parent })
+  assert.equal(built.code, 0, built.output)
+  assert.ok(existsSync(path.join(site, "index.html")))
+  intact()
+})
+
+test("build refuses an --out that is the reviews dir through a symlink", () => {
+  const reviews = tempDir("reviews-alias")
+  assert.equal(lighttable(["init", "acme-api-pr1", "--dir", reviews]).code, 0)
+  writeFileSync(path.join(reviews, "SENTINEL.md"), "keep\n")
+  const alias = `${reviews}-alias`
+  symlinkSync(reviews, alias)
+  const refused = lighttable(["build", "--dir", reviews, "--out", alias])
+  assert.equal(refused.code, 2, refused.output)
+  assert.match(refused.stderr, /would be emptied before the build, and it holds the reviews dir/)
+  assert.equal(readFileSync(path.join(reviews, "SENTINEL.md"), "utf8"), "keep\n")
+  assert.ok(existsSync(path.join(reviews, "acme-api-pr1", "data", "review-core.json")))
 })
 
 test("skill prints the bundled SKILL.md and copies the skill folder", () => {
