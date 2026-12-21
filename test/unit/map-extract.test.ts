@@ -285,3 +285,49 @@ test("the core module takes an id no child folder has, so folders named core and
   assert.equal(partition.moduleOf.get("src/kit/f0.ts"), "src/kit/core-2")
   assert.equal(partition.moduleOf.get("src/kit/core-files/f0.ts"), "src/kit/core-files")
 })
+
+test("a workspace import follows tsconfig paths to source before the package's exports point at an unbuilt dist", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@org/a": ["packages/a/src/index.ts"] } } }),
+    "packages/a/package.json": JSON.stringify({ name: "@org/a", exports: "./dist/index.js" }),
+    "packages/a/src/index.ts": "export const a = 1\n",
+    "packages/b/package.json": JSON.stringify({ name: "@org/b", exports: "./src/index.ts" }),
+    "packages/b/src/index.ts": 'import { a } from "@org/a"\nexport const b = a\n',
+  })
+  assert.deepEqual(edgesOf(dir), ["packages/b/src/index.ts static packages/a/src/index.ts [a]"])
+  assert.equal(extract(dir).unresolvedImports, 0)
+})
+
+test("a require() takes a workspace package's require export and an import its import export", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/core/package.json": JSON.stringify({ name: "@org/core", exports: { ".": { import: "./esm.mjs", require: "./common.cjs" } } }),
+    "packages/core/esm.mjs": "export const core = 1\n",
+    "packages/core/common.cjs": "module.exports = { core: 1 }\n",
+    "packages/app/package.json": JSON.stringify({ name: "@org/app" }),
+    "packages/app/index.cjs": 'const { core } = require("@org/core")\nmodule.exports = core\n',
+    "packages/app/index.mjs": 'import { core } from "@org/core"\nexport default core\n',
+  })
+  assert.deepEqual(edgesOf(dir), ["packages/app/index.cjs static packages/core/common.cjs [*]", "packages/app/index.mjs static packages/core/esm.mjs [core]"])
+})
+
+test("a require parameter shadows require only inside its own function", () => {
+  const dir = writeRepo({
+    "src/a/index.js": 'const lib = require("../b/index.cjs")\nfunction wrap(require) {\n  return require("../c/index.cjs")\n}\nfunction later() {\n  if (true) {\n    const require = (name) => name\n    require("../c/index.cjs")\n  }\n  return require("../d/index.cjs")\n}\nmodule.exports = { lib, wrap, later }\n',
+    "src/b/index.cjs": "module.exports = 1\n",
+    "src/c/index.cjs": "module.exports = 1\n",
+    "src/d/index.cjs": "module.exports = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.js static src/b/index.cjs [*]", "src/a/index.js static src/d/index.cjs [*]"])
+})
+
+test("under verbatimModuleSyntax a declaration-level import type is a type import even with a comment before type", () => {
+  const dir = writeRepo({
+    "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }),
+    "src/a/index.ts": 'import /* types */ type { B } from "../b/index.js"\nexport /* types */ type { C } from "../c/index.js"\nexport type A = B\n',
+    "src/b/index.ts": "export type B = 1\n",
+    "src/c/index.ts": "export type C = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.ts type src/b/index.ts [B]", "src/a/index.ts type src/c/index.ts [C]"])
+})

@@ -10,11 +10,13 @@ import { physicalLines, type ExtractedImport, type LanguageAdapter, type RepoCon
   re-exports, type-only imports, literal dynamic imports, `import('...')`
   types and literal `require('...')` calls, the exact symbols each takes, and
   its top-level exports. oxc-resolver resolves a specifier as the project's
-  own tsconfig (paths, baseUrl, extends) would. A workspace package resolves
-  from its own package.json (exports, then main, module or types), so a clean
-  checkout with no node_modules maps the same as an installed one. A bare
-  specifier that resolves nowhere in the repo is an external package and is
-  left out.
+  own tsconfig (paths, baseUrl, extends) would, with the package conditions
+  of the loader that asks: `require` for a require() call, `import` for the
+  rest. A workspace package that leads to no source file that way resolves
+  from its own package.json (exports with the same conditions, then main,
+  module or types), so a clean checkout with no node_modules maps the same as
+  an installed one. A bare specifier that resolves nowhere in the repo is an
+  external package and is left out.
 */
 
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] as const
@@ -56,14 +58,21 @@ function literal(source: string): string | undefined {
 
 const relative = (specifier: string) => specifier.startsWith(".") || specifier.startsWith("/")
 
-function resolverFor(): ResolverFactory {
+/** The package.json `exports` conditions an `import` and a `require()` match, as Node and TypeScript resolve them. */
+const CONDITIONS = {
+  import: ["import", "node", "default", "types"],
+  require: ["require", "node", "default", "types"],
+} as const
+type Loader = keyof typeof CONDITIONS
+
+function resolverFor(loader: Loader): ResolverFactory {
   return new ResolverFactory({
     tsconfig: "auto",
     extensions: [...EXTENSIONS, ".json"],
     // A .js specifier in TypeScript names the .ts file it compiles from.
     extensionAlias: { ".js": [".ts", ".tsx", ".js", ".jsx"], ".jsx": [".tsx", ".jsx"], ".mjs": [".mts", ".mjs"], ".cjs": [".cts", ".cjs"] },
-    conditionNames: ["source", "import", "module", "require", "node", "browser", "default"],
-    mainFields: ["module", "main"],
+    conditionNames: [...CONDITIONS[loader]],
+    mainFields: loader === "import" ? ["module", "main"] : ["main"],
     builtinModules: true,
   })
 }
@@ -76,10 +85,20 @@ function inRepo(repo: RepoContext, resolved: string | undefined): string | undef
   return target.split(path.sep).join("/")
 }
 
-/** Every path a package.json `exports` value offers for `subpath`, in the order it lists them, whatever the condition. */
-function exportTargets(exports: unknown, subpath: string): string[] {
+/**
+ * Every path a package.json `exports` value offers `loader` for `subpath`, in the order it lists them: only the
+ * branches of conditions that loader matches, so a `require()` never takes the `import` file.
+ */
+function exportTargets(exports: unknown, subpath: string, loader: Loader): string[] {
+  const active: readonly string[] = CONDITIONS[loader]
   const conditions = (value: unknown): string[] =>
-    typeof value === "string" ? [value] : Array.isArray(value) ? value.flatMap(conditions) : value && typeof value === "object" ? Object.values(value).flatMap(conditions) : []
+    typeof value === "string"
+      ? [value]
+      : Array.isArray(value)
+        ? value.flatMap(conditions)
+        : value && typeof value === "object"
+          ? Object.entries(value).flatMap(([condition, target]) => (active.includes(condition) ? conditions(target) : []))
+          : []
   const map = exports && typeof exports === "object" && !Array.isArray(exports) && Object.keys(exports).some((key) => key.startsWith(".")) ? (exports as Record<string, unknown>) : { ".": exports }
   if (subpath in map) return conditions(map[subpath])
   // A pattern such as "./utils/*": the longest prefix wins, and its match fills every * in the target.
@@ -98,7 +117,7 @@ function exportTargets(exports: unknown, subpath: string): string[] {
  * The source file a request for workspace package `workspace` names: its subpath through the package's `exports`,
  * or with none, its main, module or types for the package itself. undefined when nothing it offers is a source file.
  */
-function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources: ReadonlySet<string>, workspace: Workspace, specifier: string): string | undefined {
+function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources: ReadonlySet<string>, workspace: Workspace, specifier: string, loader: Loader): string | undefined {
   const manifest = path.join(repo.root, workspace.dir, "package.json")
   let pkg: { exports?: unknown; main?: unknown; module?: unknown; types?: unknown }
   try {
@@ -108,7 +127,7 @@ function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources:
   }
   const subpath = specifier === workspace.name ? "." : `.${specifier.slice(workspace.name.length)}`
   const targets =
-    pkg.exports !== undefined ? exportTargets(pkg.exports, subpath) : subpath === "." ? [pkg.module, pkg.main, pkg.types, "."].filter((item): item is string => typeof item === "string") : [subpath]
+    pkg.exports !== undefined ? exportTargets(pkg.exports, subpath, loader) : subpath === "." ? [pkg.module, pkg.main, pkg.types, "."].filter((item): item is string => typeof item === "string") : [subpath]
   for (const target of targets) {
     const found = inRepo(repo, resolver.resolveFileSync(manifest, target.startsWith(".") ? target : `./${target}`).path)
     if (found !== undefined && sources.has(found)) return found
@@ -134,40 +153,82 @@ function* nodes(value: unknown): Generator<Node> {
 const named = (node: unknown, name: string) => (node as Node | undefined)?.type === "Identifier" && (node as Node).name === name
 const stringOf = (node: unknown) => ((node as Node | undefined)?.type === "Literal" && typeof (node as Node).value === "string" ? ((node as Node).value as string) : undefined)
 
+/** A binding of `require` a scope declares: the real one when createRequire made it, else something else by that name. */
+function bindsRequire(declarator: Node): "real" | "other" | undefined {
+  if (!named(declarator.id, "require")) return undefined
+  const init = declarator.init as Node | null
+  const callee = init?.type === "CallExpression" ? (init.callee as Node) : undefined
+  return named(callee, "createRequire") || (callee?.type === "MemberExpression" && named(callee.property, "createRequire")) ? "real" : "other"
+}
+
+const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"])
+
+/** The `var` declarators a function or the program holds, outside any function nested in it: they bind in its scope. */
+function* hoisted(value: unknown): Generator<Node> {
+  for (const node of children(value)) {
+    if (FUNCTIONS.has(node.type!)) continue
+    if (node.type === "VariableDeclaration" && node.kind === "var") yield* node.declarations as Node[]
+    yield* hoisted(node)
+  }
+}
+
+/** A node's direct child nodes. */
+function* children(value: unknown): Generator<Node> {
+  for (const child of Object.values(value as object)) {
+    if (Array.isArray(child)) for (const item of child) if (item && typeof item === "object" && typeof (item as Node).type === "string") yield item as Node
+    if (child && typeof child === "object" && !Array.isArray(child) && typeof (child as Node).type === "string") yield child as Node
+  }
+}
+
+/** What a scope node makes `require` inside it: the real one, something else, or what it was outside. */
+function requireIn(node: Node): "real" | "other" | undefined {
+  let found: "real" | "other" | undefined
+  const take = (kind: "real" | "other" | undefined) => (found = kind ?? found)
+  if (node.type === "Program" || FUNCTIONS.has(node.type!)) {
+    for (const param of (node.params as Node[] | undefined) ?? []) if ([...nodes(param)].some((part) => named(part, "require"))) take("other")
+    for (const declarator of hoisted(node.type === "Program" ? node : node.body)) take(bindsRequire(declarator))
+  }
+  if (node.type === "CatchClause" && node.param && [...nodes(node.param)].some((part) => named(part, "require"))) take("other")
+  for (const statement of (node.type === "Program" || node.type === "BlockStatement" ? (node.body as Node[]) : [])) {
+    if (statement.type === "VariableDeclaration" && statement.kind !== "var") for (const declarator of statement.declarations as Node[]) take(bindsRequire(declarator))
+    if ((statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") && named(statement.id, "require")) take("other")
+    if (statement.type === "ImportDeclaration" && (statement.specifiers as Node[]).some((specifier) => named(specifier.local, "require"))) take("other")
+  }
+  return found
+}
+
 /**
- * The `import('...')` types and `require('...')` calls a file makes, which the module record leaves out. A file that
- * binds `require` to anything but createRequire's result calls something else by that name, so its calls count as nothing.
+ * The `import('...')` types and `require('...')` calls a file makes, which the module record leaves out. A call only
+ * counts where `require` is the real one: a scope that binds the name to anything but createRequire's result, such as
+ * `function load(require)`, calls something else inside it, and only inside it.
  */
-function typesAndRequires(program: unknown): { types: { specifier: string; symbol: string }[]; requires: string[] } {
+function typesAndRequires(program: Node): { types: { specifier: string; symbol: string }[]; requires: string[] } {
   const types: { specifier: string; symbol: string }[] = []
   const requires: string[] = []
-  let shadowed = false
-  for (const node of nodes(program)) {
+  const visit = (node: Node, other: boolean) => {
+    const binding = requireIn(node)
+    const inside = binding === undefined ? other : binding === "other"
     if (node.type === "TSImportType") {
       const specifier = stringOf(node.source)
       let qualifier = node.qualifier as Node | null
       while (qualifier?.type === "TSQualifiedName") qualifier = qualifier.left as Node
       if (specifier !== undefined) types.push({ specifier, symbol: typeof qualifier?.name === "string" ? qualifier.name : ALL })
-    } else if (node.type === "CallExpression" && named(node.callee, "require") && (node.arguments as unknown[]).length === 1) {
+    } else if (node.type === "CallExpression" && !inside && named(node.callee, "require") && (node.arguments as unknown[]).length === 1) {
       const specifier = stringOf((node.arguments as unknown[])[0])
       if (specifier !== undefined) requires.push(specifier)
-    } else if (node.type === "VariableDeclarator" && named(node.id, "require")) {
-      const init = node.init as Node | null
-      const callee = init?.type === "CallExpression" ? (init.callee as Node) : undefined
-      if (!(named(callee, "createRequire") || (callee?.type === "MemberExpression" && named(callee.property, "createRequire")))) shadowed = true
-    } else if (((node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") && (node.params as unknown[]).some((param) => named(param, "require"))) || (typeof node.type === "string" && node.type.startsWith("Import") && named(node.local, "require"))) {
-      shadowed = true
     }
+    for (const child of children(node)) visit(child, inside)
   }
-  return { types, requires: shadowed ? [] : requires }
+  visit(program, false)
+  return { types, requires }
 }
 
 export const typescriptAdapter: LanguageAdapter = {
   id: "typescript",
   extensions: EXTENSIONS,
-  resolve: (repo, from, request) => inRepo(repo, resolverFor().resolveFileSync(path.join(repo.root, from), request.replace(/[?#].*$/, "")).path),
+  resolve: (repo, from, request) => inRepo(repo, resolverFor("import").resolveFileSync(path.join(repo.root, from), request.replace(/[?#].*$/, "")).path),
   extract(repo, files) {
-    const resolver = resolverFor()
+    const resolvers = { import: resolverFor("import"), require: resolverFor("require") }
     const sources = new Set(files)
     return files.map((file) => {
       const absolute = path.join(repo.root, file)
@@ -175,26 +236,32 @@ export const typescriptAdapter: LanguageAdapter = {
       const parsed = parseSync(absolute, source)
       const { module } = parsed
       // Under verbatimModuleSyntax, `import { type X }` stays in the output as `import {}`, which still runs the module.
-      const verbatim = resolver.findTsconfigSync(absolute)?.tsconfig.compilerOptions.verbatimModuleSyntax === true
-      // One record per specifier and kind, its symbols in source order.
-      const requests = new Map<string, { specifier: string; kind: ImportKind; symbols: string[] }>()
-      const add = (specifier: string, kind: ImportKind, symbols: (string | undefined)[]) => {
-        const key = `${kind}\0${specifier}`
-        const request = requests.get(key) ?? { specifier, kind, symbols: [] }
+      const verbatim = resolvers.import.findTsconfigSync(absolute)?.tsconfig.compilerOptions.verbatimModuleSyntax === true
+      // The declarations written `import type` or `export type`, by where they start: TypeScript drops them whole, while it keeps an inline `{ type X }` under verbatimModuleSyntax.
+      let typeOnly: Set<number> | undefined
+      const declaredType = (start: number) =>
+        (typeOnly ??= new Set(
+          (parsed.program.body as unknown as Node[]).flatMap((statement) => (statement.importKind === "type" || statement.exportKind === "type" ? [statement.start as number] : [])),
+        )).has(start)
+      // One record per specifier, kind and loader, its symbols in source order.
+      const requests = new Map<string, { specifier: string; kind: ImportKind; loader: Loader; symbols: string[] }>()
+      const add = (specifier: string, kind: ImportKind, symbols: (string | undefined)[], loader: Loader = "import") => {
+        const key = `${kind}\0${loader}\0${specifier}`
+        const request = requests.get(key) ?? { specifier, kind, loader, symbols: [] }
         requests.set(key, request)
         for (const symbol of symbols) if (symbol !== undefined && !request.symbols.includes(symbol)) request.symbols.push(symbol)
       }
       for (const item of module.staticImports) {
         const types = item.entries.filter((entry) => entry.isType)
         const values = item.entries.filter((entry) => !entry.isType)
-        const survives = verbatim && !values.length && types.length > 0 && !/^import\s+type\b/.test(source.slice(item.start, item.end))
+        const survives = verbatim && !values.length && types.length > 0 && !declaredType(item.start)
         if (types.length) add(item.moduleRequest.value, survives ? "static" : "type", types.map(importSymbol))
         // An import with no bindings runs the module for its side effects.
         if (values.length || !item.entries.length) add(item.moduleRequest.value, "static", values.map(importSymbol))
       }
       const exports: string[] = []
       for (const item of module.staticExports) {
-        const survives = verbatim && item.entries.every((entry) => entry.isType) && !/^export\s+type\b/.test(source.slice(item.start, item.end))
+        const survives = verbatim && item.entries.every((entry) => entry.isType) && !declaredType(item.start)
         for (const entry of item.entries) {
           const name = entry.exportName.kind === "Default" ? "default" : entry.exportName.kind === "Name" ? entry.exportName.name : null
           if (name && !exports.includes(name)) exports.push(name)
@@ -207,26 +274,27 @@ export const typescriptAdapter: LanguageAdapter = {
       }
       // Reading the whole tree costs far more than the module record, so only a file that may hold either pays for it.
       if (/\b(?:import|require)\s*\(/.test(source)) {
-        const { types, requires } = typesAndRequires(parsed.program)
+        const { types, requires } = typesAndRequires(parsed.program as unknown as Node)
         for (const { specifier, symbol } of types) add(specifier, "type", [symbol])
-        for (const specifier of requires) add(specifier, "static", [ALL])
+        for (const specifier of requires) add(specifier, "static", [ALL], "require")
       }
       const imports: ExtractedImport[] = []
       let unresolved = 0
-      for (const { specifier, kind, symbols } of requests.values()) {
-        const workspace = relative(specifier) ? undefined : workspaceOf(repo, specifier)
-        if (workspace) {
-          // The repo's own package: a request that names none of its source files is counted.
-          const target = resolveWorkspace(repo, resolver, sources, workspace, specifier)
-          if (target === undefined) unresolved++
-          else imports.push({ target, kind, symbols })
-          continue
-        }
+      for (const { specifier, kind, loader, symbols } of requests.values()) {
+        const resolver = resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
         const resolved = resolver.resolveFileSync(absolute, relative(specifier) ? specifier.replace(/[?#].*$/, "") : specifier).path
+        const target = inRepo(repo, resolved)
+        const workspace = relative(specifier) ? undefined : workspaceOf(repo, specifier)
+        if (workspace && (target === undefined || !sources.has(target))) {
+          // The repo's own package, which tsconfig paths and node_modules did not lead to a source file: its package.json says where, and a request that names none of its files is counted.
+          const found = resolveWorkspace(repo, resolver, sources, workspace, specifier, loader)
+          if (found === undefined) unresolved++
+          else imports.push({ target: found, kind, symbols })
+          continue
+        }
         // A relative request that names no file is counted; an external package is not.
         if (!resolved && relative(specifier)) unresolved++
-        const target = inRepo(repo, resolved)
         if (target !== undefined) imports.push({ target, kind, symbols })
       }
       return { path: file, loc: physicalLines(source), exports, imports, unresolved }
