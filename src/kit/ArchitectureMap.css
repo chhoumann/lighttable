@@ -23,6 +23,26 @@
   --edge-color: var(--unchanged-mark);
 }
 
+/* Foundation hub keys: violet, magenta and teal pass the all-pairs color-vision checks together in both themes; any further hub shares the neutral key, and every pill names its hub. */
+.am {
+  --hub-1: #6a4ce2;
+  --hub-2: #e24d8b;
+  --hub-3: #0f8ea0;
+  --hub-other: var(--ink-3);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .am {
+    --hub-1: #9887ef;
+    --hub-3: #22a6b8;
+  }
+}
+
+:root[data-theme="dark"] .am {
+  --hub-1: #9887ef;
+  --hub-3: #22a6b8;
+}
+
 .am-bar {
   display: flex;
   flex-wrap: wrap;
@@ -58,6 +78,53 @@
 .am-key-dash {
   width: 16px;
   border-top: 2px dashed var(--removed-mark);
+}
+
+.am-key-implied {
+  width: 16px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--ink-3) 0 2px, transparent 2px 5px);
+}
+
+/* One quiet switch beside the view controls, as tall as they are. */
+.am-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .am-toggle:hover {
+    background: var(--surface-2);
+    color: var(--ink);
+  }
+}
+
+.am-toggle[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--line-strong));
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.am-toggle[aria-pressed="true"] .am-key-implied {
+  background: repeating-linear-gradient(90deg, var(--accent) 0 2px, transparent 2px 5px);
+}
+
+.am-toggle-count {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 .am-band {
@@ -143,12 +210,56 @@
 }
 
 .am-node[data-dimmed],
-.am-edge-label[data-dimmed] {
+.am-edge-label[data-dimmed],
+.am-hub[data-dimmed] {
   border-color: var(--line);
   background: var(--surface-sunken);
   box-shadow: none;
   color: var(--ink-3);
   opacity: 1;
+}
+
+/* An implied reference: finer than a removed edge's dash, and lighter than a drawn line. */
+.lt-edge.am-edge[data-implied] {
+  stroke-dasharray: 2 4;
+  stroke-linecap: round;
+}
+
+.am-hits {
+  position: absolute;
+  top: 0;
+  left: 0;
+  max-width: none;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.am-edge-hit {
+  fill: none;
+  stroke: transparent;
+  stroke-width: 14;
+  vector-effect: non-scaling-stroke;
+  pointer-events: stroke;
+  cursor: pointer;
+  outline: none;
+}
+
+.am-edge-hit:focus-visible {
+  stroke: color-mix(in srgb, var(--focus) 28%, transparent);
+}
+
+/* Hover or focus isolates a neighborhood: everything else steps back until the pointer or focus leaves. */
+.am-node[data-faded],
+.am-edge-label[data-faded],
+.am-node-details[data-faded],
+.am-hub[data-faded],
+.am-hub-details[data-faded],
+.am-hub-key[data-faded] {
+  opacity: 0.1;
+}
+
+.lt-edge.am-edge[data-faded] {
+  opacity: 0.1;
 }
 
 .am-node-label {
@@ -169,6 +280,7 @@
 }
 
 .am-node-foot {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -176,6 +288,75 @@
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+
+/* Module mass: the footer's divider fills to the node's share of the largest module, so weight reads at a glance and costs no height. */
+.am-node-mass {
+  position: absolute;
+  top: -2px;
+  left: 0;
+  min-width: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--node-mark, var(--ink-3));
+}
+
+/* The divider is the sparkbar's scale, so a quiet unchanged node keeps it once it has a mass to show. */
+.am-node[data-status="unchanged"] .am-node-foot:has(.am-node-mass) {
+  border-top-color: var(--line);
+}
+
+.am-node[data-status="unchanged"] .am-node-mass {
+  background: var(--unchanged-mark);
+}
+
+/* The foundation hubs a node depends on, keyed to their pills under the map. */
+.am-node-hubs {
+  position: absolute;
+  top: 18px;
+  right: 16px;
+  display: flex;
+  gap: 4px;
+}
+
+.am-node[data-hubs] .am-node-label {
+  padding-right: calc(var(--hub-room, 12px) + 4px);
+}
+
+.am-node[data-hubs="2"] {
+  --hub-room: 23px;
+}
+
+.am-node[data-hubs="3"] {
+  --hub-room: 34px;
+}
+
+.am-hub-key {
+  --key: var(--hub-other);
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--key);
+  transition: opacity 160ms ease;
+}
+
+.am-hub-key[data-key="1"] {
+  --key: var(--hub-1);
+}
+
+.am-hub-key[data-key="2"] {
+  --key: var(--hub-2);
+}
+
+.am-hub-key[data-key="3"] {
+  --key: var(--hub-3);
+}
+
+/* A dependency the PR removes: the key's ring, hollow. */
+.am-hub-key[data-removed] {
+  border: 1.5px solid var(--key);
+  background: transparent;
 }
 
 .am-node-stats {
@@ -257,6 +438,7 @@
 .am-node-details {
   position: absolute;
   z-index: 1;
+  transition: opacity 160ms ease, background-color 120ms ease;
   gap: 4px;
   padding: 0 8px;
   font-size: var(--text-xs);
@@ -276,6 +458,253 @@
 .am-node-details svg {
   width: 13px;
   height: 13px;
+}
+
+/* Under the map: the Foundation Bar to the left, the structure checks to the right. */
+.am-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 28px;
+  min-width: 0;
+}
+
+.am-foundation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.am-foundation-label,
+.am-checks {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.am-foundation-label {
+  margin-right: 4px;
+}
+
+.am-hub-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* A long hub name wraps inside its pill rather than pushing a phone's page sideways. */
+.am-hub {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 30px;
+  padding: 5px 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: 15px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.35;
+  text-align: left;
+  transition: opacity 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.am-hub-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.am-hub-key,
+.am-hub-count {
+  flex: none;
+}
+
+.am-hub-details {
+  flex: none;
+  gap: 4px;
+  padding: 0 8px;
+  font-size: var(--text-xs);
+  transition: opacity 160ms ease, background-color 120ms ease;
+}
+
+.am-hub-details svg {
+  width: 13px;
+  height: 13px;
+}
+
+.am-hub[data-status="added"] {
+  border-color: color-mix(in srgb, var(--added-mark) 55%, var(--line-strong));
+}
+
+.am-hub[data-status="modified"] {
+  border-color: color-mix(in srgb, var(--modified-mark) 55%, var(--line-strong));
+}
+
+.am-hub[data-status="removed"] {
+  border-style: dashed;
+  border-color: var(--removed-mark);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .am-hub:hover {
+    border-color: var(--ink-3);
+  }
+}
+
+.am-hub[data-selected] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.am-hub-count {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.am-checks {
+  margin-left: auto;
+  gap: 4px 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.am-checks [data-tone="warn"] {
+  color: var(--modified);
+}
+
+/* An edge's facts, over the page so no frame clips them. The pointer passes through, so the edge under it stays hovered. */
+.am-tip {
+  position: fixed;
+  z-index: 60;
+  display: grid;
+  gap: 6px;
+  width: max-content;
+  max-width: min(340px, calc(100vw - 16px));
+  padding: 12px 14px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  pointer-events: none;
+}
+
+.am-tip p {
+  margin: 0;
+}
+
+.am-tip-label {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.am-tip-route {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.am-tip-route svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+}
+
+.am-tip-via {
+  color: var(--ink-2);
+}
+
+.am-tip-why {
+  color: var(--ink-2);
+}
+
+.am-tip-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.am-tip-symbols li {
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.am-tip-counts {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.am-tip-symbols .am-tip-more {
+  background: transparent;
+  color: var(--ink-3);
+}
+
+/* A folded hub's references in its inspector: one flat entry each, spaced rather than boxed. */
+.am-refs {
+  display: grid;
+  gap: 14px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.am-refs > li {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.am-refs-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.am-inspector-section .am-refs-head .am-refs-node {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.am-refs-note-label {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.am-refs-label {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 @container (max-width: 540px) {

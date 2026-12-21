@@ -36,6 +36,7 @@
       "subtitle": "src/server.js",
       "layer": "entry",
       "status": "unchanged",
+      "loc": 12,
       "beforeSummary": "Creates HTTP server from createApp() and seeds store.",
       "afterSummary": "Unchanged; createApp() keeps its public signature and return keys.",
       "anchors": [
@@ -51,6 +52,7 @@
       "fileCount": 1,
       "additions": 10,
       "deletions": 11,
+      "loc": 64,
       "beforeSummary": "Imported domain/ledger, http/*, outbox/dispatcher, and storage/ledgerStore.",
       "afterSummary": "Rewires imports to core/errors, transport/*, events/outboxWorker, and storage/unitOfWork while keeping the same { store, auditLog, outboxDispatcher, handleRequest } return shape.",
       "anchors": [
@@ -66,6 +68,7 @@
       "fileCount": 7,
       "additions": 24,
       "deletions": 64,
+      "loc": 233,
       "beforeSummary": "Split JSON framing (src/http/json.js) and error/limit helpers (src/http/responseHelpers.js) across two files under src/http/.",
       "afterSummary": "Moved to src/transport/, merged parseLimit/sendNotFound/sendDomainError into httpJson.js, and deleted responseHelpers.js.",
       "anchors": [
@@ -74,15 +77,35 @@
       ]
     },
     {
-      "id": "n-audit",
-      "label": "Audit Log",
-      "subtitle": "src/audit/auditLog.js",
+      "id": "n-core",
+      "label": "Core Bookkeeping",
+      "subtitle": "src/core/bookkeeping.js (from src/domain/ledger.js)",
       "layer": "domain",
-      "status": "unchanged",
-      "beforeSummary": "Records audit rows through the store's appendAuditLog.",
-      "afterSummary": "Unchanged; it writes through the same appendAuditLog on the new store facade.",
+      "status": "modified",
+      "fileCount": 2,
+      "additions": 5,
+      "deletions": 12,
+      "loc": 142,
+      "beforeSummary": "src/domain/ledger.js held the bookkeeping rules and LedgerError, and src/http/responseHelpers.js held the HTTP status for each error code.",
+      "afterSummary": "Renamed to src/core/bookkeeping.js; LedgerError moved out to src/core/errors.js, which the rules now import.",
       "anchors": [
-        "53270279f:src/audit/auditLog.js:6-8"
+        "53270279f:src/core/bookkeeping.js:1-20"
+      ]
+    },
+    {
+      "id": "n-errors",
+      "label": "Domain Errors",
+      "subtitle": "src/core/errors.js",
+      "layer": "domain",
+      "status": "added",
+      "fileCount": 1,
+      "additions": 38,
+      "deletions": 0,
+      "loc": 38,
+      "beforeSummary": null,
+      "afterSummary": "Holds LedgerError and the HTTP_STATUS_BY_CODE table behind httpStatusForError(), so transport, core and storage throw and map one error type.",
+      "anchors": [
+        "53270279f:src/core/errors.js:1-38"
       ]
     },
     {
@@ -94,6 +117,7 @@
       "fileCount": 2,
       "additions": 12,
       "deletions": 10,
+      "loc": 27,
       "beforeSummary": "Exported createOutboxDispatcher from src/outbox/dispatcher.js.",
       "afterSummary": "Moved to src/events/outboxWorker.js, renamed to createOutboxWorker, and kept createOutboxDispatcher as a compatibility alias.",
       "anchors": [
@@ -101,19 +125,16 @@
       ]
     },
     {
-      "id": "n-core",
-      "label": "Core Bookkeeping & Errors",
-      "subtitle": "src/core/bookkeeping.js, errors.js",
+      "id": "n-audit",
+      "label": "Audit Log",
+      "subtitle": "src/audit/auditLog.js",
       "layer": "domain",
-      "status": "modified",
-      "fileCount": 3,
-      "additions": 43,
-      "deletions": 12,
-      "beforeSummary": "LedgerError lived inside src/domain/ledger.js while HTTP status mappings lived in src/http/responseHelpers.js.",
-      "afterSummary": "Renamed ledger.js to core/bookkeeping.js and extracted LedgerError plus HTTP_STATUS_BY_CODE into src/core/errors.js.",
+      "status": "unchanged",
+      "loc": 22,
+      "beforeSummary": "Records audit rows through the store's appendAuditLog.",
+      "afterSummary": "Unchanged; it writes through the same appendAuditLog on the new store facade.",
       "anchors": [
-        "53270279f:src/core/errors.js:1-38",
-        "53270279f:src/core/bookkeeping.js:1-20"
+        "53270279f:src/audit/auditLog.js:6-8"
       ]
     },
     {
@@ -125,28 +146,38 @@
       "fileCount": 3,
       "additions": 280,
       "deletions": 0,
+      "loc": 280,
       "beforeSummary": null,
       "afterSummary": "Separates client/account CRUD, journal posting/queries, and outbox/audit persistence into three modules reading live state through ctx.getState().",
       "anchors": [
         "53270279f:src/storage/repositories/accountRepo.js:4-74",
         "53270279f:src/storage/repositories/journalRepo.js:4-87",
         "53270279f:src/storage/repositories/eventLogRepo.js:4-81"
-      ]
+      ],
+      "position": {
+        "x": 40,
+        "y": 0
+      }
     },
     {
       "id": "n-uow",
-      "label": "Unit of Work Facade",
-      "subtitle": "src/storage/unitOfWork.js (replaces ledgerStore.js)",
+      "label": "Store Facade",
+      "subtitle": "src/storage/unitOfWork.js (was ledgerStore.js)",
       "layer": "storage",
-      "status": "added",
+      "status": "modified",
       "fileCount": 3,
       "additions": 55,
       "deletions": 299,
+      "loc": 52,
       "beforeSummary": "296-line monolithic src/storage/ledgerStore.js owned state, snapshot transactions, and all 16 store methods.",
       "afterSummary": "52-line unitOfWork.js owns shared state, seq, and snapshot rollback via ctx.getState(), exposing the same 16-method createLedgerStore() surface.",
       "anchors": [
         "53270279f:src/storage/unitOfWork.js:5-52"
-      ]
+      ],
+      "position": {
+        "x": 936,
+        "y": 0
+      }
     }
   ],
   "edges": [
@@ -155,14 +186,20 @@
       "source": "n-clients",
       "target": "n-server",
       "label": "HTTP requests",
-      "status": "unchanged"
+      "status": "unchanged",
+      "why": "Treasury clients post and read journal entries over HTTP, identified by X-Client-Id."
     },
     {
       "id": "e57-server-app",
       "source": "n-server",
       "target": "n-app",
       "label": "createApp()",
-      "status": "unchanged"
+      "status": "unchanged",
+      "why": "server.js builds its request handler and store from createApp().",
+      "symbols": [
+        "createApp"
+      ],
+      "fileCount": 1
     },
     {
       "id": "e57-app-transport",
@@ -170,38 +207,248 @@
       "target": "n-transport",
       "label": "Routes & httpJson",
       "status": "modified",
+      "why": "The composition root registers every route and turns a thrown LedgerError into its HTTP status.",
+      "symbols": [
+        "createRouter",
+        "createAccountHandlers",
+        "createEntryHandlers",
+        "createHealthHandlers",
+        "createOutboxHandlers",
+        "sendJson",
+        "sendDomainError"
+      ],
+      "fileCount": 1,
       "beforeNote": "Imported from ./http/*",
       "afterNote": "Imports from ./transport/*"
     },
     {
-      "id": "e57-transport-core",
-      "source": "n-transport",
-      "target": "n-core",
-      "label": "httpStatusForError",
-      "status": "modified",
-      "beforeNote": "Status map lived in src/http/responseHelpers.js",
-      "afterNote": "sendDomainError calls httpStatusForError() from src/core/errors.js"
+      "id": "e57-app-dispatcher",
+      "source": "n-app",
+      "target": "n-events",
+      "label": "createOutboxDispatcher",
+      "status": "removed",
+      "why": "app.js built the outbox dispatcher over the store it created.",
+      "symbols": [
+        "createOutboxDispatcher"
+      ],
+      "fileCount": 1
     },
     {
       "id": "e57-app-events",
       "source": "n-app",
       "target": "n-events",
       "label": "createOutboxWorker",
-      "status": "modified"
+      "status": "added",
+      "why": "app.js builds the outbox worker over the store it creates.",
+      "symbols": [
+        "createOutboxWorker"
+      ],
+      "fileCount": 1
     },
     {
-      "id": "e57-core-uow",
-      "source": "n-core",
+      "id": "e57-app-audit",
+      "source": "n-app",
+      "target": "n-audit",
+      "label": "createAuditLog()",
+      "status": "unchanged",
+      "why": "app.js builds the audit log over the store and hands it to the handlers.",
+      "symbols": [
+        "createAuditLog"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-app-uow",
+      "source": "n-app",
       "target": "n-uow",
-      "label": "Validation & LedgerError",
-      "status": "modified"
+      "label": "createLedgerStore()",
+      "status": "modified",
+      "why": "app.js creates the store unless the caller passes one in.",
+      "symbols": [
+        "createLedgerStore"
+      ],
+      "fileCount": 1,
+      "beforeNote": "Imported createLedgerStore from ./storage/ledgerStore.js",
+      "afterNote": "Imports createLedgerStore from ./storage/unitOfWork.js"
+    },
+    {
+      "id": "e57-app-core",
+      "source": "n-app",
+      "target": "n-core",
+      "label": "LedgerError",
+      "status": "removed",
+      "why": "handleRequest told a domain failure from a crash with instanceof LedgerError.",
+      "symbols": [
+        "LedgerError"
+      ],
+      "fileCount": 1,
+      "beforeNote": "Imported LedgerError from ./domain/ledger.js"
+    },
+    {
+      "id": "e57-app-errors",
+      "source": "n-app",
+      "target": "n-errors",
+      "label": "LedgerError",
+      "status": "added",
+      "why": "handleRequest tells a domain failure from a crash with instanceof LedgerError.",
+      "symbols": [
+        "LedgerError"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-transport-audit",
+      "source": "n-transport",
+      "target": "n-audit",
+      "label": "AUDIT_ACTIONS",
+      "status": "unchanged",
+      "why": "The account and entry handlers record what they did through the audit log.",
+      "symbols": [
+        "AUDIT_ACTIONS",
+        "auditLog.record",
+        "auditLog.list"
+      ],
+      "fileCount": 3
+    },
+    {
+      "id": "e57-transport-ledger",
+      "source": "n-transport",
+      "target": "n-core",
+      "label": "LedgerError & balances",
+      "status": "removed",
+      "why": "The handlers and the JSON helpers threw LedgerError and computed balances from the one bookkeeping module.",
+      "symbols": [
+        "LedgerError",
+        "computeAccountBalanceCents",
+        "computeTrialBalance"
+      ],
+      "fileCount": 4
+    },
+    {
+      "id": "e57-transport-core",
+      "source": "n-transport",
+      "target": "n-core",
+      "label": "Balance math",
+      "status": "added",
+      "why": "The account and health handlers compute balances with the bookkeeping rules.",
+      "symbols": [
+        "computeAccountBalanceCents",
+        "computeTrialBalance"
+      ],
+      "fileCount": 2
+    },
+    {
+      "id": "e57-transport-errors",
+      "source": "n-transport",
+      "target": "n-errors",
+      "label": "httpStatusForError",
+      "status": "added",
+      "why": "Handlers throw LedgerError, and sendDomainError maps its code to a status with httpStatusForError().",
+      "symbols": [
+        "LedgerError",
+        "httpStatusForError"
+      ],
+      "fileCount": 3,
+      "afterNote": "The status table moved here from src/http/responseHelpers.js"
+    },
+    {
+      "id": "e57-transport-uow",
+      "source": "n-transport",
+      "target": "n-uow",
+      "label": "Store methods",
+      "status": "unchanged",
+      "why": "Every handler reads and writes through the store object it is handed.",
+      "symbols": [
+        "store.listAccounts",
+        "store.listAllLines",
+        "store.findAccountById",
+        "store.findClientById",
+        "store.createAccount",
+        "store.listEntries",
+        "store.findEntryById",
+        "store.postJournalEntry",
+        "store.listOutboxEvents"
+      ],
+      "fileCount": 4
+    },
+    {
+      "id": "e57-audit-uow",
+      "source": "n-audit",
+      "target": "n-uow",
+      "label": "appendAuditLog",
+      "status": "unchanged",
+      "why": "The audit log writes and lists its rows through the store.",
+      "symbols": [
+        "store.appendAuditLog",
+        "store.listAuditLogs"
+      ],
+      "fileCount": 1
     },
     {
       "id": "e57-events-uow",
       "source": "n-events",
       "target": "n-uow",
       "label": "Outbox store methods",
-      "status": "unchanged"
+      "status": "unchanged",
+      "why": "The worker reads pending events and marks each one published or failed through the store.",
+      "symbols": [
+        "store.listOutboxEvents",
+        "store.updateOutboxStatus"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-uow-core",
+      "source": "n-uow",
+      "target": "n-core",
+      "label": "Validation & LedgerError",
+      "status": "removed",
+      "why": "ledgerStore.js validated each write and threw LedgerError itself.",
+      "symbols": [
+        "LedgerError",
+        "validateAccountInput",
+        "validateBalancedLines",
+        "validateCurrency"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-core-errors",
+      "source": "n-core",
+      "target": "n-errors",
+      "label": "LedgerError",
+      "status": "added",
+      "why": "The validation rules throw LedgerError with a code the transport maps to a status.",
+      "symbols": [
+        "LedgerError"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "e57-repos-core",
+      "source": "n-repos",
+      "target": "n-core",
+      "label": "Validation",
+      "status": "added",
+      "why": "The account and journal repositories validate input before they write.",
+      "symbols": [
+        "validateAccountInput",
+        "validateBalancedLines",
+        "validateCurrency"
+      ],
+      "fileCount": 2
+    },
+    {
+      "id": "e57-repos-errors",
+      "source": "n-repos",
+      "target": "n-errors",
+      "label": "LedgerError",
+      "status": "added",
+      "why": "Each repository throws LedgerError for duplicates and missing rows.",
+      "symbols": [
+        "LedgerError"
+      ],
+      "fileCount": 3
     },
     {
       "id": "e57-uow-repos",
@@ -209,21 +456,14 @@
       "target": "n-repos",
       "label": "Shared ctx.getState()",
       "status": "added",
+      "why": "The unit of work builds each repository over one ctx, whose getState() always returns the live state.",
+      "symbols": [
+        "createAccountRepo",
+        "createEventLogRepo",
+        "createJournalRepo"
+      ],
+      "fileCount": 1,
       "afterNote": "Repositories always fetch current state via ctx.getState() so snapshot rollback restores every repo cleanly."
-    },
-    {
-      "id": "e57-app-audit",
-      "source": "n-app",
-      "target": "n-audit",
-      "label": "createAuditLog()",
-      "status": "unchanged"
-    },
-    {
-      "id": "e57-audit-uow",
-      "source": "n-audit",
-      "target": "n-uow",
-      "label": "appendAuditLog",
-      "status": "unchanged"
     }
   ]
 }

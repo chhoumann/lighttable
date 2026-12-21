@@ -1,10 +1,10 @@
 /*
   Edge routing shared by the architecture map and the journey canvas.
   Boxes are in canvas units. Edges leave and enter through the facing sides;
-  when that straight path would cross another box, the edge leaves and
-  enters on one side and swings around it instead: past the column's side
-  for boxes stacked above each other, over or under the row for boxes side
-  by side. Ports spread along a side
+  when that straight path, or the curve drawn from its own port, would
+  cross another box, the edge leaves and enters on one side and swings
+  around it instead: past the column's side for boxes stacked above each
+  other, over or under the row for boxes side by side. Ports spread along a side
   in the order of the far endpoints so lines don't cross at a node, and each
   label slides along its own curve until it clears every node and label.
 */
@@ -28,9 +28,13 @@ export interface EdgeInput {
   label?: string
 }
 
+/** A cubic Bezier: start, two control points, end. */
+export type Curve = [Point, Point, Point, Point]
+
 export interface RoutedEdge {
   id: string
   path: string
+  curve: Curve
   /** Everything the curve and its label cover, for fitting the view. */
   extent: Box
   /** Label box, centered on `label.x`/`label.y`, with its text already broken into lines. */
@@ -45,6 +49,8 @@ const LABEL_PADDING_X = 18
 const LABEL_GAP = 6
 const LABEL_STOPS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.15, 0.85]
 const DETOUR = 56
+/** Canvas units between the points tested along a curve: the step lighttable qa walks a drawn edge with. */
+const CURVE_STEP = 3
 
 function sides(source: Box, target: Box): [Side, Side] {
   if (target.y >= source.y + source.h) return ["bottom", "top"]
@@ -77,13 +83,26 @@ const DIRECTION: Record<Side, Point> = {
   right: { x: 1, y: 0 },
 }
 
-function bezierAt(p: [Point, Point, Point, Point], t: number): Point {
+function bezierAt(p: Curve, t: number): Point {
   const u = 1 - t
   const [a, b, c, d] = p
   return {
     x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x,
     y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y,
   }
+}
+
+/** Points along a curve, CURVE_STEP canvas units apart or closer, ends left out. */
+export function pointsOn(curve: Curve): Point[] {
+  // The control polygon is never shorter than the curve, so its length gives enough steps.
+  const length = curve.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - curve[i]!.x, point.y - curve[i]!.y), 0)
+  const steps = Math.max(2, Math.ceil(length / CURVE_STEP))
+  return Array.from({ length: steps - 1 }, (_, i) => bezierAt(curve, (i + 1) / steps))
+}
+
+/** A point strictly inside a box, a unit in from its edges. */
+export function inside(point: Point, box: Box): boolean {
+  return point.x > box.x + 1 && point.x < box.x + box.w - 1 && point.y > box.y + 1 && point.y < box.y + box.h - 1
 }
 
 export function intersects(a: Box, b: Box, margin = 0): boolean {
@@ -107,11 +126,17 @@ export function wrapLabel(text: string, maxWidth: number, measure: (text: string
   return lines
 }
 
+/**
+ * `obstacles` are boxes that are not nodes, such as a band's label: no curve
+ * runs through one where another way to draw it runs clear, and no edge
+ * label covers one.
+ */
 export function routeEdges(
   boxes: ReadonlyMap<string, Box>,
   edges: readonly EdgeInput[],
   measure: (text: string) => number,
   maxLabelWidth = Infinity,
+  obstacles: readonly Box[] = [],
 ): RoutedEdge[] {
   const nodeBoxes = [...boxes.values()]
   const blocked = (from: Point, to: Point, skip: Box[]) =>
@@ -132,14 +157,8 @@ export function routeEdges(
     /** The x (left or right side) or y (top or bottom side) a detouring edge swings out to. */
     detour?: number
   }
-  const ends = edges.flatMap((edge): End[] => {
-    const source = boxes.get(edge.source)
-    const target = boxes.get(edge.target)
-    if (!source || !target) return []
-    const [sourceSide, targetSide] = sides(source, target)
-    if (!blocked(port(source, sourceSide, 0, 1), port(target, targetSide, 0, 1), [source, target])) {
-      return [{ edge, source, target, sourceSide, targetSide }]
-    }
+  /** The edge leaving and entering on one side, swung out past every box between its ends: on the nearer side, or with `far`, the other. */
+  const detoured = ({ edge, source, target, sourceSide }: End, far = false): End => {
     const top = Math.min(source.y, target.y)
     const bottom = Math.max(source.y + source.h, target.y + target.h)
     const left = Math.min(source.x, target.x)
@@ -149,38 +168,62 @@ export function routeEdges(
       const below = Math.max(...row.map((box) => box.y + box.h)) + DETOUR
       const above = Math.min(...row.map((box) => box.y)) - DETOUR
       const middle = (center(source).y + center(target).y) / 2
-      const side: Side = below - middle <= middle - above ? "bottom" : "top"
-      return [{ edge, source, target, sourceSide: side, targetSide: side, detour: side === "bottom" ? below : above }]
+      const side: Side = below - middle <= middle - above !== far ? "bottom" : "top"
+      return { edge, source, target, sourceSide: side, targetSide: side, detour: side === "bottom" ? below : above }
     }
     const column = nodeBoxes.filter((box) => box.y < bottom && box.y + box.h > top)
     const outRight = Math.max(...column.map((box) => box.x + box.w)) + DETOUR
     const outLeft = Math.min(...column.map((box) => box.x)) - DETOUR
     const middle = (center(source).x + center(target).x) / 2
-    const side: Side = outRight - middle <= middle - outLeft ? "right" : "left"
-    return [{ edge, source, target, sourceSide: side, targetSide: side, detour: side === "right" ? outRight : outLeft }]
+    const side: Side = outRight - middle <= middle - outLeft !== far ? "right" : "left"
+    return { edge, source, target, sourceSide: side, targetSide: side, detour: side === "right" ? outRight : outLeft }
+  }
+  /**
+   * The ways to draw an edge, in the order tried: the facing sides, or the
+   * near detour when the straight line between them is blocked; then, for a
+   * curve that still runs through a box, side to side and end to end where
+   * the boxes do not overlap that way, and each detour.
+   */
+  const choices = (edge: EdgeInput, source: Box, target: Box): End[] => {
+    const [sourceSide, targetSide] = sides(source, target)
+    const facing: End = { edge, source, target, sourceSide, targetSide }
+    const first = blocked(port(source, sourceSide, 0, 1), port(target, targetSide, 0, 1), [source, target]) ? detoured(facing) : facing
+    const across = target.x >= source.x + source.w || target.x + target.w <= source.x
+    const down = target.y >= source.y + source.h || target.y + target.h <= source.y
+    const sideways: End = { edge, source, target, ...(center(target).x >= center(source).x ? { sourceSide: "right", targetSide: "left" } : { sourceSide: "left", targetSide: "right" }) }
+    const endways: End = { edge, source, target, ...(center(target).y >= center(source).y ? { sourceSide: "bottom", targetSide: "top" } : { sourceSide: "top", targetSide: "bottom" }) }
+    const all = [first, facing, ...(across ? [sideways] : []), ...(down ? [endways] : []), detoured(facing), detoured(facing, true)]
+    return all.filter((end, i) => all.findIndex((other) => other.sourceSide === end.sourceSide && other.targetSide === end.targetSide && other.detour === end.detour) === i)
+  }
+  const options = edges.flatMap((edge) => {
+    const source = boxes.get(edge.source)
+    const target = boxes.get(edge.target)
+    return source && target ? [choices(edge, source, target)] : []
   })
+  const picked = options.map(() => 0)
+  let ends = options.map((list, i) => list[picked[i]!]!)
 
-  const attachments = new Map<string, { key: string; along: number }[]>()
-  const attach = (nodeId: string, side: Side, key: string, other: Point) => {
-    const list = attachments.get(`${nodeId}:${side}`) ?? []
-    list.push({ key, along: side === "top" || side === "bottom" ? other.x : other.y })
-    attachments.set(`${nodeId}:${side}`, list)
+  const slotsFor = (all: readonly End[]) => {
+    const attachments = new Map<string, { key: string; along: number }[]>()
+    const attach = (nodeId: string, side: Side, key: string, other: Point) => {
+      const list = attachments.get(`${nodeId}:${side}`) ?? []
+      list.push({ key, along: side === "top" || side === "bottom" ? other.x : other.y })
+      attachments.set(`${nodeId}:${side}`, list)
+    }
+    for (const { edge, source, target, sourceSide, targetSide } of all) {
+      attach(edge.source, sourceSide, `${edge.id}:s`, center(target))
+      attach(edge.target, targetSide, `${edge.id}:t`, center(source))
+    }
+    const slots = new Map<string, [number, number]>()
+    for (const list of attachments.values()) {
+      list.sort((a, b) => a.along - b.along)
+      list.forEach((item, index) => slots.set(item.key, [index, list.length]))
+    }
+    return slots
   }
-  for (const { edge, source, target, sourceSide, targetSide } of ends) {
-    attach(edge.source, sourceSide, `${edge.id}:s`, center(target))
-    attach(edge.target, targetSide, `${edge.id}:t`, center(source))
-  }
-  const slotOf = new Map<string, [number, number]>()
-  for (const list of attachments.values()) {
-    list.sort((a, b) => a.along - b.along)
-    list.forEach((item, index) => slotOf.set(item.key, [index, list.length]))
-  }
-
-  const placed: Box[] = []
-
-  return ends.map(({ edge, source, target, sourceSide, targetSide, detour }) => {
-    const [sourceSlot, sourceSlots] = slotOf.get(`${edge.id}:s`) ?? [0, 1]
-    const [targetSlot, targetSlots] = slotOf.get(`${edge.id}:t`) ?? [0, 1]
+  const curveOf = ({ edge, source, target, sourceSide, targetSide, detour }: End, slots: Map<string, [number, number]>): Curve => {
+    const [sourceSlot, sourceSlots] = slots.get(`${edge.id}:s`) ?? [0, 1]
+    const [targetSlot, targetSlots] = slots.get(`${edge.id}:t`) ?? [0, 1]
     const start = port(source, sourceSide, sourceSlot, sourceSlots)
     const end = port(target, targetSide, targetSlot, targetSlots)
     const vertical = sourceSide === "top" || sourceSide === "bottom"
@@ -200,10 +243,56 @@ export function routeEdges(
         : vertical
           ? { x: end.x, y: reach(end.y) }
           : { x: reach(end.x), y: end.y }
-    const curve: [Point, Point, Point, Point] = [start, c1, c2, end]
-    const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`
+    return [start, c1, c2, end]
+  }
+  // The test above draws a straight line between centered ports; the curve leaves from its own port and bows. One that still runs through a box swings around instead, until none does.
+  /** How badly a curve runs through what it must not: each node box it enters outweighs every obstacle it does. */
+  const crossings = (curve: Curve, skip: Box[]) => {
+    // A cubic stays inside its control points' hull, so only boxes that meet the hull's bounds need a test.
+    const hull = boxOf(curve.map((point) => ({ ...point, w: 0, h: 0 })))
+    const near = (box: Box) => intersects(box, hull) && !skip.includes(box)
+    const nodes = nodeBoxes.filter(near)
+    const others = obstacles.filter(near)
+    if (!nodes.length && !others.length) return 0
+    const points = pointsOn(curve)
+    const hit = (box: Box) => points.some((point) => inside(point, box))
+    return nodes.filter(hit).length * (obstacles.length + 1) + others.filter(hit).length
+  }
+  let slotOf = slotsFor(ends)
+  // An edge whose curve runs through a box or an obstacle takes its next way to be drawn; one with none left keeps the way that crossed least, the first on a tie.
+  // Only a box is worth a detour: a curve that crosses nothing but an obstacle tries the other ways into its ends and keeps its line if none runs clear.
+  const best = options.map(() => ({ index: 0, score: Infinity }))
+  const settled = new Set<number>()
+  for (;;) {
+    const through = ends.flatMap((end, i) => {
+      if (settled.has(i)) return []
+      const score = crossings(curveOf(end, slotOf), [end.source, end.target])
+      if (score < best[i]!.score) best[i] = { index: picked[i]!, score }
+      return score ? [{ i, boxes: score > obstacles.length }] : []
+    })
+    if (!through.length) break
+    for (const { i, boxes } of through) {
+      let next = picked[i]! + 1
+      while (!boxes && next < options[i]!.length && options[i]![next]!.detour !== undefined) next++
+      if (next < options[i]!.length) picked[i] = next
+      else {
+        picked[i] = best[i]!.index
+        settled.add(i)
+      }
+    }
+    ends = options.map((list, i) => list[picked[i]!]!)
+    slotOf = slotsFor(ends)
+  }
+
+  const placed: Box[] = []
+
+  return ends.map((end) => {
+    const { edge } = end
+    const [start, c1, c2, finish] = curveOf(end, slotOf)
+    const curve: Curve = [start, c1, c2, finish]
+    const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`
     const hull = curve.map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
-    if (!edge.label) return { id: edge.id, path, extent: boxOf(hull) }
+    if (!edge.label) return { id: edge.id, path, curve, extent: boxOf(hull) }
 
     const lines = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
     const w = Math.ceil(Math.max(...lines.map(measure))) + LABEL_PADDING_X
@@ -214,7 +303,8 @@ export function routeEdges(
     }
     const clear = (box: Box) =>
       !placed.some((other) => intersects(box, other, LABEL_GAP)) &&
-      !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP))
+      !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP)) &&
+      !obstacles.some((obstacle) => intersects(box, obstacle, LABEL_GAP))
     let box = LABEL_STOPS.map(boxAt).find(clear)
     if (!box) {
       const mid = bezierAt(curve, 0.5)
@@ -239,6 +329,7 @@ export function routeEdges(
     return {
       id: edge.id,
       path,
+      curve,
       extent: boxOf([...hull, finalBox]),
       label: { x: finalBox.x + w / 2, y: finalBox.y + h / 2, w, h, lines },
     }

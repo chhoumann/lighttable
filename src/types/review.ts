@@ -493,6 +493,14 @@ export interface ArchitectureNode {
   fileCount?: number
   additions?: number
   deletions?: number
+  /** Lines of code in the module at head (at base for a removed one). Sizes its sparkbar against the largest module. */
+  loc?: number
+  /**
+   * `true` folds the node into the Foundation Bar under the map, `false`
+   * keeps it on the map. Unset, a node folds when it depends only on folded
+   * nodes and at least three modules, and a third of the others, depend on it.
+   */
+  foundation?: boolean
   beforeSummary?: string | null
   afterSummary?: string | null
   /** What data crosses this boundary. */
@@ -503,12 +511,19 @@ export interface ArchitectureNode {
   position?: { x: number; y: number }
 }
 
+/** The source depends on the target. */
 export interface ArchitectureEdge {
   id: string
   source: string
   target: string
   label: string
   status: ChangeStatus
+  /** Why the source depends on the target, in one sentence. */
+  why?: string
+  /** The exact symbols the source uses from the target. */
+  symbols?: string[]
+  /** How many of the source's files use the target. */
+  fileCount?: number
   beforeNote?: string | null
   afterNote?: string | null
   specimenId?: string

@@ -9,6 +9,7 @@ import { excerptLines, isCommitSha, matchesCommit, parseAnchor, shortSha, tryPar
 import { envelope, failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { assembleReview, PACKET_DATA_FILES } from "../kit/packet"
+import { foundationIds } from "../kit/architecture/graph"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffAgainstGit, diffCounts, diffFiles, git, numstat, sameRepoState, snapshotRepoState } from "./git"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
@@ -162,6 +163,12 @@ function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids)
   for (const [i, edge] of list(architecture.edges).entries()) {
     r.refs([edge.source, edge.target], ids.nodes, `architecture.edges[${i}]`)
     if (edge.specimenId) r.refs([edge.specimenId], ids.specimens, `architecture.edges[${i}].specimenId`)
+  }
+  // The Foundation Bar draws no lines, so a folded module that depended on one left on the map would hide that dependency. Only an author's foundation: true can.
+  const folded = foundationIds(list(architecture.nodes), list(architecture.edges))
+  for (const edge of list(architecture.edges)) {
+    if (!folded.has(edge.source) || folded.has(edge.target) || edge.source === edge.target) continue
+    r.fail(`architecture node ${edge.source} folds into the Foundation Bar but depends on ${edge.target}, which stays on the map; set its foundation to false, or fold ${edge.target} too`)
   }
 }
 

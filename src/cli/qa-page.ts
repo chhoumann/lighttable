@@ -147,7 +147,8 @@ function checkContrast() {
     ...[...fields].filter((el) => fieldText(el).trim()),
   ])
   for (const el of candidates) {
-    if (el.closest("[hidden], [inert], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
+    // [data-faded]: what a map steps back while the pointer or focus isolates one neighborhood. Every other state checks it at full strength.
+    if (el.closest("[hidden], [inert], [data-faded], :disabled, .lt-visually-hidden, script, style, noscript") || (el.getRootNode() as ShadowRoot).host?.closest("[hidden], [inert]")) continue
     const rect = el.getBoundingClientRect()
     if (rect.width < 2 || rect.height < 2) continue
     const style = getComputedStyle(el)
@@ -304,14 +305,16 @@ function wholeOnCanvas() {
 }
 
 /**
- * After a click selects a canvas node: the node is clear of its inspector,
- * and nothing the frame showed whole before the click left it, unless the
- * canvas already zoomed out to its minimum to keep it.
+ * After a click selects a node: the node is clear of its inspector, and
+ * nothing the frame showed whole before the click left it, unless the canvas
+ * already zoomed out to its minimum to keep it. The node is a card on the
+ * canvas or, for a hub the system map folds, a pill under it, which is judged
+ * against its map's frame.
  */
 function checkSelection(before: string[]) {
-  const selected = document.querySelector<HTMLElement>("[data-canvas-node][data-selected]")
-  const frame = selected?.closest<HTMLElement>(".lt-canvas")
-  if (!selected || !frame) return checked({ selected: null, underInspector: false, pushedOut: [] as string[] }, ["selection: no canvas node is selected"])
+  const selected = document.querySelector<HTMLElement>("[data-node-id][data-selected]")
+  const frame = selected?.closest<HTMLElement>(".lt-canvas") ?? selected?.closest("[data-architecture-map]")?.querySelector<HTMLElement>(".lt-canvas")
+  if (!selected || !frame) return checked({ selected: null, underInspector: false, pushedOut: [] as string[] }, ["selection: no node is selected"])
   const index = [...document.querySelectorAll(".lt-canvas")].indexOf(frame)
   const node = selected.getBoundingClientRect()
   const inspector = frame.parentElement?.querySelector(":scope > [data-inspector]")?.getBoundingClientRect()
