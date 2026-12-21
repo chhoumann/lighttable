@@ -9,6 +9,7 @@ import { countOf, formatCount } from "../Typography"
 import { ChecksView, type CheckId } from "./ChecksView"
 import { DependencyMatrix } from "./DependencyMatrix"
 import { GroupBreakdownBar } from "./GroupBreakdownBar"
+import { afterLayout, reveal } from "./reveal"
 import "./map.css"
 
 /*
@@ -49,6 +50,8 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   const [hoverGroup, setHoverGroup] = useState<string>()
   const [selected, setSelected] = useState<string>()
   const [check, setCheck] = useState<CheckId>()
+  // A jump's target to bring into view once its tab has drawn it.
+  const [landing, setLanding] = useState<Jump>()
   const modulesOf = (group: string) => data.modules.filter((module) => module.group === group).map((module) => module.id)
   const highlight: Highlight | undefined = hoverGroup ? { ids: modulesOf(hoverGroup), group: hoverGroup } : locked
   const typeOnly = useMemo(() => new Set(data.edgeDetails.filter((edge) => edge.typeOnly).map((edge) => edge.id)), [data])
@@ -60,9 +63,33 @@ export function RepoMap({ data }: { data: RepoMapData }) {
     setSelected(select)
     if (select && implied.has(select)) setShowImplied(true)
     setCheck(section)
+    setLanding({ tab: to, ids, select })
     goTo(`#/${to}`)
   }
 
+  // On a phone the lit modules or the opened reference can sit screens below the tab's top, so the page scrolls to the first one and the keyboard lands in its view.
+  useEffect(() => {
+    if (!landing || landing.tab !== tab || tab === "checks") return
+    return afterLayout(() => {
+      setLanding(undefined)
+      const map = document.querySelector("[data-architecture-map]")
+      const frame = map?.querySelector<HTMLElement>(".lt-canvas") ?? undefined
+      if (tab === "map" && landing.select) {
+        const inspector = map?.querySelector("[data-inspector]")
+        if (inspector) reveal(inspector, frame)
+      } else if (tab === "map" && landing.ids?.length) {
+        const lit = landing.ids.flatMap((id) => [...document.querySelectorAll(`[data-architecture-map] [data-node-id="${CSS.escape(id)}"]`)])
+        const first = lit.sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0]
+        if (first) reveal(first, frame)
+      } else if (tab === "matrix" && landing.ids?.length) {
+        const scroller = document.querySelector<HTMLElement>("[data-matrix] .dsm-scroll")
+        const row = scroller?.querySelector<HTMLElement>("tbody th:not([data-dimmed])")
+        if (!scroller || !row) return
+        scroller.scrollTop = row.offsetTop - (scroller.querySelector("thead")?.getBoundingClientRect().height ?? 0)
+        reveal(scroller, scroller)
+      }
+    })
+  }, [landing, tab])
   // Escape lets go of a locked filter or highlight.
   useEffect(() => {
     if (!locked) return
@@ -80,7 +107,11 @@ export function RepoMap({ data }: { data: RepoMapData }) {
       active={highlight?.group}
       locked={locked?.group}
       onHover={setHoverGroup}
-      onToggle={(group) => setLocked(group === undefined || locked?.group === group ? undefined : { ids: modulesOf(group), group })}
+      onToggle={(group) => {
+        // A selection outranks a filter on the map, so a filter the reader picks lets go of it and the map and matrix light the same modules.
+        if (group !== undefined && locked?.group !== group) setSelected(undefined)
+        setLocked(group === undefined || locked?.group === group ? undefined : { ids: modulesOf(group), group })
+      }}
     />
   )
 

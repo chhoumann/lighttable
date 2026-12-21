@@ -273,7 +273,9 @@ function NodeCard({
       aria-pressed={mapped ? undefined : selected}
       aria-label={mapped ? `${node.label}: open what changed` : undefined}
     >
-      <span className="am-node-label">{node.label}</span>
+      <span className="am-node-label" title={snapshot ? node.label : undefined}>
+        {node.label}
+      </span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
       {hubs.length > 0 && (
         <span className="am-node-hubs" aria-hidden="true">
@@ -561,10 +563,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     // Every reference in this picture between nodes it shows: drawn, implied, or into the Foundation Bar.
     const edges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && all.has(edge.source) && all.has(edge.target))
     const main = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))
-    const implied = impliedEdges(mode, nodes, main)
+    const implied = impliedEdges(mode, nodes, main, typeOnly)
     return { nodes, hubs, ids, edges, direct: main.filter((edge) => !implied.has(edge.id)), indirect: main.filter((edge) => implied.has(edge.id)), implied }
     // shown derives from mode, scope and hasContext.
-  }, [graph, mainNodes, folded, mode, scope, hasContext])
+  }, [graph, mainNodes, folded, mode, scope, hasContext, typeOnly])
   // Mass scales to the largest module in this view, so one the view leaves out never shrinks the rest.
   const mass = useMemo(() => massOf([...view.nodes, ...view.hubs]), [view])
 
@@ -796,6 +798,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
       ref={root}
       className="am nd-host"
       data-architecture-map=""
+      data-variant={variant}
       data-mode={mode}
       data-scope={hasContext ? scope : undefined}
       data-inline={inline ? "" : undefined}

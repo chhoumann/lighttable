@@ -1,9 +1,10 @@
 import { Map as MapIcon, X } from "lucide-react"
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import type { RepoMapData } from "../../types/map"
 import type { ArchitectureEdge } from "../../types/review"
 import { EdgeFacts, EdgeTip, type Rect } from "../architecture/EdgeTip"
 import { countOf, formatCount } from "../Typography"
+import { afterLayout, reveal } from "./reveal"
 import type { Jump } from "./RepoMap"
 
 /** Cell fills step with a reference's files, as a share of the most any one reference has; four steps stay apart in both themes. */
@@ -37,7 +38,9 @@ export function DependencyMatrix({
   const uid = useId().replace(/:/g, "")
   const { order } = data.matrix
   const label = (id: string) => data.graph.nodes.find((node) => node.id === id)?.label ?? id
-  const edges = new Map(data.graph.edges.map((edge) => [`${edge.source}\0${edge.target}`, edge]))
+  // Keyed by source, then target, so no module id can make two cells read the same key.
+  const edges = new Map<string, Map<string, ArchitectureEdge>>()
+  for (const edge of data.graph.edges) edges.set(edge.source, (edges.get(edge.source) ?? new Map()).set(edge.target, edge))
   const most = Math.max(1, ...data.graph.edges.map((edge) => edge.fileCount ?? 1))
   const cycleEdges = new Set(data.checks.cycles.runtime.flatMap((cycle) => cycle.edges))
   const lit = focus?.length ? new Set(focus) : null
@@ -45,6 +48,11 @@ export function DependencyMatrix({
   const [cross, setCross] = useState<{ row: number; col: number }>()
   const [open, setOpen] = useState<string>()
   const opened = data.graph.edges.find((edge) => edge.id === open)
+  const inspector = useRef<HTMLElement>(null)
+  // An inspector opens beside the matrix, or on a phone under it, screens down: it comes into view with the keyboard on it.
+  useEffect(() => {
+    if (open) return afterLayout(() => inspector.current && reveal(inspector.current, inspector.current))
+  }, [open])
   const tipId = `${uid}-tip`
 
   const hoverCell = (edge: ArchitectureEdge | undefined, row: number, col: number, el: HTMLElement) => {
@@ -64,8 +72,16 @@ export function DependencyMatrix({
   const hovering = Boolean(hover)
   useEffect(() => {
     if (!hovering) return
+    // Escape puts a tip away, as it does on the map.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") leave()
+    }
     window.addEventListener("scroll", leave, { capture: true, passive: true })
-    return () => window.removeEventListener("scroll", leave, { capture: true })
+    window.addEventListener("keydown", onKey)
+    return () => {
+      window.removeEventListener("scroll", leave, { capture: true })
+      window.removeEventListener("keydown", onKey)
+    }
   }, [hovering])
 
   return (
@@ -98,7 +114,7 @@ export function DependencyMatrix({
         </ul>
       </div>
       <div className="dsm-body">
-        <div className="dsm-scroll" onPointerLeave={leave}>
+        <div className="dsm-scroll" onPointerLeave={leave} tabIndex={0} role="region" aria-label="Dependency matrix">
           <table className="dsm-table" aria-label="Dependency matrix: each row depends on the columns it has a count in">
             <thead>
               <tr>
@@ -123,7 +139,7 @@ export function DependencyMatrix({
                     </span>
                   </th>
                   {order.map((colId, col) => {
-                    const edge = edges.get(`${rowId}\0${colId}`)
+                    const edge = edges.get(rowId)?.get(colId)
                     const crossed = cross !== undefined && (cross.row === row || cross.col === col)
                     const dimmed = lit && !lit.has(rowId) && !lit.has(colId)
                     if (!edge)
@@ -167,7 +183,7 @@ export function DependencyMatrix({
           </table>
         </div>
         {opened && (
-          <aside className="dsm-inspector" aria-label="Inspector" data-inspector="">
+          <aside ref={inspector} className="dsm-inspector" aria-label="Inspector" data-inspector="" tabIndex={-1}>
             <button type="button" className="lt-button dsm-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => setOpen(undefined)} aria-label="Close inspector">
               <X aria-hidden="true" />
             </button>

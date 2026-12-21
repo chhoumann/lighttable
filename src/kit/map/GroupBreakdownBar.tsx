@@ -4,8 +4,9 @@ import type { RepoMapData } from "../../types/map"
 import { measureLabel } from "../canvas/geometry"
 import { countOf, formatCount } from "../Typography"
 
-/** A segment's side padding, as .rm-group sets it: its name shows only when it fits inside. */
+/** A name's side padding and the gap between segments, as .rm-group-name and .rm-groups-bar set them: a name shows only where it fits. */
 const SEGMENT_PADDING = 16
+const SEGMENT_GAP = 2
 
 /**
  * Each top-level group as its share of the repo's lines. Hovering one lights
@@ -53,7 +54,8 @@ export function GroupBreakdownBar({
       </span>
       <div ref={bar} className="rm-groups-bar" role="group" aria-labelledby="rm-groups-label" onPointerLeave={() => onHover(undefined)}>
         {groups.map((group) => {
-          const room = share(group.loc) * width
+          // Segments share what the gaps leave, by lines.
+          const room = share(group.loc) * Math.max(0, width - (groups.length - 1) * SEGMENT_GAP)
           return (
             <button
               key={group.id}

@@ -2,6 +2,7 @@ import { ArrowRight, Check, Grid3x3, Map as MapIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 import type { CycleFinding, RepoMapData } from "../../types/map"
 import { countOf, formatCount } from "../Typography"
+import { afterLayout, reveal } from "./reveal"
 import type { Jump } from "./RepoMap"
 
 /*
@@ -22,7 +23,8 @@ export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scro
   const gods = checks.hotspots.filter((item) => item.role === "god-module")
 
   useEffect(() => {
-    if (scrollTo) document.querySelector(`[data-check-section="${scrollTo}"]`)?.scrollIntoView({ block: "start" })
+    const section = scrollTo && document.querySelector<HTMLElement>(`[data-check-section="${scrollTo}"]`)
+    if (section) return afterLayout(() => reveal(section, section))
   }, [scrollTo])
 
   /** A section's way to its modules: labeled buttons under it, or a finding row's icon buttons named for what they show. */
@@ -167,14 +169,14 @@ export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scro
         </details>
         {jumps(checks.orphans.modules)}
       </Section>
-      <Section id="redundant" title="Redundant direct imports" count={checks.redundant.length}>
+      <Section id="redundant" title="Implied references" count={checks.redundant.length}>
         <ul className="ck-rows">
           {checks.redundant.map((item) => {
             const { source, target } = edge(item.edge)
             return (
               <li key={item.edge} className="ck-row" data-finding="redundant" data-edge={item.edge}>
                 {route(item.edge)}
-                <span className="ck-via">via {item.via.map(label).join(", ")}</span>
+                <span className="ck-via">also reached through {item.via.map(label).join(", ")}</span>
                 {facts(item.edge)}
                 {jumps([source, ...item.via, target], { select: item.edge, what: `${label(source)} to ${label(target)}` })}
               </li>
@@ -204,7 +206,7 @@ export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scro
 function Section({ id, title, count, status, tone, children }: { id: CheckId; title: string; count: number; status?: string; tone?: "warn"; children: ReactNode }) {
   const state = status ? "info" : count ? "finding" : "pass"
   return (
-    <section className="ck-section" data-check-section={id} data-state={state} aria-labelledby={`ck-${id}`}>
+    <section className="ck-section" data-check-section={id} data-state={state} aria-labelledby={`ck-${id}`} tabIndex={-1}>
       <header className="ck-head">
         {state === "pass" && <Check className="ck-pass" aria-hidden="true" />}
         <h2 id={`ck-${id}`}>{title}</h2>

@@ -140,18 +140,21 @@
   text-transform: uppercase;
 }
 
+/* However many groups there are, the bar stays in its column: a sliver can be thinner than a pixel, and gaps past the width scroll inside the bar. */
 .rm-groups-bar {
   display: flex;
   gap: 2px;
   height: 30px;
   min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
 }
 
 .rm-group {
   flex-basis: 0;
-  min-width: 4px;
+  min-width: 0;
   overflow: hidden;
-  padding: 0 8px;
+  padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -174,6 +177,7 @@
 .rm-group-name {
   display: block;
   overflow: hidden;
+  padding: 0 8px;
   text-overflow: clip;
 }
 
@@ -195,6 +199,7 @@
 
 .rm-groups-caption {
   display: flex;
+  flex-wrap: wrap;
   grid-column: 2;
   align-items: center;
   gap: 4px 16px;
@@ -205,6 +210,8 @@
 }
 
 .rm-groups-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink);
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -352,9 +359,10 @@
   background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
 
-.dsm-cell[data-dimmed],
-.dsm-table th[data-dimmed] {
-  opacity: 0.32;
+/* Outside the filter, a header or cell steps back in color, never opacity: a sticky header stays opaque over what scrolls under it, and every muted name and count keeps 4.5:1. */
+.dsm-table th[data-dimmed],
+.dsm-table th[data-dimmed] .dsm-name {
+  color: var(--ink-3);
 }
 
 .dsm-ref {
@@ -415,6 +423,13 @@
 }
 
 .dsm-ref[data-implied][data-quiet] {
+  background: transparent;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.dsm-cell[data-dimmed] .dsm-ref {
+  border-color: var(--line);
   background: transparent;
   color: var(--ink-3);
   font-weight: 500;
@@ -601,6 +616,7 @@
 }
 
 .ck-via {
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--text-sm);
 }
