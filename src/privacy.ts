@@ -1,8 +1,9 @@
 /*
   What no text a packet ships may hold: an em dash an author typed, a
   credential, or a real person's email address. verify scans every packet
-  file with these, and `lighttable trace` refuses an excerpt that holds one
-  before it is copied in.
+  file with these, `lighttable trace` refuses an excerpt that holds one
+  before it is copied in, and `lighttable map --enrich` refuses an
+  enrichment file that does.
 */
 
 // Only the line and domain are reported. Match the last local-part character

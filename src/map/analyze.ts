@@ -1,6 +1,6 @@
 import { condense, FOUNDATION_CALLERS, FOUNDATION_SHARE, foundationIds, structureOf, transitiveReduction, type GraphEdge } from "../kit/architecture/graph.ts"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureLayer, ArchitectureNode } from "../types/review.ts"
-import type { CycleFinding, EdgeDetail, FileEdge, Hotspot, ImportKind, RepoFile, RepoGroup, RepoMapData, RepoModule, StructuralChecks } from "../types/map.ts"
+import type { CycleFinding, EdgeDetail, FileEdge, Hotspot, ImportKind, MapProjection, RepoFile, RepoGroup, RepoModule, StructuralChecks } from "../types/map.ts"
 import { IMPORT_KINDS } from "../types/vocab.ts"
 
 /*
@@ -14,7 +14,8 @@ import { IMPORT_KINDS } from "../types/vocab.ts"
 
 export interface Partition {
   groups: RepoGroup[]
-  modules: { id: string; label: string; group: string }[]
+  /** `foundation` folds a module into the Foundation Bar, or keeps it on the map, whatever the usual rule says. */
+  modules: { id: string; label: string; group: string; foundation?: boolean }[]
   /** Each file's module id. A file it leaves out is unmapped: no module counts it. */
   moduleOf: ReadonlyMap<string, string>
 }
@@ -26,7 +27,7 @@ export interface ProjectionInput {
   entry: { files: readonly string[]; rules: readonly string[] }
 }
 
-export interface Projection extends Omit<RepoMapData, "meta" | "fileEdges"> {
+export interface Projection extends Omit<MapProjection, "annotations"> {
   /** Files the partition leaves out. */
   unmapped: string[]
 }
@@ -218,7 +219,7 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
   const entryModules = new Set(input.entry.files.flatMap((file) => moduleOf.get(file) ?? []))
 
   // Foundations fold into the bar under the map; the rest stand in layers.
-  const folded = foundationIds(ids.map((id) => ({ id, status: "unchanged" as const })), edges)
+  const folded = foundationIds(ids.map((id) => ({ id, status: "unchanged" as const, foundation: info.get(id)!.foundation })), edges)
   const main = ids.filter((id) => !folded.has(id))
   const mainSet = new Set(main)
   const among = (list: readonly ModuleEdge[]) => list.filter((edge) => mainSet.has(edge.source) && mainSet.has(edge.target))
@@ -236,7 +237,8 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
     status: "unchanged",
     fileCount: fileCount.get(id)!,
     loc: loc.get(id)!,
-    ...(folded.has(id) ? { foundation: true } : {}),
+    // The map folds again from the drawing, so a module kept off the bar says so.
+    ...(folded.has(id) ? { foundation: true } : info.get(id)!.foundation === false ? { foundation: false } : {}),
   })
   // The bar keys its first hubs in color, so the most used come first.
   const byUse = [...foundations].sort((a, b) => fanIn.get(b)! - fanIn.get(a)! || byText(a, b))

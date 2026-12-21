@@ -1,7 +1,8 @@
 import path from "node:path"
 import { git } from "../git.ts"
-import type { RepoMapData, RepoMapMeta } from "../types/map.ts"
+import type { MapEnrichment, RepoMapData, RepoMapMeta } from "../types/map.ts"
 import { analyzeProjection } from "./analyze.ts"
+import { groundEnrichment } from "./enrich.ts"
 import { extract, folderPartition, type Extraction } from "./extract.ts"
 
 /** Where the map comes from: the repo's name and the commit it shows. Never a local path, so a built map can be shared. */
@@ -24,10 +25,12 @@ function provenance(extraction: Extraction, maxModules: number): RepoMapMeta {
   }
 }
 
-/** The whole-repo map of `dir`: its files and imports, grouped into folder modules. */
-export function buildRepoMap(dir: string, maxModules: number): RepoMapData {
+/** The whole-repo map of `dir`: its files and imports, grouped into folder modules, and into the concepts `enrichment` defines. */
+export function buildRepoMap(dir: string, maxModules: number, enrichment?: MapEnrichment): RepoMapData {
   const extraction = extract(dir)
+  const partition = folderPartition(extraction, maxModules)
   // The folder partition puts every file in a module, so nothing is unmapped.
-  const { unmapped: _, ...projection } = analyzeProjection(extraction, folderPartition(extraction, maxModules))
-  return { meta: provenance(extraction, maxModules), fileEdges: extraction.fileEdges, ...projection }
+  const { unmapped: _, ...projection } = analyzeProjection(extraction, partition)
+  const grounded = enrichment ? groundEnrichment(extraction, { partition, projection }, enrichment) : {}
+  return { meta: provenance(extraction, maxModules), fileEdges: extraction.fileEdges, ...projection, ...grounded }
 }

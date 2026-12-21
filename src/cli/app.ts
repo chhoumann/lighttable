@@ -229,11 +229,15 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
 
 /**
  * Serves the map as data, never the repo's files: the page imports one virtual module that holds it. In
- * `lighttable map` each page load reads the repo again, so a reload shows the code as it is now; the server
- * answers / with the map page.
+ * `lighttable map` each page load reads the repo again, so a reload shows the code as it is now, and a change to
+ * a `watch` file, such as the enrichment, reloads the page itself. The server answers / with the map page.
  */
-function mapPlugin(read: () => RepoMapData): Plugin {
+function mapPlugin(read: () => RepoMapData, watch: readonly string[]): Plugin {
   let dev: ViteDevServer | undefined
+  const invalidate = () => {
+    const module = dev?.moduleGraph.getModuleById(MAP_RESOLVED)
+    if (module) dev!.moduleGraph.invalidateModule(module)
+  }
   return {
     name: "lighttable:map",
     resolveId: (id) => (id === MAP_VIRTUAL ? MAP_RESOLVED : undefined),
@@ -244,17 +248,23 @@ function mapPlugin(read: () => RepoMapData): Plugin {
         if (req.url === "/" || req.url?.startsWith("/?")) req.url = `/${MAP_PAGE}${req.url.slice(1)}`
         next()
       })
+      if (!watch.length) return
+      server.watcher.add([...watch])
+      const watched = new Set(watch.map((file) => path.resolve(file)))
+      const changed = (file: string) => {
+        if (!watched.has(path.resolve(file))) return
+        invalidate()
+        server.ws.send({ type: "full-reload" })
+      }
+      for (const event of ["add", "change", "unlink"] as const) server.watcher.on(event, changed)
     },
-    transformIndexHtml() {
-      const module = dev?.moduleGraph.getModuleById(MAP_RESOLVED)
-      if (module) dev!.moduleGraph.invalidateModule(module)
-    },
+    transformIndexHtml: invalidate,
   }
 }
 
 /** The map app over `root`, whose map `read` builds. Nothing from the repo but that data reaches the page, so a build holds no local path. */
-export function mapConfig({ root, read, outDir }: { root: string; read: () => RepoMapData; outDir?: string }): InlineConfig {
-  return shellConfig({ page: MAP_PAGE, cacheFor: root, plugins: [mapPlugin(read)], allow: [PACKAGE_ROOT], outDir })
+export function mapConfig({ root, read, outDir, watch = [] }: { root: string; read: () => RepoMapData; outDir?: string; watch?: readonly string[] }): InlineConfig {
+  return shellConfig({ page: MAP_PAGE, cacheFor: root, plugins: [mapPlugin(read, watch)], allow: [PACKAGE_ROOT], outDir })
 }
 
 /** Waits for Ctrl-C, then closes the server. */
