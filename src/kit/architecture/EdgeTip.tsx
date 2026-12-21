@@ -18,10 +18,10 @@ const MARGIN = 8
 /** Symbols a tip shows before it counts the rest: about three rows of chips at its 340px width, a glance on a phone; the inspector lists them all. */
 const TIP_SYMBOLS = 8
 
-/** Why one module depends on another: the route, the reason, the exact symbols and how many files use them. */
-function EdgeFacts({ edge, from, to, via }: { edge: ArchitectureEdge; from: string; to: string; via?: string[] }) {
+/** Why one module depends on another: the route, the reason, the exact symbols and how many files use them. A tip shows the first symbols; `every` shows them all, as an inspector does. */
+export function EdgeFacts({ edge, from, to, via, every = false }: { edge: ArchitectureEdge; from: string; to: string; via?: string[]; every?: boolean }) {
   // One symbol left over takes as much room as the count that would replace it, so it shows.
-  const shown = (edge.symbols?.length ?? 0) > TIP_SYMBOLS + 1 ? TIP_SYMBOLS : (edge.symbols?.length ?? 0)
+  const shown = every || (edge.symbols?.length ?? 0) <= TIP_SYMBOLS + 1 ? (edge.symbols?.length ?? 0) : TIP_SYMBOLS
   return (
     <>
       <p className="am-tip-label">{edge.label}</p>

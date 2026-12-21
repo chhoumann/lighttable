@@ -62,6 +62,18 @@ function measureBandLabel(text: string): number {
 
 export interface ArchitectureMapProps {
   graph: ArchitectureGraph
+  /**
+   * `"snapshot"` draws one picture of a system rather than a change: no
+   * Before/After switch, no status marks or diff counts, no edge labels on
+   * the canvas (a tip and the inspector still show them), and each module's
+   * files and lines in its footer.
+   */
+  variant?: "diff" | "snapshot"
+  /** Whether implied references draw. Pass it with onShowImpliedChange to control the switch, e.g. to share it with another view. */
+  showImplied?: boolean
+  onShowImpliedChange?: (show: boolean) => void
+  /** Edge ids whose every import is type-only: drawn in a finer dash, keyed in the legend, and left out of the cycle and chain checks. */
+  typeOnly?: ReadonlySet<string>
   /** A node or edge id. Pass it with onSelect to control the selection, e.g. from the route. */
   selectedId?: string
   onSelect?: (id: string | undefined) => void
@@ -81,7 +93,11 @@ interface Layout {
 }
 
 const MIN_COL_GAP = 164
+/** Without edge labels a gap between columns needs only room for a detour from each side: two of geometry's 56-unit swings. */
+const SNAPSHOT_COL_GAP = 112
 const MIN_ROW_GAP = 112
+/** A snapshot never shrinks its 15px module names below 12px, the kit's smallest text; past that the frame grows and the map wraps. */
+const SNAPSHOT_MIN_ZOOM = 0.8
 
 /**
  * Places each layer's nodes in a row of columns, at the author's x when
@@ -89,7 +105,7 @@ const MIN_ROW_GAP = 112
  * wraps its columns into rows inside its band, so a narrow frame shows the
  * map whole instead of cutting it off at the edge.
  */
-function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], maxWidth = Infinity): Layout {
+function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], maxWidth = Infinity, colGap = MIN_COL_GAP): Layout {
   const nodeWidth = Math.min(graph.layout?.nodeWidth ?? 284, 300)
   const nodeHeight = Math.min(graph.layout?.nodeHeight ?? 136, 146)
 
@@ -104,12 +120,12 @@ function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[
       cursorX = x
     } else {
       const prevRaw = rawXs[i - 1]!
-      const desired = Math.max(cursorX + nodeWidth + MIN_COL_GAP, cursorX + (x - prevRaw))
+      const desired = Math.max(cursorX + nodeWidth + colGap, cursorX + (x - prevRaw))
       mappedX.set(x, desired)
       cursorX = desired
     }
   }
-  const columnX = (node: ArchitectureNode, index: number) => (node.position ? (mappedX.get(node.position.x) ?? node.position.x) : 40 + index * (nodeWidth + MIN_COL_GAP))
+  const columnX = (node: ArchitectureNode, index: number) => (node.position ? (mappedX.get(node.position.x) ?? node.position.x) : 40 + index * (nodeWidth + colGap))
 
   const xs = graph.layers.flatMap((layer) => nodes.filter((node) => node.layer === layer.id).map(columnX))
   const wide = Math.max(...xs) + nodeWidth + 48 > maxWidth
@@ -201,6 +217,7 @@ function NodeCard({
   node,
   box,
   mode,
+  snapshot,
   selected,
   dimmed,
   faded,
@@ -215,6 +232,7 @@ function NodeCard({
   node: ArchitectureNode
   box: Box
   mode: ArchitectureMode
+  snapshot: boolean
   selected: boolean
   dimmed: boolean
   /** Outside the neighborhood a hover or focus isolates. */
@@ -273,11 +291,18 @@ function NodeCard({
           </>
         )}
         {mode === "diff" ? <StatusMark status={node.status} /> : <span />}
-        {(node.fileCount ?? 0) > 0 && (
-          <span className="am-node-stats">
-            {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
-            <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+        {snapshot ? (
+          <span className="am-node-stats lt-parts">
+            {node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>}
+            {node.loc !== undefined && <span>{formatCount(node.loc)} lines</span>}
           </span>
+        ) : (
+          (node.fileCount ?? 0) > 0 && (
+            <span className="am-node-stats">
+              {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+              <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+            </span>
+          )
         )}
       </span>
     </button>
@@ -287,12 +312,14 @@ function NodeCard({
 function Inspector({
   graph,
   mode,
+  snapshot,
   selectedId,
   implied,
   folded,
 }: {
   graph: ArchitectureGraph
   mode: ArchitectureMode
+  snapshot: boolean
   selectedId: string | undefined
   implied: ReadonlyMap<string, Witness>
   /** For a hub in the Foundation Bar, which draws no lines: every reference into and out of it in this view. */
@@ -362,13 +389,15 @@ function Inspector({
         <p className="lt-eyebrow">{layer?.label}</p>
         <h3 className="am-inspector-title">{node.label}</h3>
         <div className="lt-meta">
-          <StatusMark status={node.status} />
-          {(node.fileCount ?? 0) > 0 && (
-            <span>
-              {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
-              <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
-            </span>
-          )}
+          {!snapshot && <StatusMark status={node.status} />}
+          {snapshot
+            ? node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>
+            : (node.fileCount ?? 0) > 0 && (
+                <span>
+                  {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+                  <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+                </span>
+              )}
           {node.loc !== undefined && <span>{countOf(node.loc, "line")}</span>}
         </div>
         {mode !== "after" && node.beforeSummary && (
@@ -417,7 +446,7 @@ function Inspector({
           {nodeLabel(edge.source)} <ArrowRight aria-hidden="true" /> {nodeLabel(edge.target)}
         </p>
         <div className="lt-meta">
-          <StatusMark status={edge.status} />
+          {!snapshot && <StatusMark status={edge.status} />}
           {(edge.symbols?.length ?? 0) > 0 && <span>{countOf(edge.symbols!.length, "symbol")}</span>}
           {edge.fileCount !== undefined && <span>{countOf(edge.fileCount, "file")}</span>}
         </div>
@@ -457,12 +486,15 @@ function Inspector({
   return null
 }
 
-/** The structure checks, computed from the map's own picture of the system: cycles, the longest chain, and how many of its references draw as lines. */
-function CheckStrip({ graph, mode, drawn, total }: { graph: ArchitectureGraph; mode: ArchitectureMode; drawn: number; total: number }) {
+/**
+ * The structure checks, computed from the map's own picture of the system: cycles, the longest chain, and how many
+ * of its references draw as lines. With `typeOnly`, both count runtime references only, and say so.
+ */
+function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: ArchitectureGraph; mode: ArchitectureMode; typeOnly?: ReadonlySet<string>; drawn: number; total: number }) {
   const label = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id
   const measure = (picture: "after" | "before") => {
     const ids = graph.nodes.filter((node) => VISIBLE[picture].has(node.status)).map((node) => node.id)
-    return structureOf(ids, graph.edges.filter((edge) => VISIBLE[picture].has(edge.status)))
+    return structureOf(ids, graph.edges.filter((edge) => VISIBLE[picture].has(edge.status) && !typeOnly?.has(edge.id)))
   }
   const now = measure(mode === "before" ? "before" : "after")
   // Before -> After says where the PR moved a check.
@@ -476,7 +508,7 @@ function CheckStrip({ graph, mode, drawn, total }: { graph: ArchitectureGraph; m
         data-tone={cycles ? "warn" : undefined}
         title={cycles ? now.cycles.map((cycle) => cycle.map(label).join(" ⇄ ")).join("\n") : undefined}
       >
-        {countOf(cycles, "cycle")}
+        {countOf(cycles, typeOnly ? "runtime cycle" : "cycle")}
         {was(cycles, base?.cycles.length)}
       </span>
       <span data-check="chain" title={now.chain.map((step) => step.map(label).join(" ⇄ ")).join(" → ")}>
@@ -492,8 +524,11 @@ function CheckStrip({ graph, mode, drawn, total }: { graph: ArchitectureGraph; m
   )
 }
 
-export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height }: ArchitectureMapProps) {
-  const [mode, setMode] = useState<ArchitectureMode>(defaultMode)
+export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height }: ArchitectureMapProps) {
+  const snapshot = variant === "snapshot"
+  const [chosenMode, setMode] = useState<ArchitectureMode>(defaultMode)
+  // A snapshot is one picture of the system, its head.
+  const mode: ArchitectureMode = snapshot ? "after" : chosenMode
   // Unchanged nodes are the system around the change; the reader can drop them to see the change alone.
   const hasContext = graph.nodes.some((node) => node.status === "unchanged") && graph.nodes.some((node) => node.status !== "unchanged")
   const [scope, setScope] = useState<ArchitectureScope>("context")
@@ -503,7 +538,9 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const [ownSelection, setOwnSelection] = useState<string | undefined>()
   const selected = onSelect ? selectedId : ownSelection
   const select = (id: string | undefined) => (onSelect ? onSelect(id) : setOwnSelection(id))
-  const [showImplied, setShowImplied] = useState(false)
+  const [ownImplied, setOwnImplied] = useState(false)
+  const showImplied = onShowImpliedChange ? Boolean(impliedShown) : ownImplied
+  const setShowImplied = (show: boolean) => (onShowImpliedChange ? onShowImpliedChange(show) : setOwnImplied(show))
   const [isolation, setIsolation] = useState<Isolations>({})
   const root = useRef<HTMLDivElement>(null)
   const fontsReady = useFontsReady()
@@ -514,7 +551,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const folded = useMemo(() => foundationIds(graph.nodes, graph.edges), [graph])
   const mainNodes = useMemo(() => graph.nodes.filter((node) => !folded.has(node.id)), [graph, folded])
   const [fitWidth, setFitWidth] = useState(Infinity)
-  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth), [graph, mainNodes, fitWidth])
+  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth, snapshot ? SNAPSHOT_COL_GAP : MIN_COL_GAP), [graph, mainNodes, fitWidth, snapshot])
 
   const view = useMemo(() => {
     const nodes = mainNodes.filter((node) => shown(node.status))
@@ -536,8 +573,10 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const bandLabels = useMemo(() => bands.map((band) => ({ x: 12, y: band.y + 10, w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])
   const routes = useMemo(() => {
     const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
-    return new Map(routeEdges(boxes, view.direct, measureLabel, 148, bandLabels).map((route) => [route.id, route]))
-  }, [layout, view, bandLabels])
+    // A snapshot's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them.
+    const direct = snapshot ? view.direct.map(({ id, source, target }) => ({ id, source, target })) : view.direct
+    return new Map(routeEdges(boxes, direct, measureLabel, 148, bandLabels).map((route) => [route.id, route]))
+  }, [layout, view, bandLabels, snapshot])
   // Implied edges take ports beside the drawn ones, never instead of them, so showing them moves no drawn line or label.
   const impliedRoutes = useMemo(() => {
     if (!view.indirect.length) return new Map<string, ReturnType<typeof routeEdges>[number]>()
@@ -599,6 +638,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const faded = (id: string) => lit !== null && !lit.nodes.has(id)
   const edgeFaded = (edge: ArchitectureEdge) => lit !== null && !lit.edges.has(edge.id)
   const drawnImplied = view.indirect.filter((edge) => showImplied || lit?.edges.has(edge.id))
+  const typeOnlyDrawn = Boolean(typeOnly) && [...view.direct, ...drawnImplied].some((edge) => typeOnly!.has(edge.id))
 
   const connected = (edge: ArchitectureEdge) => selected === edge.id || selected === edge.source || selected === edge.target
   const hasSelection = selected !== undefined && (graph.nodes.some((node) => node.id === selected) || graph.edges.some((edge) => edge.id === selected))
@@ -741,7 +781,10 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
   const drawnCount = view.direct.length + drawnImplied.length
   const selectedHub = view.hubs.find((hub) => hub.id === selected)
   const tipId = `${uid}-tip`
-  const describedBy = (edge: ArchitectureEdge) => (tipEdge?.id === edge.id ? tipId : undefined)
+  // A tip whose edge has scrolled out of the viewport waits for it to come back rather than pin itself to the edge of the screen.
+  const tipShown = Boolean(tipEdge && active && active.anchor.bottom > 0 && active.anchor.top < window.innerHeight && active.anchor.right > 0 && active.anchor.left < window.innerWidth)
+  // Only an edge whose tip is on the page points at it.
+  const describedBy = (edge: ArchitectureEdge) => (tipShown && tipEdge?.id === edge.id ? tipId : undefined)
   const edgeAriaLabel = (edge: ArchitectureEdge) => {
     const via = view.implied.get(edge.id)
     return `${labelOf(edge.source)} depends on ${labelOf(edge.target)}${via ? `, implied via ${via.nodes.slice(1, -1).map(labelOf).join(", ")}` : ""}`
@@ -762,15 +805,17 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
     >
       <div className="am-bar" inert={Boolean(zoom)}>
         <div className="am-controls">
-          <SegmentedControl value={mode} onValueChange={(value) => value && switchView(value as ArchitectureMode, scope)} aria-label="Architecture view">
-            <SegmentedControlIndicator />
-            {MODES.map((item) => (
-              <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
-                {item.label}
-              </SegmentedControlItem>
-            ))}
-          </SegmentedControl>
-          {hasContext && !inline && (
+          {!snapshot && (
+            <SegmentedControl value={mode} onValueChange={(value) => value && switchView(value as ArchitectureMode, scope)} aria-label="Architecture view">
+              <SegmentedControlIndicator />
+              {MODES.map((item) => (
+                <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
+                  {item.label}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          )}
+          {hasContext && !inline && !snapshot && (
             <SegmentedControl value={scope} onValueChange={(value) => value && switchView(mode, value as ArchitectureScope)} aria-label="Map scope">
               <SegmentedControlIndicator />
               {SCOPES.map((item) => (
@@ -788,7 +833,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
             </button>
           )}
         </div>
-        {(mode === "diff" || (showImplied && view.indirect.length > 0)) && (
+        {(mode === "diff" || (showImplied && view.indirect.length > 0) || typeOnlyDrawn) && (
           <ul className="am-key" aria-label="Legend">
             {mode === "diff" &&
               (["added", "modified", "unchanged"] as const)
@@ -810,13 +855,19 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 Implied
               </li>
             )}
+            {typeOnlyDrawn && (
+              <li>
+                <span className="am-key-type" aria-hidden="true" />
+                Type-only
+              </li>
+            )}
           </ul>
         )}
         <ProjectionSource id={graph.sourceProjection} />
       </div>
 
       <div className="lt-canvas-stage" inert={Boolean(zoom)} onClick={onStageClick}>
-        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
+        <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={snapshot ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
           {bands.map((band) => (
             <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
           ))}
@@ -857,6 +908,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   data-route-ends={`${edge.source} ${edge.target}`}
                   data-tone={edgeTone(edge)}
                   data-dashed={mode === "diff" && edge.status === "removed" ? "" : undefined}
+                  data-type-only={typeOnly?.has(edge.id) ? "" : undefined}
                   data-dimmed={edgeDimmed(edge) ? "" : undefined}
                   data-faded={edgeFaded(edge) ? "" : undefined}
                   markerEnd={`url(#${uid}-${edgeTone(edge)})`}
@@ -875,6 +927,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                   data-route-ends={`${edge.source} ${edge.target}`}
                   data-tone={edgeTone(edge)}
                   data-implied=""
+                  data-type-only={typeOnly?.has(edge.id) ? "" : undefined}
                   data-dimmed={edgeDimmed(edge) ? "" : undefined}
                   data-faded={edgeFaded(edge) ? "" : undefined}
                   markerEnd={`url(#${uid}-${edgeTone(edge)})`}
@@ -925,6 +978,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
                 node={node}
                 box={box}
                 mode={mode}
+                snapshot={snapshot}
                 selected={selected === node.id}
                 mapped={mapped}
                 dimmed={nodeDimmed(node.id)}
@@ -994,6 +1048,7 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
             <Inspector
               graph={graph}
               mode={mode}
+              snapshot={snapshot}
               selectedId={selected}
               implied={view.implied}
               folded={selectedHub && { into: view.edges.filter((edge) => edge.target === selectedHub.id), out: view.edges.filter((edge) => edge.source === selectedHub.id) }}
@@ -1058,12 +1113,11 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
               })}
             </div>
           )}
-          {!inline && <CheckStrip graph={graph} mode={mode} drawn={drawnCount} total={view.edges.length} />}
+          {!inline && <CheckStrip graph={graph} mode={mode} typeOnly={typeOnly} drawn={drawnCount} total={view.edges.length} />}
         </div>
       )}
 
-      {/* A tip whose edge has scrolled out of the viewport waits for it to come back rather than pin itself to the edge of the screen. */}
-      {tipEdge && active && active.anchor.bottom > 0 && active.anchor.top < window.innerHeight && active.anchor.right > 0 && active.anchor.left < window.innerWidth && (
+      {tipShown && tipEdge && active && (
         <EdgeTip id={tipId} edge={tipEdge} from={labelOf(tipEdge.source)} to={labelOf(tipEdge.target)} via={view.implied.get(tipEdge.id)?.nodes.slice(1, -1).map(labelOf)} anchor={active.anchor} avoid={active.avoid} />
       )}
       {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}

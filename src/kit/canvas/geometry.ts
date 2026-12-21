@@ -291,7 +291,8 @@ export function routeEdges(
     const [start, c1, c2, finish] = curveOf(end, slotOf)
     const curve: Curve = [start, c1, c2, finish]
     const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`
-    const hull = curve.map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
+    // What the curve covers as drawn: its ends and its sampled points. Its control points can swing far past it, and a frame fit to them would leave a margin no line reaches.
+    const hull = [curve[0]!, ...pointsOn(curve), curve.at(-1)!].map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
     if (!edge.label) return { id: edge.id, path, curve, extent: boxOf(hull) }
 
     const lines = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
