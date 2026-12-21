@@ -343,11 +343,23 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
       "modules.src/cli.owns names a local path; keep paths relative to the repo",
     ],
   )
-  // A repo-relative path, a web route and a path inside a URL name nothing on a machine.
+  // An absolute path to a file under any folder: one with route folders, one quoted with a space in it, and one at the root.
+  const paths = ["Built from /app/src/routes/[id]/page.ts", "Built from /app/src/(dashboard)/index.tsx", 'Read "/repo/My Project/notes.json" first', "Reads /config.json"]
+  assert.deepEqual(
+    problems(() => parseEnrichment({ schemaVersion: 1, edges: paths.map((why) => ({ source: "a", target: "b", why })) }, fixture())),
+    paths.map((_, i) => `edges[${i}].why names a local path; keep paths relative to the repo`),
+  )
+  // A repo-relative path, route folders in one too, a web route with no extension and a path inside a URL name nothing on a machine.
   assert.deepEqual(
     problems(() =>
       parseEnrichment(
-        { schemaVersion: 1, edges: [{ source: "a", target: "b", why: "src/cli/map.ts serves /map and calls GET /api/v1/entries, documented at https://example.com/opt/docs/map.html." }] },
+        {
+          schemaVersion: 1,
+          edges: [
+            { source: "a", target: "b", why: "src/cli/map.ts serves /map and calls GET /api/v1/entries, documented at https://example.com/opt/docs/map.html." },
+            { source: "a", target: "b", why: "src/routes/[id]/page.ts and src/app/(dashboard)/index.tsx answer /api/users and /api/v1.2/users." },
+          ],
+        },
         fixture(),
       ),
     ),

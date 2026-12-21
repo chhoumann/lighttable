@@ -27,13 +27,21 @@ export class EnrichmentError extends Error {
 
 /** Absolute folders a machine keeps homes, system files, temp files, mounts, volumes and checkouts in. */
 const LOCAL_ROOTS = "Users|home|root|opt|srv|mnt|media|data|etc|var|private|tmp|Volumes|usr|nix|run|workspaces?|builds"
+/** A path segment, with the brackets and parentheses route folders such as [id] and (dashboard) use. */
+const SEGMENT = String.raw`[\w.@+\-[\]()]+`
+/** A file extension: a dot and up to ten letters and digits, at least one a letter, so a version such as v1.2 is none. */
+const EXTENSION = String.raw`\.(?=[A-Za-z\d]*[A-Za-z])[A-Za-z\d]{1,10}`
 /**
  * A path that says where a file was written, which a built map would show whoever it is shared with: an absolute
- * path under one of those folders, any other absolute path to a file (folders, then a name with an extension), a
- * home-relative path, a drive or a file URL. A path inside a URL, a repo-relative path such as src/cli/map.ts and a
- * web route such as /map or /api/v1/entries name no file on a machine, and pass.
+ * path under one of those folders; any other absolute path to a file, a root-level one such as /config.json too,
+ * or one in quotes, which may hold spaces; a home-relative path, a drive or a file URL. A path inside a URL, a
+ * repo-relative path such as src/cli/map.ts and a web route with no extension, such as /map or /api/v1.2/users,
+ * name no file on a machine, and pass.
  */
-const LOCAL_PATH = new RegExp(String.raw`(?:^|[^\w.:/-])(?:/(?:${LOCAL_ROOTS})/|/[\w.-]+(?:/[\w.@-]+)+\.[A-Za-z\d]{1,10}\b|~/|[A-Za-z]:[\\/])|file://`)
+const LOCAL_PATH = new RegExp(
+  // A closing ] or ) ends a route folder in a relative path such as src/routes/[id]/page.ts, so neither starts an absolute one.
+  String.raw`(?:^|[^\w.:/\-\])])(?:/(?:${LOCAL_ROOTS})/|/${SEGMENT}(?:/${SEGMENT})*${EXTENSION}(?![\w/.-])|~/|[A-Za-z]:[\\/])|(["'\`])/(?!/)[^"'\`\n]+${EXTENSION}\1|file://`,
+)
 
 /** Each string in `value` that breaks the rules a packet's text keeps, or names a local path, at its JSON path. */
 function privacyProblems(value: unknown, at: string, local: readonly string[]): string[] {
