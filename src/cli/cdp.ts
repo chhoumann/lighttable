@@ -243,7 +243,7 @@ export class Tab {
         this.evaluate(() =>
           Boolean(
             document.fonts.status === "loaded" &&
-              document.querySelector(".lt-shell, [data-review-hub]") &&
+              document.querySelector(".lt-shell, [data-review-hub], [data-repo-map]") &&
               // The journey view mounts its contents only after ResizeObserver reports a width.
               !document.querySelector("[data-journey-canvas]:empty") &&
               [...document.images].every((image) => image.complete) &&

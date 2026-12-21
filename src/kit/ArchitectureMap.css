@@ -86,6 +86,12 @@
   background: repeating-linear-gradient(90deg, var(--ink-3) 0 2px, transparent 2px 5px);
 }
 
+.am-key-type {
+  width: 18px;
+  height: 2px;
+  background: repeating-linear-gradient(90deg, var(--ink-3) 0 6px, transparent 6px 10px);
+}
+
 /* One quiet switch beside the view controls, as tall as they are. */
 .am-toggle {
   display: inline-flex;
@@ -219,6 +225,11 @@
   opacity: 1;
 }
 
+/* A type-only reference never runs: a long dash, apart from an implied reference's dots, which win when it is both. */
+.lt-edge.am-edge[data-type-only] {
+  stroke-dasharray: 6 4;
+}
+
 /* An implied reference: finer than a removed edge's dash, and lighter than a drawn line. */
 .lt-edge.am-edge[data-implied] {
   stroke-dasharray: 2 4;
@@ -267,6 +278,13 @@
   font-weight: 600;
   letter-spacing: -0.012em;
   line-height: 1.3;
+}
+
+/* A snapshot names modules by path, which has nowhere to wrap: one line that ends in an ellipsis, the whole path in its title, tip and inspector. */
+.am[data-variant="snapshot"] .am-node-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .am-node-subtitle {
@@ -383,6 +401,7 @@
 .am-inspector-title {
   font-size: 17px;
   letter-spacing: -0.015em;
+  overflow-wrap: anywhere;
 }
 
 .am-inspector-route {
@@ -390,6 +409,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   color: var(--ink-2);
   font-size: var(--text-sm);
 }
@@ -618,6 +639,11 @@
   gap: 2px 6px;
   font-weight: 600;
   letter-spacing: -0.01em;
+}
+
+.am-tip-route span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .am-tip-route svg {

@@ -108,7 +108,8 @@ const core = object({
   unchecked: optStrings, subsystems: array(subsystem), hunks: optional(array(hunk)), openQuestions: optional(array(openQuestion)),
 })
 
-const architecture = object({
+/** Also the drawing a whole-repo map carries (src/schema/map.ts). */
+export const architecture = object({
   layers: array(object({ id: text, label: text, y: optNum })),
   nodes: array(object({
     id: text, label: text, subtitle: optText, layer: text, status, fileCount: optional(count), additions: optional(count), deletions: optional(count),

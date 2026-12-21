@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { mkdtempSync, realpathSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -48,4 +48,20 @@ export function tempDir(prefix: string): string {
 export function qaFailure(qa: Run): string {
   // The summary lists capture names only. Keep the assertions even when later viewports pass.
   return qa.stdout.match(/^FAIL  .+$/gm)?.join("\n") ?? qa.output
+}
+
+/** A folder holding `files` (path to text), and with `git`, a repo with them committed. */
+export function writeRepo(files: Record<string, string>, { git = true }: { git?: boolean } = {}): string {
+  const dir = tempDir("repo")
+  for (const [file, text] of Object.entries(files)) {
+    mkdirSync(path.dirname(path.join(dir, file)), { recursive: true })
+    writeFileSync(path.join(dir, file), text)
+  }
+  if (git) {
+    for (const args of [["init", "-q"], ["add", "-A"], ["-c", "user.name=Acme Bot", "-c", "user.email=bot@acme.example", "commit", "-q", "-m", "init"]]) {
+      const result = run("git", ["-C", dir, ...args])
+      if (result.code !== 0) throw new Error(result.output)
+    }
+  }
+  return dir
 }

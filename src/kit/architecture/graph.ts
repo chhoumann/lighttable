@@ -63,7 +63,7 @@ interface Condensed {
   next: Set<number>[]
 }
 
-function condense(ids: readonly string[], edges: readonly GraphEdge[]): Condensed {
+export function condense(ids: readonly string[], edges: readonly GraphEdge[]): Condensed {
   const groups = components(ids, edges)
   const groupOf = new Map<string, number>()
   groups.forEach((group, i) => group.forEach((id) => groupOf.set(id, i)))
@@ -113,8 +113,30 @@ function shortestPath(from: string, to: string, edges: readonly GraphEdge[]): Wi
  * implied, and only by a path through a third component: an edge inside a
  * dependency cycle, or one parallel to it, always stays. A path runs only over
  * the edges that stay, so two hidden edges never explain each other.
+ *
+ * With `typeOnly`, an edge in it can be implied by any path, but any other
+ * edge only by a path of runtime edges: a type import reaches a module no code
+ * reaches at runtime, so it never stands in for a runtime dependency.
  */
-export function transitiveReduction(ids: readonly string[], edges: readonly GraphEdge[]): Map<string, Witness> {
+export function transitiveReduction(ids: readonly string[], edges: readonly GraphEdge[], typeOnly?: ReadonlySet<string>): Map<string, Witness> {
+  if (!typeOnly?.size) return reduce(ids, edges)
+  const viaRuntime = reduce(
+    ids,
+    edges.filter((edge) => !typeOnly.has(edge.id)),
+  )
+  const typesImplied = [...reduce(ids, edges).keys()].filter((id) => typeOnly.has(id))
+  // The edges that stay reach all they did: a runtime edge hidden here is implied by runtime edges that stay, and a type import by a path the full reduction keeps, whose hidden runtime edges these runtime paths replace.
+  const hidden = new Set([...viaRuntime.keys(), ...typesImplied])
+  const kept = edges.filter((edge) => !hidden.has(edge.id))
+  const implied = new Map(viaRuntime)
+  for (const id of typesImplied) {
+    const edge = edges.find((item) => item.id === id)!
+    implied.set(id, shortestPath(edge.source, edge.target, kept)!)
+  }
+  return new Map(edges.flatMap((edge) => (implied.has(edge.id) ? [[edge.id, implied.get(edge.id)!] as const] : [])))
+}
+
+function reduce(ids: readonly string[], edges: readonly GraphEdge[]): Map<string, Witness> {
   const known = new Set(ids)
   const inside = edges.filter((edge) => known.has(edge.source) && known.has(edge.target))
   const { groups, groupOf, next } = condense(ids, inside)
@@ -157,10 +179,10 @@ const PICTURES = {
  * changed edge, since the change is the point, and hides an unchanged one
  * only when every picture holding both its ends implies it.
  */
-export function impliedEdges(mode: "diff" | "after" | "before", nodes: readonly { id: string; status: ChangeStatus }[], edges: readonly StatusEdge[]): Map<string, Witness> {
+export function impliedEdges(mode: "diff" | "after" | "before", nodes: readonly { id: string; status: ChangeStatus }[], edges: readonly StatusEdge[], typeOnly?: ReadonlySet<string>): Map<string, Witness> {
   const pictures = (["after", "before"] as const).map((picture) => {
     const ids = nodes.filter((node) => PICTURES[picture].has(node.status)).map((node) => node.id)
-    return { picture, ids: new Set(ids), implied: transitiveReduction(ids, edges.filter((edge) => PICTURES[picture].has(edge.status))) }
+    return { picture, ids: new Set(ids), implied: transitiveReduction(ids, edges.filter((edge) => PICTURES[picture].has(edge.status)), typeOnly) }
   })
   if (mode !== "diff") return pictures.find(({ picture }) => picture === mode)!.implied
   const implied = new Map<string, Witness>()
@@ -207,9 +229,9 @@ export function structureOf(ids: readonly string[], edges: readonly GraphEdge[])
 }
 
 /** A share of the map: past it, a module's lines come from across the drawing, not from a corner of it. */
-const FOUNDATION_SHARE = 1 / 3
+export const FOUNDATION_SHARE = 1 / 3
 /** Two lines into one box never tangle; a third is where a fan-in starts to cross. */
-const FOUNDATION_CALLERS = 3
+export const FOUNDATION_CALLERS = 3
 
 /**
  * The shared modules the map folds into its Foundation Bar. A node with

@@ -1,4 +1,6 @@
+import type { ParsedRepoMap } from "../../src/schema/map.ts"
 import type { PacketData, ParsedFileTreeNode, ParsedHunkFields } from "../../src/schema/packet.ts"
+import type { RepoMapData } from "../../src/types/map.ts"
 import type {
   Brief,
   CodeHunkBase,
@@ -26,7 +28,8 @@ import type {
   they disagree on any field, its type, or whether it is optional, so a
   field added to one and not the other cannot ship. Fields lighttable
   derives at load (structural tags, journey asset URLs) are on the types
-  only, and named below.
+  only, and named below. src/schema/map.ts and src/types/map.ts describe
+  a whole-repo map the same way.
 */
 
 /** Flattens intersections and nested objects so two spellings of one shape compare equal. JSON values compare as they are. */
@@ -56,4 +59,5 @@ export type Parity = [
   Assert<Same<NonNullable<PacketData["journeys"]>, Omit<JourneyGraph, "assets">>>,
   Assert<Same<ParsedFileTreeNode, Omit<FileTreeNode, Derived>>>,
   Assert<Same<NonNullable<PacketData["structural"]>, StructuralData>>,
+  Assert<Same<ParsedRepoMap, RepoMapData>>,
 ]

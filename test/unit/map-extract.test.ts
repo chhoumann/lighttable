@@ -1,0 +1,382 @@
+import assert from "node:assert/strict"
+import { mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs"
+import path from "node:path"
+import { test } from "node:test"
+import { typescriptAdapter } from "../../src/map/adapters/typescript.ts"
+import { buildRepoMap } from "../../src/map/build.ts"
+import { discoverFiles, ENTRY_RULES, extract, findWorkspaces, folderPartition } from "../../src/map/extract.ts"
+import { run, writeRepo } from "../helpers.ts"
+
+/*
+  Layer 1 of lighttable map against real folders on disk: what the
+  TypeScript adapter reads from each file, which files count, how they
+  resolve with no node_modules installed, and how the zero-config grouping
+  folds them into folder modules.
+*/
+
+const edgesOf = (dir: string) => extract(dir).fileEdges.map((edge) => `${edge.sourceFile} ${edge.kind} ${edge.targetFile} [${edge.symbols.join(",")}]`)
+
+test("the adapter reads every import kind with its exact symbols, and every top-level export", () => {
+  const dir = writeRepo({
+    "src/a.ts": [
+      'import def, { b as bee, type T } from "./b"',
+      'import type { U } from "./b.js"',
+      'import * as all from "./c"',
+      'import "./side"',
+      'export { q } from "./b"',
+      'export * from "./c"',
+      'export type { V } from "./b"',
+      'export * as ns from "./c"',
+      "export const k = 1, m = 2",
+      "export type W = string",
+      "export default function main() {}",
+      'const lazy = () => import("./c")',
+      "const named = (file: string) => import(file)",
+      'import fs from "node:fs"',
+      'import react from "react"',
+      'import gone from "./missing"',
+      'import raw from "./c?raw"',
+    ].join("\n"),
+    "src/b.ts": "export const b = 1\nexport type T = 1\nexport type U = 2\nexport const q = 3\nexport type V = 4\nexport default 0\n",
+    "src/c.ts": "export const c = 1\n",
+    "src/side.ts": "globalThis.x = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), [
+    "src/a.ts static src/b.ts [b,default]",
+    "src/a.ts reexport src/b.ts [q]",
+    "src/a.ts type src/b.ts [T,U,V]",
+    // ./c?raw names c.ts too: a bundler query reads the same file.
+    "src/a.ts static src/c.ts [*,default]",
+    "src/a.ts dynamic src/c.ts [*]",
+    "src/a.ts reexport src/c.ts [*]",
+    "src/a.ts static src/side.ts []",
+  ])
+  const extraction = extract(dir)
+  assert.deepEqual(extraction.files.find((file) => file.path === "src/a.ts")?.exports, ["q", "V", "ns", "k", "m", "W", "default"])
+  assert.equal(extraction.files.find((file) => file.path === "src/a.ts")?.loc, 17)
+  // ./missing names no file; react and node:fs are outside the repo, and import(file) names no file anyone can know.
+  assert.equal(extraction.unresolvedImports, 1)
+})
+
+test("tsconfig paths resolve through a missing extends with no node_modules, and a workspace package resolves from its folder", () => {
+  const dir = writeRepo({
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n  # a comment\n  - \"!packages/ignored\"\n",
+    "package.json": JSON.stringify({ name: "root", private: true }),
+    "tsconfig.json": JSON.stringify({ extends: "@tsconfig/strictest/tsconfig.json", compilerOptions: { baseUrl: ".", paths: { "@app/*": ["packages/app/src/*"] } } }),
+    "packages/app/package.json": JSON.stringify({ name: "@acme/app", main: "src/main.ts" }),
+    "packages/app/src/main.ts": 'import { util } from "@acme/util"\nimport { local } from "@app/local"\nimport { deep } from "@acme/util/src/deep"\nexport const main = util + local + deep\n',
+    "packages/app/src/local.ts": "export const local = 1\n",
+    "packages/util/package.json": JSON.stringify({ name: "@acme/util", main: "src/index.ts" }),
+    "packages/util/src/index.ts": "export const util = 1\n",
+    "packages/util/src/deep.ts": "export const deep = 1\n",
+    "packages/ignored/package.json": JSON.stringify({ name: "@acme/ignored" }),
+  })
+  assert.deepEqual(findWorkspaces(dir, discoverFiles(dir)), [
+    { name: "@acme/app", dir: "packages/app" },
+    { name: "@acme/util", dir: "packages/util" },
+  ])
+  assert.deepEqual(edgesOf(dir), [
+    "packages/app/src/main.ts static packages/app/src/local.ts [local]",
+    "packages/app/src/main.ts static packages/util/src/deep.ts [deep]",
+    "packages/app/src/main.ts static packages/util/src/index.ts [util]",
+  ])
+  const extraction = extract(dir)
+  const partition = folderPartition(extraction, 24)
+  assert.deepEqual(partition.groups, [
+    { id: "packages/app", label: "@acme/app" },
+    { id: "packages/util", label: "@acme/util" },
+  ])
+  assert.equal(extraction.sourceRoot, ".")
+})
+
+test("git decides which files count, and the map leaves the repo's index and status untouched", () => {
+  const dir = writeRepo({ ".gitignore": "generated/\n", "src/kept.ts": "export const kept = 1\n", "generated/out.ts": "export const out = 1\n" })
+  writeFileSync(path.join(dir, "src/new.ts"), 'import { kept } from "./kept"\nexport const fresh = kept\n')
+  // The test's own git status may refresh the index, so it runs before the index is measured and after it is checked.
+  const before = run("git", ["-C", dir, "status", "--porcelain"]).stdout
+  const index = statSync(path.join(dir, ".git", "index")).mtimeMs
+  const map = buildRepoMap(dir, 24)
+  assert.deepEqual(
+    map.files.map((file) => file.path),
+    ["src/kept.ts", "src/new.ts"],
+  )
+  assert.equal(map.meta.dirty, true, "the untracked file makes the map dirty")
+  assert.equal(statSync(path.join(dir, ".git", "index")).mtimeMs, index, "the index is not rewritten")
+  assert.equal(run("git", ["-C", dir, "status", "--porcelain"]).stdout, before)
+})
+
+test("outside git, a walk skips dependencies and build output", () => {
+  const dir = writeRepo({ "src/a.ts": "export const a = 1\n", "node_modules/pkg/index.js": "", "dist/a.js": "", "coverage/x.js": "", "build/x.js": "", ".next/x.js": "" }, { git: false })
+  assert.deepEqual(
+    extract(dir).files.map((file) => file.path),
+    ["src/a.ts"],
+  )
+})
+
+test("tests, declarations and stories are left out and counted", () => {
+  const dir = writeRepo({
+    "src/a.ts": 'import { b } from "./b"\nexport const a = b\n',
+    "src/b.ts": "export const b = 1\n",
+    "src/a.test.ts": 'import { a } from "./a"\n',
+    "src/a.spec.tsx": "",
+    "src/a.stories.tsx": "",
+    "src/types.d.ts": "",
+    "src/__tests__/x.ts": "",
+    "test/helpers.ts": "",
+    "tests/e2e.ts": "",
+  })
+  const extraction = extract(dir)
+  assert.deepEqual(
+    extraction.files.map((file) => file.path),
+    ["src/a.ts", "src/b.ts"],
+  )
+  assert.equal(extraction.excludedFiles, 7)
+})
+
+/** n files of `loc` lines each under `dir`. */
+const files = (dir: string, n: number, loc = 1) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`${dir}/f${i}.ts`, `export const v${i} = 0\n`.repeat(loc)]))
+
+test("a source root holding 70% of the files makes its child folders the groups, and the largest module splits first", () => {
+  const dir = writeRepo({ ...files("src/big/one", 3, 100), ...files("src/big/two", 2, 50), ...files("src/big/tiny", 1, 10), ...files("src/big", 1, 5), ...files("src/small", 2), "src/main.ts": "export {}\n", "scripts/build.ts": "export {}\n" })
+  const extraction = extract(dir)
+  assert.equal(extraction.sourceRoot, "src")
+  const partition = folderPartition(extraction, 24)
+  assert.deepEqual(
+    partition.groups.map((group) => group.id),
+    ["scripts", "src", "src/big", "src/small"],
+  )
+  // src/big's direct file and its one-file folder under 150 lines form its core; src/big/one and two stand alone.
+  assert.deepEqual(
+    partition.modules.map((module) => `${module.id} ${module.group}`),
+    ["scripts scripts", "src src", "src/big/core src/big", "src/big/one src/big", "src/big/two src/big", "src/small src/small"],
+  )
+  assert.equal(partition.moduleOf.get("src/big/tiny/f0.ts"), "src/big/core")
+  assert.equal(partition.modules.find((module) => module.id === "src/big/core")?.label, "src/big (core)")
+  // A split that would pass --max-modules stops the splitting.
+  assert.deepEqual(
+    folderPartition(extraction, 4).modules.map((module) => module.id),
+    ["scripts", "src", "src/big", "src/small"],
+  )
+})
+
+test("with no folder holding 70%, the root's folders are the groups and its own files group as root", () => {
+  const dir = writeRepo({ ...files("src", 2), ...files("lib", 2), "index.ts": "export {}\n" })
+  const extraction = extract(dir)
+  assert.equal(extraction.sourceRoot, ".")
+  assert.deepEqual(folderPartition(extraction, 24).groups, [
+    { id: ".", label: "root" },
+    { id: "lib", label: "lib" },
+    { id: "src", label: "src" },
+  ])
+})
+
+test("entry files come from package.json, HTML pages, scripts, entry names and tool configs", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ bin: { tool: "./bin/tool.ts" }, exports: { ".": { import: "./src/index.ts" } }, scripts: { build: "node scripts/build.ts --flag" } }),
+    "bin/tool.ts": "",
+    "src/index.ts": "",
+    "src/deep/index.ts": "",
+    "src/cli/main.ts": "",
+    "scripts/build.ts": "",
+    "scripts/other.ts": "",
+    "web/index.html": '<script type="module" src="./app.js"></script><script src="https://cdn.example/x.js"></script>',
+    "web/app.tsx": "",
+    "vite.config.ts": "",
+  })
+  assert.deepEqual(extract(dir).entry, {
+    files: ["bin/tool.ts", "scripts/build.ts", "src/cli/main.ts", "src/index.ts", "vite.config.ts", "web/app.tsx"],
+    rules: ENTRY_RULES,
+  })
+})
+
+test("the adapter resolves a page's script the way it resolves an import", () => {
+  const dir = writeRepo({ "web/index.html": "", "web/app.tsx": "" }, { git: false })
+  mkdirSync(path.join(dir, "web", "nested"))
+  assert.equal(typescriptAdapter.resolve({ root: dir, workspaces: [] }, "web/index.html", "./app.js"), "web/app.tsx")
+  assert.equal(typescriptAdapter.resolve({ root: dir, workspaces: [] }, "web/index.html", "./gone.js"), undefined)
+})
+
+test("workspace packages resolve through their own exports and subpaths on a clean checkout with no node_modules", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/app/package.json": JSON.stringify({ name: "@acme/app", exports: "./src/index.ts" }),
+    "packages/app/src/index.ts": 'import { util } from "@acme/util"\nimport { feature } from "@acme/util/feature"\nimport { pad } from "@acme/util/strings/pad"\nimport { gone } from "@acme/util/missing"\nexport const app = util + feature + pad + gone\n',
+    "packages/util/package.json": JSON.stringify({ name: "@acme/util", exports: { ".": { types: "./dist/index.d.ts", import: "./src/index.ts" }, "./feature": "./src/feature.ts", "./strings/*": "./src/strings/*.ts" } }),
+    "packages/util/src/index.ts": 'import { app } from "@acme/app"\nexport const util = app\n',
+    "packages/util/src/feature.ts": "export const feature = 1\n",
+    "packages/util/src/strings/pad.ts": "export const pad = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), [
+    "packages/app/src/index.ts static packages/util/src/feature.ts [feature]",
+    "packages/app/src/index.ts static packages/util/src/index.ts [util]",
+    "packages/app/src/index.ts static packages/util/src/strings/pad.ts [pad]",
+    "packages/util/src/index.ts static packages/app/src/index.ts [app]",
+  ])
+  // The package's own import that names nothing it exports is counted, not dropped as an external package.
+  assert.equal(extract(dir).unresolvedImports, 1)
+  assert.deepEqual(
+    buildRepoMap(dir, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["packages/app", "packages/util"]],
+  )
+})
+
+test("under verbatimModuleSyntax an inline type import still runs its module, and a declaration-level one does not", () => {
+  const files = {
+    "src/a/index.ts": 'import { type B } from "../b/index.js"\nimport type { C } from "../c/index.js"\nexport { type D } from "../d/index.js"\nexport type A = B | C\n',
+    "src/b/index.ts": 'import "../a/index.js"\nexport type B = 1\n',
+    "src/c/index.ts": "export type C = 1\n",
+    "src/d/index.ts": "export type D = 1\n",
+  }
+  const verbatim = writeRepo({ ...files, "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }) })
+  assert.deepEqual(edgesOf(verbatim), [
+    "src/a/index.ts static src/b/index.ts [B]",
+    "src/a/index.ts type src/c/index.ts [C]",
+    "src/a/index.ts reexport src/d/index.ts [D]",
+    "src/b/index.ts static src/a/index.ts []",
+  ])
+  assert.deepEqual(
+    buildRepoMap(verbatim, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["src/a", "src/b"]],
+  )
+  // Without it, TypeScript drops the inline type import, so the loop closes only through types.
+  const elided = writeRepo(files)
+  assert.deepEqual(edgesOf(elided).slice(0, 1), ["src/a/index.ts type src/b/index.ts [B]"])
+  assert.deepEqual(buildRepoMap(elided, 24).checks.cycles.runtime, [])
+})
+
+test("import('...') types are type imports and literal require() calls are runtime imports, unless require is something else", () => {
+  const dir = writeRepo({
+    "src/a/index.ts": 'export type X = import("../b/types").Y.Z\nexport type All = typeof import("../c/index")\nconst lib = require("../b/lib.cjs")\nexport const a = lib\n',
+    "src/b/types.ts": "export type Y = { Z: 1 }\n",
+    "src/b/lib.cjs": 'const { a } = require("../a/index")\nmodule.exports = a\n',
+    "src/c/index.ts": "export const c = 1\n",
+    "src/d/index.js": 'function load(require) {\n  return require("../c/index")\n}\nexport default load\n',
+    "src/e/index.js": 'import { createRequire } from "node:module"\nconst require = createRequire(import.meta.url)\nexport const c = require("../c/index")\n',
+  })
+  assert.deepEqual(edgesOf(dir), [
+    "src/a/index.ts static src/b/lib.cjs [*]",
+    "src/a/index.ts type src/b/types.ts [Y]",
+    "src/a/index.ts type src/c/index.ts [*]",
+    "src/b/lib.cjs static src/a/index.ts [*]",
+    "src/e/index.js static src/c/index.ts [*]",
+  ])
+  assert.deepEqual(
+    buildRepoMap(dir, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["src/a", "src/b"]],
+  )
+})
+
+test("a page's script resolves from its own folder, or from the root when it starts with /", () => {
+  const dir = writeRepo({
+    "web/index.html": '<script type="module" src="src/ui/run.ts"></script><script type="module" src="/src/global/start.js"></script>',
+    "web/src/ui/run.ts": "export {}\n",
+    "src/global/start.ts": "export {}\n",
+    "src/global/other.ts": "export {}\n",
+  })
+  assert.deepEqual(extract(dir).entry.files, ["src/global/start.ts", "web/src/ui/run.ts"])
+})
+
+test("the core module takes an id no child folder has, so folders named core and core-files never share one", () => {
+  const dir = writeRepo({ ...files("src/kit/core", 2), ...files("src/kit/core-files", 2), ...files("src/kit/other", 2), ...files("src/kit", 1), ...files("src/app", 2), "src/main.ts": "export {}\n" })
+  const partition = folderPartition(extract(dir), 24)
+  const ids = partition.modules.map((module) => module.id)
+  assert.equal(new Set(ids).size, ids.length, `module ids repeat: ${ids.join(", ")}`)
+  assert.deepEqual(ids, ["src", "src/app", "src/kit/core", "src/kit/core-2", "src/kit/core-files", "src/kit/other"])
+  assert.equal(partition.moduleOf.get("src/kit/f0.ts"), "src/kit/core-2")
+  assert.equal(partition.moduleOf.get("src/kit/core-files/f0.ts"), "src/kit/core-files")
+})
+
+test("a workspace import follows tsconfig paths to source before the package's exports point at an unbuilt dist", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { baseUrl: ".", paths: { "@org/a": ["packages/a/src/index.ts"] } } }),
+    "packages/a/package.json": JSON.stringify({ name: "@org/a", exports: "./dist/index.js" }),
+    "packages/a/src/index.ts": "export const a = 1\n",
+    "packages/b/package.json": JSON.stringify({ name: "@org/b", exports: "./src/index.ts" }),
+    "packages/b/src/index.ts": 'import { a } from "@org/a"\nexport const b = a\n',
+  })
+  assert.deepEqual(edgesOf(dir), ["packages/b/src/index.ts static packages/a/src/index.ts [a]"])
+  assert.equal(extract(dir).unresolvedImports, 0)
+})
+
+test("a require() takes a workspace package's require export and an import its import export", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/core/package.json": JSON.stringify({ name: "@org/core", exports: { ".": { import: "./esm.mjs", require: "./common.cjs" } } }),
+    "packages/core/esm.mjs": "export const core = 1\n",
+    "packages/core/common.cjs": "module.exports = { core: 1 }\n",
+    "packages/app/package.json": JSON.stringify({ name: "@org/app" }),
+    "packages/app/index.cjs": 'const { core } = require("@org/core")\nmodule.exports = core\n',
+    "packages/app/index.mjs": 'import { core } from "@org/core"\nexport default core\n',
+  })
+  assert.deepEqual(edgesOf(dir), ["packages/app/index.cjs static packages/core/common.cjs [*]", "packages/app/index.mjs static packages/core/esm.mjs [core]"])
+})
+
+test("a require parameter shadows require only inside its own function", () => {
+  const dir = writeRepo({
+    "src/a/index.js": 'const lib = require("../b/index.cjs")\nfunction wrap(require) {\n  return require("../c/index.cjs")\n}\nfunction later() {\n  if (true) {\n    const require = (name) => name\n    require("../c/index.cjs")\n  }\n  return require("../d/index.cjs")\n}\nmodule.exports = { lib, wrap, later }\n',
+    "src/b/index.cjs": "module.exports = 1\n",
+    "src/c/index.cjs": "module.exports = 1\n",
+    "src/d/index.cjs": "module.exports = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.js static src/b/index.cjs [*]", "src/a/index.js static src/d/index.cjs [*]"])
+})
+
+test("under verbatimModuleSyntax a declaration-level import type is a type import even with a comment before type", () => {
+  const dir = writeRepo({
+    "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }),
+    "src/a/index.ts": 'import /* types */ type { B } from "../b/index.js"\nexport /* types */ type { C } from "../c/index.js"\nexport type A = B\n',
+    "src/b/index.ts": "export type B = 1\n",
+    "src/c/index.ts": "export type C = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.ts type src/b/index.ts [B]", "src/a/index.ts type src/c/index.ts [C]"])
+})
+
+test("a types-first export serves only type imports: at runtime import and require() take their own files, installed or not", () => {
+  const files = {
+    ".gitignore": "node_modules/\n",
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/core/package.json": JSON.stringify({ name: "@org/core", exports: { ".": { types: "./src/types.ts", import: "./esm.mjs", require: "./common.cjs" } } }),
+    "packages/core/src/types.ts": "export type Core = number\n",
+    "packages/core/esm.mjs": "export const core = 1\n",
+    "packages/core/common.cjs": "module.exports = { core: 1 }\n",
+    "packages/app/package.json": JSON.stringify({ name: "@org/app" }),
+    "packages/app/index.cjs": 'const { core } = require("@org/core")\nmodule.exports = core\n',
+    "packages/app/index.mjs": 'import { core } from "@org/core"\nexport default core\n',
+    "packages/app/types.ts": 'import type { Core } from "@org/core"\nexport type App = Core\n',
+  }
+  const expected = [
+    "packages/app/index.cjs static packages/core/common.cjs [*]",
+    "packages/app/index.mjs static packages/core/esm.mjs [core]",
+    "packages/app/types.ts type packages/core/src/types.ts [Core]",
+  ]
+  const uninstalled = writeRepo(files)
+  assert.deepEqual(edgesOf(uninstalled), expected, "a clean checkout")
+  const installed = writeRepo(files)
+  mkdirSync(path.join(installed, "node_modules", "@org"), { recursive: true })
+  symlinkSync(path.join(installed, "packages", "core"), path.join(installed, "node_modules", "@org", "core"))
+  assert.deepEqual(edgesOf(installed), expected, "an installed checkout")
+})
+
+test("require in a parameter's default value or as a property key binds nothing; only a bound name shadows it", () => {
+  const dir = writeRepo({
+    "src/a/index.js": [
+      'function run(x = require("../b/b.cjs")) {',
+      '  return x + require("../c/c.cjs")',
+      "}",
+      'function keyed({ require: load }) {',
+      '  return load + require("../d/d.cjs")',
+      "}",
+      "function bound({ require }) {",
+      '  return require("../e/e.cjs")',
+      "}",
+      "module.exports = { run, keyed, bound }",
+      "",
+    ].join("\n"),
+    "src/b/b.cjs": "module.exports = 1\n",
+    "src/c/c.cjs": "module.exports = 1\n",
+    "src/d/d.cjs": "module.exports = 1\n",
+    "src/e/e.cjs": "module.exports = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.js static src/b/b.cjs [*]", "src/a/index.js static src/c/c.cjs [*]", "src/a/index.js static src/d/d.cjs [*]"])
+})

@@ -228,8 +228,14 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     // Scrolled out of the viewport, the edge takes its tip with it; scrolled back, the tip returns beside it.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
     await waitFor(() => page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.getBoundingClientRect().bottom < 0 && !document.querySelector("[data-edge-tip]")), { what: "the tip gone with its edge" })
+    const describes = () => page.evaluate(() => {
+      const id = document.querySelector('[data-edge-id="e57-clients-server"]')!.getAttribute("aria-describedby")
+      return id === null ? null : (document.getElementById(id)?.getAttribute("data-edge-tip") ?? `missing #${id}`)
+    })
+    assert.equal(await describes(), null, "an edge whose tip waits off screen points at no tooltip")
     await page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.scrollIntoView({ block: "center" }))
     await waitFor(() => page.evaluate(() => Boolean(document.querySelector('[data-edge-tip="e57-clients-server"]'))), { what: "the tip back with its edge" })
+    assert.equal(await describes(), "e57-clients-server")
     assert.deepEqual(Object.values(page.takeProblems()).flat(), [])
   } finally {
     // The rest of the teardown runs even if the tab fails to close.

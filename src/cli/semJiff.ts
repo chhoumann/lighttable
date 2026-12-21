@@ -1,7 +1,7 @@
 import { languageForPath, reviewSummary, semanticDiffFile, type SemanticDiffOperation } from "@plannotator/sem-jiff"
 import { normalizeTags, summarizeFiles } from "../kit/structural.ts"
 import type { CodeStructuralSpan, StructuralBreakdown, StructuralFile, StructuralTag } from "../types/review"
-import { diffFiles, git, sameRepoState, snapshotRepoState } from "./git.ts"
+import { diffFiles, git, sameRepoState, snapshotRepoState } from "../git.ts"
 
 type SemanticDiffOperationType = SemanticDiffOperation["type"]
 

@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
-import { FIXTURES, ROOT, run, runAsync, tempDir } from "../helpers.ts"
+import { FIXTURES, ROOT, run, runAsync, tempDir, writeRepo } from "../helpers.ts"
 
 /*
   The package as a user gets it: packed, installed from the tarball alone
@@ -126,6 +126,16 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const aloneText = builtText(path.join(out, "alone"))
   assert.ok(aloneText.includes("acme/api #3"))
   for (const text of ["Retry failed invoice emails with backoff", "acme/billing", "Fail every attempt"]) assert.ok(!aloneText.includes(text), `the standalone build holds "${text}"`)
+
+  // The map reads a repo with oxc's native parser and resolver, which an installed lighttable brings as dependencies.
+  const mapped = writeRepo({ "src/app/main.ts": 'import { store } from "../store/db"\nexport const main = store\n', "src/store/db.ts": "export const store = 1\n" })
+  const json = npx(["map", mapped, "--json"])
+  assert.equal(json.code, 0, json.output)
+  assert.deepEqual(JSON.parse(json.stdout).graph.edges.map((edge: { source: string; target: string }) => [edge.source, edge.target]), [["src/app", "src/store"]])
+  const site = npx(["map", mapped, "--out", path.join(out, "map")])
+  assert.equal(site.code, 0, site.output)
+  assert.ok(existsSync(path.join(out, "map", "index.html")))
+  assert.ok(!/agentation|dev-annotations/i.test(builtText(path.join(out, "map"))), "the installed package's map build holds the dev-only Agentation toolbar")
 
   assert.deepEqual(configLeftovers(consumer), [])
 

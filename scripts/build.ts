@@ -3,6 +3,7 @@
 
     dist/index.js, dist/chunks/   the public API (src/index.ts)
     dist/app/main.js, index.html  the app shell the CLI serves as Vite's root
+    dist/app/map.js, map.html     the whole-repo map lighttable map serves
     dist/app/dev-annotations.js   the Agentation toolbar only lighttable dev adds
     dist/styles.css, dist/fonts/  every style the kit needs, fonts included
     dist/types/                   declarations for the public API
@@ -26,12 +27,12 @@ const dependencies = Object.keys(pkg.dependencies)
 const isDependency = (id: string) => dependencies.some((name) => id === name || id.startsWith(`${name}/`))
 const dist = path.join(ROOT, "dist")
 
-/** Emits src/app/index.html next to app/main.js; it is the root page Vite serves and builds from. */
+/** Emits src/app/index.html and map.html next to app/main.js and app/map.js; they are the pages Vite serves and builds from. */
 function appHtml(): Plugin {
   return {
     name: "lighttable:app-html",
     generateBundle() {
-      this.emitFile({ type: "asset", fileName: "app/index.html", source: readFileSync(path.join(ROOT, "src/app/index.html"), "utf8") })
+      for (const page of ["index.html", "map.html"]) this.emitFile({ type: "asset", fileName: `app/${page}`, source: readFileSync(path.join(ROOT, "src/app", page), "utf8") })
     },
   }
 }
@@ -53,9 +54,9 @@ await build({
     cssCodeSplit: false,
     copyPublicDir: false,
     rolldownOptions: {
-      input: { projections: path.join(ROOT, "src/projections.ts"), feedback: path.join(ROOT, "src/feedback.ts"), index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
+      input: { projections: path.join(ROOT, "src/projections.ts"), feedback: path.join(ROOT, "src/feedback.ts"), index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/map": path.join(ROOT, "src/app/map.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
       preserveEntrySignatures: "strict",
-      external: (id) => id === "virtual:lighttable/packets" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
+      external: (id) => id === "virtual:lighttable/packets" || id === "virtual:lighttable/map" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
       output: {
         format: "es",
         entryFileNames: "[name].js",

@@ -30,7 +30,8 @@ export interface Command {
   summary: string
   /** More for the command's own --help. */
   details?: string
-  positionals: { name: string; help: string }[]
+  /** An optional positional may only follow required ones; a command reads its own default. */
+  positionals: { name: string; help: string; optional?: boolean }[]
   flags: FlagSpec[]
   /** What follows `--`, e.g. a command to run. A command without it rejects `--`; the command checks whether it needs one. */
   rest?: { name: string; help: string }
@@ -75,7 +76,7 @@ export function parseArgs(command: Command, argv: string[]): ParsedArgs {
     throw new UsageError(`Unexpected argument "${positionals[command.positionals.length]}" for lighttable ${command.name}.`)
   }
   const missing = command.positionals[positionals.length]
-  if (missing) throw new UsageError(`lighttable ${command.name} needs <${missing.name}>.`)
+  if (missing && !missing.optional) throw new UsageError(`lighttable ${command.name} needs <${missing.name}>.`)
   const strings = (name: string) => (values.get(name) ?? []).filter((value): value is string => typeof value === "string")
   return {
     positionals,
@@ -96,7 +97,7 @@ export function portArg(args: ParsedArgs): number | undefined {
 }
 
 export function usage(command: Command): string {
-  const positionals = command.positionals.map((positional) => ` <${positional.name}>`).join("")
+  const positionals = command.positionals.map((positional) => (positional.optional ? ` [<${positional.name}>]` : ` <${positional.name}>`)).join("")
   const flags = command.flags.map((flag) => ` [--${flag.name}${flag.value ? ` ${flag.value}` : ""}]${flag.repeat ? "..." : ""}`).join("") + (command.rest ? ` -- <${command.rest.name}...>` : "")
   const width = Math.max(
     0,
