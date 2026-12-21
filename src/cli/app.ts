@@ -229,11 +229,15 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
 
 /**
  * Serves the map as data, never the repo's files: the page imports one virtual module that holds it. In
- * `lighttable map` each page load reads the repo again, so a reload shows the code as it is now; the server
- * answers / with the map page.
+ * `lighttable map` each page load reads the repo again, so a reload shows the code as it is now, and a change to
+ * a `watch` file, such as the enrichment, reloads the page itself. The server answers / with the map page.
  */
-function mapPlugin(read: () => RepoMapData): Plugin {
+function mapPlugin(read: () => RepoMapData, watch: readonly string[]): Plugin {
   let dev: ViteDevServer | undefined
+  const invalidate = () => {
+    const module = dev?.moduleGraph.getModuleById(MAP_RESOLVED)
+    if (module) dev!.moduleGraph.invalidateModule(module)
+  }
   return {
     name: "lighttable:map",
     resolveId: (id) => (id === MAP_VIRTUAL ? MAP_RESOLVED : undefined),
@@ -244,17 +248,23 @@ function mapPlugin(read: () => RepoMapData): Plugin {
         if (req.url === "/" || req.url?.startsWith("/?")) req.url = `/${MAP_PAGE}${req.url.slice(1)}`
         next()
       })
+      if (!watch.length) return
+      server.watcher.add([...watch])
+      const watched = new Set(watch.map((file) => path.resolve(file)))
+      const changed = (file: string) => {
+        if (!watched.has(path.resolve(file))) return
+        invalidate()
+        server.ws.send({ type: "full-reload" })
+      }
+      for (const event of ["add", "change", "unlink"] as const) server.watcher.on(event, changed)
     },
-    transformIndexHtml() {
-      const module = dev?.moduleGraph.getModuleById(MAP_RESOLVED)
-      if (module) dev!.moduleGraph.invalidateModule(module)
-    },
+    transformIndexHtml: invalidate,
   }
 }
 
 /** The map app over `root`, whose map `read` builds. Nothing from the repo but that data reaches the page, so a build holds no local path. */
-export function mapConfig({ root, read, outDir }: { root: string; read: () => RepoMapData; outDir?: string }): InlineConfig {
-  return shellConfig({ page: MAP_PAGE, cacheFor: root, plugins: [mapPlugin(read)], allow: [PACKAGE_ROOT], outDir })
+export function mapConfig({ root, read, outDir, watch = [] }: { root: string; read: () => RepoMapData; outDir?: string; watch?: readonly string[] }): InlineConfig {
+  return shellConfig({ page: MAP_PAGE, cacheFor: root, plugins: [mapPlugin(read, watch)], allow: [PACKAGE_ROOT], outDir })
 }
 
 /** Waits for Ctrl-C, then closes the server. */
@@ -290,14 +300,27 @@ const inside = (child: string, parent: string) => {
 /**
  * Refuses an output dir whose emptying would delete `dir` or the working directory. Paths compare with symlinks
  * resolved, so an alias of either is refused too. `readOnly` also refuses an output dir inside `dir`, for a command
- * that writes nothing there.
+ * that writes nothing there. `keep` names more inputs the build reads, such as an enrichment file, which the output
+ * dir may neither hold nor be.
  */
-export function checkOutDir(outDir: string, dir: string, { readOnly = false, what = "the reviews dir" }: { readOnly?: boolean; what?: string } = {}): void {
+export function checkOutDir(
+  outDir: string,
+  dir: string,
+  { readOnly = false, what = "the reviews dir", keep = [] }: { readOnly?: boolean; what?: string; keep?: readonly { path: string; what: string }[] } = {},
+): void {
   const [out, source, cwd] = [outDir, dir, process.cwd()].map(realPath) as [string, string, string]
   if (inside(source, out) || inside(cwd, out)) {
     throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${inside(source, out) ? `${what} ${dir}` : "the working directory"}.`)
   }
   if (readOnly && inside(out, source)) throw new UsageError(`--out ${outDir} is inside ${what} ${dir}, which lighttable map only reads. Build the map outside it.`)
+  for (const input of keep) {
+    // A symlink is two files: the link the reader named, in its real folder, and what it points at. Emptying --out may delete neither.
+    const entry = path.join(realPath(path.dirname(path.resolve(input.path))), path.basename(input.path))
+    for (const kept of new Set([entry, realPath(input.path)])) {
+      if (inside(out, kept)) throw new UsageError(`--out ${outDir} is ${input.what} ${input.path}, or inside it. Build the map somewhere else.`)
+      if (inside(kept, out)) throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${input.what} ${input.path}. Build the map somewhere else.`)
+    }
+  }
 }
 
 export function defaultOutDir(dir: string): string {

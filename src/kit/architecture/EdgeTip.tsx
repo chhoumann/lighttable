@@ -1,5 +1,5 @@
 import { ArrowRight } from "lucide-react"
-import { useEffect, useLayoutEffect, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import type { ArchitectureEdge } from "../../types/review"
 import { countOf } from "../count"
@@ -18,8 +18,12 @@ const MARGIN = 8
 /** Symbols a tip shows before it counts the rest: about three rows of chips at its 340px width, a glance on a phone; the inspector lists them all. */
 const TIP_SYMBOLS = 8
 
-/** Why one module depends on another: the route, the reason, the exact symbols and how many files use them. A tip shows the first symbols; `every` shows them all, as an inspector does. */
-export function EdgeFacts({ edge, from, to, via, every = false }: { edge: ArchitectureEdge; from: string; to: string; via?: string[]; every?: boolean }) {
+/**
+ * Why one module depends on another: the route, the reason, the exact symbols and how many files use them. A tip
+ * shows the first symbols; `every` shows them all, as an inspector does. `note` is what someone wrote about the
+ * edge, apart from what the imports prove, such as a map's annotation.
+ */
+export function EdgeFacts({ edge, from, to, via, every = false, note }: { edge: ArchitectureEdge; from: string; to: string; via?: string[]; every?: boolean; note?: ReactNode }) {
   // One symbol left over takes as much room as the count that would replace it, so it shows.
   const shown = every || (edge.symbols?.length ?? 0) <= TIP_SYMBOLS + 1 ? (edge.symbols?.length ?? 0) : TIP_SYMBOLS
   return (
@@ -31,6 +35,7 @@ export function EdgeFacts({ edge, from, to, via, every = false }: { edge: Archit
         <span>{to}</span>
       </p>
       {via && <p className="am-tip-via">Implied, via {via.join(" → ")}</p>}
+      {note}
       {edge.why && <p className="am-tip-why">{edge.why}</p>}
       {(edge.symbols?.length ?? 0) > 0 && (
         <ul className="am-tip-symbols" aria-label="Symbols">

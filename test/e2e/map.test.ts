@@ -1,14 +1,11 @@
 import assert from "node:assert/strict"
-import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { createServer } from "node:net"
+import { readdirSync } from "node:fs"
 import { homedir } from "node:os"
-import path from "node:path"
 import { test } from "node:test"
-import { startChrome } from "../../src/cli/chrome.ts"
-import { Cdp, sleep, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
+import { waitFor, type Tab } from "../../src/cli/cdp.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
-import { CLI, lighttable, ROOT, run, tempDir, writeRepo } from "../helpers.ts"
+import { lighttable, ROOT, run, writeRepo } from "../helpers.ts"
+import { freePort, inChrome, overflow, serve, stop, VIEWPORTS } from "./map-browser.ts"
 
 /*
   lighttable map as a user runs it: --json on this repo, --out built and
@@ -34,38 +31,6 @@ const FIXTURE = {
   "src/legacy/old.ts": "export const old = 1\n",
 }
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
-
-async function stop(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([exited, sleep(3000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
-
-/** Starts a lighttable command that serves, and resolves once its URL answers. */
-async function serve(args: string[], port: number): Promise<{ child: ChildProcess; log: () => string }> {
-  const child = spawn(process.execPath, [CLI, ...args, "--port", String(port)], { stdio: ["ignore", "pipe", "pipe"] })
-  let log = ""
-  child.stdout!.on("data", (chunk) => (log += chunk))
-  child.stderr!.on("data", (chunk) => (log += chunk))
-  await waitFor(async () => ((await fetch(`http://localhost:${port}/`).catch(() => null))?.ok ? true : undefined), { what: `lighttable ${args[0]} on ${port}`, timeout: 30000 }).catch((error: Error) => {
-    throw new Error(`${error.message}\n${log}`)
-  })
-  return { child, log: () => log }
-}
-
-const filesUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(path.join(dir, entry.name)) : [path.join(dir, entry.name)]))
 const state = (dir: string) => [run("git", ["-C", dir, "--no-optional-locks", "status", "--porcelain"]).stdout, run("git", ["-C", dir, "rev-parse", "HEAD"]).stdout]
 
 test("lighttable map --json prints this repo's map with no local path in it", () => {
@@ -99,60 +64,12 @@ test("lighttable map serves live with Agentation and writes nothing into the rep
   assert.deepEqual(readdirSync(repo).sort(), [".git", "package.json", "src"])
 })
 
-const VIEWPORTS: Viewport[] = [
-  { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },
-  { id: "desktop-dark", width: 1440, height: 900, mobile: false, scheme: "dark" },
-  { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" },
-  { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
-]
 const PHONE = VIEWPORTS[2]!
 
 /** A matrix cell by the module edge it shows: its id is the JSON pair of its ends. */
 const cell = (source: string, target: string) => `[data-matrix-edge='${JSON.stringify([source, target])}']`
 
-/** Builds `repo`'s map with --out, checks it ships no Agentation or local path, serves it with lighttable preview, and runs `use` in Chrome. */
-async function inChrome(repo: string, use: (page: Tab, base: string) => Promise<void>, check: (built: string) => void = () => {}) {
-  const work = tempDir("map-site")
-  const out = path.join(work, "site")
-  const built = lighttable(["map", repo, "--out", out])
-  assert.equal(built.code, 0, built.output)
-  check(built.stdout)
-  const shipped = filesUnder(out)
-  assert.ok(shipped.some((file) => file.endsWith(`${path.sep}index.html`)))
-  for (const file of shipped) {
-    const text = readFileSync(file, "latin1")
-    assert.ok(!/agentation/i.test(text), `${path.relative(out, file)} holds Agentation`)
-    for (const local of [repo, ROOT, homedir(), work]) assert.ok(!text.includes(local), `${path.relative(out, file)} names ${local}`)
-  }
-  assert.ok(statSync(path.join(out, "index.html")).size > 0)
-  const port = await freePort()
-  const preview = await serve(["preview", "--out", out], port)
-  let chrome: ChildProcess | null = null
-  let cdp: Cdp | null = null
-  let tab: Tab | null = null
-  try {
-    const profile = path.join(work, "chrome")
-    mkdirSync(profile)
-    chrome = startChrome(profile)
-    const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)
-    tab = await Tab.open(cdp)
-    await use(tab, `http://localhost:${port}/`)
-    const problems = tab.takeProblems()
-    assert.deepEqual([...problems.consoleErrors, ...problems.exceptions, ...problems.failedRequests], [])
-  } finally {
-    try {
-      await tab?.close()
-    } finally {
-      cdp?.close()
-      await stop(chrome)
-      await stop(preview.child)
-    }
-  }
-}
-
 const dimmed = (page: Tab) => page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node[data-dimmed]")].map((node) => node.dataset.nodeId).sort())
-const overflow = (page: Tab) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 
 /** The muted names of a filtered matrix: each sticky header's opacity and background alpha, and every muted text's contrast against what is under it. */
 const mutedMatrix = (page: Tab) =>
@@ -288,7 +205,7 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
       await page.click('[data-kpi="cycles"] button')
       assert.equal(await page.evaluate(() => location.hash), "#/checks")
     },
-    (stdout) => assert.match(stdout, /^Mapped .+: 11 files, \d+ lines, 9 modules, 1 runtime cycle in \d+ ms\.$/m),
+    { check: (stdout) => assert.match(stdout, /^Mapped .+: 11 files, \d+ lines, 9 modules, 1 runtime cycle in \d+ ms\.$/m) },
   )
 })
 

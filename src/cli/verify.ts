@@ -14,7 +14,7 @@ import { UsageError, type ParsedArgs } from "./args"
 import { diffAgainstGit, diffCounts, diffFiles, git, numstat, sameRepoState, snapshotRepoState } from "../git.ts"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
 import { filled, list, Report, strings } from "./check"
-import { CREDENTIAL, EMAIL, emDashAt, FICTIONAL_EMAIL } from "./privacy"
+import { CREDENTIAL, EMAIL, emDashAt, FICTIONAL_EMAIL } from "../privacy"
 import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
 import {

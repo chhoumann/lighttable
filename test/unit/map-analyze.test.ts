@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
 import { structureOf, transitiveReduction } from "../../src/kit/architecture/graph.ts"
+import { cellTone } from "../../src/kit/map/tone.ts"
 import { analyzeProjection, type Partition, type ProjectionInput } from "../../src/map/analyze.ts"
 import type { FileEdge, ImportKind } from "../../src/types/map.ts"
 
@@ -287,4 +288,27 @@ test("module ids holding the id separator never merge two edges", () => {
     ],
   )
   assert.equal(new Set(map.graph.edges.map((edge) => edge.id)).size, 2)
+})
+
+test("a module folded by hand and listed after what it uses reads as an ordinary reference in the matrix, not a cycle", () => {
+  // first imports second at runtime, and a partition folds first by hand, so the matrix lists it last, below second.
+  const edges = imports("first/1.ts second/1.ts", "second/1.ts third/1.ts")
+  const partition: Partition = {
+    groups: ["first", "second", "third"].map((id) => ({ id, label: id })),
+    modules: ["first", "second", "third"].map((id) => ({ id, label: id, group: id, ...(id === "first" ? { foundation: true } : {}) })),
+    moduleOf: new Map(["first/1.ts", "second/1.ts", "third/1.ts"].map((path) => [path, path.split("/")[0]!])),
+  }
+  const map = project(edges, { partition })
+  const cycleEdges = new Set(map.checks.cycles.runtime.flatMap((cycle) => cycle.edges))
+  assert.deepEqual(map.matrix.order, ["second", "third", "first"])
+  assert.deepEqual(map.checks.cycles.runtime, [])
+  const at = (module: string) => map.matrix.order.indexOf(module)
+  assert.equal(cellTone(id("first", "second"), at("first"), at("second"), new Set(), cycleEdges), "forward")
+  // A real cycle's back edge stays red, and a type-only one keeps its own tone either way.
+  const loop = project(imports("a/1.ts b/1.ts", "a/2.ts b/1.ts", "b/1.ts a/1.ts", "c/1.ts a/1.ts type T"))
+  const loopEdges = new Set(loop.checks.cycles.runtime.flatMap((cycle) => cycle.edges))
+  const where = (module: string) => loop.matrix.order.indexOf(module)
+  assert.equal(cellTone(id("b", "a"), where("b"), where("a"), new Set(), loopEdges), "cycle")
+  assert.equal(cellTone(id("a", "b"), where("a"), where("b"), new Set(), loopEdges), "forward")
+  assert.equal(cellTone(id("c", "a"), 1, 0, new Set([id("c", "a")]), loopEdges), "type-back")
 })

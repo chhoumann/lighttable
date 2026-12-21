@@ -1,10 +1,11 @@
 import { Map as MapIcon, X } from "lucide-react"
-import { useEffect, useId, useRef, useState } from "react"
-import type { RepoMapData } from "../../types/map"
+import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import type { MapProjection } from "../../types/map"
 import type { ArchitectureEdge } from "../../types/review"
 import { EdgeFacts, EdgeTip, type Rect } from "../architecture/EdgeTip"
 import { countOf, formatCount } from "../Typography"
 import { afterLayout, reveal } from "./reveal"
+import { cellTone } from "./tone"
 import type { Jump } from "./RepoMap"
 
 /** Cell fills step with a reference's files, as a share of the most any one reference has; four steps stay apart in both themes. */
@@ -25,14 +26,17 @@ export function DependencyMatrix({
   showImplied,
   onShowImpliedChange,
   focus,
+  explainEdge,
   onJump,
 }: {
-  data: RepoMapData
+  data: MapProjection
   typeOnly: ReadonlySet<string>
   implied: ReadonlySet<string>
   showImplied: boolean
   onShowImpliedChange: (show: boolean) => void
   focus: string[] | undefined
+  /** What the tip and inspector add about an edge, such as an annotation. */
+  explainEdge?: (id: string) => ReactNode
   onJump: (jump: Jump) => void
 }) {
   const uid = useId().replace(/:/g, "")
@@ -66,8 +70,6 @@ export function DependencyMatrix({
     setCross(undefined)
     setHover(undefined)
   }
-  // Below the diagonal a runtime reference can only close a cycle: the order puts every other one above it.
-  const tone = (edge: ArchitectureEdge, row: number, col: number) => (row > col ? (typeOnly.has(edge.id) ? "type-back" : "cycle") : typeOnly.has(edge.id) ? "type" : "forward")
   // A tip points at where its cell was; any scroll moves the cell, so the tip goes until the next hover.
   const hovering = Boolean(hover)
   useEffect(() => {
@@ -160,7 +162,7 @@ export function DependencyMatrix({
                           type="button"
                           className="dsm-ref"
                           data-matrix-edge={edge.id}
-                          data-tone={tone(edge, row, col)}
+                          data-tone={cellTone(edge.id, row, col, typeOnly, cycleEdges)}
                           data-step={step}
                           data-implied={implied.has(edge.id) ? "" : undefined}
                           data-quiet={implied.has(edge.id) && !showImplied ? "" : undefined}
@@ -188,7 +190,7 @@ export function DependencyMatrix({
               <X aria-hidden="true" />
             </button>
             <div className="am-inspector-body dsm-facts">
-              <EdgeFacts edge={opened} from={label(opened.source)} to={label(opened.target)} via={via(data, opened.id, label)} every />
+              <EdgeFacts edge={opened} from={label(opened.source)} to={label(opened.target)} via={via(data, opened.id, label)} note={explainEdge?.(opened.id)} every />
             </div>
             <div className="dsm-inspector-actions">
               <button type="button" className="lt-button" data-show-on-map="" onClick={() => onJump({ tab: "map", select: opened.id })}>
@@ -200,13 +202,22 @@ export function DependencyMatrix({
         )}
       </div>
       {hover && (
-        <EdgeTip id={tipId} edge={hover.edge} from={label(hover.edge.source)} to={label(hover.edge.target)} via={via(data, hover.edge.id, label)} anchor={hover.anchor} avoid={hover.avoid} />
+        <EdgeTip
+          id={tipId}
+          edge={hover.edge}
+          from={label(hover.edge.source)}
+          to={label(hover.edge.target)}
+          via={via(data, hover.edge.id, label)}
+          note={explainEdge?.(hover.edge.id)}
+          anchor={hover.anchor}
+          avoid={hover.avoid}
+        />
       )}
     </div>
   )
 }
 
 /** The modules an implied reference's path runs through, by label. */
-function via(data: RepoMapData, edge: string, label: (id: string) => string): string[] | undefined {
+function via(data: MapProjection, edge: string, label: (id: string) => string): string[] | undefined {
   return data.checks.redundant.find((item) => item.edge === edge)?.via.map(label)
 }

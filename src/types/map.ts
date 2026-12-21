@@ -1,12 +1,14 @@
-import type { IMPORT_KINDS, MODULE_ROLES } from "./vocab.js"
+import type { IMPORT_KINDS, MAP_VIEWS, MODULE_ROLES } from "./vocab.js"
 import type { ArchitectureGraph } from "./review.js"
 
 /*
   The whole-repo map `lighttable map` builds and `lighttable map --json`
   prints. Two layers: the ground truth an adapter reads from source (each
-  file and each resolved import between files), and one projection of it
-  onto modules, with the drawing, the matrix and the structure checks that
-  projection implies. Every number comes from the imports themselves.
+  file and each resolved import between files), and projections of it onto
+  modules, each with the drawing, the matrix and the structure checks it
+  implies. The folder projection is always there; an enrichment file
+  (`--enrich`) can add a conceptual one and annotate either. Every number
+  comes from the imports themselves, never from the enrichment.
   src/schema/map.ts parses exactly these shapes; test/types/parity.ts fails
   the typecheck when the two drift. Paths are POSIX and relative to the
   mapped folder, so a map never names where it was built.
@@ -14,6 +16,7 @@ import type { ArchitectureGraph } from "./review.js"
 
 export type ImportKind = (typeof IMPORT_KINDS)[number]
 export type ModuleRole = (typeof MODULE_ROLES)[number]
+export type MapView = (typeof MAP_VIEWS)[number]
 
 /** One source file an adapter read. */
 export interface RepoFile {
@@ -139,14 +142,135 @@ export interface RepoMapMeta {
   maxModules: number
 }
 
-export interface RepoMapData {
-  meta: RepoMapMeta
+/** What an enrichment file's text says about one node of a projection, a concept or a folder module, under its id. */
+export interface AnnotatedNode extends ModuleExplainer {
+  id: string
+}
+
+/** What an enrichment file's text says about one module edge, under the edge's id. */
+export interface AnnotatedEdge {
+  edge: string
+  why: string
+  dataFlow?: string
+}
+
+export interface AnnotatedStep {
+  nodeId: string
+  /** The module edge the step arrives along, when the code has one: the step's `fromNodeId`, else the step before it, importing `nodeId`. */
+  edge?: string
+  label: string
+  data?: string
+}
+
+/** A trace flow checked against the projection it walks: every node exists, and every edge it lights is a real import. */
+export interface AnnotatedFlow {
+  id: string
+  title: string
+  summary?: string
+  steps: AnnotatedStep[]
+}
+
+/** The text an enrichment file adds to one projection, apart from what the imports prove. */
+export interface ProjectionAnnotations {
+  nodes: AnnotatedNode[]
+  edges: AnnotatedEdge[]
+  flows: AnnotatedFlow[]
+}
+
+/** One projection of the files onto modules, and everything its imports imply. */
+export interface MapProjection {
+  /** The files the projection maps, each with its module and group in it. */
   files: RepoFile[]
-  fileEdges: FileEdge[]
   groups: RepoGroup[]
   modules: RepoModule[]
   graph: ArchitectureGraph
   edgeDetails: EdgeDetail[]
   matrix: MatrixData
   checks: StructuralChecks
+  annotations?: ProjectionAnnotations
+}
+
+/** A source file no concept claims, so the conceptual projection leaves it out, under the folder module it sits in. */
+export interface UnmappedFile {
+  path: string
+  loc: number
+  moduleId: string
+}
+
+/** The concepts an enrichment file defines, projected through the same analysis as the folders. */
+export interface ConceptualProjection extends MapProjection {
+  unmappedFiles: UnmappedFile[]
+}
+
+/** The map: provenance, the file-level imports, the folder projection, and the conceptual one when `--enrich` defines concepts. */
+export interface RepoMapData extends MapProjection {
+  meta: RepoMapMeta
+  fileEdges: FileEdge[]
+  conceptual?: ConceptualProjection
+}
+
+/* The enrichment file `lighttable map --enrich <file>` reads */
+
+/** What a concept or folder module is for, in an agent's words. */
+export interface ModuleExplainer {
+  /** One line. */
+  summary: string
+  /** The responsibility it owns. */
+  owns?: string
+  /** What stays true about it. */
+  invariants?: string[]
+  /** The exported types and functions a reader should know first. */
+  keyTypes?: string[]
+}
+
+/** A domain concept: a name for a set of real files, wherever they sit. */
+export interface ConceptDef extends ModuleExplainer {
+  /** A lowercase slug, unique among the concepts. */
+  id: string
+  label: string
+  /** A cluster of concepts for the group bar; a concept without one is its own group. */
+  group?: string
+  /** `true` folds the concept into the Foundation Bar, `false` keeps it on the map; unset, the usual rule decides. */
+  foundation?: boolean
+  /** Repo-relative POSIX paths of source files, or globs over them, such as `src/cli/**` or `src/kit/map/*.tsx`. */
+  files?: string[]
+  /** Folder module ids from `lighttable map --json`, each taking all its files. */
+  modules?: string[]
+}
+
+/** Why a real module edge exists. `view` defaults to `conceptual` when the file defines concepts, else `folders`. */
+export interface EdgeAnnotation {
+  view?: MapView
+  source: string
+  target: string
+  why: string
+  /** What crosses from source to target. */
+  dataFlow?: string
+}
+
+export interface TraceStep {
+  nodeId: string
+  /** The node the step comes from, which must import `nodeId`. */
+  fromNodeId?: string
+  label: string
+  /** What the step hands on. */
+  data?: string
+}
+
+/** An ordered walk through one view's nodes, such as one command from start to finish. */
+export interface TraceFlow {
+  id: string
+  title: string
+  view?: MapView
+  summary?: string
+  steps: TraceStep[]
+}
+
+export interface MapEnrichment {
+  schemaVersion: 1
+  concepts?: ConceptDef[]
+  /** Explainers for folder modules, by module id. */
+  modules?: Record<string, ModuleExplainer>
+  edges?: EdgeAnnotation[]
+  flows?: TraceFlow[]
 }

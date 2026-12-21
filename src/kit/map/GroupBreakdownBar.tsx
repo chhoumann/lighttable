@@ -1,6 +1,6 @@
 import { X } from "lucide-react"
 import { useLayoutEffect, useRef, useState } from "react"
-import type { RepoMapData } from "../../types/map"
+import type { MapProjection } from "../../types/map"
 import { measureLabel } from "../canvas/geometry"
 import { countOf, formatCount } from "../Typography"
 
@@ -20,7 +20,7 @@ export function GroupBreakdownBar({
   onHover,
   onToggle,
 }: {
-  data: RepoMapData
+  data: MapProjection
   /** The group lit now, hovered or kept. */
   active: string | undefined
   /** The group a click keeps lit. */

@@ -1,6 +1,6 @@
 ---
 name: lighttable
-description: Build or update a @chhoumann/lighttable pull request review packet (change brief, key concepts, trace-backed decisions, outside-in walkthrough, command receipts, and trace excerpts). Use when asked to produce or edit a lighttable review packet for a finished pull request. Do not use for plain chat PR reviews, GitHub review comments, typo fixes, or one-line diffs.
+description: Build or update a @chhoumann/lighttable pull request review packet (change brief, key concepts, trace-backed decisions, outside-in walkthrough, command receipts, and trace excerpts). Use when asked to produce or edit a lighttable review packet for a finished pull request. Also use when mapping a repository's architecture with `lighttable map` and `--enrich`. Do not use for plain chat PR reviews, GitHub review comments, typo fixes, or one-line diffs.
 ---
 
 # lighttable
@@ -14,7 +14,7 @@ Add `<reviewsDir>/` to `.gitignore` when it sits inside the reviewed repository.
   Never run bare `npx lighttable` without a local install because npm resolves it to an unrelated package.
   Before `<cli> init`, stop if `<cli> trace --help` or `<cli> reader-text --help` fails.
 - **Flags and schemas:** Run `<cli> <cmd> --help` for flags.
-  Read `node_modules/@chhoumann/lighttable/dist/types/types/review.d.ts` for exact packet JSON fields and `dist/types/types/feedback.d.ts` for the reviewer feedback bundle.
+  Read `node_modules/@chhoumann/lighttable/dist/types/types/review.d.ts` for packet JSON fields, `dist/types/types/feedback.d.ts` for the reviewer feedback bundle, and `dist/types/types/map.d.ts` for whole-repo maps and `--enrich` files.
   The parser is strict: any unknown field fails `<cli> verify`. Let `<cli> verify` and `<cli> qa` enforce schemas, word budgets, citations, and formatting.
 - **Zero-`index.tsx` packets:** Standard packets use `data/*.json`, `receipts/`, `traces/`, and optional `screens/` alone.
   Add `index.tsx` with `export const packet = definePacket({ ... })` only when mounting custom interactive React `visuals`, custom `qaStates`, `feedbackTransport`, or file-tree `kinds`.
@@ -210,3 +210,36 @@ After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured 
 ```sh
 <cli> build [--dir <dir>] --review <slug> --out <distDir>
 ```
+
+## Whole-repo architecture maps (`<cli> map`)
+
+Run `<cli> map [dir]` (default `.`) to map a TypeScript or JavaScript repository's imports without writing into `<dir>`.
+Tests, declarations, and stories are left out.
+
+```sh
+<cli> map [dir] [--max-modules <n>] [--port <n>] [--open]
+<cli> map [dir] --json
+<cli> map [dir] --out <distDir>
+```
+
+- **Mechanical baseline:** Serves `Map`, `Matrix`, and `Checks` (runtime and type-only cycles, longest chain, coupling hotspots, orphans, implied references, and single-caller indirections) grouped by folder with a split budget of `--max-modules <n>` modules (default `24`).
+  Pass `--json` to print `RepoMapData` and exit, or `--out <distDir>` to build a static site (serve via `<cli> preview --out <distDir>` or any static HTTP host; `--out` cannot overlap `<dir>`).
+
+### Grounded conceptual grouping (`--enrich <file>`)
+
+`--enrich <file>` layers concepts, module explainers, edge notes, and trace flows from a local JSON file over the same AST imports.
+Every count, edge, cycle, and check still comes from code; the CLI makes no LLM calls.
+
+1. **Inspect the baseline:** Run `<cli> map [dir] --json` to read the mapped `files` (paths, LOC, exports), folder `modules`, and `fileEdges`.
+2. **Write the enrichment JSON:** Read the codebase and write a small JSON file matching `MapEnrichment` in `node_modules/@chhoumann/lighttable/dist/types/types/map.d.ts`:
+   - `schemaVersion: 1` (required), plus optional `concepts[]`, folder `modules{}` (keyed by folder module id, taking `summary` and optional `owns`, `invariants`, `keyTypes`), `edges[]`, and `flows[]`.
+   - Each concept takes a unique lowercase slug `id`, unique `label`, `summary`, optional `group`, `owns`, `invariants`, `keyTypes`, `foundation` (`true` folds it into the Foundation Bar; `false` keeps it on the map), and `files` (repo-relative POSIX paths or `*`/`**` globs) and/or `modules` (folder module ids from `--json`).
+   - `edges[]` (`{ view?, source, target, why, dataFlow? }`) and `flows[]` (`{ id, title, view?, summary?, steps: [{ nodeId, fromNodeId?, label, data? }] }`, unique slug `id`, at least 2 steps) default `view` to `"conceptual"` when `concepts` are defined, else `"folders"`.
+3. **Follow the grounding rules** (any failure exits `1` and lists every problem at its JSON path at once):
+   - **Existing files, no overlap:** Every path must be a mapped source file; every `*`/`**` glob (repo-relative POSIX only; no leading `/` or `./`, `..`, `\`, or `?`/`{}`/`!`) must match at least one file; brackets are literal characters, so route paths such as `src/routes/[id]/page.ts` and `src/routes/[id]/*.ts` work. Every folder module id must exist under the active `--max-modules`; every concept must claim at least one file, and no file may belong to two concepts.
+   - **Unmapped files:** Files no concept claims do not fail. They leave the conceptual graph and surface openly as `+ N unmapped` in the header and under `Unmapped files` in `Checks`.
+   - **No phantom arrows:** Every edge note must match an import from `source` to `target` in its `view` (no duplicate notes). Every flow step must name an existing `nodeId`; if `fromNodeId` is set, `fromNodeId` must import `nodeId` (when omitted, a step lights the edge from the previous step only if that import exists).
+   - **Foundation hubs:** A concept with `foundation: true` may import only concepts that also fold into the Foundation Bar, because the bar draws no lines out of a hub; one that imports a concept left on the map fails.
+   - **Schema, lengths, and privacy:** Unknown fields and empty strings fail. Keep names (`label`, `group`, `keyTypes`, flow `title`) within `48` chars and prose (`summary`, `owns`, `invariants`, `why`, `dataFlow`, step `label`, `data`) within `160` chars. No em dashes (use plain `-`), credentials, real-looking email addresses, or local paths (`/Users/...`, `/opt/...`, `/tmp/...`, `~/`, `file://`, or the mapped folder path).
+4. **Iterate and inspect:** Run `<cli> map [dir] --enrich <file>` for live reload on edit (invalid edits show every error in Vite's overlay and the server stays up), `--json` to inspect the grounded output, or `--out <distDir>` to build a static site with no local paths (`--out` cannot overlap `<dir>` or `<file>`).
+   Inspect `Conceptual` vs `Folders` across `Map` (including trace flows), `Matrix`, and `Checks` (`Unmapped files`, cycles, and hotspots).

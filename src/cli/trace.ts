@@ -4,7 +4,7 @@ import path from "node:path"
 import type { TraceExcerpt } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { TRACE_MAX_BYTES } from "./gates"
-import { textProblems } from "./privacy"
+import { textProblems } from "../privacy"
 import { citersOf, dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*

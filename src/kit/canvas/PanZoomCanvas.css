@@ -149,6 +149,15 @@ button.lt-edge-label {
   right: 10px;
 }
 
+/* With no canvas to float over, as when every node folds into the Foundation Bar, the inspector takes its place in the flow. */
+.lt-canvas-stage[data-empty] .lt-canvas-inspector {
+  position: relative;
+  top: auto;
+  right: auto;
+  max-height: none;
+  box-shadow: none;
+}
+
 @container (max-width: 820px) {
   .lt-canvas-inspector {
     position: relative;
