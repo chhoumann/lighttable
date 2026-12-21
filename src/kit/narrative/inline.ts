@@ -76,7 +76,7 @@ export interface Narrative {
 }
 
 /** Which part of the reading flow a string sits in, for the budgets. */
-export type NarrativePart = "example" | "walkthrough" | "primer" | "decision" | "question"
+type NarrativePart = "example" | "walkthrough" | "primer" | "decision" | "question"
 
 /** One authored string, named the way a verify failure names it. */
 export interface NarrativeText {

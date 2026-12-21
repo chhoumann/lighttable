@@ -13,7 +13,7 @@ import "./proof.css"
 */
 
 /** A run's name for a reader: its plain-words label, or the head of its command. */
-export function RunName({ receipt }: { receipt: Receipt }) {
+function RunName({ receipt }: { receipt: Receipt }) {
   return receipt.label ? (
     <span className="lt-run-label" title={receipt.command}>
       {receipt.label}

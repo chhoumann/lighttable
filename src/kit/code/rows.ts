@@ -60,7 +60,7 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
 }
 
-export function hunkLanguage(hunk: CodeHunk): string {
+function hunkLanguage(hunk: CodeHunk): string {
   const language = hunk.language ?? languageForPath(parseAnchor(hunk.anchor).path)
   return languages().getLanguage(language) ? language : "plaintext"
 }

@@ -10,9 +10,9 @@ import { intersects, type Box } from "../canvas/geometry"
   after the screen they leave from.
 */
 
-export const NODE = { w: 400, h: 296 }
+const NODE = { w: 400, h: 296 }
 const ENDPOINT = { w: 260, h: 72 }
-export const GAP_X = 170
+const GAP_X = 170
 const GAP_STACK = 96
 const GAP_ROW = 132
 const PADDING = 24

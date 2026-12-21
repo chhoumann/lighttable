@@ -8,7 +8,7 @@ import { dataFile, pinnedRange, requirePackets, reviewsDir, type Packet } from "
 import { classifyGitRange, type RangeClassification } from "./semJiff"
 import { shortSha } from "../kit/code/anchors"
 
-export function formatClassificationSummary(slug: string, result: RangeClassification): string {
+function formatClassificationSummary(slug: string, result: RangeClassification): string {
   const { summary, files } = result
   const pct = Math.round((summary.mechanicalRatio ?? 0) * 100)
   const tagParts = STRUCTURAL_TAGS.filter((tag) => (summary.tagCounts?.[tag] ?? 0) > 0).map(
