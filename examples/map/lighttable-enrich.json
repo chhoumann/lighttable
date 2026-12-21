@@ -8,7 +8,7 @@
       "summary": "The types and strict parsers every packet, map and enrichment file passes through, with the inline citation grammar and the privacy rules for text.",
       "owns": "What a review packet, a repo map and an enrichment file may hold, field by field.",
       "invariants": [
-        "An unknown field fails at its JSON path instead of loading as nothing.",
+        "An unknown field fails at its JSON path instead of being silently ignored.",
         "test/types/parity.ts fails the typecheck the day a type and its parser drift.",
         "It imports nothing outside itself, so every other concept can stand on it."
       ],
@@ -108,7 +108,7 @@
       "label": "System Map Engine",
       "group": "Repo map",
       "summary": "ArchitectureMap and the graph and canvas code under it: layers, edge routing, pan and zoom, cycles, implied refs and the Foundation Bar.",
-      "owns": "Drawing any module graph, a review's system map or a whole repo, and computing its structure from its edges alone.",
+      "owns": "Drawing any module graph (a review's system map or a whole repo) and computing its structure from edges alone.",
       "invariants": [
         "Structure comes from nodes and edges, never from what an author writes about them.",
         "A runtime edge is implied only by a path of runtime edges, one rule the map and Checks share."
@@ -132,7 +132,7 @@
       "label": "Whole-Repo Map Shell",
       "group": "Repo map",
       "summary": "The lighttable map page: top bar, Map, Matrix and Checks, the group bar, the Folders and Conceptual switch, and trace flows.",
-      "owns": "Showing a map's projections one click apart, with annotations kept apart from the numbers.",
+      "owns": "Showing a map's projections one click apart, with prose notes separate from the numbers.",
       "invariants": [
         "Its one input is the map's JSON, loaded through parseRepoMap.",
         "Annotated text never changes a count, an edge or a check."
@@ -154,7 +154,7 @@
       "label": "Code Extractor & Analyzer",
       "group": "Repo map",
       "summary": "Reads a repo's files and imports with oxc, groups them into folder modules or concepts, and analyzes every partition the same way.",
-      "owns": "The ground truth of files and imports, and every projection of it, including grounding an enrichment file.",
+      "owns": "File and import extraction, module projections, and grounding enrichment files against code.",
       "invariants": [
         "It only reads: git runs without optional locks, and nothing is written into the repo.",
         "Folders and concepts both go through analyzeProjection, so both get the same checks.",
@@ -177,11 +177,11 @@
       "id": "cli",
       "label": "CLI Commands & Servers",
       "group": "CLI",
-      "summary": "The lighttable commands: argument parsing, packet discovery, the Vite servers and builds for reviews and maps, and init, prove, trace and extract.",
+      "summary": "The lighttable CLI commands, argument parsing, packet discovery, and the Vite servers and builds for reviews and maps.",
       "owns": "Turning a command line into a served app, a built site, a receipt or a JSON file.",
       "invariants": [
         "A misspelled flag fails instead of being ignored.",
-        "A map --out never overlaps the folder it maps, through symlinks too."
+        "A map --out path never overlaps the mapped folder, even through symlinks."
       ],
       "keyTypes": [
         "parseArgs",
@@ -245,7 +245,7 @@
       "owns": "The one parsed shape of a projections document that the CLI, verify and the evidence drawer share.",
       "invariants": [
         "lighttable never runs Projections; it parses documents someone saved.",
-        "A format version other than 0 is refused, not guessed at."
+        "Comparison and enforce JSON versions other than 0 are refused, not guessed at."
       ],
       "keyTypes": [
         "parseComparison",
@@ -283,7 +283,7 @@
   ],
   "modules": {
     "src/map": {
-      "summary": "Layer 1 and 2 of lighttable map: extraction, the folder partition, analyzeProjection and enrichment grounding.",
+      "summary": "Extraction, folder grouping, analyzeProjection, and enrichment grounding for lighttable map.",
       "owns": "Every number the map shows.",
       "keyTypes": [
         "extract",
@@ -417,14 +417,14 @@
       "view": "folders",
       "source": "src/cli",
       "target": "src/map",
-      "why": "lighttable map builds its data with buildRepoMap and grounds --enrich with loadEnrichment.",
+      "why": "lighttable map parses --enrich with loadEnrichment and builds and grounds the map with buildRepoMap.",
       "dataFlow": "RepoMapData"
     },
     {
       "view": "folders",
       "source": "src/map",
       "target": "src/kit/architecture",
-      "why": "analyzeProjection computes cycles, implied refs and foundations with the same graph.ts the system map draws with.",
+      "why": "analyzeProjection computes cycles, implied refs, and foundations using the same graph.ts behind the system map.",
       "dataFlow": "module edges"
     }
   ],
@@ -447,7 +447,7 @@
         {
           "nodeId": "contracts",
           "fromNodeId": "extractor",
-          "label": "The enrichment parses against the strict schema, then every path, glob and module id is held against the files.",
+          "label": "The enrichment parses against the strict schema, then every path, glob, and module id is checked against the files.",
           "data": "MapEnrichment, or every problem at once"
         },
         {
@@ -470,7 +470,7 @@
         {
           "nodeId": "system-map",
           "fromNodeId": "map-shell",
-          "label": "RepoMap opens the Conceptual view, and ArchitectureMap draws it, and these steps, on one layout.",
+          "label": "RepoMap opens the Conceptual view, and ArchitectureMap renders the graph and these flow steps on one layout.",
           "data": "graph, annotations and the steps so far"
         }
       ]
