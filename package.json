@@ -1,7 +1,7 @@
 {
   "name": "@chhoumann/lighttable",
   "version": "0.6.0",
-  "description": "Write a visual, proof-backed review of a pull request as a folder of TSX and JSON, then dev, build, verify and screenshot-check it with one CLI.",
+  "description": "Stay in touch with the critical changes to your system. Turn any base..head change set into a verified review page, or map a repository's architecture from its imports.",
   "type": "module",
   "license": "MIT",
   "author": "Christian Bager Bach Houmann",
@@ -15,10 +15,12 @@
   },
   "keywords": [
     "code-review",
-    "pull-request",
+    "change-review",
+    "architecture-map",
+    "diff",
+    "agent",
     "react",
-    "vite",
-    "agent"
+    "vite"
   ],
   "engines": {
     "node": ">=22"

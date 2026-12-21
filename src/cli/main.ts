@@ -29,10 +29,10 @@ const COMMANDS: Command[] = [
       DIR_FLAG,
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review. init resolves --base and --head there, pins base to their merge base, and writes the diff's counts and subsystems." },
       { name: "repo", value: "<owner/repo>", help: "The repository under review (default the GitHub origin of --target-repo)." },
-      { name: "pr", value: "<n>", help: "The pull request number." },
+      { name: "pr", value: "<n>", help: "Optional pull request number." },
       { name: "title", value: "<text>", help: "The review's title (default <owner/repo> #<n>)." },
       { name: "base", value: "<ref>", help: "The pinned base commit: a SHA, or with --target-repo any ref, e.g. origin/main." },
-      { name: "head", value: "<ref>", help: "The pinned head commit: a SHA, or with --target-repo any ref, e.g. a PR branch." },
+      { name: "head", value: "<ref>", help: "The pinned head commit: a SHA, or with --target-repo any ref, e.g. a branch or HEAD." },
     ],
     run: (args) => init(args, reviewsDir(args)),
   },
@@ -112,7 +112,7 @@ const COMMANDS: Command[] = [
     name: "prove",
     summary: "Run a command at the pinned base or head and record it as a receipt.",
     details:
-      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. The command runs the PR's code, so it gets a scrubbed environment without your tokens; name what it needs with --env. Cite it as [label](receipt:<id>), or as proof { kind: \"executed\", receiptId } on an open question, or pass --rm <id> to delete it.",
+      "Exports <sha> from --target-repo with git archive into a temp folder, runs the command there without touching the repo, saves full output to <slug>/receipts/<id>.log, and writes the receipt to data/receipts.json. Failing commands still record receipts; rerunning an id replaces it. The command runs the change set's code, so it gets a scrubbed environment without your tokens; name what it needs with --env. Cite it as [label](receipt:<id>), or as proof { kind: \"executed\", receiptId } on an open question, or pass --rm <id> to delete it.",
     positionals: [{ name: "slug", help: "The packet the receipt belongs to." }],
     flags: [
       DIR_FLAG,
@@ -206,7 +206,7 @@ const COMMANDS: Command[] = [
     name: "reader-text",
     summary: "Print the words a reader meets on a review, in reading order, as Markdown.",
     details:
-      "Loads each packet as the app does and prints its brief page top to bottom: the title and pull request, the change brief and its call, the example, what was not checked, the primers, the walkthrough, the decisions with their options and the open questions. A citation keeps its label in brackets and drops its target, and parts the page folds (routine calls, model check answers) are marked, so a reader with no context can audit the review without opening its JSON, code or traces. Prints every packet when --review is omitted; exits 1 when one does not load.",
+      "Loads each packet as the app does and prints its brief page top to bottom: the title and change reference, the change brief and its call, the example, what was not checked, the primers, the walkthrough, the decisions with their options and the open questions. A citation keeps its label in brackets and drops its target, and parts the page folds (routine calls, model check answers) are marked, so a reader with no context can audit the review without opening its JSON, code or traces. Prints every packet when --review is omitted; exits 1 when one does not load.",
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG],
     run: readerText,
@@ -215,7 +215,7 @@ const COMMANDS: Command[] = [
     name: "map",
     summary: "Map a repo's architecture from its imports.",
     details:
-      "Reads every TypeScript and JavaScript file git keeps in <dir> (default .), resolves each import as the project's tsconfig and package.json would, and groups the files into folder modules. Serves the map with its dependency matrix and structure checks: runtime and type-only cycles, the longest chain, coupling hotspots, orphans and redundant imports. Reads only; nothing is written into <dir>. Tests, declarations and stories are left out.",
+      "Reads every TypeScript and JavaScript file git keeps in <dir> (default .), resolves each import as the project's tsconfig and package.json would, and groups the files into folder modules. Serves the map with its dependency matrix and structure checks: runtime and type-only cycles, the longest chain, coupling hotspots, orphans and redundant imports. With --enrich <file>, layers conceptual grouping, explainers, edge notes and trace flows checked against those same imports. Reads only; nothing is written into <dir>. Tests, declarations and stories are left out.",
     positionals: [{ name: "dir", help: "The folder to map (default .).", optional: true }],
     flags: [...MAP_FLAGS, PORT_FLAG],
     run: map,
@@ -237,7 +237,7 @@ function version(): string {
 function help(): string {
   const width = Math.max(...COMMANDS.map((command) => command.name.length))
   return [
-    `lighttable ${version()}: a visual, proof-backed review of a pull request.`,
+    `lighttable ${version()}: proof-backed change reviews and whole-repo architecture maps.`,
     "",
     "Usage: lighttable <command> [flags]",
     "",
