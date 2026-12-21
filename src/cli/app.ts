@@ -266,7 +266,11 @@ export function serveUntilInterrupted(close: () => Promise<void>): Promise<numbe
   })
 }
 
-/** A path with every symlink resolved, also one that does not exist yet: its nearest existing folder's real path, then the rest. */
+/**
+ * A path with every symlink resolved, also one that does not exist yet: its nearest existing folder's real path,
+ * then the rest. The native realpath also spells each existing name as the disk does, so on a case-insensitive
+ * volume `Project` and `project` come out the same.
+ */
 function realPath(target: string): string {
   const missing: string[] = []
   let existing = path.resolve(target)
@@ -274,12 +278,13 @@ function realPath(target: string): string {
     missing.unshift(path.basename(existing))
     existing = path.dirname(existing)
   }
-  return path.join(realpathSync(existing), ...missing)
+  return path.join(realpathSync.native(existing), ...missing)
 }
 
+/** `child` is `parent` or under it. A name that only starts with two dots, such as `..generated`, is under it. */
 const inside = (child: string, parent: string) => {
   const relative = path.relative(parent, child)
-  return relative === "" || (!relative.startsWith("..") && !path.isAbsolute(relative))
+  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
 }
 
 /**

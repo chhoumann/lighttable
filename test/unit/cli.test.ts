@@ -288,6 +288,59 @@ test("map --out refuses any folder whose emptying would touch the mapped repo, t
   intact()
 })
 
+/** A folder of one source file and a sentinel that must survive whatever map --out is asked. */
+function sentinelRepo(dir: string): () => void {
+  mkdirSync(path.join(dir, "src"), { recursive: true })
+  writeFileSync(path.join(dir, "src", "index.ts"), "export const kept = 1\n")
+  writeFileSync(path.join(dir, "SENTINEL.md"), "keep\n")
+  return () => {
+    assert.equal(readFileSync(path.join(dir, "SENTINEL.md"), "utf8"), "keep\n", `${dir} lost its sentinel`)
+    assert.equal(readFileSync(path.join(dir, "src", "index.ts"), "utf8"), "export const kept = 1\n")
+  }
+}
+
+const caseBlind = (() => {
+  const probe = tempDir("case")
+  mkdirSync(path.join(probe, "Probe"))
+  return existsSync(path.join(probe, "probe"))
+})()
+
+test("map --out refuses the mapped folder spelled in another case on a case-insensitive volume", { skip: !caseBlind && "this volume tells Project from project" }, () => {
+  const parent = tempDir("case-alias")
+  const intact = sentinelRepo(path.join(parent, "Project"))
+  for (const [dir, out] of [
+    ["Project", "project"],
+    ["project", "Project"],
+    ["Project", "PROJECT/src"],
+  ]) {
+    const refused = lighttable(["map", dir!, "--out", out!], { cwd: parent })
+    assert.equal(refused.code, 2, `map ${dir} --out ${out}: ${refused.output}`)
+    assert.match(refused.stderr, /would be emptied before the build, and it holds the mapped folder|is inside the mapped folder/)
+    intact()
+  }
+})
+
+test("map --out tells a folder named ..something from the parent it sits in, both ways", () => {
+  const parent = tempDir("dotdot")
+  const target = path.join(parent, "dest", "..project")
+  const intactTarget = sentinelRepo(target)
+  const intactDest = () => assert.ok(existsSync(path.join(parent, "dest", "..project", "SENTINEL.md")))
+  // dest holds dest/..project, so emptying dest would delete the mapped folder.
+  const holds = lighttable(["map", "dest/..project", "--out", "dest"], { cwd: parent })
+  assert.equal(holds.code, 2, holds.output)
+  assert.match(holds.stderr, /would be emptied before the build, and it holds the mapped folder/)
+  intactTarget()
+  intactDest()
+  // repo/..generated is inside repo, which map only reads.
+  const repo = path.join(parent, "repo")
+  const intactRepo = sentinelRepo(repo)
+  const nested = lighttable(["map", "repo", "--out", "repo/..generated"], { cwd: parent })
+  assert.equal(nested.code, 2, nested.output)
+  assert.match(nested.stderr, /is inside the mapped folder .+, which lighttable map only reads/)
+  intactRepo()
+  assert.equal(existsSync(path.join(repo, "..generated")), false)
+})
+
 test("build refuses an --out that is the reviews dir through a symlink", () => {
   const reviews = tempDir("reviews-alias")
   assert.equal(lighttable(["init", "acme-api-pr1", "--dir", reviews]).code, 0)
