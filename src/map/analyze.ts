@@ -262,7 +262,8 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
       const out = fanOut.get(id)!
       // As depended on as a foundation while it depends as widely, or both coupled and far larger than a typical module.
       const godModule = !folded.has(id) && ((into >= reach && out >= reach) || (into >= FOUNDATION_CALLERS && out >= FOUNDATION_CALLERS && loc.get(id)! > GOD_LOC_FACTOR * typical))
-      if (!folded.has(id) && !godModule && into + out < reach) return []
+      // A module no other one touches, such as a lone concept folded by hand, couples nothing and has no instability to read.
+      if (into + out === 0 || (!folded.has(id) && !godModule && into + out < reach)) return []
       return [{ module: id, fanIn: into, fanOut: out, loc: loc.get(id)!, locShare: totalLoc ? loc.get(id)! / totalLoc : 0, instability: out / (into + out), role: folded.has(id) ? "foundation" : godModule ? "god-module" : "coupled" }]
     })
     .sort((a, b) => b.fanIn + b.fanOut - (a.fanIn + a.fanOut) || b.loc - a.loc || byText(a.module, b.module))

@@ -179,15 +179,73 @@ test("a map with concepts and notes parses back whole", () => {
 })
 
 test("foundation keeps a concept on the map or folds it, whatever the usual rule says", () => {
-  const model = (foundation: boolean | undefined) =>
-    build({ concepts: CONCEPTS.map((concept) => (concept.id === "model" && foundation !== undefined ? { ...concept, foundation } : concept)) }).conceptual!.graph.nodes.find((node) => node.id === "model")!
+  const folding = (foundation: Record<string, boolean>) => build({ concepts: CONCEPTS.map((concept) => (concept.id in foundation ? { ...concept, foundation: foundation[concept.id] } : concept)) }).conceptual!.graph.nodes
+  const node = (nodes: ReturnType<typeof folding>, id: string) => nodes.find((item) => item.id === id)!
   // Two concepts use model, one short of the three a fold needs; it imports nothing at runtime, so it stands on the bottom layer with storage.
-  assert.equal(model(undefined).foundation, undefined)
-  assert.equal(model(undefined).layer, "layer-3")
-  assert.equal(model(true).foundation, true)
-  assert.equal(model(true).layer, "foundation")
+  assert.equal(node(folding({}), "model").foundation, undefined)
+  assert.equal(node(folding({}), "model").layer, "layer-3")
+  // flow, storage and model import only one another, so all three fold and entry alone stays on the map; the bar lists the most used first (flow and model by two, storage by one).
+  const folded = folding({ flow: true, storage: true, model: true })
+  assert.deepEqual(folded.map((item) => [item.id, item.layer]), [["entry", "layer-1"], ["flow", "foundation"], ["model", "foundation"], ["storage", "foundation"]])
   // Kept off the bar in so many words, so the map folding again from the drawing keeps it off too.
-  assert.equal(model(false).foundation, false)
+  assert.equal(node(folding({ model: false }), "model").foundation, false)
+})
+
+test("a concept folded by hand that imports one left on the map fails, as lighttable verify refuses it in a packet", () => {
+  // model imports a type from flow, and flow stays on the map: the Foundation Bar would hide that import.
+  assert.deepEqual(problems(() => build({ concepts: CONCEPTS.map((concept) => (concept.id === "model" ? { ...concept, foundation: true } : concept)) })), [
+    'concepts[3].foundation: "model" imports "flow", which stays on the map, and the Foundation Bar draws no lines out of a hub; fold it too, or drop foundation',
+  ])
+  assert.deepEqual(problems(() => build({ concepts: CONCEPTS.map((concept) => (concept.id === "flow" ? { ...concept, foundation: true } : concept)) })), [
+    'concepts[1].foundation: "flow" imports "model", "storage", which stay on the map, and the Foundation Bar draws no lines out of a hub; fold them too, or drop foundation',
+  ])
+})
+
+test("a lone concept folded by hand touches nothing, so it is no hotspot, and the map parses back whole", () => {
+  const map = build({ concepts: [{ id: "all", label: "All", summary: "Everything.", files: ["src/**"], foundation: true }] })
+  const concepts = map.conceptual!
+  assert.deepEqual(concepts.graph.nodes.map((item) => [item.id, item.layer]), [["all", "foundation"]])
+  assert.deepEqual(concepts.graph.edges, [])
+  // 0 of 0 references is no instability at all; as NaN it printed as null, which the parser refuses, and the page drew nothing.
+  assert.deepEqual(concepts.checks.hotspots, [])
+  const issues: string[] = []
+  assert.deepEqual(parseRepoMap(JSON.parse(JSON.stringify(map)), (issue) => issues.push(issue)), map)
+  assert.deepEqual(issues, [])
+})
+
+test("an empty concepts list defines no concepts: the notes fall back to the folders", () => {
+  const map = build({ concepts: [], edges: [{ source: "src/cli", target: "src/app", why: "The CLI starts a run." }] })
+  assert.equal(map.conceptual, undefined)
+  assert.deepEqual(map.annotations?.edges, [{ edge: id("src/cli", "src/app"), why: "The CLI starts a run." }])
+  assert.deepEqual(problems(() => build({ concepts: [], edges: [{ view: "conceptual", source: "entry", target: "flow", why: "No concepts." }] })), ["edges[0].view is conceptual, but the file defines no concepts"])
+})
+
+test("a route folder's brackets are plain characters, in an exact path and in a glob", () => {
+  const routes = writeRepo({
+    "src/routes/[id]/page.ts": 'import { b } from "../../lib/b"\nexport const page = b\n',
+    "src/routes/[id]/load.ts": "export const load = 1\n",
+    "src/routes/i/page.ts": "export const other = 1\n",
+    "src/lib/b.ts": "export const b = 1\n",
+  })
+  const ground = (concepts: unknown[]) => buildRepoMap(routes, 24, parseEnrichment({ schemaVersion: 1, concepts }, routes))
+  const exact = ground([
+    { id: "page", label: "Page", summary: "The page.", files: ["src/routes/[id]/page.ts"] },
+    { id: "rest", label: "Rest", summary: "The rest.", files: ["src/routes/[id]/load.ts", "src/routes/i/page.ts", "src/lib/**"] },
+  ])
+  assert.deepEqual(exact.conceptual!.graph.edges.map((edge) => edge.id), [id("page", "rest")])
+  // [id] is the folder's name, not a character class: the glob takes the two files in it and leaves src/routes/i alone.
+  const glob = ground([
+    { id: "routes", label: "Routes", summary: "The route.", files: ["src/routes/[id]/*.ts"] },
+    { id: "lib", label: "Lib", summary: "The rest.", files: ["src/lib/**", "src/routes/i/page.ts"] },
+  ])
+  assert.deepEqual(
+    glob.conceptual!.files.filter((file) => file.moduleId === "routes").map((file) => file.path),
+    ["src/routes/[id]/load.ts", "src/routes/[id]/page.ts"],
+  )
+  assert.deepEqual(problems(() => ground([{ id: "routes", label: "Routes", summary: "The route.", files: ["src/routes/?d/*.ts", "src/{lib,routes}/**"] }])), [
+    'concepts[0].files[0]: "src/routes/?d/*.ts" uses glob syntax beyond * and **',
+    'concepts[0].files[1]: "src/{lib,routes}/**" uses glob syntax beyond * and **',
+  ])
 })
 
 test("a claim the code does not back fails loudly, every one at once", () => {
@@ -267,6 +325,7 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
           concepts: [{ id: "Entry Point", label: "Entry", summary: "x".repeat(161), files: ["src/cli/**"], color: "red" }],
           edges: [{ source: "a", target: "b", why: `Reads ${fixture()}/src/cli/main.ts` }],
           flows: [{ id: "f", title: "F", steps: [{ nodeId: "a", label: `One ${dash} two`, data: "mail jane.doe@gmail.com" }, { nodeId: "b", label: "Files in /Users/someone/repo." }] }],
+          modules: { "src/cli": { summary: "Loaded from /opt/work/reviewdemo/my-enrich.json", owns: "Any absolute file, such as /srv/app/config.ts." } },
         },
         fixture(),
       ),
@@ -280,6 +339,18 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
       "flows[0].steps[0].label holds an em dash; use a plain dash",
       "flows[0].steps[0].data holds a real-looking email address (...@gmail.com)",
       "flows[0].steps[1].label names a local path; keep paths relative to the repo",
+      "modules.src/cli.summary names a local path; keep paths relative to the repo",
+      "modules.src/cli.owns names a local path; keep paths relative to the repo",
     ],
+  )
+  // A repo-relative path, a web route and a path inside a URL name nothing on a machine.
+  assert.deepEqual(
+    problems(() =>
+      parseEnrichment(
+        { schemaVersion: 1, edges: [{ source: "a", target: "b", why: "src/cli/map.ts serves /map and calls GET /api/v1/entries, documented at https://example.com/opt/docs/map.html." }] },
+        fixture(),
+      ),
+    ),
+    [],
   )
 })

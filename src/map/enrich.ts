@@ -25,8 +25,15 @@ export class EnrichmentError extends Error {
   }
 }
 
-/** A path that says where a file was written: under a home, a temp or volume folder, or a drive. A built map goes to whoever it is shared with. */
-const LOCAL_PATH = /(?:^|[^\w.-])(?:\/(?:Users|home|root|private|tmp|var\/folders|Volumes|mnt)\/|~\/|[A-Za-z]:[\\/])|file:\/\//
+/** Absolute folders a machine keeps homes, system files, temp files, mounts, volumes and checkouts in. */
+const LOCAL_ROOTS = "Users|home|root|opt|srv|mnt|media|data|etc|var|private|tmp|Volumes|usr|nix|run|workspaces?|builds"
+/**
+ * A path that says where a file was written, which a built map would show whoever it is shared with: an absolute
+ * path under one of those folders, any other absolute path to a file (folders, then a name with an extension), a
+ * home-relative path, a drive or a file URL. A path inside a URL, a repo-relative path such as src/cli/map.ts and a
+ * web route such as /map or /api/v1/entries name no file on a machine, and pass.
+ */
+const LOCAL_PATH = new RegExp(String.raw`(?:^|[^\w.:/-])(?:/(?:${LOCAL_ROOTS})/|/[\w.-]+(?:/[\w.@-]+)+\.[A-Za-z\d]{1,10}\b|~/|[A-Za-z]:[\\/])|file://`)
 
 /** Each string in `value` that breaks the rules a packet's text keeps, or names a local path, at its JSON path. */
 function privacyProblems(value: unknown, at: string, local: readonly string[]): string[] {
@@ -69,10 +76,10 @@ const quoted = (ids: Iterable<string>) => [...ids].map((id) => `"${id}"`).join("
 const globRegExp = (glob: string) =>
   new RegExp(`^${glob.split(/(\*\*\/|\*\*|\*)/).map((part) => (part === "**/" ? "(?:.*/)?" : part === "**" ? ".*" : part === "*" ? "[^/]*" : part.replace(/[.+?^${}()|[\]\\]/g, "\\$&"))).join("")}$`)
 
-/** Why a `files` entry cannot name source files, or undefined when it can. */
+/** Why a `files` entry that names no file exactly cannot be a glob over them, or undefined when it can. Brackets are plain characters, as in a route folder such as src/routes/[id]. */
 function patternProblem(pattern: string): string | undefined {
   if (pattern.startsWith("/") || pattern.startsWith("./") || pattern.includes("\\") || pattern.split("/").includes("..")) return `"${pattern}" is not a repo-relative POSIX path, such as src/cli/main.ts`
-  if (/[?[\]{}!]/.test(pattern)) return `"${pattern}" uses glob syntax beyond * and **`
+  if (/[?{}!]/.test(pattern)) return `"${pattern}" uses glob syntax beyond * and **`
   return undefined
 }
 
@@ -99,13 +106,10 @@ function conceptPartition(input: ProjectionInput, folders: Partition, concepts: 
     const claimed = new Set<string>()
     concept.files?.forEach((pattern, j) => {
       const where = `${at}.files[${j}]`
+      if (known.has(pattern)) return claimed.add(pattern)
       const form = patternProblem(pattern)
       if (form) return problems.push(`${where}: ${form}`)
-      if (!pattern.includes("*")) {
-        if (known.has(pattern)) claimed.add(pattern)
-        else problems.push(`${where}: "${pattern}" is no source file lighttable maps (it reads TypeScript and JavaScript, and leaves out tests, declarations and stories)`)
-        return
-      }
+      if (!pattern.includes("*")) return problems.push(`${where}: "${pattern}" is no source file lighttable maps (it reads TypeScript and JavaScript, and leaves out tests, declarations and stories)`)
       const glob = globRegExp(pattern)
       const matched = paths.filter((path) => glob.test(path))
       if (!matched.length) problems.push(`${where}: "${pattern}" matches no source file`)
@@ -168,6 +172,20 @@ function unknownNode(view: View, at: string, id: string): string | undefined {
   return view.nodes.has(id) ? undefined : `${at}: "${id}" is no node of the ${view.name} view; use one of ${quoted([...view.nodes].sort())}`
 }
 
+/**
+ * A concept folded with foundation: true that imports one left on the map. The Foundation Bar draws no lines out of
+ * a hub, so the map would hide that dependency and the matrix would list the hub after what it uses, which
+ * lighttable verify refuses in a packet's system map too.
+ */
+function hubProblems(concepts: readonly ConceptDef[], projection: Pick<MapProjection, "graph">): string[] {
+  const folded = new Set(projection.graph.nodes.filter((node) => node.foundation).map((node) => node.id))
+  return concepts.flatMap((concept, i) => {
+    if (concept.foundation !== true) return []
+    const kept = projection.graph.edges.filter((edge) => edge.source === concept.id && !folded.has(edge.target)).map((edge) => edge.target)
+    return kept.length ? [`concepts[${i}].foundation: "${concept.id}" imports ${quoted(kept)}, which ${kept.length === 1 ? "stays" : "stay"} on the map, and the Foundation Bar draws no lines out of a hub; fold ${kept.length === 1 ? "it" : "them"} too, or drop foundation`] : []
+  })
+}
+
 export interface Grounded {
   /** The folder projection's notes, when the file has any for it. */
   annotations?: ProjectionAnnotations
@@ -182,20 +200,23 @@ export interface Grounded {
  */
 export function groundEnrichment(input: ProjectionInput, folders: { partition: Partition; projection: Pick<MapProjection, "graph"> }, enrichment: MapEnrichment): Grounded {
   const problems: string[] = []
-  const concepts = enrichment.concepts && conceptPartition(input, folders.partition, enrichment.concepts, problems)
+  // An empty list defines no concepts, as an absent one does: the file only annotates the folders.
+  const defined = enrichment.concepts?.length ? enrichment.concepts : undefined
+  const concepts = defined && conceptPartition(input, folders.partition, defined, problems)
   // With a claim that failed, the concepts' edges are not the code's, so nothing is checked against them.
   const projection = concepts && !problems.length ? analyzeProjection(input, concepts) : undefined
+  if (projection) problems.push(...hubProblems(defined!, projection))
   const views = new Map<MapView, View>([["folders", viewOf("folders", folders.projection)]])
   if (projection) views.set("conceptual", viewOf("conceptual", projection))
-  const fallback: MapView = enrichment.concepts ? "conceptual" : "folders"
+  const fallback: MapView = defined ? "conceptual" : "folders"
   /** The view an entry names, or undefined when it cannot be checked. */
   const viewAt = (at: string, name: MapView = fallback) => {
-    if (name === "conceptual" && !enrichment.concepts) problems.push(`${at}.view is conceptual, but the file defines no concepts`)
+    if (name === "conceptual" && !defined) problems.push(`${at}.view is conceptual, but the file defines no concepts`)
     return views.get(name)
   }
 
   const notes = new Map<MapView, ProjectionAnnotations>([...views.keys()].map((name) => [name, { nodes: [], edges: [], flows: [] }]))
-  if (projection) notes.get("conceptual")!.nodes.push(...enrichment.concepts!.map((concept) => explained(concept.id, concept)))
+  if (projection) notes.get("conceptual")!.nodes.push(...defined!.map((concept) => explained(concept.id, concept)))
   for (const [id, explainer] of Object.entries(enrichment.modules ?? {})) {
     const problem = unknownNode(views.get("folders")!, `modules.${id}`, id)
     if (problem) problems.push(problem)
