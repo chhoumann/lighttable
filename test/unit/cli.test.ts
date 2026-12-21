@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir, writeRepo } from "../helpers.ts"
@@ -332,6 +332,21 @@ test("map --out refuses a folder that holds the --enrich file, through a symlink
   const built = lighttable(["map", project, "--enrich", "out-overlap/my-enrich.json", "--out", "site"], { cwd: work })
   assert.equal(built.code, 0, built.output)
   assert.equal(readFileSync(file, "utf8"), bytes)
+})
+
+test("map --out refuses a folder that holds a symlink to the --enrich file, and leaves the link and its target alone", () => {
+  const project = writeRepo({ "src/app/main.ts": "export const a = 1\n" })
+  const work = tempDir("enrich-link")
+  mkdirSync(path.join(work, "real"))
+  mkdirSync(path.join(work, "linked-out"))
+  const bytes = JSON.stringify({ schemaVersion: 1 })
+  writeFileSync(path.join(work, "real", "input.json"), bytes)
+  symlinkSync("../real/input.json", path.join(work, "linked-out", "input.json"))
+  const refused = lighttable(["map", project, "--enrich", "linked-out/input.json", "--out", "linked-out"], { cwd: work })
+  assert.equal(refused.code, 2, refused.output)
+  assert.match(refused.stderr, /would be emptied before the build, and it holds the enrichment file linked-out\/input\.json\./)
+  assert.equal(lstatSync(path.join(work, "linked-out", "input.json")).isSymbolicLink(), true, "the link the reader named is gone")
+  assert.equal(readFileSync(path.join(work, "linked-out", "input.json"), "utf8"), bytes)
 })
 
 /** A folder of one source file and a sentinel that must survive whatever map --out is asked. */

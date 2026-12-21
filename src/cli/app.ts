@@ -314,9 +314,12 @@ export function checkOutDir(
   }
   if (readOnly && inside(out, source)) throw new UsageError(`--out ${outDir} is inside ${what} ${dir}, which lighttable map only reads. Build the map outside it.`)
   for (const input of keep) {
-    const kept = realPath(input.path)
-    if (inside(out, kept)) throw new UsageError(`--out ${outDir} is ${input.what} ${input.path}, or inside it. Build the map somewhere else.`)
-    if (inside(kept, out)) throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${input.what} ${input.path}. Build the map somewhere else.`)
+    // A symlink is two files: the link the reader named, in its real folder, and what it points at. Emptying --out may delete neither.
+    const entry = path.join(realPath(path.dirname(path.resolve(input.path))), path.basename(input.path))
+    for (const kept of new Set([entry, realPath(input.path)])) {
+      if (inside(out, kept)) throw new UsageError(`--out ${outDir} is ${input.what} ${input.path}, or inside it. Build the map somewhere else.`)
+      if (inside(kept, out)) throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${input.what} ${input.path}. Build the map somewhere else.`)
+    }
   }
 }
 
