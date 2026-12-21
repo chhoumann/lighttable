@@ -13,9 +13,9 @@ export interface FlowPosition {
 /**
  * The flows an enrichment file walks through the map, as pills; a picked
  * flow steps with the arrow keys or the controls, and Escape puts it away.
- * The map lights each step in place, and the page scrolls the step's node
- * into view under the top bar and these controls, which stay stuck there
- * while a flow runs.
+ * The map lights each step in place, and the page scrolls just far enough
+ * to show the step's node under the top bar and these controls, which stay
+ * stuck there while a flow runs.
  */
 export function TraceFlowBar({ flows, label, value, onChange }: { flows: readonly AnnotatedFlow[]; label: (id: string) => string; value: FlowPosition | undefined; onChange: (next: FlowPosition | undefined) => void }) {
   const flow = flows.find((item) => item.id === value?.id)
@@ -44,7 +44,7 @@ export function TraceFlowBar({ flows, label, value, onChange }: { flows: readonl
     if (!at) return
     return afterLayout(() => {
       const node = document.querySelector(`[data-architecture-map] [data-node-id="${CSS.escape(at)}"]`)
-      if (node) reveal(node)
+      if (node) reveal(node, undefined, { nearest: true })
     })
   }, [flow?.id, index, at])
 
