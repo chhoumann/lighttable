@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@6.48.0/schema.json",
+  "$schema": "https://unpkg.com/knip@6.55.0/schema.json",
   "entry": [
     "src/index.ts",
     "src/types.ts",
@@ -10,6 +10,7 @@
     "src/app/dev-annotations.tsx",
     "scripts/*.{ts,mjs}",
     "website/*.mjs",
+    "website/src/main.js",
     "test/**/*.test.ts",
     "test/types/*.ts",
     "test/fixtures/*.ts",
@@ -23,7 +24,8 @@
     "scripts/**/*.{ts,mjs}",
     "test/**/*.ts",
     "examples/**/*.{ts,tsx,mjs}",
-    "website/*.mjs"
+    "website/*.mjs",
+    "website/src/**/*.js"
   ],
   "ignore": [
     "examples/demo/*/receipts/probes/**",
@@ -35,5 +37,5 @@
     "@fontsource-variable/jetbrains-mono",
     "@githubnext/projections-sdk"
   ],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": { "interface": true, "type": true }
 }

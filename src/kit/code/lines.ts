@@ -10,7 +10,7 @@ import { excerptLines, tryParseAnchor } from "./anchors.ts"
   math: no HTML, git or React.
 */
 
-export type LineKind = "context" | "add" | "del" | "header"
+type LineKind = "context" | "add" | "del" | "header"
 
 export interface Line {
   kind: LineKind
@@ -25,7 +25,7 @@ export interface Line {
   noNewline?: true
 }
 
-export interface Section {
+interface Section {
   oldStart: number
   oldCount: number
   newStart: number

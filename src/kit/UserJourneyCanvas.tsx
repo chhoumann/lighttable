@@ -14,7 +14,7 @@ import "./UserJourneyCanvas.css"
 
 export type JourneyMode = "canvas" | "walkthrough"
 
-export const TRANSITION_LABEL: Record<TransitionKind, string> = {
+const TRANSITION_LABEL: Record<TransitionKind, string> = {
   next: "Next",
   branch: "Branch",
   error: "Refusal",

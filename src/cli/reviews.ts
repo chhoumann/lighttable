@@ -13,7 +13,7 @@ import { UsageError, type FlagSpec, type ParsedArgs } from "./args"
   index.tsx. dev, build, verify and qa all find packets here.
 */
 
-export const DEFAULT_REVIEWS_DIR = ".lighttable"
+const DEFAULT_REVIEWS_DIR = ".lighttable"
 
 export const DIR_FLAG: FlagSpec = { name: "dir", value: "<reviewsDir>", help: `The folder holding one folder per review packet (default ${DEFAULT_REVIEWS_DIR}).` }
 export const REVIEW_FLAG: FlagSpec = { name: "review", value: "<slug>", help: "Only this packet." }
@@ -47,7 +47,7 @@ export function reviewsDir(args: ParsedArgs): string {
 }
 
 /** Every packet in `dir`, by slug. A missing dir holds none. */
-export function discoverPackets(dir: string): Packet[] {
+function discoverPackets(dir: string): Packet[] {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
     .filter((item) => item.isDirectory())

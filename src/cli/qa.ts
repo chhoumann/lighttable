@@ -931,6 +931,8 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
           await sleep(160)
         }
       }
+      // A citation can leave the page scrolling after the last click.
+      if (state.steps?.length) await atRest(tab, "html", "the page scroll")
       return state.expect ? flags({ expected: await tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), state.expect) }) : { problems: [] }
     })
   }

@@ -296,7 +296,7 @@ export function checkClaims(r: Report, review: ReviewData, index: Index): void {
   }
 }
 
-export function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
+function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
   r.require(ref.label === undefined || filled(ref.label), `${at} has an empty label`)
   const exists = (target: { has: (id: string) => boolean }, name: string) => r.require(ref.id !== undefined && target.has(ref.id), `${at} points at ${name} "${ref.id}", which does not exist`)
   if (ref.kind === "hunk") {

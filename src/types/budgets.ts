@@ -1,5 +1,5 @@
 /** One reading speed for all the technical prose on the Brief page. */
-export const WORDS_PER_MINUTE = 230
+const WORDS_PER_MINUTE = 230
 
 /** Two sentences for the product and change, then one or two each for before, after and judgment, at about 16 words each. */
 export const BRIEF_WORDS = 130
