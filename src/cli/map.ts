@@ -79,7 +79,7 @@ export async function map(args: ParsedArgs): Promise<number> {
   const load = () => buildRepoMap(dir, limit, enrich === undefined ? undefined : loadEnrichment(enrich, dir))
   const out = args.get("out")
   const outDir = out === undefined ? undefined : path.resolve(out)
-  if (outDir !== undefined) checkOutDir(outDir, dir, { readOnly: true, what: "the mapped folder" })
+  if (outDir !== undefined) checkOutDir(outDir, dir, { readOnly: true, what: "the mapped folder", keep: enrich === undefined ? [] : [{ path: given!, what: "the enrichment file" }] })
 
   let data: RepoMapData
   const start = performance.now()

@@ -310,6 +310,30 @@ test("map --enrich that does not hold up exits 1 with every problem, writes noth
   assert.match(broken.stderr, /does not hold up against the code:\n {2}- it is not JSON: /)
 })
 
+test("map --out refuses a folder that holds the --enrich file, through a symlink too, or the file itself, and the file survives", () => {
+  const project = writeRepo({ "src/app/main.ts": "export const a = 1\n" })
+  const work = tempDir("enrich-out")
+  const overlap = path.join(work, "out-overlap")
+  mkdirSync(overlap)
+  const file = path.join(overlap, "my-enrich.json")
+  const bytes = JSON.stringify({ schemaVersion: 1 })
+  writeFileSync(file, bytes)
+  symlinkSync(overlap, path.join(work, "alias"))
+  for (const [out, message] of [
+    ["out-overlap", /would be emptied before the build, and it holds the enrichment file out-overlap\/my-enrich\.json\./],
+    ["alias", /would be emptied before the build, and it holds the enrichment file out-overlap\/my-enrich\.json\./],
+    ["out-overlap/my-enrich.json", /is the enrichment file out-overlap\/my-enrich\.json, or inside it\./],
+  ] as const) {
+    const refused = lighttable(["map", project, "--enrich", "out-overlap/my-enrich.json", "--out", out], { cwd: work })
+    assert.equal(refused.code, 2, `--out ${out}: ${refused.output}`)
+    assert.match(refused.stderr, message)
+    assert.equal(readFileSync(file, "utf8"), bytes, `--out ${out} touched the enrichment file`)
+  }
+  const built = lighttable(["map", project, "--enrich", "out-overlap/my-enrich.json", "--out", "site"], { cwd: work })
+  assert.equal(built.code, 0, built.output)
+  assert.equal(readFileSync(file, "utf8"), bytes)
+})
+
 /** A folder of one source file and a sentinel that must survive whatever map --out is asked. */
 function sentinelRepo(dir: string): () => void {
   mkdirSync(path.join(dir, "src"), { recursive: true })

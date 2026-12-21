@@ -300,14 +300,24 @@ const inside = (child: string, parent: string) => {
 /**
  * Refuses an output dir whose emptying would delete `dir` or the working directory. Paths compare with symlinks
  * resolved, so an alias of either is refused too. `readOnly` also refuses an output dir inside `dir`, for a command
- * that writes nothing there.
+ * that writes nothing there. `keep` names more inputs the build reads, such as an enrichment file, which the output
+ * dir may neither hold nor be.
  */
-export function checkOutDir(outDir: string, dir: string, { readOnly = false, what = "the reviews dir" }: { readOnly?: boolean; what?: string } = {}): void {
+export function checkOutDir(
+  outDir: string,
+  dir: string,
+  { readOnly = false, what = "the reviews dir", keep = [] }: { readOnly?: boolean; what?: string; keep?: readonly { path: string; what: string }[] } = {},
+): void {
   const [out, source, cwd] = [outDir, dir, process.cwd()].map(realPath) as [string, string, string]
   if (inside(source, out) || inside(cwd, out)) {
     throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${inside(source, out) ? `${what} ${dir}` : "the working directory"}.`)
   }
   if (readOnly && inside(out, source)) throw new UsageError(`--out ${outDir} is inside ${what} ${dir}, which lighttable map only reads. Build the map outside it.`)
+  for (const input of keep) {
+    const kept = realPath(input.path)
+    if (inside(out, kept)) throw new UsageError(`--out ${outDir} is ${input.what} ${input.path}, or inside it. Build the map somewhere else.`)
+    if (inside(kept, out)) throw new UsageError(`--out ${outDir} would be emptied before the build, and it holds ${input.what} ${input.path}. Build the map somewhere else.`)
+  }
 }
 
 export function defaultOutDir(dir: string): string {
