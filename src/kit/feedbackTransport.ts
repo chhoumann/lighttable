@@ -16,7 +16,7 @@ export function randomId(): string {
 /** The name the static export goes by, so the dock can say Export rather than Send. */
 export const EXPORT_TRANSPORT = "export"
 
-export const exportTransport: FeedbackTransport = {
+const exportTransport: FeedbackTransport = {
   name: EXPORT_TRANSPORT,
   async submitBundle(bundle) {
     const file = `lighttable-feedback-${bundle.reviewId}-${bundle.bundleId.slice(0, 8)}.json`

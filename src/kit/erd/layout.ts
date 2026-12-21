@@ -34,10 +34,10 @@ export const VISIBLE: Record<ErdMode, ReadonlySet<ChangeStatus>> = {
   before: new Set(["unchanged", "modified", "removed"]),
 }
 
-export const TABLE_WIDTH = 324
-export const HEADER_HEIGHT = 40
-export const ROW_HEIGHT = 24
-export const FOOT_HEIGHT = 28
+const TABLE_WIDTH = 324
+const HEADER_HEIGHT = 40
+const ROW_HEIGHT = 24
+const FOOT_HEIGHT = 28
 const BOTTOM_PAD = 6
 const STACK_GAP = 48
 const OUTER_MARGIN = 24
@@ -72,7 +72,7 @@ function columnParts(name: string): string[] {
 }
 
 /** Column names that are an end of some relation, per table. Those always get their own row, since an edge attaches there. */
-export function linkedColumns(schema: DatabaseSchemaDiff): Map<string, Set<string>> {
+function linkedColumns(schema: DatabaseSchemaDiff): Map<string, Set<string>> {
   const linked = new Map(schema.tables.map((table) => [table.id, new Set<string>()]))
   for (const relation of schema.relations) {
     for (const part of columnParts(relation.fromColumn)) linked.get(relation.fromTable)?.add(part)
@@ -205,7 +205,7 @@ function sidesOf(fromColumn: number, toColumn: number) {
   return { start, end, startChannel: start === "left" ? fromColumn : fromColumn + 1, endChannel: end === "left" ? toColumn : toColumn + 1 }
 }
 
-export interface Channel {
+interface Channel {
   left: number
   right: number
   /** Where vertical lines run, between the labels of the tables on either side. */

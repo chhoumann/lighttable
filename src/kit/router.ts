@@ -19,7 +19,7 @@ export type AppLocation = { view: "hub" } | { view: "review"; reviewId: string; 
 
 const ARCH_TABS = new Set<string>(ARCHITECTURE_TABS)
 
-export function parseRoute(segments: string[]): Route {
+function parseRoute(segments: string[]): Route {
   const [head, a, b] = segments
   switch (head) {
     case "architecture":

@@ -98,7 +98,7 @@ export function diffFiles(repo: string, base: string, head: string): DiffFile[] 
  * detection and diff algorithm that count the pinned diff, and never an external diff or text conversion. A side the
  * file does not exist on is null.
  */
-export function zeroContextPatch(repo: string, base: string, head: string, oldPath: string | null, newPath: string | null): string | null {
+function zeroContextPatch(repo: string, base: string, head: string, oldPath: string | null, newPath: string | null): string | null {
   const paths = [...new Set([oldPath, newPath].filter((file): file is string => file !== null))]
   const out = git(repo, ["diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", ...DIFF_OPTIONS.slice(1), base, head, "--", ...paths])
   if (out === null) return null

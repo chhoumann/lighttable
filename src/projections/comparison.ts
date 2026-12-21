@@ -9,15 +9,15 @@
   drawer all read one parsed shape.
 */
 
-export const COMPARISON_FORMAT = "projections.comparison"
-export const EXTRACTION_FORMAT = "projections.extraction"
+const COMPARISON_FORMAT = "projections.comparison"
+const EXTRACTION_FORMAT = "projections.extraction"
 /** The only format version lighttable has tested. Projections changes its v0 formats weekly, so anything else is refused, not guessed at. */
-export const FORMAT_VERSION = 0
+const FORMAT_VERSION = 0
 
-export type ItemStatus = "added" | "removed" | "modified" | "unchanged"
+type ItemStatus = "added" | "removed" | "modified" | "unchanged"
 export type Side = "before" | "after"
 
-export interface Evidence {
+interface Evidence {
   kind?: string
   source?: string
   location?: { line?: number }
@@ -36,7 +36,7 @@ export interface Item {
   previousIds?: string[]
 }
 
-export interface Extraction {
+interface Extraction {
   protocolVersion: number
   /** e.g. `database/v0`, `architecture/v0`, `graph/v0`, `api/v0`. */
   schema: string
@@ -46,14 +46,14 @@ export interface Extraction {
   relationships: Item[]
 }
 
-export interface Revision {
+interface Revision {
   kind?: string
   ref?: string
   commit?: string
   dirty?: boolean
 }
 
-export interface ExtractionDocument {
+interface ExtractionDocument {
   format: typeof EXTRACTION_FORMAT
   version: typeof FORMAT_VERSION
   digest?: string
@@ -62,7 +62,7 @@ export interface ExtractionDocument {
   extraction: Extraction
 }
 
-export interface Change {
+interface Change {
   id: string
   collection: "entities" | "relationships"
   status: ItemStatus
@@ -73,7 +73,7 @@ export interface Change {
   summary?: string
 }
 
-export interface Step {
+interface Step {
   kind?: "remove" | "restructure" | "add"
   changes: string[]
   summary?: string
@@ -219,7 +219,7 @@ export function indexItems(doc: ComparisonDocument): ItemIndex {
 export const schemaOf = (doc: ComparisonDocument): string => doc.after.extraction.schema
 
 /** Changes that change something: an `unchanged` change only carries volatile variation. */
-export const realChanges = (doc: ComparisonDocument): Change[] => doc.comparison.changes.filter((change) => change.status !== "unchanged")
+const realChanges = (doc: ComparisonDocument): Change[] => doc.comparison.changes.filter((change) => change.status !== "unchanged")
 
 export interface ChangeCounts {
   added: number
@@ -252,7 +252,7 @@ export function revisionCommit(doc: ComparisonDocument, side: Side): string | un
   return revision?.kind === "commit" && isText(revision.commit) ? revision.commit : undefined
 }
 
-export const toolchainOf = (doc: ComparisonDocument): string | undefined => doc.after.provenance.toolchain?.projections ?? doc.before.provenance.toolchain?.projections
+const toolchainOf = (doc: ComparisonDocument): string | undefined => doc.after.provenance.toolchain?.projections ?? doc.before.provenance.toolchain?.projections
 
 /** What a projection proof states about a stored comparison, read from the comparison itself. */
 export interface ComparisonFacts {

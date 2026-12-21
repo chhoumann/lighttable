@@ -27,7 +27,7 @@ export interface RangeClassification {
   summary: StructuralBreakdown
 }
 
-export function mapSemJiffOperationType(type: SemanticDiffOperationType): StructuralTag[] {
+function mapSemJiffOperationType(type: SemanticDiffOperationType): StructuralTag[] {
   switch (type) {
     case "moved":
     case "reordered":

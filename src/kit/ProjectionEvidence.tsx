@@ -25,7 +25,7 @@ import { shortSha } from "./code/anchors"
  * screen, so fifty is several screens: enough to read the shape of a change
  * without scrolling past a 570-change API diff.
  */
-export const PREVIEW_ROWS = 50
+const PREVIEW_ROWS = 50
 
 /** A drawing's link to the stored comparison `lighttable extract` mapped it from. Outside a review there is no drawer, so it shows nothing. */
 export function ProjectionSource({ id }: { id: string | undefined }) {

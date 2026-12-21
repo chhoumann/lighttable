@@ -263,7 +263,7 @@ function questionText(reader: Reader, question: OpenQuestion): string[] {
 }
 
 /** A review's reading flow as Markdown, top to bottom. */
-export function readerTextOf(review: AuthoredReview, projectionFiles: Record<string, string> = {}): string {
+function readerTextOf(review: AuthoredReview, projectionFiles: Record<string, string> = {}): string {
   const reader: Reader = { review, index: buildIndex(review), projectionFiles }
   const { meta, brief } = review
   const stack = meta.stackContext ? `, ${meta.stackContext.stackName ?? "Stack"} ${meta.stackContext.position} of ${meta.stackContext.total}` : ""

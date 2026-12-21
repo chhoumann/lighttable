@@ -20,7 +20,7 @@ import "./CodeViewer.css"
   resolves them, and its card offers the trace, run and decision it links.
 */
 
-export const ANNOTATION_LABEL: Record<AnnotationKind, string> = {
+const ANNOTATION_LABEL: Record<AnnotationKind, string> = {
   contract: "Contract",
   security: "Security",
   invariant: "Invariant",
