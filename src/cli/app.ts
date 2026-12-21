@@ -6,6 +6,7 @@ import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { normalizePath, type InlineConfig, type Plugin, type ViteDevServer } from "vite"
 import { PACKET_DATA_FILES } from "../kit/packet"
+import type { RepoMapData } from "../types/map.ts"
 import { UsageError } from "./args"
 import { selectPackets } from "./reviews"
 
@@ -24,6 +25,10 @@ export const PACKAGE_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.
 const APP_ROOT = path.join(PACKAGE_ROOT, "dist", "app")
 const VIRTUAL = "virtual:lighttable/packets"
 const RESOLVED = `\0${VIRTUAL}`
+const MAP_VIRTUAL = "virtual:lighttable/map"
+const MAP_RESOLVED = `\0${MAP_VIRTUAL}`
+/** The whole-repo map's page in dist/app; `lighttable map --out` writes it as index.html. */
+export const MAP_PAGE = "map.html"
 /** Screenshots and short recordings a journey screen, the brief or a walkthrough media block shows. */
 const SCREEN = /\.(?:webp|png|jpe?g|avif|gif|svg|mp4|webm)$/i
 const LOG = /\.log$/
@@ -179,23 +184,24 @@ function trimHighlighter(): Plugin {
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 
-/** One cache per reviews dir, outside it and outside this package, so neither gains files. */
+/** One cache per folder the app reads, outside it and outside this package, so neither gains files. */
 function cacheDir(dir: string): string {
   return path.join(tmpdir(), "lighttable-vite", createHash("sha256").update(dir).digest("hex").slice(0, 16))
 }
 
-export function appConfig({ dir, only, outDir }: { dir: string; only: string | undefined; outDir?: string }): InlineConfig {
-  if (!existsSync(path.join(APP_ROOT, "index.html"))) throw new Error(`${APP_ROOT}/index.html is missing. Build lighttable first.`)
+/** What the review app and the map app share: dist/app as the root, the kit's plugins, and one copy of React and lighttable. */
+function shellConfig({ page, cacheFor, plugins, allow, outDir }: { page: string; cacheFor: string; plugins: Plugin[]; allow: string[]; outDir?: string }): InlineConfig {
+  if (!existsSync(path.join(APP_ROOT, page))) throw new Error(`${APP_ROOT}/${page} is missing. Build lighttable first.`)
   return {
     configFile: false,
     root: APP_ROOT,
     base: "./",
     publicDir: false,
-    cacheDir: cacheDir(dir),
+    cacheDir: cacheDir(cacheFor),
     logLevel: "warn",
     clearScreen: false,
     // dist/ is prebuilt, and Fast Refresh around the shell's entry would re-run it on every packet edit instead of reloading.
-    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), packetsPlugin(dir, only), fontPreloads(), agentationDev(), trimHighlighter()],
+    plugins: [react({ exclude: [/\/node_modules\//, new RegExp(`^${escapeRegExp(path.join(PACKAGE_ROOT, "dist") + path.sep)}`)] }), ...plugins, fontPreloads(), agentationDev(), trimHighlighter()],
     resolve: {
       alias: [
         { find: /^@chhoumann\/lighttable$/, replacement: path.join(PACKAGE_ROOT, "dist", "index.js") },
@@ -203,11 +209,61 @@ export function appConfig({ dir, only, outDir }: { dir: string; only: string | u
       ],
       dedupe: SHARED,
     },
-    optimizeDeps: { entries: [path.join(APP_ROOT, "index.html")] },
-    server: { fs: { allow: [PACKAGE_ROOT, dir] } },
+    optimizeDeps: { entries: [path.join(APP_ROOT, page)] },
+    server: { fs: { allow } },
     // A packet author cannot shrink the kit, so a chunk-size warning would only be noise.
-    build: { outDir, emptyOutDir: true, target: "es2023", reportCompressedSize: false, chunkSizeWarningLimit: Number.POSITIVE_INFINITY },
+    build: {
+      outDir,
+      emptyOutDir: true,
+      target: "es2023",
+      reportCompressedSize: false,
+      chunkSizeWarningLimit: Number.POSITIVE_INFINITY,
+      ...(page === "index.html" ? {} : { rolldownOptions: { input: path.join(APP_ROOT, page) } }),
+    },
   }
+}
+
+export function appConfig({ dir, only, outDir }: { dir: string; only: string | undefined; outDir?: string }): InlineConfig {
+  return shellConfig({ page: "index.html", cacheFor: dir, plugins: [packetsPlugin(dir, only)], allow: [PACKAGE_ROOT, dir], outDir })
+}
+
+/**
+ * Serves the map as data, never the repo's files: the page imports one virtual module that holds it. In
+ * `lighttable map` each page load reads the repo again, so a reload shows the code as it is now; the server
+ * answers / with the map page.
+ */
+function mapPlugin(read: () => RepoMapData): Plugin {
+  let dev: ViteDevServer | undefined
+  return {
+    name: "lighttable:map",
+    resolveId: (id) => (id === MAP_VIRTUAL ? MAP_RESOLVED : undefined),
+    load: (id) => (id === MAP_RESOLVED ? `export const map = ${JSON.stringify(read())}` : undefined),
+    configureServer(server) {
+      dev = server
+      server.middlewares.use((req, _res, next) => {
+        if (req.url === "/" || req.url?.startsWith("/?")) req.url = `/${MAP_PAGE}${req.url.slice(1)}`
+        next()
+      })
+    },
+    transformIndexHtml() {
+      const module = dev?.moduleGraph.getModuleById(MAP_RESOLVED)
+      if (module) dev!.moduleGraph.invalidateModule(module)
+    },
+  }
+}
+
+/** The map app over `root`, whose map `read` builds. Nothing from the repo but that data reaches the page, so a build holds no local path. */
+export function mapConfig({ root, read, outDir }: { root: string; read: () => RepoMapData; outDir?: string }): InlineConfig {
+  return shellConfig({ page: MAP_PAGE, cacheFor: root, plugins: [mapPlugin(read)], allow: [PACKAGE_ROOT], outDir })
+}
+
+/** Waits for Ctrl-C, then closes the server. */
+export function serveUntilInterrupted(close: () => Promise<void>): Promise<number> {
+  return new Promise((resolve) => {
+    const stop = () => void close().then(() => resolve(0))
+    process.once("SIGINT", stop)
+    process.once("SIGTERM", stop)
+  })
 }
 
 /** Refuses an output dir whose emptying would delete the reviews dir or the working directory. */

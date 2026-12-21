@@ -4,7 +4,7 @@ import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir } from "../helpers.ts"
 
-const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "trace", "classify", "qa", "reader-text", "skill"]
+const COMMANDS = ["init", "dev", "build", "preview", "verify", "prove", "trace", "classify", "qa", "reader-text", "map", "skill"]
 
 function filesUnder(dir: string, prefix = ""): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
@@ -28,6 +28,7 @@ test("--help lists every command and <command> --help prints its usage and flags
     classify: ["--dir", "--review", "--target-repo", "--json", "--write"],
     qa: ["--dir", "--review", "--all", "--out"],
     "reader-text": ["--dir", "--review"],
+    map: ["<dir>", "--out", "--json", "--max-modules", "--open", "--port"],
     skill: ["--copy"],
   }
   for (const command of COMMANDS) {
@@ -54,6 +55,18 @@ test("an unknown command, flag or stray argument fails with a message", () => {
   const stray = lighttable(["verify", "extra"])
   assert.equal(stray.code, 2)
   assert.match(stray.stderr, /Unexpected argument "extra" for lighttable verify/)
+
+  // An optional positional may be left out, but not given twice.
+  const extra = lighttable(["map", ".", "other"])
+  assert.equal(extra.code, 2)
+  assert.match(extra.stderr, /Unexpected argument "other" for lighttable map/)
+  assert.match(lighttable(["map", "--help"]).stdout, /^Usage: lighttable map \[<dir>\] /m)
+  const modes = lighttable(["map", "--json", "--out", "x"])
+  assert.equal(modes.code, 2)
+  assert.match(modes.stderr, /--json and --out each choose what lighttable map does; give one\./)
+  const limit = lighttable(["map", "--max-modules", "0"])
+  assert.equal(limit.code, 2)
+  assert.match(limit.stderr, /--max-modules must be a whole number of at least 1, not "0"\./)
 
   const port = lighttable(["dev", "--port", "http"])
   assert.equal(port.code, 2)

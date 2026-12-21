@@ -1,0 +1,767 @@
+/* The whole-repo map: a top bar, three tabs, and full-width views under them. */
+
+.rm {
+  --rm-inline: 32px;
+  min-height: 100dvh;
+  min-width: 0;
+}
+
+/* Top bar */
+
+.rm-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-height: var(--topbar-height);
+  padding: 0 16px 0 var(--rm-inline);
+  border-bottom: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.rm-origin {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.rm-name {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rm-provenance {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.rm-branch {
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+}
+
+.rm-dirty {
+  color: var(--modified);
+  font-family: var(--font-mono);
+}
+
+.rm-kpis {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  list-style: none;
+  white-space: nowrap;
+}
+
+.rm-kpi-note {
+  color: var(--ink-3);
+}
+
+.rm-kpi-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.rm-kpi-link[data-tone="warn"] {
+  color: var(--modified);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .rm-kpi-link:hover {
+    color: var(--ink);
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Tabs and views */
+
+.rm-tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+
+.rm-tablist {
+  padding: 0 calc(var(--rm-inline) - 12px);
+}
+
+.rm-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  padding: 24px var(--rm-inline) 64px;
+}
+
+/* Group breakdown */
+
+.rm-groups {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.rm-groups-label {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.rm-groups-bar {
+  display: flex;
+  gap: 2px;
+  height: 30px;
+  min-width: 0;
+}
+
+.rm-group {
+  flex-basis: 0;
+  min-width: 4px;
+  overflow: hidden;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.rm-group:first-child {
+  border-radius: var(--radius) var(--radius-sm) var(--radius-sm) var(--radius);
+}
+
+.rm-group:last-child {
+  border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
+}
+
+.rm-group-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+.rm-group[data-active] {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
+  background: var(--accent-soft);
+  color: var(--ink);
+}
+
+.rm-group[aria-pressed="true"] {
+  border-color: var(--accent);
+}
+
+/* The other groups step back in color, not opacity, so their names keep 4.5:1. */
+.rm-group[data-dimmed] {
+  border-color: var(--line);
+  color: var(--ink-3);
+}
+
+.rm-groups-caption {
+  display: flex;
+  grid-column: 2;
+  align-items: center;
+  gap: 4px 16px;
+  min-height: 30px;
+  margin-top: -4px;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+}
+
+.rm-groups-name {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.rm-groups-caption .lt-parts {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Dependency matrix */
+
+.dsm {
+  --cell: 30px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+}
+
+.dsm-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 20px;
+}
+
+.dsm-swatch {
+  width: 14px;
+  height: 14px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+}
+
+/* The inspector opens right beside the matrix, or under it where both do not fit. */
+.dsm-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  min-width: 0;
+}
+
+/* The matrix scrolls inside its frame, never the page: row names stay at the left and numbers at the top. */
+.dsm-scroll {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  max-height: calc(100dvh - var(--topbar-height) - 196px);
+  min-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overscroll-behavior: contain;
+}
+
+.dsm-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.dsm-table th {
+  background: var(--surface);
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.dsm-table thead th {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  width: var(--cell);
+  min-width: var(--cell);
+  height: 30px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.dsm-table tbody th {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  max-width: 240px;
+  height: var(--cell);
+  padding: 0 14px 0 10px;
+  border-right: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.dsm-table .dsm-corner {
+  z-index: 3;
+  left: 0;
+  border-right: 1px solid var(--line);
+}
+
+.dsm-index {
+  display: inline-block;
+  min-width: 22px;
+  color: var(--ink-3);
+}
+
+.dsm-name {
+  display: inline-block;
+  max-width: 200px;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  vertical-align: bottom;
+}
+
+.dsm-table th[data-foundation] .dsm-name {
+  color: var(--ink-2);
+}
+
+.dsm-table th[data-cross] {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.dsm-cell {
+  width: var(--cell);
+  min-width: var(--cell);
+  height: var(--cell);
+  padding: 1px;
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+
+.dsm-cell[data-diagonal] {
+  background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, transparent 3px 6px);
+}
+
+.dsm-cell[data-cross]:not([data-diagonal]) {
+  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+}
+
+.dsm-cell[data-dimmed],
+.dsm-table th[data-dimmed] {
+  opacity: 0.32;
+}
+
+.dsm-ref {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Fills step by files: four mixes of the accent, every one under ink at 4.5:1 or better in both themes. */
+.dsm-ref[data-tone="forward"],
+.dsm-swatch[data-tone="forward"] {
+  background: color-mix(in srgb, var(--accent) var(--fill, 22%), var(--surface));
+}
+
+.dsm-ref[data-step="1"] {
+  --fill: 10%;
+}
+
+.dsm-ref[data-step="2"] {
+  --fill: 18%;
+}
+
+.dsm-ref[data-step="3"] {
+  --fill: 26%;
+}
+
+.dsm-ref[data-step="4"] {
+  --fill: 34%;
+}
+
+.dsm-ref[data-tone="cycle"],
+.dsm-swatch[data-tone="cycle"] {
+  border-color: color-mix(in srgb, var(--removed-mark) 60%, transparent);
+  background: var(--removed-soft);
+  color: var(--removed);
+}
+
+.dsm-ref[data-tone="type"],
+.dsm-ref[data-tone="type-back"],
+.dsm-swatch[data-tone="type"] {
+  border: 1px dashed var(--line-strong);
+  background: transparent;
+  color: var(--ink-2);
+}
+
+/* An implied reference keeps its count readable; with Implied refs off it steps back to a dotted outline, and on it fills like any other. */
+.dsm-ref[data-implied] {
+  outline: 1px dotted var(--ink-3);
+  outline-offset: -3px;
+}
+
+.dsm-ref[data-implied][data-quiet] {
+  background: transparent;
+  color: var(--ink-3);
+  font-weight: 500;
+}
+
+.dsm-ref[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .dsm-ref:hover {
+    border-color: var(--ink-3);
+  }
+}
+
+.dsm-inspector {
+  position: relative;
+  flex: 1 1 300px;
+  max-width: 380px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+.dsm-inspector-close {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+}
+
+.dsm-facts {
+  padding-right: 52px;
+}
+
+.dsm-inspector-actions {
+  padding: 0 18px 18px;
+}
+
+@media (max-width: 640px) {
+  .dsm-inspector {
+    max-width: none;
+  }
+}
+
+/* Checks */
+
+.ck {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  width: 100%;
+  max-width: var(--column-wide);
+}
+
+.ck-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--line);
+  scroll-margin-top: calc(var(--topbar-height) + 56px);
+}
+
+.ck-section:first-child {
+  padding-top: 4px;
+}
+
+.ck-section[data-state="pass"] {
+  padding: 14px 0;
+}
+
+.ck-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ck-head h2 {
+  font-size: var(--text-h3);
+  letter-spacing: -0.012em;
+}
+
+.ck-section[data-state="pass"] .ck-head h2 {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+
+.ck-pass {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--added);
+}
+
+.ck-count {
+  margin-left: auto;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ck-count[data-tone="warn"] {
+  color: var(--modified);
+  font-weight: 600;
+}
+
+.ck-findings {
+  display: grid;
+  gap: 22px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ck-finding {
+  display: grid;
+  gap: 10px;
+}
+
+.ck-modules {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ck-chip {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+.ck-line {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+/* A finding per row: what it names, then its facts, then its jumps at the row's end. */
+.ck-rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ck-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+  min-height: 36px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.ck-row:last-child {
+  border-bottom: 0;
+}
+
+.ck-route {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+
+.ck-route svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  color: var(--ink-3);
+}
+
+.ck-via {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+.ck-facts,
+.ck-muted {
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ck-jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ck-jumps[data-compact] {
+  gap: 2px;
+  margin-left: auto;
+}
+
+.ck-chain {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ck-chain li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* One step per module, a cycle's modules boxed together as the one step they are. */
+.ck-step {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ck-step[data-cycle] {
+  padding: 3px;
+  border: 1px dashed var(--modified-mark);
+  border-radius: var(--radius);
+}
+
+.ck-step-arrow {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink-3);
+}
+
+.ck-table-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+.ck-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ck-table th,
+.ck-table td {
+  padding: 8px 14px 8px 0;
+  border-bottom: 1px solid var(--line);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.ck-table thead th {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.ck-table tbody th {
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ck-table td {
+  color: var(--ink-2);
+}
+
+.ck-table tr[data-role="god-module"] td:last-child {
+  color: var(--modified);
+  font-weight: 600;
+}
+
+.ck-more summary {
+  width: fit-content;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.ck-more[open] summary {
+  margin-bottom: 8px;
+}
+
+.ck-more > ul:not(.ck-rows) {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding-left: 18px;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+}
+
+/* Narrow screens: the counts drop under the repo's name, and the views take the whole width. */
+
+@media (max-width: 900px) {
+  .rm {
+    --rm-inline: 16px;
+  }
+
+  .rm-top {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    padding: 8px 8px 10px var(--rm-inline);
+  }
+
+  .rm-origin {
+    flex-wrap: wrap;
+    gap: 0 10px;
+  }
+
+  .rm-kpis {
+    order: 3;
+    flex-basis: 100%;
+    gap: 2px 14px;
+    white-space: normal;
+  }
+
+  .rm-groups {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .rm-groups-caption {
+    grid-column: 1;
+    margin-top: 0;
+  }
+
+  .rm-panel {
+    padding: 18px var(--rm-inline) 48px;
+  }
+}
+
+@media (max-width: 640px) {
+  .dsm-name {
+    max-width: 124px;
+  }
+}

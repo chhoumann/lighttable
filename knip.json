@@ -6,6 +6,7 @@
     "src/projections.ts",
     "src/cli/main.ts",
     "src/app/main.tsx",
+    "src/app/map.tsx",
     "src/app/dev-annotations.tsx",
     "scripts/*.{ts,mjs}",
     "website/*.mjs",

@@ -2,10 +2,11 @@ import { existsSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { build, createServer, preview } from "vite"
 import { parseArgs, portArg, usage, UsageError, type Command } from "./args"
-import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT } from "./app"
+import { appConfig, checkOutDir, defaultOutDir, PACKAGE_ROOT, serveUntilInterrupted } from "./app"
 import { classify } from "./classify"
 import { extract } from "./extract"
 import { init } from "./init"
+import { map, MAP_FLAGS } from "./map"
 import { prove } from "./prove"
 import { DEFAULT_QA_OUT, qa } from "./qa"
 import { readerText } from "./readerText"
@@ -16,15 +17,6 @@ import { verify } from "./verify"
 
 const OUT_FLAG = { name: "out", value: "<distDir>", help: "Where the built site goes (default <reviewsDir>/dist)." }
 const PORT_FLAG = { name: "port", value: "<n>", help: "The port to serve on." }
-
-/** Waits for Ctrl-C, then closes the server. */
-function serveUntilInterrupted(close: () => Promise<void>): Promise<number> {
-  return new Promise((resolve) => {
-    const stop = () => void close().then(() => resolve(0))
-    process.once("SIGINT", stop)
-    process.once("SIGTERM", stop)
-  })
-}
 
 const COMMANDS: Command[] = [
   {
@@ -218,6 +210,15 @@ const COMMANDS: Command[] = [
     positionals: [],
     flags: [DIR_FLAG, REVIEW_FLAG],
     run: readerText,
+  },
+  {
+    name: "map",
+    summary: "Map a repo's architecture from its imports.",
+    details:
+      "Reads every TypeScript and JavaScript file git keeps in <dir> (default .), resolves each import as the project's tsconfig and package.json would, and groups the files into folder modules. Serves the map with its dependency matrix and structure checks: runtime and type-only cycles, the longest chain, coupling hotspots, orphans and redundant imports. Reads only; nothing is written into <dir>. Tests, declarations and stories are left out.",
+    positionals: [{ name: "dir", help: "The folder to map (default .).", optional: true }],
+    flags: [...MAP_FLAGS, PORT_FLAG],
+    run: map,
   },
   {
     name: "skill",
