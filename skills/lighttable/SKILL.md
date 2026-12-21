@@ -222,7 +222,7 @@ Tests, declarations, and stories are left out.
 <cli> map [dir] --out <distDir>
 ```
 
-- **Mechanical baseline:** Serves `Map`, `Matrix`, and `Checks` (runtime and type-only cycles, longest chain, coupling hotspots, orphans, implied references, and single-caller indirections) grouped into at most `--max-modules <n>` folder modules (default `24`).
+- **Mechanical baseline:** Serves `Map`, `Matrix`, and `Checks` (runtime and type-only cycles, longest chain, coupling hotspots, orphans, implied references, and single-caller indirections) grouped by folder with a split budget of `--max-modules <n>` modules (default `24`).
   Pass `--json` to print `RepoMapData` and exit, or `--out <distDir>` to build a static site (serve via `<cli> preview --out <distDir>` or any static HTTP host; `--out` cannot overlap `<dir>`).
 
 ### Grounded conceptual grouping (`--enrich <file>`)
