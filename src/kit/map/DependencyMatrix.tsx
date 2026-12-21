@@ -5,6 +5,7 @@ import type { ArchitectureEdge } from "../../types/review"
 import { EdgeFacts, EdgeTip, type Rect } from "../architecture/EdgeTip"
 import { countOf, formatCount } from "../Typography"
 import { afterLayout, reveal } from "./reveal"
+import { cellTone } from "./tone"
 import type { Jump } from "./RepoMap"
 
 /** Cell fills step with a reference's files, as a share of the most any one reference has; four steps stay apart in both themes. */
@@ -69,8 +70,6 @@ export function DependencyMatrix({
     setCross(undefined)
     setHover(undefined)
   }
-  // Below the diagonal a runtime reference can only close a cycle: the order puts every other one above it.
-  const tone = (edge: ArchitectureEdge, row: number, col: number) => (row > col ? (typeOnly.has(edge.id) ? "type-back" : "cycle") : typeOnly.has(edge.id) ? "type" : "forward")
   // A tip points at where its cell was; any scroll moves the cell, so the tip goes until the next hover.
   const hovering = Boolean(hover)
   useEffect(() => {
@@ -163,7 +162,7 @@ export function DependencyMatrix({
                           type="button"
                           className="dsm-ref"
                           data-matrix-edge={edge.id}
-                          data-tone={tone(edge, row, col)}
+                          data-tone={cellTone(edge.id, row, col, typeOnly, cycleEdges)}
                           data-step={step}
                           data-implied={implied.has(edge.id) ? "" : undefined}
                           data-quiet={implied.has(edge.id) && !showImplied ? "" : undefined}

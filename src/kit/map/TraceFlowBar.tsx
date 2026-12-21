@@ -1,5 +1,5 @@
 import { X } from "lucide-react"
-import { useEffect } from "react"
+import { useEffect, useRef } from "react"
 import type { AnnotatedFlow } from "../../types/map"
 import { StepControls } from "../InteractiveStepper"
 import { afterLayout, reveal } from "./reveal"
@@ -40,11 +40,19 @@ export function TraceFlowBar({ flows, label, value, onChange }: { flows: readonl
   }, [flow, index])
 
   const at = step?.nodeId
+  const track = useRef<HTMLOListElement>(null)
   useEffect(() => {
     if (!at) return
     return afterLayout(() => {
       const node = document.querySelector(`[data-architecture-map] [data-node-id="${CSS.escape(at)}"]`)
       if (node) reveal(node, undefined, { nearest: true })
+      // A flow with more steps than fit scrolls its strip sideways, only as far as brings the active step in, and never the page.
+      const list = track.current
+      const current = list?.querySelector("[aria-current]")?.getBoundingClientRect()
+      const frame = list?.getBoundingClientRect()
+      if (!list || !current || !frame) return
+      if (current.left < frame.left) list.scrollLeft -= frame.left - current.left
+      else if (current.right > frame.right) list.scrollLeft += current.right - frame.right
     })
   }, [flow?.id, index, at])
 
@@ -66,7 +74,7 @@ export function TraceFlowBar({ flows, label, value, onChange }: { flows: readonl
         <section className="tf-player" data-trace-player="" aria-label={flow.title}>
           <div className="tf-controls">
             <StepControls atStart={index === 0} atEnd={index === flow.steps.length - 1} onReset={() => go(0)} onPrevious={() => go(index - 1)} onNext={() => go(index + 1)}>
-              <ol className="st-track tf-steps" aria-label="Steps">
+              <ol ref={track} className="st-track tf-steps" aria-label="Steps">
                 {flow.steps.map((item, i) => (
                   <li key={i}>
                     <button

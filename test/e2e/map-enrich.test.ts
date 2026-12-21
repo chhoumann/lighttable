@@ -270,6 +270,137 @@ test("browser e2e: files no concept claims show in the header and in Checks, wit
   )
 })
 
+/** A walk that comes back to the Foundation Bar's log hub five times, longer than a phone's strip of steps. */
+const LONG_FLOW = {
+  id: "a-long-run",
+  title: "A long run",
+  steps: ["entry", "shared", "flow", "shared", "storage", "shared", "entry", "flow", "storage", "shared", "entry", "shared", "flow", "storage"].map((nodeId, i) => ({ nodeId, label: `Step ${i + 1}.` })),
+}
+
+test("browser e2e: a jump to the map ends a running flow, the keyboard's node is never faded or hidden, and a long walk keeps its steps in sight", async () => {
+  const file = enrichmentFile({ ...ENRICHMENT, flows: [...ENRICHMENT.flows, LONG_FLOW] })
+  await inChrome(
+    writeRepo(APP),
+    async (page, base) => {
+      const running = () => page.evaluate(() => Boolean(document.querySelector("[data-trace-player], [data-trace-node]")))
+      await page.configure(VIEWPORTS[0]!)
+      await page.load(`${base}#/map`)
+      // Highlight on Map from Checks shows the chain it asked for, not the flow left running.
+      await page.click('[data-flow="a-run"]')
+      assert.deepEqual(await badges(page), ["entry 1"])
+      await page.click('[data-map-tab="checks"]')
+      await page.click('[data-check-section="chain"] [data-jump="map"]')
+      assert.equal(await page.evaluate(() => location.hash), "#/map")
+      assert.equal(await running(), false, "the flow outlived the jump")
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node[data-faded]")].map((node) => node.dataset.nodeId)), [])
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node[data-dimmed]")].map((node) => node.dataset.nodeId).sort()), ["legacy", "model"])
+      // Show on Map from the matrix too.
+      await page.click('[data-flow="a-run"]')
+      await page.click('[data-map-tab="matrix"]')
+      await page.click(`[data-matrix-edge='${id("flow", "storage")}']`)
+      await page.click("[data-show-on-map]")
+      assert.equal(await running(), false, "the flow outlived Show on Map")
+      assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-architecture-map] [data-inspector] [data-inspector-kind="edge"]'))), true)
+
+      await page.configure(VIEWPORTS[2]!)
+      await page.load(`${base}#/map`)
+      await page.click('[data-flow="a-run"]')
+      // flow sits faded under the flow's stuck controls; the keyboard reaching it brings it out whole.
+      const behind = await page.evaluate(async () => {
+        // The flow's first step scrolls smoothly into view; wait for the page to stop before placing it.
+        for (let last = -1; last !== scrollY; ) {
+          last = scrollY
+          await new Promise((resolve) => setTimeout(resolve, 120))
+        }
+        const node = () => document.querySelector('.am-node[data-node-id="flow"]')!.getBoundingClientRect()
+        window.scrollTo({ top: scrollY + node().top - 160, behavior: "instant" })
+        return { node: node().top, player: document.querySelector("[data-trace-player]")!.getBoundingClientRect().bottom }
+      })
+      assert.ok(behind.node < behind.player, `flow is not under the flow's controls: ${JSON.stringify(behind)}`)
+      await page.key("Shift", "ShiftLeft", 16)
+      await page.evaluate(() => document.querySelector<HTMLElement>('.am-node[data-node-id="flow"]')!.focus())
+      await waitFor(
+        () =>
+          page.evaluate(() => {
+            const node = document.querySelector<HTMLElement>('.am-node[data-node-id="flow"]')!
+            const box = node.getBoundingClientRect()
+            const player = document.querySelector("[data-trace-player]")!.getBoundingClientRect()
+            return node.matches(":focus-visible") && getComputedStyle(node).opacity === "1" && box.top >= player.bottom && box.bottom <= innerHeight ? true : undefined
+          }),
+        { what: "the focused node whole and clear of the flow's controls" },
+      )
+
+      // A walk longer than the strip starts at its first step and keeps the active one in sight.
+      await page.click('[data-flow="a-long-run"]')
+      const inStrip = (step: number) =>
+        page.evaluate((n: number) => {
+          const strip = document.querySelector("[data-trace-player] .tf-steps")!.getBoundingClientRect()
+          const button = document.querySelector(`[data-flow-step="${n}"]`)!.getBoundingClientRect()
+          return button.left >= strip.left - 0.5 && button.right <= strip.right + 0.5
+        }, step)
+      assert.equal(await inStrip(1), true, "the first step is cut off at the strip's start")
+      for (let i = 1; i < LONG_FLOW.steps.length; i++) await page.key("ArrowRight", "ArrowRight", 39)
+      assert.equal(await page.evaluate(() => document.querySelector("[data-trace-player] [aria-current]")?.getAttribute("data-flow-step")), "14")
+      assert.equal(await inStrip(14), true, "the active step is off the strip")
+      // The log hub's five visits fold to the latest two and a count, and its name keeps its room.
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('[data-trace-node="shared"] .am-trace-badge')].map((badge) => badge.textContent)), ["+3", "10", "12"])
+      assert.ok((await page.evaluate(() => document.querySelector('[data-foundation-hub="shared"] .am-hub-label')!.getBoundingClientRect().width)) > 40, "the hub's name is crushed")
+      assert.equal(await overflow(page), 0)
+
+      // Where the strip sits between the buttons, a walk that outgrows it starts at its first step rather than centring past both ends.
+      await page.configure({ id: "narrow-desktop", width: 720, height: 900, mobile: false, scheme: "light" })
+      await page.load(`${base}#/map`)
+      await page.click('[data-flow="a-long-run"]')
+      assert.equal(await page.evaluate(() => { const strip = document.querySelector("[data-trace-player] .tf-steps")!; return strip.scrollWidth > strip.clientWidth }), true, "the long walk fits its strip at 720px")
+      assert.equal(await inStrip(1), true, "the first step is cut off where the strip centres")
+    },
+    { flags: ["--enrich", file], local: [file] },
+  )
+})
+
+test("browser e2e: a map whose only concept folds into the Foundation Bar draws no canvas, and an empty concepts list draws no switch", async () => {
+  const repo = writeRepo(APP)
+  const folded = enrichmentFile({ schemaVersion: 1, concepts: [{ id: "all", label: "All", summary: "Everything in one hub.", files: ["src/**"], foundation: true }] })
+  await inChrome(
+    repo,
+    async (page, base) => {
+      for (const viewport of [VIEWPORTS[0]!, VIEWPORTS[2]!]) {
+        await page.configure(viewport)
+        for (const view of ["map", "matrix", "checks"]) {
+          await page.load(`${base}#/${view}`)
+          assert.equal(await overflow(page), 0, `${viewport.id} ${view} scrolls sideways`)
+        }
+      }
+      await page.configure(VIEWPORTS[0]!)
+      await page.load(`${base}#/map`)
+      assert.deepEqual(await kpis(page), ["9 files", "24 lines", "0 concepts + 1 shared", "0 runtime cycles", "depth 1"])
+      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] .am-canvas"))), false, "an empty canvas draws")
+      assert.equal(await page.evaluate(() => document.body.innerHTML.includes("Infinity")), false, "something measured Infinity")
+      await page.click('[data-foundation-hub="all"]')
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const inspector = document.querySelector("[data-architecture-map] [data-inspector]")!
+          return [inspector.querySelectorAll("[data-node-files] [data-file]").length, inspector.getBoundingClientRect().right <= innerWidth]
+        }),
+        [8, true],
+      )
+    },
+    { flags: ["--enrich", folded], local: [folded] },
+  )
+  const empty = enrichmentFile({ schemaVersion: 1, concepts: [], edges: [{ source: "src/cli", target: "src/app", why: "The CLI starts a run." }] })
+  await inChrome(
+    repo,
+    async (page, base) => {
+      await page.configure(VIEWPORTS[0]!)
+      await page.load(`${base}#/map`)
+      assert.equal(await page.evaluate(() => document.querySelector("[data-repo-map]")?.getAttribute("data-view")), "folders")
+      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-map-view]"))), false, "an empty concepts list draws a switch")
+      assert.equal(await page.evaluate(() => document.querySelector("[data-annotated-badge]")?.textContent), "Annotated")
+    },
+    { flags: ["--enrich", empty], local: [empty] },
+  )
+})
+
 test("lighttable map --enrich serves live and reloads when the file changes, and shows a file that stops holding up without stopping", async () => {
   const repo = writeRepo(APP)
   const file = enrichmentFile(ENRICHMENT)

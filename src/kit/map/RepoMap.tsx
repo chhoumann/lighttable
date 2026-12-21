@@ -1,6 +1,6 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react"
 import type { MapProjection, MapView, RepoMapData } from "../../types/map"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { shortSha } from "../code/anchors"
@@ -96,6 +96,12 @@ export function RepoMap({ data }: { data: RepoMapData }) {
     setFlow(undefined)
   }
 
+  // A node, hub or edge the keyboard reaches can sit under the sticky top bar or a running flow's controls: the page scrolls it clear of both.
+  const revealFocus = (event: FocusEvent<HTMLElement>) => {
+    const el = event.target
+    if (el.matches(":focus-visible") && el.closest("[data-architecture-map] :is([data-canvas-node], [data-foundation-hub], [data-edge-label], [data-edge-hit])")) afterLayout(() => reveal(el, undefined, { nearest: true }))
+  }
+
   // A running flow's controls stick under the top bar, which wraps to more lines on a phone.
   const shell = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
@@ -107,6 +113,8 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   }, [])
 
   const jump = ({ tab: to, ids, select, check: section }: Jump) => {
+    // A jump to the map shows what it asked for, so a flow left running would dim it: the jump ends the flow.
+    if (to === "map") setFlow(undefined)
     setHoverGroup(undefined)
     setLocked(ids ? { ids } : undefined)
     setSelected(select)
@@ -165,7 +173,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   )
 
   return (
-    <div ref={shell} className="rm" data-repo-map="" data-view={view}>
+    <div ref={shell} className="rm" data-repo-map="" data-view={view} onFocusCapture={revealFocus}>
       <TopBar data={data} projection={projection} unmapped={unmapped?.length ?? 0} onJump={jump} />
       <Tabs value={tab} onValueChange={(value) => value && goTo(`#/${value}`, { replace: true })} className="rm-tabs">
         <div className="rm-subbar">

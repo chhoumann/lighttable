@@ -79,11 +79,12 @@
   gap: 8px;
 }
 
+/* Centered while the steps fit; past that they start at the left, so the first stays in reach of the scroll. */
 .st-track {
   display: flex;
   flex: 1;
   align-items: center;
-  justify-content: center;
+  justify-content: safe center;
   gap: 6px;
   min-width: 0;
   margin: 0;
