@@ -47,7 +47,7 @@ export const MODEL_CHECK_KINDS = ["predict", "spot-flaw", "devils-advocate"] as 
 
 /* lighttable map */
 
-/** How one file references another: an import, a lazy `import()`, an `export ... from`, or an `import type` / `export type` that never runs. */
+/** How one file references another: an import or `require()`, a lazy `import()`, an `export ... from`, or a type import (`import type`, `export type`, an `import('...')` type) that never runs. */
 export const IMPORT_KINDS = ["static", "dynamic", "reexport", "type"] as const
 /** A coupling hotspot's reading: a stable shared module, a god-module candidate, or only many lines. */
 export const MODULE_ROLES = ["foundation", "god-module", "coupled"] as const

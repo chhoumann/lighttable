@@ -45,33 +45,38 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
 const KIND_WORDS: Record<ImportKind, string> = { static: "imports", dynamic: "lazy imports", reexport: "re-exports", type: "type imports" }
 
-const cycleKey = (cycle: readonly string[]) => cycle.join("\0")
+/** Ids and keys are JSON tuples, so no character a module id may hold can make two different pairs or lists read the same. */
+const tuple = (...parts: readonly string[]) => JSON.stringify(parts)
 
 /**
- * The edges to remove, cheapest first, until every loop left among `members`
- * is one of `kept`: each pick is the cheapest removable edge still inside a
- * loop, and among equally cheap ones the edge that leaves the fewest modules
- * looping. Every pick is checked by recomputing the loops, so the set is
- * proven to do it. A runtime cycle keeps no loop; a type-only cycle removes
- * only type-only imports and keeps the runtime cycles inside it.
+ * The edges to remove, cheapest first, until no removable edge is left on a
+ * loop among `members` (an edge is on one when its ends share a strongly
+ * connected component): each pick is the cheapest removable edge still on a
+ * loop, and among equally cheap ones the edge that leaves the fewest
+ * removable edges looping. Every pick is checked by recomputing the loops, so
+ * the set is proven to do it. A runtime cycle may remove any edge and ends
+ * with no loop; a type-only cycle removes only type-only imports and ends with
+ * none of them on a loop, the runtime cycles inside it left as they are.
  */
-function breakEdges(members: readonly string[], inside: readonly ModuleEdge[], removable: (edge: ModuleEdge) => boolean, kept: ReadonlySet<string>): string[] {
-  const removed: string[] = []
-  const looping = (edges: readonly ModuleEdge[]) => structureOf(members, edges).cycles.filter((loop) => !kept.has(cycleKey(loop)))
+function breakEdges(members: readonly string[], inside: readonly ModuleEdge[], removable: (edge: ModuleEdge) => boolean): string[] {
+  const removed = new Set<string>()
+  const looping = (edges: readonly ModuleEdge[]) => {
+    const { groupOf } = condense(members, edges)
+    return edges.filter((edge) => removable(edge) && groupOf.get(edge.source) === groupOf.get(edge.target))
+  }
   for (;;) {
-    const left = inside.filter((edge) => !removed.includes(edge.id))
-    const loops = looping(left)
-    if (!loops.length) return removed
-    const candidates = left.filter((edge) => removable(edge) && loops.some((loop) => loop.includes(edge.source) && loop.includes(edge.target)))
-    const leaves = new Map(candidates.map((edge) => [edge.id, looping(left.filter((other) => other !== edge)).flat().length]))
-    removed.push(candidates.sort((a, b) => a.fileCount - b.fileCount || a.symbols.length - b.symbols.length || leaves.get(a.id)! - leaves.get(b.id)! || byText(a.id, b.id))[0]!.id)
+    const left = inside.filter((edge) => !removed.has(edge.id))
+    const candidates = looping(left)
+    if (!candidates.length) return [...removed]
+    const leaves = new Map(candidates.map((edge) => [edge.id, looping(left.filter((other) => other !== edge)).length]))
+    removed.add(candidates.sort((a, b) => a.fileCount - b.fileCount || a.symbols.length - b.symbols.length || leaves.get(a.id)! - leaves.get(b.id)! || byText(a.id, b.id))[0]!.id)
   }
 }
 
-function cycleFindings(cycles: readonly string[][], edges: readonly ModuleEdge[], removable: (edge: ModuleEdge) => boolean = () => true, kept: ReadonlySet<string> = new Set()): CycleFinding[] {
+function cycleFindings(cycles: readonly string[][], edges: readonly ModuleEdge[], removable: (edge: ModuleEdge) => boolean = () => true): CycleFinding[] {
   return cycles.map((modules) => {
     const inside = edges.filter((edge) => modules.includes(edge.source) && modules.includes(edge.target))
-    return { modules, edges: inside.map((edge) => edge.id), breakEdges: breakEdges(modules, inside, removable, kept) }
+    return { modules, edges: inside.map((edge) => edge.id), breakEdges: breakEdges(modules, inside, removable) }
   })
 }
 
@@ -184,7 +189,7 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
     const source = moduleOf.get(edge.sourceFile)
     const target = moduleOf.get(edge.targetFile)
     if (source === undefined || target === undefined || source === target || !info.has(source) || !info.has(target)) continue
-    const id = `${source}->${target}`
+    const id = tuple(source, target)
     const item = crossing.get(id) ?? { source, target, files: new Set(), symbols: new Set(), kinds: new Set() }
     crossing.set(id, item)
     item.files.add(edge.sourceFile)
@@ -243,8 +248,8 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
     layout: { nodeWidth: 248, nodeHeight: 88 },
   }
 
-  const runtimeCycles = new Set(runtimeStructure.cycles.map(cycleKey))
-  const typeOnlyCycles = structureOf(ids, edges).cycles.filter((cycle) => !runtimeCycles.has(cycleKey(cycle)))
+  const runtimeCycles = new Set(runtimeStructure.cycles.map((cycle) => tuple(...cycle)))
+  const typeOnlyCycles = structureOf(ids, edges).cycles.filter((cycle) => !runtimeCycles.has(tuple(...cycle)))
 
   const totalLoc = [...loc.values()].reduce((sum, value) => sum + value, 0)
   const typical = median([...loc.values()])
@@ -261,12 +266,12 @@ export function analyzeProjection(input: ProjectionInput, partition: Partition):
     .sort((a, b) => b.fanIn + b.fanOut - (a.fanIn + a.fanOut) || b.loc - a.loc || byText(a.module, b.module))
 
   const checks: StructuralChecks = {
-    cycles: { runtime: runtimeFindings, typeOnly: cycleFindings(typeOnlyCycles, edges, (edge) => edge.typeOnly, runtimeCycles) },
+    cycles: { runtime: runtimeFindings, typeOnly: cycleFindings(typeOnlyCycles, edges, (edge) => edge.typeOnly) },
     chain: runtimeStructure.chain,
     hotspots,
     orphans: { rules: [...input.entry.rules], modules: ids.filter((id) => fanIn.get(id) === 0 && !entryModules.has(id)) },
-    // Over the modules the map draws, so each one is a reference its Implied refs switch shows.
-    redundant: [...transitiveReduction(main, among(edges))].map(([edge, witness]) => ({ edge, via: witness.nodes.slice(1, -1) })).sort((a, b) => byText(a.edge, b.edge)),
+    // Over the modules the map draws, by the rule its Implied refs switch hides them with: a runtime edge only through runtime edges.
+    redundant: [...transitiveReduction(main, among(edges), new Set(edges.filter((edge) => edge.typeOnly).map((edge) => edge.id)))].map(([edge, witness]) => ({ edge, via: witness.nodes.slice(1, -1) })).sort((a, b) => byText(a.edge, b.edge)),
     indirections: ids
       .filter((id) => fanIn.get(id) === 1 && fanOut.get(id)! <= 1 && !entryModules.has(id))
       .map((id) => {

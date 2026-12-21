@@ -12,6 +12,9 @@ import type { FileEdge, ImportKind } from "../../src/types/map.ts"
   "a/1.ts b/1.ts" reads "a/1.ts imports b/1.ts" at runtime.
 */
 
+/** A module edge's id: its two ends as a JSON pair, which no module id can make ambiguous. */
+const id = (source: string, target: string) => JSON.stringify([source, target])
+
 const imports = (...lines: string[]): FileEdge[] =>
   lines.map((line) => {
     const [sourceFile, targetFile, kind = "static", symbols = "x"] = line.split(" ") as [string, string, ImportKind?, string?]
@@ -40,8 +43,8 @@ const layers = (projection: ReturnType<typeof project>) =>
 
 test("module edges count the distinct files that make them and every symbol they take", () => {
   const map = project(imports("a/1.ts b/1.ts static f,g", "a/2.ts b/1.ts static g", "a/2.ts b/2.ts type T", "a/1.ts a/2.ts static inside"))
-  assert.deepEqual(map.graph.edges, [{ id: "a->b", source: "a", target: "b", label: "imports, type imports", status: "unchanged", symbols: ["T", "f", "g"], fileCount: 2 }])
-  assert.deepEqual(map.edgeDetails, [{ id: "a->b", kinds: ["static", "type"], typeOnly: false }])
+  assert.deepEqual(map.graph.edges, [{ id: id("a", "b"), source: "a", target: "b", label: "imports, type imports", status: "unchanged", symbols: ["T", "f", "g"], fileCount: 2 }])
+  assert.deepEqual(map.edgeDetails, [{ id: id("a", "b"), kinds: ["static", "type"], typeOnly: false }])
   assert.deepEqual(
     map.graph.nodes.map((node) => [node.id, node.fileCount, node.loc]),
     [
@@ -59,15 +62,15 @@ test("modules layer by runtime depth, with the modules nothing drawn depends on 
 
 test("type-only imports are drawn and counted, but never make a runtime cycle or a layer", () => {
   const map = project(imports("a/1.ts b/1.ts", "b/1.ts a/1.ts type T"))
-  assert.deepEqual(map.edgeDetails.find((edge) => edge.id === "b->a"), { id: "b->a", kinds: ["type"], typeOnly: true })
+  assert.deepEqual(map.edgeDetails.find((edge) => edge.id === id("b", "a")), { id: id("b", "a"), kinds: ["type"], typeOnly: true })
   assert.deepEqual(map.checks.cycles.runtime, [])
-  assert.deepEqual(map.checks.cycles.typeOnly, [{ modules: ["a", "b"], edges: ["a->b", "b->a"], breakEdges: ["b->a"] }])
+  assert.deepEqual(map.checks.cycles.typeOnly, [{ modules: ["a", "b"], edges: [id("a", "b"), id("b", "a")], breakEdges: [id("b", "a")] }])
   assert.deepEqual(layers(map), ["a", "b"])
 })
 
 test("a runtime cycle names its modules and edges, and breaks at the reference with the fewest files", () => {
   const map = project(imports("a/1.ts b/1.ts", "a/2.ts b/1.ts", "b/1.ts a/1.ts"))
-  assert.deepEqual(map.checks.cycles.runtime, [{ modules: ["a", "b"], edges: ["a->b", "b->a"], breakEdges: ["b->a"] }])
+  assert.deepEqual(map.checks.cycles.runtime, [{ modules: ["a", "b"], edges: [id("a", "b"), id("b", "a")], breakEdges: [id("b", "a")] }])
   // The break edge is the one that points back up the layers.
   assert.deepEqual(layers(map), ["a", "b"])
 })
@@ -76,7 +79,7 @@ test("a loop of three that no single reference breaks lists each break, and remo
   const map = project(imports("a/1.ts b/1.ts", "b/1.ts c/1.ts", "c/1.ts a/1.ts", "b/1.ts a/1.ts", "b/2.ts a/1.ts", "c/1.ts b/1.ts", "c/2.ts b/1.ts"))
   const [cycle] = map.checks.cycles.runtime
   assert.deepEqual(cycle?.modules, ["a", "b", "c"])
-  assert.deepEqual(cycle?.breakEdges, ["a->b", "b->c"])
+  assert.deepEqual(cycle?.breakEdges, [id("a", "b"), id("b", "c")])
   const left = map.graph.edges.filter((edge) => !cycle!.breakEdges.includes(edge.id))
   assert.deepEqual(structureOf(["a", "b", "c"], left).cycles, [])
 })
@@ -87,7 +90,7 @@ test("a type-only cycle breaks only type-only imports and keeps the runtime cycl
     map.checks.cycles.runtime.map((cycle) => cycle.modules),
     [["a", "b"]],
   )
-  assert.deepEqual(map.checks.cycles.typeOnly, [{ modules: ["a", "b", "c"], edges: ["a->b", "b->a", "b->c", "c->a"], breakEdges: ["c->a"] }])
+  assert.deepEqual(map.checks.cycles.typeOnly, [{ modules: ["a", "b", "c"], edges: [id("a", "b"), id("b", "a"), id("b", "c"), id("c", "a")], breakEdges: [id("c", "a")] }])
 })
 
 test("a module most others use folds into the foundation bar; one used as widely that depends as widely is a god-module candidate", () => {
@@ -142,8 +145,8 @@ test("orphans are modules nothing imports that hold no entry file, with the rule
 
 test("a direct import another path implies is redundant, exactly as the map's Implied refs switch hides it", () => {
   const map = project(imports("a/1.ts b/1.ts", "b/1.ts c/1.ts", "a/1.ts c/1.ts"))
-  assert.deepEqual(map.checks.redundant, [{ edge: "a->c", via: ["b"] }])
-  assert.deepEqual([...transitiveReduction(["a", "b", "c"], map.graph.edges).keys()], ["a->c"])
+  assert.deepEqual(map.checks.redundant, [{ edge: id("a", "c"), via: ["b"] }])
+  assert.deepEqual([...transitiveReduction(["a", "b", "c"], map.graph.edges).keys()], [id("a", "c")])
 })
 
 test("a module with one caller that uses at most one module is a single-caller indirection", () => {
@@ -160,7 +163,7 @@ test("the matrix keeps each cycle together and puts only its break edges and typ
   const map = project(imports("top/1.ts a/1.ts", "a/1.ts b/1.ts", "a/2.ts b/1.ts", "b/1.ts c/1.ts", "c/1.ts a/1.ts", "c/1.ts low/1.ts", "low/1.ts top/1.ts type T"))
   const { order } = map.matrix
   // b->c is the cycle's cheapest break, so inside the cycle c comes first and b->c points back up.
-  assert.deepEqual(map.checks.cycles.runtime[0]?.breakEdges, ["b->c"])
+  assert.deepEqual(map.checks.cycles.runtime[0]?.breakEdges, [id("b", "c")])
   assert.deepEqual(order, ["top", "c", "a", "b", "low"])
   const below = map.graph.edges.filter((edge) => order.indexOf(edge.source) > order.indexOf(edge.target)).map((edge) => edge.id)
   const typeOnly = map.edgeDetails.filter((edge) => edge.typeOnly).map((edge) => edge.id)
@@ -190,8 +193,8 @@ test("any partition of files projects the same way: concepts across folders, a f
   assert.deepEqual(
     map.graph.edges.map((edge) => [edge.id, edge.fileCount, edge.symbols]),
     [
-      ["auth->data", 1, ["x"]],
-      ["forms->data", 2, ["x"]],
+      [id("auth", "data"), 1, ["x"]],
+      [id("forms", "data"), 2, ["x"]],
     ],
   )
   assert.deepEqual(
@@ -217,4 +220,71 @@ test("any partition of files projects the same way: concepts across folders, a f
 test("the projection is the same whatever order its inputs come in", () => {
   const edges = imports("a/1.ts b/1.ts", "b/1.ts c/1.ts", "c/1.ts a/1.ts", "d/1.ts a/1.ts", "a/1.ts c/1.ts type T", "e/1.ts b/1.ts")
   assert.deepEqual(project([...edges].reverse()), project(edges))
+})
+
+/** Edge ids as "source>target", read from the graph so an assertion never depends on how ids are spelled. */
+const ends = (map: ReturnType<typeof project>, ids: readonly string[]) =>
+  ids.map((edgeId) => {
+    const edge = map.graph.edges.find((item) => item.id === edgeId)!
+    return `${edge.source}>${edge.target}`
+  })
+
+test("a type-only cycle's break leaves no type-only import on any loop, even one closed inside the runtime cycle", () => {
+  // Runtime a b c loop and c reaches d; the type imports a->c and d->a both sit on loops.
+  const map = project(imports("a/1.ts b/1.ts", "b/1.ts c/1.ts", "c/1.ts a/1.ts", "c/1.ts d/1.ts", "a/1.ts c/1.ts type T", "d/1.ts a/1.ts type T"))
+  assert.deepEqual(
+    map.checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["a", "b", "c"]],
+  )
+  const [cycle] = map.checks.cycles.typeOnly
+  assert.deepEqual(cycle?.modules, ["a", "b", "c", "d"])
+  assert.deepEqual(ends(map, cycle!.breakEdges), ["a>c", "d>a"])
+  const left = map.graph.edges.filter((edge) => !cycle!.breakEdges.includes(edge.id))
+  const typeOnly = new Set(map.edgeDetails.filter((edge) => edge.typeOnly).map((edge) => edge.id))
+  const loops = structureOf(["a", "b", "c", "d"], left).cycles
+  const onLoop = left.filter((edge) => typeOnly.has(edge.id) && loops.some((loop) => loop.includes(edge.source) && loop.includes(edge.target)))
+  assert.deepEqual(ends(map, onLoop.map((edge) => edge.id)), [], "a type-only import still closes a loop")
+  assert.deepEqual(structureOf(["a", "b", "c", "d"], left).cycles, [["a", "b", "c"]], "the runtime cycle stays as it is")
+})
+
+test("a runtime import is never implied by a path through a type-only import", () => {
+  // a's only runtime route to c is its own import; b reaches c through types alone.
+  const runtimeOnly = project(imports("a/1.ts b/1.ts", "a/1.ts c/1.ts", "b/1.ts c/1.ts type T"))
+  assert.deepEqual(runtimeOnly.checks.redundant, [])
+  // A type import is implied by any path, and a runtime one by a runtime path.
+  const typeImplied = project(imports("a/1.ts b/1.ts type T", "b/1.ts c/1.ts", "a/1.ts c/1.ts type T"))
+  assert.deepEqual(
+    typeImplied.checks.redundant.map((item) => [ends(typeImplied, [item.edge])[0], item.via]),
+    [["a>c", ["b"]]],
+  )
+  const runtimeImplied = project(imports("a/1.ts b/1.ts", "b/1.ts c/1.ts", "a/1.ts c/1.ts"))
+  assert.deepEqual(
+    runtimeImplied.checks.redundant.map((item) => ends(runtimeImplied, [item.edge])[0]),
+    ["a>c"],
+  )
+})
+
+test("module ids holding the id separator never merge two edges", () => {
+  const edges = imports("p/1.ts q/1.ts", "r/1.ts s/1.ts")
+  const map = project(edges, {
+    partition: {
+      groups: [{ id: "g", label: "g" }],
+      modules: ["a->b", "c", "a", "b->c"].map((moduleId) => ({ id: moduleId, label: moduleId, group: "g" })),
+      // a->b depends on c, and a depends on b->c: two different edges whose ends join to the same text.
+      moduleOf: new Map([
+        ["p/1.ts", "a->b"],
+        ["q/1.ts", "c"],
+        ["r/1.ts", "a"],
+        ["s/1.ts", "b->c"],
+      ]),
+    },
+  })
+  assert.deepEqual(
+    map.graph.edges.map((edge) => [edge.source, edge.target]).sort(),
+    [
+      ["a", "b->c"],
+      ["a->b", "c"],
+    ],
+  )
+  assert.equal(new Set(map.graph.edges.map((edge) => edge.id)).size, 2)
 })

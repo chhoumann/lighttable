@@ -164,7 +164,8 @@ function entryFiles(root: string, all: readonly string[], sources: ReadonlySet<s
     const html = readFileSync(path.join(root, page), "utf8")
     for (const [, src] of html.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["']/gi)) {
       if (/^[a-z]+:|^\/\//i.test(src!)) continue
-      add(resolve(page, src!.startsWith("/") ? `.${src}` : src!))
+      // A script's src is a URL: from the root when it starts with /, else from the page, never a package name.
+      add(src!.startsWith("/") ? resolve("index.html", `.${src}`) : resolve(page, src!.startsWith(".") ? src! : `./${src}`))
     }
   }
   const roots = new Set([".", sourceRoot, ...packages, ...workspaces.map((workspace) => join(workspace.dir, "src"))])
@@ -244,7 +245,7 @@ function groupDir(file: string, sourceRoot: string, workspaces: readonly Workspa
  * module with the files directly in it and the folders too small to. A
  * module whose files all sit in one child folder first moves down into it.
  */
-function split(module: Draft): Draft[] {
+function split(module: Draft, taken: ReadonlySet<string>): Draft[] {
   let dir = module.dir
   const childOf = (file: string) => {
     const rest = dir === "." ? file : file.slice(dir.length + 1)
@@ -264,7 +265,10 @@ function split(module: Draft): Draft[] {
     else rest.push(...files)
   }
   if (rest.length) {
-    const id = parts.some((part) => part.id === join(dir, "core")) ? join(dir, "core-files") : join(dir, "core")
+    // A child folder may itself be named core, core-2 and so on: the core module takes the first id no other module has.
+    const used = new Set([...taken, ...parts.map((part) => part.id)])
+    let id = join(dir, "core")
+    for (let n = 2; used.has(id); n++) id = join(dir, `core-${n}`)
     parts.push(draft(id, `${dir === "." ? "root" : dir} (core)`, module.group, dir, rest))
   }
   return parts
@@ -289,7 +293,7 @@ export function folderPartition(extraction: Pick<Extraction, "files" | "sourceRo
   for (;;) {
     const largest = modules.filter((module) => !whole.has(module.id)).sort((a, b) => b.loc - a.loc || (a.id < b.id ? -1 : 1))[0]
     if (!largest) break
-    const parts = split(largest)
+    const parts = split(largest, new Set(modules.filter((module) => module !== largest).map((module) => module.id)))
     if (parts.length < 2) {
       whole.add(largest.id)
       continue

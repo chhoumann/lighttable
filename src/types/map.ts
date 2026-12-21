@@ -53,6 +53,7 @@ export interface RepoModule {
 
 /** What a module-level edge is made of, beside the drawn edge with the same id. */
 export interface EdgeDetail {
+  /** A module edge's id is the JSON pair of its ends, `["src/cli","src/app"]`, so no module id can make two edges share one. */
   id: string
   kinds: ImportKind[]
   /** Every file-level import behind it is `import type` or `export type`, so nothing of it runs. */
@@ -72,8 +73,8 @@ export interface CycleFinding {
   /**
    * The cheapest edges whose removal breaks the loop, fewest files and symbols
    * first: any edge for a runtime cycle, which then has no loop left; only
-   * type-only imports for a type-only cycle, which then keeps no loop but the
-   * runtime cycles inside it.
+   * type-only imports for a type-only cycle, which then has none of them on
+   * any loop, and only its runtime cycles left.
    */
   breakEdges: string[]
 }
@@ -109,7 +110,11 @@ export interface StructuralChecks {
     /** Modules nothing imports that hold no entry file. */
     modules: string[]
   }
-  /** Direct imports another path already implies, each with the modules of that path. */
+  /**
+   * References another path already reaches, each with the modules of that
+   * path: a type-only reference through any path, a runtime one only through
+   * runtime references. The map's Implied refs switch hides exactly these.
+   */
   redundant: { edge: string; via: string[] }[]
   /** Modules with one caller that depend on at most one module: a layer that may only pass through. */
   indirections: Indirection[]

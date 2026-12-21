@@ -195,3 +195,93 @@ test("the adapter resolves a page's script the way it resolves an import", () =>
   assert.equal(typescriptAdapter.resolve({ root: dir, workspaces: [] }, "web/index.html", "./app.js"), "web/app.tsx")
   assert.equal(typescriptAdapter.resolve({ root: dir, workspaces: [] }, "web/index.html", "./gone.js"), undefined)
 })
+
+test("workspace packages resolve through their own exports and subpaths on a clean checkout with no node_modules", () => {
+  const dir = writeRepo({
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/app/package.json": JSON.stringify({ name: "@acme/app", exports: "./src/index.ts" }),
+    "packages/app/src/index.ts": 'import { util } from "@acme/util"\nimport { feature } from "@acme/util/feature"\nimport { pad } from "@acme/util/strings/pad"\nimport { gone } from "@acme/util/missing"\nexport const app = util + feature + pad + gone\n',
+    "packages/util/package.json": JSON.stringify({ name: "@acme/util", exports: { ".": { types: "./dist/index.d.ts", import: "./src/index.ts" }, "./feature": "./src/feature.ts", "./strings/*": "./src/strings/*.ts" } }),
+    "packages/util/src/index.ts": 'import { app } from "@acme/app"\nexport const util = app\n',
+    "packages/util/src/feature.ts": "export const feature = 1\n",
+    "packages/util/src/strings/pad.ts": "export const pad = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), [
+    "packages/app/src/index.ts static packages/util/src/feature.ts [feature]",
+    "packages/app/src/index.ts static packages/util/src/index.ts [util]",
+    "packages/app/src/index.ts static packages/util/src/strings/pad.ts [pad]",
+    "packages/util/src/index.ts static packages/app/src/index.ts [app]",
+  ])
+  // The package's own import that names nothing it exports is counted, not dropped as an external package.
+  assert.equal(extract(dir).unresolvedImports, 1)
+  assert.deepEqual(
+    buildRepoMap(dir, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["packages/app", "packages/util"]],
+  )
+})
+
+test("under verbatimModuleSyntax an inline type import still runs its module, and a declaration-level one does not", () => {
+  const files = {
+    "src/a/index.ts": 'import { type B } from "../b/index.js"\nimport type { C } from "../c/index.js"\nexport { type D } from "../d/index.js"\nexport type A = B | C\n',
+    "src/b/index.ts": 'import "../a/index.js"\nexport type B = 1\n',
+    "src/c/index.ts": "export type C = 1\n",
+    "src/d/index.ts": "export type D = 1\n",
+  }
+  const verbatim = writeRepo({ ...files, "tsconfig.json": JSON.stringify({ compilerOptions: { verbatimModuleSyntax: true } }) })
+  assert.deepEqual(edgesOf(verbatim), [
+    "src/a/index.ts static src/b/index.ts [B]",
+    "src/a/index.ts type src/c/index.ts [C]",
+    "src/a/index.ts reexport src/d/index.ts [D]",
+    "src/b/index.ts static src/a/index.ts []",
+  ])
+  assert.deepEqual(
+    buildRepoMap(verbatim, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["src/a", "src/b"]],
+  )
+  // Without it, TypeScript drops the inline type import, so the loop closes only through types.
+  const elided = writeRepo(files)
+  assert.deepEqual(edgesOf(elided).slice(0, 1), ["src/a/index.ts type src/b/index.ts [B]"])
+  assert.deepEqual(buildRepoMap(elided, 24).checks.cycles.runtime, [])
+})
+
+test("import('...') types are type imports and literal require() calls are runtime imports, unless require is something else", () => {
+  const dir = writeRepo({
+    "src/a/index.ts": 'export type X = import("../b/types").Y.Z\nexport type All = typeof import("../c/index")\nconst lib = require("../b/lib.cjs")\nexport const a = lib\n',
+    "src/b/types.ts": "export type Y = { Z: 1 }\n",
+    "src/b/lib.cjs": 'const { a } = require("../a/index")\nmodule.exports = a\n',
+    "src/c/index.ts": "export const c = 1\n",
+    "src/d/index.js": 'function load(require) {\n  return require("../c/index")\n}\nexport default load\n',
+    "src/e/index.js": 'import { createRequire } from "node:module"\nconst require = createRequire(import.meta.url)\nexport const c = require("../c/index")\n',
+  })
+  assert.deepEqual(edgesOf(dir), [
+    "src/a/index.ts static src/b/lib.cjs [*]",
+    "src/a/index.ts type src/b/types.ts [Y]",
+    "src/a/index.ts type src/c/index.ts [*]",
+    "src/b/lib.cjs static src/a/index.ts [*]",
+    "src/e/index.js static src/c/index.ts [*]",
+  ])
+  assert.deepEqual(
+    buildRepoMap(dir, 24).checks.cycles.runtime.map((cycle) => cycle.modules),
+    [["src/a", "src/b"]],
+  )
+})
+
+test("a page's script resolves from its own folder, or from the root when it starts with /", () => {
+  const dir = writeRepo({
+    "web/index.html": '<script type="module" src="src/ui/run.ts"></script><script type="module" src="/src/global/start.js"></script>',
+    "web/src/ui/run.ts": "export {}\n",
+    "src/global/start.ts": "export {}\n",
+    "src/global/other.ts": "export {}\n",
+  })
+  assert.deepEqual(extract(dir).entry.files, ["src/global/start.ts", "web/src/ui/run.ts"])
+})
+
+test("the core module takes an id no child folder has, so folders named core and core-files never share one", () => {
+  const dir = writeRepo({ ...files("src/kit/core", 2), ...files("src/kit/core-files", 2), ...files("src/kit/other", 2), ...files("src/kit", 1), ...files("src/app", 2), "src/main.ts": "export {}\n" })
+  const partition = folderPartition(extract(dir), 24)
+  const ids = partition.modules.map((module) => module.id)
+  assert.equal(new Set(ids).size, ids.length, `module ids repeat: ${ids.join(", ")}`)
+  assert.deepEqual(ids, ["src", "src/app", "src/kit/core", "src/kit/core-2", "src/kit/core-files", "src/kit/other"])
+  assert.equal(partition.moduleOf.get("src/kit/f0.ts"), "src/kit/core-2")
+  assert.equal(partition.moduleOf.get("src/kit/core-files/f0.ts"), "src/kit/core-files")
+})
