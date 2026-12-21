@@ -131,7 +131,7 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const mapped = writeRepo({ "src/app/main.ts": 'import { store } from "../store/db"\nexport const main = store\n', "src/store/db.ts": "export const store = 1\n" })
   const json = npx(["map", mapped, "--json"])
   assert.equal(json.code, 0, json.output)
-  assert.deepEqual(JSON.parse(json.stdout).graph.edges.map((edge: { id: string }) => edge.id), ["src/app->src/store"])
+  assert.deepEqual(JSON.parse(json.stdout).graph.edges.map((edge: { source: string; target: string }) => [edge.source, edge.target]), [["src/app", "src/store"]])
   const site = npx(["map", mapped, "--out", path.join(out, "map")])
   assert.equal(site.code, 0, site.output)
   assert.ok(existsSync(path.join(out, "map", "index.html")))
