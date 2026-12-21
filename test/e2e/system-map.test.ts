@@ -159,6 +159,11 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
       await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-inspector] [data-hub-edge]")].map((item) => `${item.dataset.hubEdge}: ${item.querySelector(".am-refs-node")!.textContent}, ${item.querySelectorAll(".am-tip-symbols li").length} symbols`)),
       ["e57-app-errors: App Composition Root, 1 symbols", "e57-transport-errors: HTTP Transport Layer, 2 symbols", "e57-core-errors: Core Bookkeeping, 1 symbols", "e57-repos-errors: Focused Repositories, 1 symbols"],
     )
+    // A reference's revision note comes with it into the hub's inspector.
+    assert.equal(
+      await page.evaluate(() => document.querySelector('[data-hub-edge="e57-transport-errors"] [data-edge-note="after"]')?.textContent),
+      "After The status table moved here from src/http/responseHelpers.js",
+    )
     // A selection the next view leaves out closes with the switch: Domain Errors does not exist before the PR.
     await page.click('[data-mode-option="before"]')
     assert.deepEqual(await page.evaluate(() => [Boolean(document.querySelector("[data-inspector]")), location.hash]), [false, "#/architecture"])
@@ -220,6 +225,11 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
       }),
       ["e57-clients-server", true, true],
     )
+    // Scrolled out of the viewport, the edge takes its tip with it; scrolled back, the tip returns beside it.
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
+    await waitFor(() => page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.getBoundingClientRect().bottom < 0 && !document.querySelector("[data-edge-tip]")), { what: "the tip gone with its edge" })
+    await page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.scrollIntoView({ block: "center" }))
+    await waitFor(() => page.evaluate(() => Boolean(document.querySelector('[data-edge-tip="e57-clients-server"]'))), { what: "the tip back with its edge" })
     assert.deepEqual(Object.values(page.takeProblems()).flat(), [])
   } finally {
     // The rest of the teardown runs even if the tab fails to close.

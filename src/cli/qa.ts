@@ -150,6 +150,9 @@ async function projectionShown(tab: Tab, id: string): Promise<number> {
 }
 
 /** Focuses a canvas node first, which pans the canvas to it, so a click lands on it even when it starts outside the view. */
+/** A system map node by id: its card on the canvas, or its pill when it folds into the Foundation Bar. */
+const mapNode = (id: string) => `[data-architecture-map] [data-node-id=${JSON.stringify(id)}]`
+
 async function clickCanvasNode(tab: Tab, selector: string) {
   const found = await tab.evaluate((sel: string) => {
     const el = document.querySelector<HTMLElement>(sel)
@@ -536,9 +539,9 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     }
     add("architecture-node", "architecture", async (tab) => {
       const before = await tab.evaluate(() => window.__ltqa.wholeOnCanvas())
-      // A node that opens its changes keeps its inspector behind its Details button.
+      // A node that opens its changes keeps its inspector behind its Details button. Either may be a card or a hub folded into the Foundation Bar.
       const changed = review.zoom.changedNode
-      await tab.click(changed?.mapped ? `[data-node-details="${changed.id}"]` : '.am-node:is([data-status="modified"], [data-status="added"])')
+      await tab.click(changed?.mapped ? `[data-node-details="${changed.id}"]` : mapNode(changed?.id ?? ""))
       const selection = await tab.evaluate((items: string[]) => window.__ltqa.checkSelection(items), before)
       return { inspector: await tab.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind") ?? null), selection, problems: selection.problems }
     })
@@ -627,7 +630,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     const node = zoom.system[0]!
     // `before` reads the map once the node is focused and centered, as the click finds it.
     const zoomInto = async (tab: Tab, before?: () => Promise<unknown>) => {
-      const target = `.am-node[data-node-id="${node.id}"]`
+      const target = mapNode(node.id)
       await tab.evaluate((sel: string) => {
         const el = document.querySelector<HTMLElement>(sel)!
         el.focus()
@@ -658,7 +661,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       const read = () =>
         tab.evaluate(() => ({
           mode: document.querySelector<HTMLElement>("[data-architecture-map]")?.dataset.mode,
-          selected: document.querySelector<HTMLElement>(".am-node[data-selected]")?.dataset.nodeId ?? null,
+          selected: document.querySelector<HTMLElement>("[data-architecture-map] [data-node-id][data-selected]")?.dataset.nodeId ?? null,
           inspector: Boolean(document.querySelector("[data-inspector-kind]")),
           view: getComputedStyle(document.querySelector(".lt-canvas-world")!).transform,
           windowY: Math.round(scrollY),
@@ -668,7 +671,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       await tab.key("Escape", "Escape", 27)
       await waitFor(() => tab.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the map back" })
       const after = await read()
-      const focused = await tab.evaluate((id: string) => document.activeElement === document.querySelector(`.am-node[data-node-id="${id}"]`), node.id)
+      const focused = await tab.evaluate((sel: string) => document.activeElement === document.querySelector(sel), mapNode(node.id))
       if (JSON.stringify(after) !== JSON.stringify(before)) problems.push(`zoom-back: the map came back as ${JSON.stringify(after)}, not ${JSON.stringify(before)}`)
       if (!focused) problems.push(`zoom-back: node ${node.id} lost focus`)
       return { problems }

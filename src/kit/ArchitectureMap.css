@@ -693,6 +693,14 @@
   font-weight: 600;
 }
 
+.am-refs-note-label {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
 .am-refs-label {
   color: var(--ink-3);
   font-family: var(--font-mono);

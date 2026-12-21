@@ -312,6 +312,12 @@ function Inspector({
         Data example
       </button>
     )
+  // What changed about a connection, in the pictures this view shows: the base's note where it shows the base, the head's where it shows the head.
+  const notes = (item: ArchitectureEdge) =>
+    [
+      { label: "Before", text: mode !== "after" ? item.beforeNote : null },
+      { label: "After", text: mode !== "before" ? item.afterNote : null },
+    ].filter((note): note is { label: string; text: string } => Boolean(note.text))
   // A folded hub's references, each with its facts and its data example, since no line on the map carries them.
   const references = (title: string, list: ArchitectureEdge[], other: (item: ArchitectureEdge) => string) =>
     list.length > 0 && (
@@ -325,6 +331,11 @@ function Inspector({
                 <span className="am-refs-label">{item.label}</span>
               </p>
               {item.why && <p>{item.why}</p>}
+              {notes(item).map((note) => (
+                <p key={note.label} className="am-refs-note" data-edge-note={note.label.toLowerCase()}>
+                  <span className="am-refs-note-label">{note.label}</span> {note.text}
+                </p>
+              ))}
               {(item.symbols?.length ?? 0) > 0 && (
                 <ul className="am-tip-symbols">
                   {item.symbols!.map((symbol) => (
@@ -432,18 +443,12 @@ function Inspector({
             </ul>
           </section>
         )}
-        {mode !== "after" && edge.beforeNote && (
-          <section className="am-inspector-section">
-            <h4>Before</h4>
-            <p>{edge.beforeNote}</p>
+        {notes(edge).map((note) => (
+          <section key={note.label} className="am-inspector-section">
+            <h4>{note.label}</h4>
+            <p>{note.text}</p>
           </section>
-        )}
-        {mode !== "before" && edge.afterNote && (
-          <section className="am-inspector-section">
-            <h4>After</h4>
-            <p>{edge.afterNote}</p>
-          </section>
-        )}
+        ))}
         <div className="am-inspector-actions">{specimen(edge)}</div>
       </div>
     )
@@ -1057,7 +1062,8 @@ export function ArchitectureMap({ graph, selectedId, onSelect, defaultMode = "di
         </div>
       )}
 
-      {tipEdge && active && (
+      {/* A tip whose edge has scrolled out of the viewport waits for it to come back rather than pin itself to the edge of the screen. */}
+      {tipEdge && active && active.anchor.bottom > 0 && active.anchor.top < window.innerHeight && active.anchor.right > 0 && active.anchor.left < window.innerWidth && (
         <EdgeTip id={tipId} edge={tipEdge} from={labelOf(tipEdge.source)} to={labelOf(tipEdge.target)} via={view.implied.get(tipEdge.id)?.nodes.slice(1, -1).map(labelOf)} anchor={active.anchor} avoid={active.avoid} />
       )}
       {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
