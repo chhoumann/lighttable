@@ -1,6 +1,6 @@
 {
   "name": "@chhoumann/lighttable",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Stay in touch with the critical changes to your system. Turn any base..head change set into a verified review page, or map a repository's architecture from its imports.",
   "type": "module",
   "license": "MIT",

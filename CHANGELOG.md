@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.7.0](https://github.com/chhoumann/lighttable/compare/v0.6.0...v0.7.0) (2026-12-21)
+
+
+### Features
+
+* **kit:** untangle the system map with implied refs, a Foundation Bar and hover isolation ([#31](https://github.com/chhoumann/lighttable/issues/31)) ([5087147](https://github.com/chhoumann/lighttable/commit/508714702552ac265fd14229c5ae51b2b961f593))
+* **map:** add lighttable map, a whole-repo architecture map with Map, Matrix and Checks ([#33](https://github.com/chhoumann/lighttable/issues/33)) ([a8f9e5f](https://github.com/chhoumann/lighttable/commit/a8f9e5ffca041a96f6a68155cfb64a3009fb646d))
+* **map:** ground conceptual grouping, explainers and trace flows with lighttable map --enrich ([#35](https://github.com/chhoumann/lighttable/issues/35)) ([066ef00](https://github.com/chhoumann/lighttable/commit/066ef008f6fa8b6b993d0161ea410c728276adc0))
+
+
+### Bug Fixes
+
+* **npm:** align package metadata, README, CLI help, and site with change sets and repo maps ([a13b69b](https://github.com/chhoumann/lighttable/commit/a13b69b5d567c49509d19d1dad74f12bafbb4910))
+* **qa:** wait for scrolling and remove unused exports and styles ([#34](https://github.com/chhoumann/lighttable/issues/34)) ([7e7dc0c](https://github.com/chhoumann/lighttable/commit/7e7dc0c952d77c07fb811d716aefc4d854be414d))
+
 ## [0.6.0](https://github.com/chhoumann/lighttable/compare/v0.5.0...v0.6.0) (2026-12-19)
 
 
