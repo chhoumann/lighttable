@@ -31,16 +31,18 @@ const LOCAL_ROOTS = "Users|home|root|opt|srv|mnt|media|data|etc|var|private|tmp|
 const SEGMENT = String.raw`[\w.@+\-[\]()]+`
 /** A file extension: a dot and up to ten letters and digits, at least one a letter, so a version such as v1.2 is none. */
 const EXTENSION = String.raw`\.(?=[A-Za-z\d]*[A-Za-z])[A-Za-z\d]{1,10}`
+/** Punctuation that ends a sentence or a clause after a path, as in "Reads /repo/config/build.json." */
+const CLOSING = String.raw`[.,;:!?)]+`
 /**
  * A path that says where a file was written, which a built map would show whoever it is shared with: an absolute
  * path under one of those folders; any other absolute path to a file, a root-level one such as /config.json too,
- * or one in quotes, which may hold spaces; a home-relative path, a drive or a file URL. A path inside a URL, a
- * repo-relative path such as src/cli/map.ts and a web route with no extension, such as /map or /api/v1.2/users,
- * name no file on a machine, and pass.
+ * or one in quotes, which may hold spaces, each also at the end of a sentence; a home-relative path, a drive or a
+ * file URL. A path inside a URL, a repo-relative path such as src/cli/map.ts and a web route with no extension,
+ * such as /map or /api/v1.2/users, name no file on a machine, and pass.
  */
 const LOCAL_PATH = new RegExp(
   // A closing ] or ) ends a route folder in a relative path such as src/routes/[id]/page.ts, so neither starts an absolute one.
-  String.raw`(?:^|[^\w.:/\-\])])(?:/(?:${LOCAL_ROOTS})/|/${SEGMENT}(?:/${SEGMENT})*${EXTENSION}(?![\w/.-])|~/|[A-Za-z]:[\\/])|(["'\`])/(?!/)[^"'\`\n]+${EXTENSION}\1|file://`,
+  String.raw`(?:^|[^\w.:/\-\])])(?:/(?:${LOCAL_ROOTS})/|/${SEGMENT}(?:/${SEGMENT})*${EXTENSION}(?=$|[^\w/.-]|${CLOSING}(?:\s|$))|~/|[A-Za-z]:[\\/])|(["'\`])/(?!/)[^"'\`\n]+${EXTENSION}(?:${CLOSING})?\1|file://`,
 )
 
 /** Each string in `value` that breaks the rules a packet's text keeps, or names a local path, at its JSON path. */

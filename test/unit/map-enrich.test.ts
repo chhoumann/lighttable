@@ -343,8 +343,16 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
       "modules.src/cli.owns names a local path; keep paths relative to the repo",
     ],
   )
-  // An absolute path to a file under any folder: one with route folders, one quoted with a space in it, and one at the root.
-  const paths = ["Built from /app/src/routes/[id]/page.ts", "Built from /app/src/(dashboard)/index.tsx", 'Read "/repo/My Project/notes.json" first', "Reads /config.json"]
+  // An absolute path to a file under any folder: one with route folders, one quoted with a space in it, one at the root, and each at the end of a sentence.
+  const paths = [
+    "Built from /app/src/routes/[id]/page.ts",
+    "Built from /app/src/(dashboard)/index.tsx",
+    'Read "/repo/My Project/notes.json" first',
+    "Reads /config.json",
+    "Reads /repo/config/build.json.",
+    "Reads /config.json...",
+    'Read "/repo/My Project/notes.json."',
+  ]
   assert.deepEqual(
     problems(() => parseEnrichment({ schemaVersion: 1, edges: paths.map((why) => ({ source: "a", target: "b", why })) }, fixture())),
     paths.map((_, i) => `edges[${i}].why names a local path; keep paths relative to the repo`),
