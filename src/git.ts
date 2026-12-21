@@ -1,10 +1,11 @@
 import { spawnSync } from "node:child_process"
-import { tryParseAnchor } from "../kit/code/anchors.ts"
-import { envelope, failed, readDiff, readLines, type Line } from "../kit/code/lines.ts"
+import { tryParseAnchor } from "./kit/code/anchors.ts"
+import { envelope, failed, readDiff, readLines, type Line } from "./kit/code/lines.ts"
 
 /*
-  The read-only git the CLI runs against a target repo, and the one way it
-  counts a pinned diff, so init and verify cannot count it differently.
+  The read-only git the CLI and `lighttable map` run against a target repo,
+  and the one way the CLI counts a pinned diff, so init and verify cannot
+  count it differently.
 */
 
 /** git's stdout, or null when it exits non-zero. Never takes the repo's optional locks, so it cannot race the user's own git. */

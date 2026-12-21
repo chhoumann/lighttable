@@ -6,7 +6,7 @@ import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
 import type { SubsystemEntry } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
-import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "./git"
+import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "../git.ts"
 import { lighttableCommand, shellJoin } from "./shell"
 
 /*

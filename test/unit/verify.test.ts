@@ -1390,7 +1390,7 @@ test("packet loader and CLI reject the same malformed fields and verify collects
 })
 
 test("against a tiny pinned repo, a diff hunk passes only with git's own rows on both sides, renames and deletions included", async () => {
-  const { diffAgainstGit, diffFiles, git: readGit } = await import("../../src/cli/git.ts")
+  const { diffAgainstGit, diffFiles, git: readGit } = await import("../../src/git.ts")
   const lines = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`)
   const text = (rows: string[]) => rows.join("\n") + "\n"
   const pinned = tempDir("verify-pairs")
