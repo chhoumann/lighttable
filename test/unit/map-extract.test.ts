@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, statSync, writeFileSync } from "node:fs"
+import { mkdirSync, statSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { typescriptAdapter } from "../../src/map/adapters/typescript.ts"
@@ -330,4 +330,53 @@ test("under verbatimModuleSyntax a declaration-level import type is a type impor
     "src/c/index.ts": "export type C = 1\n",
   })
   assert.deepEqual(edgesOf(dir), ["src/a/index.ts type src/b/index.ts [B]", "src/a/index.ts type src/c/index.ts [C]"])
+})
+
+test("a types-first export serves only type imports: at runtime import and require() take their own files, installed or not", () => {
+  const files = {
+    ".gitignore": "node_modules/\n",
+    "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["packages/*"] }),
+    "packages/core/package.json": JSON.stringify({ name: "@org/core", exports: { ".": { types: "./src/types.ts", import: "./esm.mjs", require: "./common.cjs" } } }),
+    "packages/core/src/types.ts": "export type Core = number\n",
+    "packages/core/esm.mjs": "export const core = 1\n",
+    "packages/core/common.cjs": "module.exports = { core: 1 }\n",
+    "packages/app/package.json": JSON.stringify({ name: "@org/app" }),
+    "packages/app/index.cjs": 'const { core } = require("@org/core")\nmodule.exports = core\n',
+    "packages/app/index.mjs": 'import { core } from "@org/core"\nexport default core\n',
+    "packages/app/types.ts": 'import type { Core } from "@org/core"\nexport type App = Core\n',
+  }
+  const expected = [
+    "packages/app/index.cjs static packages/core/common.cjs [*]",
+    "packages/app/index.mjs static packages/core/esm.mjs [core]",
+    "packages/app/types.ts type packages/core/src/types.ts [Core]",
+  ]
+  const uninstalled = writeRepo(files)
+  assert.deepEqual(edgesOf(uninstalled), expected, "a clean checkout")
+  const installed = writeRepo(files)
+  mkdirSync(path.join(installed, "node_modules", "@org"), { recursive: true })
+  symlinkSync(path.join(installed, "packages", "core"), path.join(installed, "node_modules", "@org", "core"))
+  assert.deepEqual(edgesOf(installed), expected, "an installed checkout")
+})
+
+test("require in a parameter's default value or as a property key binds nothing; only a bound name shadows it", () => {
+  const dir = writeRepo({
+    "src/a/index.js": [
+      'function run(x = require("../b/b.cjs")) {',
+      '  return x + require("../c/c.cjs")',
+      "}",
+      'function keyed({ require: load }) {',
+      '  return load + require("../d/d.cjs")',
+      "}",
+      "function bound({ require }) {",
+      '  return require("../e/e.cjs")',
+      "}",
+      "module.exports = { run, keyed, bound }",
+      "",
+    ].join("\n"),
+    "src/b/b.cjs": "module.exports = 1\n",
+    "src/c/c.cjs": "module.exports = 1\n",
+    "src/d/d.cjs": "module.exports = 1\n",
+    "src/e/e.cjs": "module.exports = 1\n",
+  })
+  assert.deepEqual(edgesOf(dir), ["src/a/index.js static src/b/b.cjs [*]", "src/a/index.js static src/c/c.cjs [*]", "src/a/index.js static src/d/d.cjs [*]"])
 })

@@ -58,10 +58,15 @@ function literal(source: string): string | undefined {
 
 const relative = (specifier: string) => specifier.startsWith(".") || specifier.startsWith("/")
 
-/** The package.json `exports` conditions an `import` and a `require()` match, as Node and TypeScript resolve them. */
+/**
+ * The package.json `exports` conditions a request matches: at runtime, an `import` or a `require()` as Node resolves
+ * it, which never takes `types`; a type-only import as TypeScript does, `types` first. Each also picks the package.json
+ * fields a package without `exports` names its entry by.
+ */
 const CONDITIONS = {
-  import: ["import", "node", "default", "types"],
-  require: ["require", "node", "default", "types"],
+  import: { names: ["import", "node", "default"], fields: ["module", "main"] },
+  require: { names: ["require", "node", "default"], fields: ["main"] },
+  types: { names: ["types", "import", "node", "default"], fields: ["types", "module", "main"] },
 } as const
 type Loader = keyof typeof CONDITIONS
 
@@ -71,8 +76,8 @@ function resolverFor(loader: Loader): ResolverFactory {
     extensions: [...EXTENSIONS, ".json"],
     // A .js specifier in TypeScript names the .ts file it compiles from.
     extensionAlias: { ".js": [".ts", ".tsx", ".js", ".jsx"], ".jsx": [".tsx", ".jsx"], ".mjs": [".mts", ".mjs"], ".cjs": [".cts", ".cjs"] },
-    conditionNames: [...CONDITIONS[loader]],
-    mainFields: loader === "import" ? ["module", "main"] : ["main"],
+    conditionNames: [...CONDITIONS[loader].names],
+    mainFields: [...CONDITIONS[loader].fields],
     builtinModules: true,
   })
 }
@@ -90,7 +95,7 @@ function inRepo(repo: RepoContext, resolved: string | undefined): string | undef
  * branches of conditions that loader matches, so a `require()` never takes the `import` file.
  */
 function exportTargets(exports: unknown, subpath: string, loader: Loader): string[] {
-  const active: readonly string[] = CONDITIONS[loader]
+  const active: readonly string[] = CONDITIONS[loader].names
   const conditions = (value: unknown): string[] =>
     typeof value === "string"
       ? [value]
@@ -115,11 +120,11 @@ function exportTargets(exports: unknown, subpath: string, loader: Loader): strin
 
 /**
  * The source file a request for workspace package `workspace` names: its subpath through the package's `exports`,
- * or with none, its main, module or types for the package itself. undefined when nothing it offers is a source file.
+ * or with none, the entry fields `loader` reads for the package itself. undefined when nothing it offers is a source file.
  */
 function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources: ReadonlySet<string>, workspace: Workspace, specifier: string, loader: Loader): string | undefined {
   const manifest = path.join(repo.root, workspace.dir, "package.json")
-  let pkg: { exports?: unknown; main?: unknown; module?: unknown; types?: unknown }
+  let pkg: Record<string, unknown>
   try {
     pkg = JSON.parse(readFileSync(manifest, "utf8"))
   } catch {
@@ -127,7 +132,11 @@ function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources:
   }
   const subpath = specifier === workspace.name ? "." : `.${specifier.slice(workspace.name.length)}`
   const targets =
-    pkg.exports !== undefined ? exportTargets(pkg.exports, subpath, loader) : subpath === "." ? [pkg.module, pkg.main, pkg.types, "."].filter((item): item is string => typeof item === "string") : [subpath]
+    pkg.exports !== undefined
+      ? exportTargets(pkg.exports, subpath, loader)
+      : subpath === "."
+        ? [...CONDITIONS[loader].fields.map((field) => pkg[field]), "."].filter((item): item is string => typeof item === "string")
+        : [subpath]
   for (const target of targets) {
     const found = inRepo(repo, resolver.resolveFileSync(manifest, target.startsWith(".") ? target : `./${target}`).path)
     if (found !== undefined && sources.has(found)) return found
@@ -140,15 +149,6 @@ const workspaceOf = (repo: RepoContext, specifier: string) =>
   repo.workspaces.filter((item) => specifier === item.name || specifier.startsWith(`${item.name}/`)).sort((a, b) => b.name.length - a.name.length)[0]
 
 type Node = { type?: string; [key: string]: unknown }
-
-/** Every node in an oxc ESTree, depth first. */
-function* nodes(value: unknown): Generator<Node> {
-  if (Array.isArray(value)) for (const item of value) yield* nodes(item)
-  else if (value && typeof value === "object") {
-    if (typeof (value as Node).type === "string") yield value as Node
-    for (const child of Object.values(value)) if (child && typeof child === "object") yield* nodes(child)
-  }
-}
 
 const named = (node: unknown, name: string) => (node as Node | undefined)?.type === "Identifier" && (node as Node).name === name
 const stringOf = (node: unknown) => ((node as Node | undefined)?.type === "Literal" && typeof (node as Node).value === "string" ? ((node as Node).value as string) : undefined)
@@ -180,15 +180,35 @@ function* children(value: unknown): Generator<Node> {
   }
 }
 
+/** The names a parameter or catch binding binds: its binding positions alone, never a default value or a property key. */
+function boundNames(pattern: Node | null | undefined): string[] {
+  switch (pattern?.type) {
+    case "Identifier":
+      return [pattern.name as string]
+    case "AssignmentPattern":
+      return boundNames(pattern.left as Node)
+    case "RestElement":
+      return boundNames(pattern.argument as Node)
+    case "ArrayPattern":
+      return (pattern.elements as (Node | null)[]).flatMap(boundNames)
+    case "ObjectPattern":
+      return (pattern.properties as Node[]).flatMap((property) => boundNames((property.type === "Property" ? property.value : property) as Node))
+    case "TSParameterProperty":
+      return boundNames(pattern.parameter as Node)
+    default:
+      return []
+  }
+}
+
 /** What a scope node makes `require` inside it: the real one, something else, or what it was outside. */
 function requireIn(node: Node): "real" | "other" | undefined {
   let found: "real" | "other" | undefined
   const take = (kind: "real" | "other" | undefined) => (found = kind ?? found)
   if (node.type === "Program" || FUNCTIONS.has(node.type!)) {
-    for (const param of (node.params as Node[] | undefined) ?? []) if ([...nodes(param)].some((part) => named(part, "require"))) take("other")
+    for (const param of (node.params as Node[] | undefined) ?? []) if (boundNames(param).includes("require")) take("other")
     for (const declarator of hoisted(node.type === "Program" ? node : node.body)) take(bindsRequire(declarator))
   }
-  if (node.type === "CatchClause" && node.param && [...nodes(node.param)].some((part) => named(part, "require"))) take("other")
+  if (node.type === "CatchClause" && boundNames(node.param as Node | null).includes("require")) take("other")
   for (const statement of (node.type === "Program" || node.type === "BlockStatement" ? (node.body as Node[]) : [])) {
     if (statement.type === "VariableDeclaration" && statement.kind !== "var") for (const declarator of statement.declarations as Node[]) take(bindsRequire(declarator))
     if ((statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") && named(statement.id, "require")) take("other")
@@ -228,7 +248,7 @@ export const typescriptAdapter: LanguageAdapter = {
   extensions: EXTENSIONS,
   resolve: (repo, from, request) => inRepo(repo, resolverFor("import").resolveFileSync(path.join(repo.root, from), request.replace(/[?#].*$/, "")).path),
   extract(repo, files) {
-    const resolvers = { import: resolverFor("import"), require: resolverFor("require") }
+    const resolvers = { import: resolverFor("import"), require: resolverFor("require"), types: resolverFor("types") }
     const sources = new Set(files)
     return files.map((file) => {
       const absolute = path.join(repo.root, file)
@@ -280,7 +300,10 @@ export const typescriptAdapter: LanguageAdapter = {
       }
       const imports: ExtractedImport[] = []
       let unresolved = 0
-      for (const { specifier, kind, loader, symbols } of requests.values()) {
+      for (const request of requests.values()) {
+        const { specifier, kind, symbols } = request
+        // A type-only import is resolved as TypeScript reads it; anything that runs, as Node loads it.
+        const loader: Loader = kind === "type" ? "types" : request.loader
         const resolver = resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
         const resolved = resolver.resolveFileSync(absolute, relative(specifier) ? specifier.replace(/[?#].*$/, "") : specifier).path
