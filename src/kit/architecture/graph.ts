@@ -63,7 +63,7 @@ interface Condensed {
   next: Set<number>[]
 }
 
-function condense(ids: readonly string[], edges: readonly GraphEdge[]): Condensed {
+export function condense(ids: readonly string[], edges: readonly GraphEdge[]): Condensed {
   const groups = components(ids, edges)
   const groupOf = new Map<string, number>()
   groups.forEach((group, i) => group.forEach((id) => groupOf.set(id, i)))
@@ -207,9 +207,9 @@ export function structureOf(ids: readonly string[], edges: readonly GraphEdge[])
 }
 
 /** A share of the map: past it, a module's lines come from across the drawing, not from a corner of it. */
-const FOUNDATION_SHARE = 1 / 3
+export const FOUNDATION_SHARE = 1 / 3
 /** Two lines into one box never tangle; a third is where a fan-in starts to cross. */
-const FOUNDATION_CALLERS = 3
+export const FOUNDATION_CALLERS = 3
 
 /**
  * The shared modules the map folds into its Foundation Bar. A node with
