@@ -1,6 +1,6 @@
 import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { ArrowRight, Database, FileCode2, PanelRight, X } from "lucide-react"
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from "react"
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { EdgeTip, type Rect } from "./architecture/EdgeTip"
 import { foundationIds, impliedEdges, massOf, neighborhood, structureOf, type Mass, type Witness } from "./architecture/graph"
@@ -84,6 +84,15 @@ export interface ArchitectureMapProps {
   focus?: string[]
   /** Cap the canvas height in px (default 900, or 560 inline). */
   height?: number
+  /** More the inspector shows about a node, and the inspector and tip about an edge, such as what an author wrote about it. */
+  explain?: { node?: (id: string) => ReactNode; edge?: (id: string) => ReactNode }
+  /** A walk through the map, drawn over the layout without moving it. */
+  trace?: TraceOverlay
+}
+
+/** The steps of a walk so far, the last one active: the node each reaches, and the edge it arrives along when it has one. */
+export interface TraceOverlay {
+  steps: { nodeId: string; edge?: string }[]
 }
 
 interface Layout {
@@ -226,6 +235,8 @@ function NodeCard({
   massMetric,
   hubs,
   isolating,
+  traced,
+  traceActive,
   onSelect,
   onFocus,
 }: {
@@ -243,6 +254,9 @@ function NodeCard({
   massMetric: Mass["metric"] | undefined
   hubs: (HubKey & { faded: boolean })[]
   isolating: Isolators
+  /** A walk reached it; `traceActive`, at its current step. */
+  traced: boolean
+  traceActive: boolean
   onSelect: (node: HTMLElement) => void
   onFocus: () => void
 }) {
@@ -261,6 +275,8 @@ function NodeCard({
       data-faded={faded ? "" : undefined}
       data-mapped={mapped ? "" : undefined}
       data-hubs={hubs.length || undefined}
+      data-traced={traced ? "" : undefined}
+      data-trace-active={traceActive ? "" : undefined}
       style={{ left: box.x, top: box.y, width: box.w, height: box.h }}
       onClick={(event) => {
         if (!isolating.tapped(target, event)) onSelect(event.currentTarget)
@@ -318,14 +334,16 @@ function Inspector({
   selectedId,
   implied,
   folded,
+  explain,
 }: {
   graph: ArchitectureGraph
   mode: ArchitectureMode
   snapshot: boolean
   selectedId: string | undefined
   implied: ReadonlyMap<string, Witness>
-  /** For a hub in the Foundation Bar, which draws no lines: every reference into and out of it in this view. */
+  /** Every reference into and out of the node in this view: for a hub in the Foundation Bar, which draws no lines, and for any node of a snapshot, whose lines carry no names. */
   folded?: { into: ArchitectureEdge[]; out: ArchitectureEdge[] }
+  explain: ArchitectureMapProps["explain"]
 }) {
   const review = useOptionalNav()
   const packet = useOptionalPacket()
@@ -402,6 +420,7 @@ function Inspector({
               )}
           {node.loc !== undefined && <span>{countOf(node.loc, "line")}</span>}
         </div>
+        {explain?.node?.(node.id)}
         {mode !== "after" && node.beforeSummary && (
           <section className="am-inspector-section">
             <h4>Before</h4>
@@ -458,6 +477,7 @@ function Inspector({
             <p>{via.nodes.slice(1, -1).map(nodeLabel).join(" → ")}</p>
           </section>
         )}
+        {explain?.edge?.(edge.id)}
         {edge.why && (
           <section className="am-inspector-section">
             <h4>Why</h4>
@@ -526,7 +546,7 @@ function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: Architectu
   )
 }
 
-export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height }: ArchitectureMapProps) {
+export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height, explain, trace }: ArchitectureMapProps) {
   const snapshot = variant === "snapshot"
   const [chosenMode, setMode] = useState<ArchitectureMode>(defaultMode)
   // A snapshot is one picture of the system, its head.
@@ -626,8 +646,17 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
 
   // A hover outranks a tap, and either outranks keyboard focus, which comes back when they end.
   const active = isolation.hover ?? isolation.tap ?? isolation.focus
-  // A node lights its callers and callees; a drawn edge, itself and its ends; an implied edge, the exact path that implies it.
-  const lit = active
+  // A walk numbers each node it reaches, in order; a node it reaches twice holds both numbers.
+  const traced = useMemo(() => {
+    if (!trace?.steps.length) return undefined
+    const numbers = new Map<string, number[]>()
+    trace.steps.forEach((step, i) => numbers.set(step.nodeId, [...(numbers.get(step.nodeId) ?? []), i + 1]))
+    return { numbers, at: trace.steps.at(-1)!.nodeId, nodes: new Set(numbers.keys()), edges: new Set(trace.steps.flatMap((step) => (step.edge ? [step.edge] : []))) }
+  }, [trace])
+  // A walk lights the nodes and edges it took, over any isolation. A node lights its callers and callees; a drawn edge, itself and its ends; an implied edge, the exact path that implies it.
+  const lit = traced
+    ? { nodes: traced.nodes, edges: traced.edges }
+    : active
     ? active.target.kind === "edge"
       ? (() => {
           const witness = view.implied.get(active.target.id)
@@ -753,6 +782,13 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     const box = selected ? layout.boxes.get(selected) : undefined
     if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
+  // The canvas pans to each step of a walk as it comes.
+  const stepAt = traced?.at
+  const stepCount = trace?.steps.length
+  useEffect(() => {
+    const box = stepAt ? layout.boxes.get(stepAt) : undefined
+    if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
+  }, [stepAt, stepCount, layout])
 
   // A node that maps hunks opens them over the map, which stays mounted with its mode, scope, selection and view. A hub in the Foundation Bar does the same from its pill.
   const packet = useOptionalPacket()
@@ -781,7 +817,18 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
 
   const callers = (hub: string) => new Set(view.edges.filter((edge) => edge.target === hub && edge.source !== hub).map((edge) => edge.source)).size
   const drawnCount = view.direct.length + drawnImplied.length
-  const selectedHub = view.hubs.find((hub) => hub.id === selected)
+  const listed = view.hubs.find((hub) => hub.id === selected) ?? (snapshot ? view.nodes.find((node) => node.id === selected) : undefined)
+  /** A step's numbers on what it reached: the active step's stands out. */
+  const badges = (id: string) => {
+    const numbers = traced?.numbers.get(id)
+    if (!numbers) return null
+    const last = trace!.steps.length
+    return numbers.map((n) => (
+      <span key={n} className="am-trace-badge" data-trace-step={n} data-active={n === last ? "" : undefined}>
+        {n}
+      </span>
+    ))
+  }
   const tipId = `${uid}-tip`
   // A tip whose edge has scrolled out of the viewport waits for it to come back rather than pin itself to the edge of the screen.
   const tipShown = Boolean(tipEdge && active && active.anchor.bottom > 0 && active.anchor.top < window.innerHeight && active.anchor.right > 0 && active.anchor.left < window.innerWidth)
@@ -882,7 +929,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
           ))}
           <svg className="lt-edges" width={layout.width} height={bounds.bottom} aria-hidden="true">
             <defs>
-              {(["unchanged", "modified", "added", "removed", "neutral"] as const).map((tone) => (
+              {(["unchanged", "modified", "added", "removed", "neutral", "traced"] as const).map((tone) => (
                 <marker
                   key={tone}
                   id={`${uid}-${tone}`}
@@ -914,7 +961,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                   data-type-only={typeOnly?.has(edge.id) ? "" : undefined}
                   data-dimmed={edgeDimmed(edge) ? "" : undefined}
                   data-faded={edgeFaded(edge) ? "" : undefined}
-                  markerEnd={`url(#${uid}-${edgeTone(edge)})`}
+                  data-traced={traced?.edges.has(edge.id) ? "" : undefined}
+                  markerEnd={`url(#${uid}-${traced?.edges.has(edge.id) ? "traced" : edgeTone(edge)})`}
                 />
               )
             })}
@@ -933,7 +981,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                   data-type-only={typeOnly?.has(edge.id) ? "" : undefined}
                   data-dimmed={edgeDimmed(edge) ? "" : undefined}
                   data-faded={edgeFaded(edge) ? "" : undefined}
-                  markerEnd={`url(#${uid}-${edgeTone(edge)})`}
+                  data-traced={traced?.edges.has(edge.id) ? "" : undefined}
+                  markerEnd={`url(#${uid}-${traced?.edges.has(edge.id) ? "traced" : edgeTone(edge)})`}
                 />
               )
             })}
@@ -990,6 +1039,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                 massMetric={mass?.metric}
                 hubs={hubsOf(node.id).map((hub) => ({ ...hub, faded: faded(hub.id) }))}
                 isolating={isolating}
+                traced={Boolean(traced?.nodes.has(node.id))}
+                traceActive={traced?.at === node.id}
                 onSelect={(el) => (mapped ? zoomInto(node, el) : toggle())}
                 onFocus={() => canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })}
               />,
@@ -1012,6 +1063,18 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               ),
             ]
           })}
+          {traced &&
+            view.nodes.map((node) => {
+              const box = layout.boxes.get(node.id)
+              return (
+                box &&
+                traced.numbers.has(node.id) && (
+                  <span key={node.id} className="am-trace-badges" data-trace-node={node.id} aria-hidden="true" style={{ left: box.x - 10, top: box.y - 10 }}>
+                    {badges(node.id)}
+                  </span>
+                )
+              )
+            })}
           {view.direct.map((edge) => {
             const label = routes.get(edge.id)?.label
             if (!label) return null
@@ -1054,7 +1117,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               snapshot={snapshot}
               selectedId={selected}
               implied={view.implied}
-              folded={selectedHub && { into: view.edges.filter((edge) => edge.target === selectedHub.id), out: view.edges.filter((edge) => edge.source === selectedHub.id) }}
+              folded={listed && { into: view.edges.filter((edge) => edge.target === listed.id), out: view.edges.filter((edge) => edge.source === listed.id) }}
+              explain={explain}
             />
           </aside>
         )}
@@ -1084,6 +1148,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                       data-selected={selected === hub.id ? "" : undefined}
                       data-dimmed={nodeDimmed(hub.id) ? "" : undefined}
                       data-faded={faded(hub.id) ? "" : undefined}
+                      data-traced={traced?.nodes.has(hub.id) ? "" : undefined}
+                      data-trace-active={traced?.at === hub.id ? "" : undefined}
                       aria-pressed={mapped ? undefined : selected === hub.id}
                       aria-label={`${hub.label}, used by ${countOf(users, "module")}${mapped ? ": open what changed" : ""}`}
                       title={`Used by ${countOf(users, "module")}`}
@@ -1092,7 +1158,13 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                         if (!isolating.tapped(target, event)) (mapped ? zoomInto(hub, event.currentTarget) : toggle())
                       }}
                     >
-                      <span className="am-hub-key" data-key={keyOf(hubIndex.get(hub.id)!)} aria-hidden="true" />
+                      {traced?.numbers.has(hub.id) ? (
+                        <span className="am-trace-badges" data-trace-node={hub.id} aria-hidden="true">
+                          {badges(hub.id)}
+                        </span>
+                      ) : (
+                        <span className="am-hub-key" data-key={keyOf(hubIndex.get(hub.id)!)} aria-hidden="true" />
+                      )}
                       <span className="am-hub-label">{hub.label}</span>
                       <span className="am-hub-count">{formatCount(users)}</span>
                     </button>
@@ -1121,7 +1193,16 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
       )}
 
       {tipShown && tipEdge && active && (
-        <EdgeTip id={tipId} edge={tipEdge} from={labelOf(tipEdge.source)} to={labelOf(tipEdge.target)} via={view.implied.get(tipEdge.id)?.nodes.slice(1, -1).map(labelOf)} anchor={active.anchor} avoid={active.avoid} />
+        <EdgeTip
+          id={tipId}
+          edge={tipEdge}
+          from={labelOf(tipEdge.source)}
+          to={labelOf(tipEdge.target)}
+          via={view.implied.get(tipEdge.id)?.nodes.slice(1, -1).map(labelOf)}
+          note={explain?.edge?.(tipEdge.id)}
+          anchor={active.anchor}
+          avoid={active.avoid}
+        />
       )}
       {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
     </div>

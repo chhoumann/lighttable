@@ -3,11 +3,12 @@ const ROOM = 16
 
 /**
  * Scrolls the page, smoothly unless the reader asks for less motion, so `el`
- * starts just under the map's top bar, unless it is already in view; then
- * moves keyboard focus to `focus`, which may be `el`, without a second scroll.
+ * starts just under the map's top bar, and under a running flow's controls,
+ * which stick beneath it, unless it is already in view; then moves keyboard
+ * focus to `focus`, which may be `el`, without a second scroll.
  */
 export function reveal(el: Element, focus?: HTMLElement): void {
-  const bar = document.querySelector(".rm-top")?.getBoundingClientRect().bottom ?? 0
+  const bar = Math.max(0, ...[...document.querySelectorAll(".rm-top, [data-trace-player]")].map((sticky) => sticky.getBoundingClientRect().bottom))
   const box = el.getBoundingClientRect()
   if (box.top < bar + ROOM || box.bottom > window.innerHeight) {
     window.scrollBy({ top: box.top - bar - ROOM, behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })

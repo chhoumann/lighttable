@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Grid3x3, Map as MapIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
-import type { CycleFinding, RepoMapData } from "../../types/map"
+import type { CycleFinding, MapProjection, UnmappedFile } from "../../types/map"
 import { countOf, formatCount } from "../Typography"
 import { afterLayout, reveal } from "./reveal"
 import type { Jump } from "./RepoMap"
@@ -11,11 +11,12 @@ import type { Jump } from "./RepoMap"
   modules and references, with a way to see them on the map or the matrix.
 */
 
-export type CheckId = "runtime-cycles" | "type-cycles" | "chain" | "hotspots" | "orphans" | "redundant" | "indirections"
+export type CheckId = "unmapped" | "runtime-cycles" | "type-cycles" | "chain" | "hotspots" | "orphans" | "redundant" | "indirections"
 
 const ROLE: Record<string, string> = { foundation: "Foundation", "god-module": "God-module candidate", coupled: "Coupled" }
 
-export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scrollTo: CheckId | undefined; onJump: (jump: Jump) => void }) {
+/** `unmapped` holds the files a conceptual projection leaves out; a folder projection, which maps every file, passes none. */
+export function ChecksView({ data, unmapped, scrollTo, onJump }: { data: MapProjection; unmapped?: readonly UnmappedFile[]; scrollTo: CheckId | undefined; onJump: (jump: Jump) => void }) {
   const { checks } = data
   const label = (id: string) => data.graph.nodes.find((node) => node.id === id)?.label ?? id
   const edge = (id: string) => data.graph.edges.find((item) => item.id === id)!
@@ -101,8 +102,27 @@ export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scro
       )
     })
 
+  const unmappedLoc = unmapped?.reduce((sum, file) => sum + file.loc, 0) ?? 0
   return (
     <div className="ck" data-checks="">
+      {unmapped && (
+        <Section id="unmapped" title="Unmapped files" count={unmapped.length} tone="warn" passed={`All ${countOf(data.files.length, "file")} mapped`}>
+          <p className="ck-line">
+            No concept claims {unmapped.length === 1 ? "this file" : `these ${countOf(unmapped.length, "file")}`}, {countOf(unmappedLoc, "line")}, so the concepts leave out {unmapped.length === 1 ? "its" : "their"} imports.
+          </p>
+          <ul className="ck-rows">
+            {unmapped.map((file) => (
+              <li key={file.path} className="ck-row" data-unmapped-file={file.path}>
+                <span className="ck-path">{file.path}</span>
+                <span className="ck-facts lt-parts">
+                  <span>{countOf(file.loc, "line")}</span>
+                  <span>{file.moduleId}</span>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
       <Section id="runtime-cycles" title="Runtime cycles" count={checks.cycles.runtime.length} tone="warn">
         <ul className="ck-findings">{cycles(checks.cycles.runtime, false)}</ul>
       </Section>
@@ -202,8 +222,8 @@ export function ChecksView({ data, scrollTo, onJump }: { data: RepoMapData; scro
   )
 }
 
-/** One check: a calm pass row when it found nothing, else its findings. A measure, such as the longest chain, always shows. */
-function Section({ id, title, count, status, tone, children }: { id: CheckId; title: string; count: number; status?: string; tone?: "warn"; children: ReactNode }) {
+/** One check: a calm pass row when it found nothing, saying `passed` when given, else its findings. A measure, such as the longest chain, always shows. */
+function Section({ id, title, count, status, passed, tone, children }: { id: CheckId; title: string; count: number; status?: string; passed?: string; tone?: "warn"; children: ReactNode }) {
   const state = status ? "info" : count ? "finding" : "pass"
   return (
     <section className="ck-section" data-check-section={id} data-state={state} aria-labelledby={`ck-${id}`} tabIndex={-1}>
@@ -211,7 +231,7 @@ function Section({ id, title, count, status, tone, children }: { id: CheckId; ti
         {state === "pass" && <Check className="ck-pass" aria-hidden="true" />}
         <h2 id={`ck-${id}`}>{title}</h2>
         <span className="ck-count" data-tone={state === "finding" ? tone : undefined}>
-          {status ?? `${formatCount(count)} found`}
+          {status ?? (state === "pass" && passed ? passed : `${formatCount(count)} found`)}
         </span>
       </header>
       {state !== "pass" && children}

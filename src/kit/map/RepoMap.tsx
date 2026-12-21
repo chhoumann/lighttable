@@ -1,6 +1,7 @@
+import { SegmentedControl, SegmentedControlIndicator, SegmentedControlItem } from "@ui-sdk/react/segmented-control"
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
-import { useEffect, useMemo, useState } from "react"
-import type { RepoMapData } from "../../types/map"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
+import type { MapProjection, MapView, RepoMapData } from "../../types/map"
 import { ArchitectureMap } from "../ArchitectureMap"
 import { shortSha } from "../code/anchors"
 import { goTo, useHash } from "../router"
@@ -8,8 +9,10 @@ import { ThemeToggle } from "../ThemeToggle"
 import { countOf, formatCount } from "../Typography"
 import { ChecksView, type CheckId } from "./ChecksView"
 import { DependencyMatrix } from "./DependencyMatrix"
+import { EdgeNote, NodeNotes } from "./Annotations"
 import { GroupBreakdownBar } from "./GroupBreakdownBar"
 import { afterLayout, reveal } from "./reveal"
+import { TraceFlowBar, type FlowPosition } from "./TraceFlowBar"
 import "./map.css"
 
 /*
@@ -17,8 +20,16 @@ import "./map.css"
   then three views of one projection of the repo into modules. Map draws the
   modules in layers, Matrix lists every dependency between them, and Checks
   states what the structure proves. A group filter, the implied-references
-  switch and a highlight from Checks hold across all three.
+  switch and a highlight from Checks hold across all three. With concepts
+  from an enrichment file, Folders and Conceptual switch every view, and the
+  counts, between the two projections; the file's words show as Annotated
+  beside the numbers the imports prove, and its flows step through the map.
 */
+
+const VIEWS: { value: MapView; label: string }[] = [
+  { value: "folders", label: "Folders" },
+  { value: "conceptual", label: "Conceptual" },
+]
 
 const TABS = [
   { id: "map", label: "Map" },
@@ -45,6 +56,10 @@ export interface Jump {
 
 export function RepoMap({ data }: { data: RepoMapData }) {
   const tab = tabOf(useHash())
+  const [view, setView] = useState<MapView>(data.conceptual ? "conceptual" : "folders")
+  const projection: MapProjection = (view === "conceptual" && data.conceptual) || data
+  const unmapped = view === "conceptual" ? data.conceptual?.unmappedFiles : undefined
+  const [flow, setFlow] = useState<FlowPosition>()
   const [showImplied, setShowImplied] = useState(false)
   const [locked, setLocked] = useState<Highlight>()
   const [hoverGroup, setHoverGroup] = useState<string>()
@@ -52,10 +67,44 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   const [check, setCheck] = useState<CheckId>()
   // A jump's target to bring into view once its tab has drawn it.
   const [landing, setLanding] = useState<Jump>()
-  const modulesOf = (group: string) => data.modules.filter((module) => module.group === group).map((module) => module.id)
+  const modulesOf = (group: string) => projection.modules.filter((module) => module.group === group).map((module) => module.id)
   const highlight: Highlight | undefined = hoverGroup ? { ids: modulesOf(hoverGroup), group: hoverGroup } : locked
-  const typeOnly = useMemo(() => new Set(data.edgeDetails.filter((edge) => edge.typeOnly).map((edge) => edge.id)), [data])
-  const implied = useMemo(() => new Set(data.checks.redundant.map((item) => item.edge)), [data])
+  const typeOnly = useMemo(() => new Set(projection.edgeDetails.filter((edge) => edge.typeOnly).map((edge) => edge.id)), [projection])
+  const implied = useMemo(() => new Set(projection.checks.redundant.map((item) => item.edge)), [projection])
+  const notes = useMemo(
+    () => ({ nodes: new Map(projection.annotations?.nodes.map((note) => [note.id, note])), edges: new Map(projection.annotations?.edges.map((note) => [note.edge, note])) }),
+    [projection],
+  )
+  const flows = projection.annotations?.flows ?? []
+  const walked = flow && flows.find((item) => item.id === flow.id)
+  const trace = useMemo(() => walked && { steps: walked.steps.slice(0, flow!.step + 1) }, [walked, flow])
+  const label = (id: string) => projection.graph.nodes.find((node) => node.id === id)?.label ?? id
+  const explainEdge = (id: string) => {
+    const note = notes.edges.get(id)
+    return note && <EdgeNote note={note} />
+  }
+  const explain = { node: (id: string) => <NodeNotes key={id} note={notes.nodes.get(id)} files={projection.files.filter((file) => file.moduleId === id)} />, edge: explainEdge }
+
+  // A switch of projection lets go of everything that names the other one's modules.
+  const switchView = (next: MapView) => {
+    setView(next)
+    setSelected(undefined)
+    setLocked(undefined)
+    setHoverGroup(undefined)
+    setCheck(undefined)
+    setLanding(undefined)
+    setFlow(undefined)
+  }
+
+  // A running flow's controls stick under the top bar, which wraps to more lines on a phone.
+  const shell = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const top = shell.current?.querySelector<HTMLElement>(".rm-top")
+    if (!top) return
+    const observer = new ResizeObserver(() => shell.current?.style.setProperty("--rm-top-height", `${top.offsetHeight}px`))
+    observer.observe(top)
+    return () => observer.disconnect()
+  }, [])
 
   const jump = ({ tab: to, ids, select, check: section }: Jump) => {
     setHoverGroup(undefined)
@@ -103,7 +152,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   // The Map and Matrix share one filter, so each draws the same bar.
   const groupBar = (
     <GroupBreakdownBar
-      data={data}
+      data={projection}
       active={highlight?.group}
       locked={locked?.group}
       onHover={setHoverGroup}
@@ -116,22 +165,36 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   )
 
   return (
-    <div className="rm" data-repo-map="">
-      <TopBar data={data} onJump={jump} />
+    <div ref={shell} className="rm" data-repo-map="" data-view={view}>
+      <TopBar data={data} projection={projection} unmapped={unmapped?.length ?? 0} onJump={jump} />
       <Tabs value={tab} onValueChange={(value) => value && goTo(`#/${value}`, { replace: true })} className="rm-tabs">
-        <TabsList aria-label="Map views" className="rm-tablist">
-          {TABS.map((item) => (
-            <TabsTab key={item.id} value={item.id} data-map-tab={item.id}>
-              {item.label}
-            </TabsTab>
-          ))}
-        </TabsList>
+        <div className="rm-subbar">
+          <TabsList aria-label="Map views">
+            {TABS.map((item) => (
+              <TabsTab key={item.id} value={item.id} data-map-tab={item.id}>
+                {item.label}
+              </TabsTab>
+            ))}
+          </TabsList>
+          {data.conceptual && (
+            <SegmentedControl value={view} onValueChange={(value) => value && value !== view && switchView(value as MapView)} aria-label="Projection" className="rm-views">
+              <SegmentedControlIndicator />
+              {VIEWS.map((item) => (
+                <SegmentedControlItem key={item.value} value={item.value} data-map-view={item.value}>
+                  {item.label}
+                </SegmentedControlItem>
+              ))}
+            </SegmentedControl>
+          )}
+        </div>
         <TabsPanel value="map" className="rm-panel">
           {tab === "map" && (
             <>
               {groupBar}
+              {flows.length > 0 && <TraceFlowBar flows={flows} label={label} value={walked && flow} onChange={setFlow} />}
               <ArchitectureMap
-                graph={data.graph}
+                key={view}
+                graph={projection.graph}
                 variant="snapshot"
                 defaultMode="after"
                 showImplied={showImplied}
@@ -140,6 +203,8 @@ export function RepoMap({ data }: { data: RepoMapData }) {
                 selectedId={selected}
                 onSelect={setSelected}
                 focus={highlight?.ids}
+                explain={explain}
+                trace={trace}
               />
             </>
           )}
@@ -148,23 +213,34 @@ export function RepoMap({ data }: { data: RepoMapData }) {
           {tab === "matrix" && (
             <>
               {groupBar}
-              <DependencyMatrix data={data} typeOnly={typeOnly} implied={implied} showImplied={showImplied} onShowImpliedChange={setShowImplied} focus={highlight?.ids} onJump={jump} />
+              <DependencyMatrix
+                key={view}
+                data={projection}
+                typeOnly={typeOnly}
+                implied={implied}
+                showImplied={showImplied}
+                onShowImpliedChange={setShowImplied}
+                focus={highlight?.ids}
+                explainEdge={explainEdge}
+                onJump={jump}
+              />
             </>
           )}
         </TabsPanel>
         <TabsPanel value="checks" className="rm-panel">
-          {tab === "checks" && <ChecksView data={data} scrollTo={check} onJump={jump} />}
+          {tab === "checks" && <ChecksView data={projection} unmapped={unmapped} scrollTo={check} onJump={jump} />}
         </TabsPanel>
       </Tabs>
     </div>
   )
 }
 
-/** Where the map comes from, then what it counts. The cycle and depth counts open their checks. */
-function TopBar({ data, onJump }: { data: RepoMapData; onJump: (jump: Jump) => void }) {
-  const { meta, checks } = data
-  const loc = data.files.reduce((sum, file) => sum + file.loc, 0)
-  const shared = data.graph.nodes.filter((node) => node.foundation).length
+/** Where the map comes from, then what the active projection counts. The cycle, depth and unmapped counts open their checks. */
+function TopBar({ data, projection, unmapped, onJump }: { data: RepoMapData; projection: MapProjection; unmapped: number; onJump: (jump: Jump) => void }) {
+  const { meta } = data
+  const { checks } = projection
+  const loc = projection.files.reduce((sum, file) => sum + file.loc, 0)
+  const shared = projection.graph.nodes.filter((node) => node.foundation).length
   const runtime = checks.cycles.runtime.length
   const typeOnly = checks.cycles.typeOnly.length
   const date = meta.date ? new Date(meta.date) : undefined
@@ -188,13 +264,28 @@ function TopBar({ data, onJump }: { data: RepoMapData; onJump: (jump: Jump) => v
               dirty
             </span>
           )}
+          {(data.conceptual || data.annotations) && (
+            <span className="rm-annotated" data-annotated-badge="" title="Concepts, explainers and flows come from an enrichment file; every count, edge and check comes from the imports">
+              Annotated
+            </span>
+          )}
         </span>
       </div>
       <ul className="rm-kpis" aria-label="Counts">
-        <li data-kpi="files">{countOf(data.files.length, "file")}</li>
+        <li data-kpi="files">
+          {countOf(projection.files.length, "file")}
+          {unmapped > 0 && (
+            <>
+              {" "}
+              <button type="button" className="rm-kpi-link" data-tone="warn" data-unmapped-link="" onClick={() => onJump({ tab: "checks", check: "unmapped" })}>
+                + {formatCount(unmapped)} unmapped
+              </button>
+            </>
+          )}
+        </li>
         <li data-kpi="lines">{formatCount(loc)} lines</li>
         <li data-kpi="modules">
-          {countOf(data.modules.length - shared, "module")}
+          {countOf(projection.modules.length - shared, projection === data.conceptual ? "concept" : "module")}
           {shared > 0 && <span className="rm-kpi-note"> + {formatCount(shared)} shared</span>}
         </li>
         <li data-kpi="cycles">

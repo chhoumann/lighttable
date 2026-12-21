@@ -23,6 +23,10 @@
   --edge-color: var(--unchanged-mark);
 }
 
+.am [data-tone="traced"] {
+  --edge-color: var(--accent);
+}
+
 /* Foundation hub keys: violet, magenta and teal pass the all-pairs color-vision checks together in both themes; any further hub shares the neutral key, and every pill names its hub. */
 .am {
   --hub-1: #6a4ce2;
@@ -271,6 +275,62 @@
 
 .lt-edge.am-edge[data-faded] {
   opacity: 0.1;
+}
+
+/* A walk: the edges it took in the accent, each node it reached on a lit card numbered by its steps, the active one ringed. */
+.lt-edge.am-edge[data-traced] {
+  stroke: var(--accent);
+  stroke-width: 2.4;
+}
+
+.am-node[data-traced] {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong));
+  background: var(--surface);
+}
+
+.am-node[data-trace-active],
+.am-hub[data-trace-active] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent), var(--shadow-pop);
+}
+
+.am-hub[data-traced] {
+  border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong));
+}
+
+.am-trace-badges {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  gap: 3px;
+  pointer-events: none;
+}
+
+.am-hub .am-trace-badges {
+  position: static;
+  flex: none;
+}
+
+.am-trace-badge {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1.5px solid var(--accent);
+  border-radius: 11px;
+  background: var(--surface);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.am-trace-badge[data-active] {
+  background: var(--accent);
+  color: var(--ink-inverse);
 }
 
 .am-node-label {
