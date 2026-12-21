@@ -12,6 +12,16 @@ import { useState } from "react"
 */
 const DELAYS = [0, 1, 2, 4, 8]
 
+// The card exists even before the click. Check that the citation actually scrolled it into view.
+function markArrival() {
+  document.addEventListener("scrollend", () => {
+    const card = document.querySelector('[data-decision="bounded-retries"]')
+    if (!card) return
+    const { top, bottom } = card.getBoundingClientRect()
+    if (top >= 0 && bottom <= innerHeight) card.setAttribute("data-arrived", "")
+  }, { once: true })
+}
+
 function BackoffPlayground() {
   const [failures, setFailures] = useState(2)
   const [invoice, setInvoice] = useState("")
@@ -56,7 +66,7 @@ function BackoffPlayground() {
           Reset
         </button>
       </p>
-      <p data-backoff-decision="">
+      <p data-backoff-decision="" onClick={markArrival}>
         <Cite to="decision:bounded-retries">Why it stops at five</Cite>
       </p>
     </Prose>
@@ -67,6 +77,6 @@ export const packet = definePacket({
   visuals: [{ id: "backoff", component: BackoffPlayground }],
   qaStates: [
     { id: "backoff-exhausted", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-exhaust]" }], expect: '[data-backoff-result="dead-letter"]' },
-    { id: "decision-link", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-decision] [data-ref]" }], expect: '[data-decision="bounded-retries"]' },
+    { id: "decision-link", route: "", steps: [{ scrollTo: '[data-visual="backoff"]' }, { click: "[data-backoff-decision] [data-ref]" }], expect: '[data-decision="bounded-retries"][data-arrived]' },
   ],
 })
