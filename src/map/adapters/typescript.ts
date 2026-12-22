@@ -181,8 +181,7 @@ function definitions(file: string, source: string) {
   const parsed = parseSync(file, source)
   const bodies = new Map<string, { node: Node; text: string }[]>()
   const effects: string[] = []
-  const add = (name: string, node: Node, kind = "") => {
-    const text = kind + source.slice(node.start, node.end)
+  const add = (name: string, node: Node, text = source.slice(node.start, node.end)) => {
     bodies.set(name, [...(bodies.get(name) ?? []), { node, text }])
   }
   for (const statement of parsed.program.body) {
@@ -190,12 +189,14 @@ function definitions(file: string, source: string) {
     if (!node || node.type === "ExportAllDeclaration" || node.type === "EmptyStatement") continue
     if (node.type === "VariableDeclaration") {
       for (const decl of node.declarations) {
-        for (const name of boundNames(decl.id)) add(name, decl, node.kind)
+        for (const name of boundNames(decl.id)) add(name, decl, node.kind + source.slice(decl.start, decl.end))
       }
     } else if ("id" in node && node.id?.type === "Identifier") add(node.id.name, node)
     else if (statement.type === "ExportDefaultDeclaration") add("default", node)
     else if (node.type === "ImportDeclaration" && node.specifiers.length) {
-      for (const specifier of node.specifiers) add(specifier.local.name, node)
+      for (const specifier of node.specifiers) {
+        add(specifier.local.name, node, JSON.stringify([node.source.value, node.importKind, source.slice(specifier.start, specifier.end)]))
+      }
     } else effects.push(source.slice(node.start, node.end))
   }
   const bindings = new Map<string, { text: string[]; uses: Set<string> }>()

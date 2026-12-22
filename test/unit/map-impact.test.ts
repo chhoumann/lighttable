@@ -398,3 +398,14 @@ test("changing a declaration kind reaches readers without including unrelated si
   assert.deepEqual(diff!.files[0]!.symbols, ["price", "rate"])
   assert.deepEqual(diff!.dependents, [])
 })
+
+test("adding a sibling to an import does not change exports that use the original binding", () => {
+  const code = 'import type {A} from "./types"\nexport type First = A'
+  const { diff } = compareFiles({
+    "types.ts": "export type A = 1; export type B = 2",
+    "hub.ts": code,
+    "user.ts": 'import type {First} from "./hub"',
+  }, "hub.ts", code.replace("{A}", "{A, B}") + "\nexport type Second = B")
+  assert.deepEqual(diff!.files.find((item) => item.path === "hub.ts")!.symbols, ["Second"])
+  assert.deepEqual(diff!.dependents, [])
+})
