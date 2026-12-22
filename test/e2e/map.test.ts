@@ -170,6 +170,17 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
         }),
         [true, []],
       )
+      // In a window shorter than the map, the inspector stays in it as the page scrolls, title first and down to its edge.
+      await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 420, deviceScaleFactor: 1, mobile: false })
+      const inspector = () =>
+        page.evaluate(() => {
+          window.scrollTo({ top: 120, behavior: "instant" })
+          const box = document.querySelector("[data-inspector] .lt-canvas-inspector-scroll")!.getBoundingClientRect()
+          const bar = document.querySelector(".rm-top")!.getBoundingClientRect().bottom
+          return scrollY > 0 && Math.abs(box.top - bar) <= 1 && Math.abs(box.bottom - innerHeight) <= 1
+        })
+      await waitFor(async () => (await inspector()) || undefined, { what: "the inspector filling the window under the top bar" })
+      await page.configure(VIEWPORTS[0]!)
       // Each group's bar is its share of the repo's lines, the number beside it.
       for (const [share, width] of await page.evaluate(() =>
         [...document.querySelectorAll("[data-group]")].map((group) => {
