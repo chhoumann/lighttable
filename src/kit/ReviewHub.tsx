@@ -3,7 +3,7 @@ import { useEffect } from "react"
 import type { LoadedReview } from "../types/review"
 import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
-import { countOf, formatNumber } from "./Typography"
+import { countOf, formatNumber, Mark } from "./Typography"
 import "./ReviewHub.css"
 import { shortSha } from "./code/anchors"
 
@@ -58,7 +58,7 @@ export function ReviewHub({ reviews, missing }: { reviews: LoadedReview[]; missi
   return (
     <div className="hub" data-review-hub="">
       <header className="hub-bar">
-        <span className="lt-rail-mark" aria-hidden="true" />
+        <Mark />
         <span className="hub-bar-name">lighttable</span>
         <ThemeToggle />
       </header>

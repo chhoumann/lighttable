@@ -2,7 +2,7 @@ import { Database, FileCode2 } from "lucide-react"
 import type { ReactNode } from "react"
 import type { CodeAnchor } from "../types/review"
 import { parseRef } from "./narrative/inline"
-import { RefChip } from "./narrative/RichText"
+import { CiteText, RefChip } from "./narrative/RichText"
 import { useNav, type EvidenceTarget } from "./ReviewContext"
 
 type CiteProps = { children: ReactNode } & (
@@ -33,8 +33,7 @@ export function Cite(props: CiteProps) {
   const Icon = target.kind === "specimen" ? Database : FileCode2
   return (
     <button type="button" className="lt-cite" onClick={(event) => openEvidence(target, event.currentTarget)} data-cite="">
-      {props.children}
-      <Icon aria-hidden="true" />
+      <CiteText end={<Icon aria-hidden="true" />}>{props.children}</CiteText>
     </button>
   )
 }

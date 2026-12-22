@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#0e0f12" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#0d0f13" media="(prefers-color-scheme: dark)" />
     <meta name="robots" content="noindex" />
     <title>Page not found - lighttable</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
@@ -21,29 +21,29 @@
   <body>
     <svg width="0" height="0" class="sprite" aria-hidden="true">
       <symbol id="mark" viewBox="0 0 16 16">
-        <clipPath id="mark-clip"><rect x="1.5" y="1.5" width="13" height="13" rx="3.25" /></clipPath>
-        <rect x="1.5" y="1.5" width="13" height="13" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <path d="M15 1v14H1z" fill="currentColor" clip-path="url(#mark-clip)" />
+        <path fill="currentColor" fill-rule="evenodd" d="M1 1h8v12H1zM10 5a5 5 0 1 0 0 10a5 5 0 0 0 0-10z" />
+        <path fill="currentColor" opacity=".38" d="M9 5.1A5 5 0 0 0 6 13h3z" />
       </symbol>
     </svg>
 
-    <header class="col nav">
+    <header class="wide nav">
       <a class="brand" href="/" aria-label="lighttable home">
         <svg class="brand-mark" aria-hidden="true"><use href="#mark" /></svg>
         <span>lighttable</span>
       </a>
       <nav class="nav-links" aria-label="Primary">
-        <a class="nav-link" href="/demo/">Demo</a>
+        <a class="nav-link" href="/review/">Review</a>
+        <a class="nav-link" href="/map/">Map</a>
         <a class="nav-link" href="https://github.com/chhoumann/lighttable">GitHub</a>
       </nav>
     </header>
 
-    <main class="col not-found">
+    <main class="wide not-found">
       <h1>Page not found</h1>
-      <p>This link may be outdated or mistyped. Head to the home page or open the live demo.</p>
+      <p>This link may be outdated or mistyped. The home page and the live review are both a click away.</p>
       <div class="hero-actions">
         <a class="button" href="/">Back to home</a>
-        <a class="nav-link" href="/demo/">Open live demo</a>
+        <a class="text-link" href="/review/">Open a live review</a>
       </div>
     </main>
   </body>

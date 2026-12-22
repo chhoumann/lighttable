@@ -9,6 +9,7 @@ import { failed, locate } from "./code/lines"
 import { buildRows } from "./code/rows"
 import { useOptionalNav, useOptionalPacket } from "./ReviewContext"
 import { STRUCTURAL_TAG_META } from "./structural"
+import { PathText } from "./Typography"
 import "./CodeViewer.css"
 
 /*
@@ -148,7 +149,10 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       const bottom = targets.at(-1)!.getBoundingClientRect().bottom - box.top + el.scrollTop
       const pad = parseFloat(getComputedStyle(el).paddingTop) || 0
       const next = bottom - top <= el.clientHeight - 2 * pad ? (top + bottom - el.clientHeight) / 2 : top - pad
-      el.scrollTop = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight))
+      const scroll = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight))
+      // Back up to the row edge at or above that, so the code opens on a whole line.
+      const row = targets[0]!.offsetHeight
+      el.scrollTop = Math.max(0, top - Math.ceil((top - scroll) / row) * row)
     }
     place()
     const observer = new ResizeObserver(place)
@@ -181,6 +185,8 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
     go(dot)
   }
 
+  // Code that is all new has no old lines to number.
+  const hasOld = rows.some((row) => row.oldLine !== undefined)
   const firstLine = rows.find((row) => row.newLine !== undefined)?.newLine ?? anchor.start
   const lastLine = rows.findLast((row) => row.newLine !== undefined)?.newLine ?? anchor.end
 
@@ -191,14 +197,15 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       data-diff={isDiff ? "" : undefined}
       data-hunk={hunk.id}
       data-focus-side={focus?.side}
+      data-focus-all={rows.every((row, i) => focused.has(i) || row.kind === "header" || (row.kind === "del") !== (focus?.side === "old")) ? "" : undefined}
       data-lt-anchor={ltAnchor.hunk(hunk.id)}
     >
       <header className="cv-head">
         {showTitle && <figcaption className="cv-title">{hunk.title}</figcaption>}
         <div className="cv-file">
           <FileCode2 className="cv-file-icon" aria-hidden="true" />
-          <span className="cv-path" title={anchor.path}>
-            {anchor.path}
+          <span className="cv-path">
+            <PathText path={anchor.path} />
           </span>
           <span className="cv-range">
             L{firstLine}–{lastLine}
@@ -229,6 +236,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       </header>
 
       {failed(built) && <p className="cv-error">This code does not read: {built.error}</p>}
+      <div className="cv-body">
       <div ref={scroller} className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
         <div className="cv-rows">
           {rows.map((row, index) => {
@@ -253,7 +261,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
                 onMouseLeave={note ? () => setHovered(null) : undefined}
               >
                 <span className="cv-gutter">
-                  {isDiff && (
+                  {isDiff && hasOld && (
                     // A context line is on both sides: its row answers to the new line, its old number to the old one.
                     <span className="cv-num" data-lt-anchor={row.kind === "context" ? ltAnchor.line(hunk.id, "old", row.oldLine!) : undefined} data-lt-line={row.kind === "context" ? row.oldLine : undefined}>
                       {row.oldLine ?? ""}
@@ -300,6 +308,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
             )
           })}
         </div>
+      </div>
       </div>
 
       {notes.length > 0 && (

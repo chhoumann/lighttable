@@ -6,7 +6,7 @@ import { DataSpecimen } from "./DataSpecimen"
 import { useFeedback } from "./feedback"
 import { plainText } from "./narrative/inline"
 import { usePacket } from "./ReviewContext"
-import { mediaKindOf } from "./UserJourneyCanvas"
+import { mediaKindOf, ScreenMedia } from "./UserJourneyCanvas"
 
 /*
   A judgment call's options side by side, for the reviewer to pick one. A
@@ -40,7 +40,7 @@ function OptionMedia({ media }: { media: NonNullable<DecisionOption["media"]> })
   if (!src) return null
   return (
     <div className="dco-media" data-lt-anchor={ltAnchor.media(media.src)}>
-      {mediaKindOf(media.src, media.mediaKind) === "video" ? <OptionVideo src={src} alt={media.alt} /> : <img src={src} alt={media.alt} draggable={false} />}
+      {mediaKindOf(media.src, media.mediaKind) === "video" ? <OptionVideo src={src} alt={media.alt} /> : <ScreenMedia files={review.screenFiles} file={media.src} kind="image" alt={media.alt} />}
     </div>
   )
 }
@@ -78,7 +78,6 @@ function Option({ decision, option, picked, tabbable, onPick, noteFocus }: { dec
       <button type="button" role="radio" aria-checked={picked} tabIndex={tabbable ? 0 : -1} className="dco-pick" onClick={(event) => onPick(event.currentTarget.parentElement!)} data-option-pick={option.id}>
         <span className="dco-head">
           <span className="dco-label">{option.label}</span>
-          {option.recommended && <span className="dco-pill">Recommended</span>}
         </span>
         <span className="dco-summary">{plainText(option.summary)}</span>
         <span className="dco-indicator" aria-hidden="true">
@@ -91,7 +90,7 @@ function Option({ decision, option, picked, tabbable, onPick, noteFocus }: { dec
           <DataSpecimen specimen={shown} showHeader={false} />
         </div>
       )}
-      {/* Trade-offs and the note sit at the foot, so sibling cards end on one line. */}
+      {/* Trade-offs, the recommendation and the note sit at the foot, so sibling cards start and end on the same lines. */}
       <div className="dco-foot">
         {(option.pros?.length ?? 0) + (option.cons?.length ?? 0) > 0 && (
           <details className="dco-tradeoffs">
@@ -119,6 +118,7 @@ function Option({ decision, option, picked, tabbable, onPick, noteFocus }: { dec
             </ul>
           </details>
         )}
+        {option.recommended && <span className="dco-pill">Recommended</span>}
         {picked &&
           (open ? (
             <NoteField key={noteFocus} value={note} onChange={(text) => feedback.notePick(decision.id, text)} label={`Note on ${option.label}`} autoFocus={writing || noteFocus > 0} />
@@ -158,7 +158,7 @@ export function DecisionOptions({ decision }: { decision: DecisionItem }) {
     event.preventDefault()
   }
   return (
-    <div ref={group} className="dco-group" role="radiogroup" aria-label={`Options for ${decision.title}`} onKeyDown={onKeyDown} data-decision-options={decision.id}>
+    <div ref={group} className="dco-group" role="radiogroup" aria-label={`Options for ${decision.title}`} onKeyDown={onKeyDown} data-decision-options={decision.id} data-wide={options.length > 2 ? "" : undefined}>
       {options.map((option, i) => (
         <Option
           key={option.id}

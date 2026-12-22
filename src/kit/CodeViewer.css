@@ -1,7 +1,6 @@
 .cv {
   min-width: 0;
   margin: 0;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--code-bg);
   overflow: hidden;
@@ -10,9 +9,7 @@
 .cv-head {
   display: grid;
   gap: 6px;
-  padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
+  padding: 14px 16px 8px;
 }
 
 .cv-title {
@@ -40,13 +37,9 @@
 }
 
 .cv-path {
+  display: flex;
   min-width: 0;
-  overflow: hidden;
   color: var(--ink-2);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  direction: rtl;
-  text-align: left;
 }
 
 .cv-range,
@@ -82,34 +75,10 @@
 }
 
 .cv-struct-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 16px;
-  padding: 0 6px;
-  border-radius: 3px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-family: var(--font-mono);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  line-height: 1;
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+  line-height: 16px;
   white-space: nowrap;
-}
-
-.cv-struct-tag[data-struct-tag="extracted"] {
-  background: var(--added-soft);
-  color: var(--added);
-}
-
-.cv-struct-tag[data-struct-tag="edited"] {
-  background: var(--modified-soft);
-  color: var(--modified);
-}
-
-.cv-struct-tag[data-struct-tag="reformatted"] {
-  background: var(--surface-2);
-  color: var(--ink-2);
 }
 
 .cv-row-tags {
@@ -122,12 +91,59 @@
   padding-right: 14px;
 }
 
-/* Rows: one fixed height, never wrapped. Wide lines scroll sideways inside the block. */
+/* Rows: one fixed height, never wrapped. Wide lines scroll sideways inside the block, and an edge with more code past it fades until the reader has scrolled to its end. */
+
+.cv-body {
+  position: relative;
+  min-width: 0;
+  timeline-scope: --cv-x, --cv-y;
+}
+
+.cv-body::before,
+.cv-body::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  animation: cv-more linear both;
+}
+
+/* Clear of the scrollbar under it. */
+.cv-body::after {
+  top: 0;
+  right: 0;
+  bottom: 12px;
+  width: 56px;
+  background: linear-gradient(to right, transparent, var(--code-bg));
+  animation-timeline: --cv-x;
+}
+
+.cv-body::before {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 44px;
+  background: linear-gradient(to bottom, transparent, var(--code-bg));
+  animation-timeline: --cv-y;
+}
+
+@keyframes cv-more {
+  0%,
+  96% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
 
 .cv-scroll {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 6px 0;
+  scroll-timeline: --cv-x x, --cv-y y;
 }
 
 .cv-scroll:focus-visible {
@@ -162,22 +178,7 @@
   color: var(--ink-3);
 }
 
-.cv-row[data-focus] {
-  background: var(--code-row-active);
-}
-
-.cv-row[data-annotated]::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 0;
-  width: 2px;
-  background: var(--note-mark, var(--accent));
-  opacity: 0.75;
-}
-
-/* --note-mark draws the stripe and the ring; --note-fill, a text tone, fills an open marker behind its number. */
+/* --note-mark draws the ring; --note-fill, a text tone, fills an open marker behind its number. */
 .cv-row[data-annotated="security"],
 .cv-row[data-annotated="risk"],
 .cv-row[data-in-note="security"],
@@ -195,18 +196,17 @@
   --note-fill: var(--modified);
 }
 
-/* Every line an open or hovered note covers carries a rule at the code's edge; no line is dimmed. */
-.cv-row[data-in-note] .cv-code {
-  box-shadow: inset 2px 0 0 var(--note-mark, var(--accent));
-}
-
-.cv-row[data-active] {
+/* The lines a step names, or an open or hovered note covers, take a deeper tint of what they already are, so an added line still reads as added. No line is dimmed, and a step that names every line tints none. */
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
   background: var(--code-row-active);
 }
 
-.cv-row[data-active]::before {
-  opacity: 1;
-  width: 3px;
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  background: var(--code-add-active);
+}
+
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  background: var(--code-del-active);
 }
 
 .cv-gutter {
@@ -220,26 +220,62 @@
   color: var(--code-gutter);
 }
 
+/* The change is told in the gutter; the code beside it keeps only a trace of its color. */
 .cv-row[data-kind="add"] .cv-gutter {
-  background-color: var(--code-add-bg);
+  background-color: var(--code-add-gutter);
 }
 
 .cv-row[data-kind="del"] .cv-gutter {
-  background-color: var(--code-del-bg);
+  background-color: var(--code-del-gutter);
 }
 
 .cv-row[data-kind="header"] .cv-gutter {
   background-color: var(--surface-2);
 }
 
-.cv-row[data-focus] .cv-gutter,
-.cv-row[data-active] .cv-gutter {
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
   background-color: var(--code-row-active);
+  color: var(--ink);
 }
 
-/* A focused line also carries a bar, so focus reads apart from the tint of an added or removed line. */
-.cv-row[data-focus] .cv-gutter {
-  box-shadow: inset 3px 0 0 var(--accent);
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
+  background-color: var(--code-add-active);
+}
+
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
+  background-color: var(--code-del-active);
+}
+
+/* Code scrolled sideways slips under the gutter's edge rather than being cut by it. */
+.cv-gutter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 10px;
+  background: linear-gradient(to right, var(--row, var(--code-bg)), transparent);
+  pointer-events: none;
+}
+
+.cv-row[data-kind="add"] {
+  --row: var(--code-add-bg);
+}
+
+.cv-row[data-kind="del"] {
+  --row: var(--code-del-bg);
+}
+
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-row-active);
+}
+
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-add-active);
+}
+
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-del-active);
 }
 
 .cv-num {
@@ -285,12 +321,16 @@
   user-select: none;
 }
 
-.cv-row[data-kind="add"] .cv-sign {
+.cv-row[data-kind="add"] :is(.cv-sign, .cv-num) {
   color: var(--added);
 }
 
-.cv-row[data-kind="del"] .cv-sign {
+.cv-row[data-kind="del"] :is(.cv-sign, .cv-num) {
   color: var(--removed);
+}
+
+.cv-row:is([data-kind="add"], [data-kind="del"]) .cv-sign {
+  font-weight: 600;
 }
 
 .cv-code {
@@ -306,10 +346,8 @@
   display: grid;
   gap: 2px;
   margin: 0;
-  padding: 8px;
-  border-top: 1px solid var(--line);
-  background: var(--surface);
   list-style: none;
+  padding: 8px;
 }
 
 .cv-note {
@@ -364,7 +402,6 @@
 .cv-popover {
   width: min(360px, calc(100vw - 32px));
   padding: 12px 14px;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
   color: var(--ink);
@@ -496,7 +533,6 @@
 .cv-code .hljs-quote,
 .cv-code .hljs-doctag {
   color: var(--code-comment);
-  font-style: italic;
 }
 
 .cv-code .hljs-title,

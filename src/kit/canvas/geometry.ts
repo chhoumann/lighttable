@@ -26,15 +26,18 @@ export interface EdgeInput {
   source: string
   target: string
   label?: string
+  /** What kind of line it is. In a list, one module's lines share a lane only within a kind. */
+  kind?: string
 }
 
 /** A cubic Bezier: start, two control points, end. */
-export type Curve = [Point, Point, Point, Point]
+type Curve = [Point, Point, Point, Point]
 
 export interface RoutedEdge {
   id: string
   path: string
-  curve: Curve
+  /** Points along the line, a few canvas units apart. */
+  points: Point[]
   /** Everything the curve and its label cover, for fitting the view. */
   extent: Box
   /** Label box, centered on `label.x`/`label.y`, with its text already broken into lines. */
@@ -49,6 +52,14 @@ const LABEL_PADDING_X = 18
 const LABEL_GAP = 6
 const LABEL_STOPS = [0.5, 0.4, 0.6, 0.3, 0.7, 0.22, 0.78, 0.15, 0.85]
 const DETOUR = 56
+/**
+ * How far each end pulls a curve that keeps to a lane, in spans between its
+ * ends. Their difference is one span, which puts a cubic's midpoint seven
+ * eighths of the way there, in the gap beyond a row it skips, and any longer
+ * pull would show as a dip before the turn.
+ */
+const LANE_LONG = 1.45
+const LANE_SHORT = 0.45
 /** Canvas units between the points tested along a curve: the step lighttable qa walks a drawn edge with. */
 const CURVE_STEP = 3
 
@@ -93,7 +104,7 @@ function bezierAt(p: Curve, t: number): Point {
 }
 
 /** Points along a curve, CURVE_STEP canvas units apart or closer, ends left out. */
-export function pointsOn(curve: Curve): Point[] {
+function pointsOn(curve: Curve): Point[] {
   // The control polygon is never shorter than the curve, so its length gives enough steps.
   const length = curve.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - curve[i]!.x, point.y - curve[i]!.y), 0)
   const steps = Math.max(2, Math.ceil(length / CURVE_STEP))
@@ -156,6 +167,8 @@ export function routeEdges(
     targetSide: Side
     /** The x (left or right side) or y (top or bottom side) a detouring edge swings out to. */
     detour?: number
+    /** An end-to-end curve that holds the source's column, or the target's, past the row between them and turns beyond it. */
+    lane?: "source" | "target"
   }
   /** The edge leaving and entering on one side, swung out past every box between its ends: on the nearer side, or with `far`, the other. */
   const detoured = ({ edge, source, target, sourceSide }: End, far = false): End => {
@@ -182,7 +195,8 @@ export function routeEdges(
    * The ways to draw an edge, in the order tried: the facing sides, or the
    * near detour when the straight line between them is blocked; then, for a
    * curve that still runs through a box, side to side and end to end where
-   * the boxes do not overlap that way, and each detour.
+   * the boxes do not overlap that way, end to end keeping to either column,
+   * and each detour.
    */
   const choices = (edge: EdgeInput, source: Box, target: Box): End[] => {
     const [sourceSide, targetSide] = sides(source, target)
@@ -192,8 +206,8 @@ export function routeEdges(
     const down = target.y >= source.y + source.h || target.y + target.h <= source.y
     const sideways: End = { edge, source, target, ...(center(target).x >= center(source).x ? { sourceSide: "right", targetSide: "left" } : { sourceSide: "left", targetSide: "right" }) }
     const endways: End = { edge, source, target, ...(center(target).y >= center(source).y ? { sourceSide: "bottom", targetSide: "top" } : { sourceSide: "top", targetSide: "bottom" }) }
-    const all = [first, facing, ...(across ? [sideways] : []), ...(down ? [endways] : []), detoured(facing), detoured(facing, true)]
-    return all.filter((end, i) => all.findIndex((other) => other.sourceSide === end.sourceSide && other.targetSide === end.targetSide && other.detour === end.detour) === i)
+    const all = [first, facing, ...(across ? [sideways] : []), ...(down ? [endways, { ...endways, lane: "source" as const }, { ...endways, lane: "target" as const }] : []), detoured(facing), detoured(facing, true)]
+    return all.filter((end, i) => all.findIndex((other) => other.sourceSide === end.sourceSide && other.targetSide === end.targetSide && other.detour === end.detour && other.lane === end.lane) === i)
   }
   const options = edges.flatMap((edge) => {
     const source = boxes.get(edge.source)
@@ -210,9 +224,11 @@ export function routeEdges(
       list.push({ key, along: side === "top" || side === "bottom" ? other.x : other.y })
       attachments.set(`${nodeId}:${side}`, list)
     }
-    for (const { edge, source, target, sourceSide, targetSide } of all) {
-      attach(edge.source, sourceSide, `${edge.id}:s`, center(target))
-      attach(edge.target, targetSide, `${edge.id}:t`, center(source))
+    // An edge that keeps to a lane takes the port farthest from its other end, so the lane runs clear of what it passes.
+    const away = (from: Box, to: Box): Point => ({ x: center(to).x < center(from).x ? Infinity : -Infinity, y: 0 })
+    for (const { edge, source, target, sourceSide, targetSide, lane } of all) {
+      attach(edge.source, sourceSide, `${edge.id}:s`, lane === "source" ? away(source, target) : center(target))
+      attach(edge.target, targetSide, `${edge.id}:t`, lane === "target" ? away(target, source) : center(source))
     }
     const slots = new Map<string, [number, number]>()
     for (const list of attachments.values()) {
@@ -221,25 +237,26 @@ export function routeEdges(
     }
     return slots
   }
-  const curveOf = ({ edge, source, target, sourceSide, targetSide, detour }: End, slots: Map<string, [number, number]>): Curve => {
+  const curveOf = ({ edge, source, target, sourceSide, targetSide, detour, lane }: End, slots: Map<string, [number, number]>): Curve => {
     const [sourceSlot, sourceSlots] = slots.get(`${edge.id}:s`) ?? [0, 1]
     const [targetSlot, targetSlots] = slots.get(`${edge.id}:t`) ?? [0, 1]
     const start = port(source, sourceSide, sourceSlot, sourceSlots)
     const end = port(target, targetSide, targetSlot, targetSlots)
     const vertical = sourceSide === "top" || sourceSide === "bottom"
     const span = vertical ? Math.abs(end.y - start.y) : Math.abs(end.x - start.x)
-    const pull = Math.max(36, span * 0.45)
+    // The two pulls set where a curve turns: even, it turns halfway; long at one end, it runs along that end's column most of the way.
+    const [sourcePull, targetPull] = lane === "source" ? [span * LANE_LONG, span * LANE_SHORT] : lane === "target" ? [span * LANE_SHORT, span * LANE_LONG] : [Math.max(36, span * 0.45), Math.max(36, span * 0.45)]
     // A cubic whose control points share one coordinate peaks three quarters of the way there.
     const reach = (from: number) => (detour === undefined ? 0 : (detour - 0.25 * from) / 0.75)
     const c1 =
       detour === undefined
-        ? { x: start.x + DIRECTION[sourceSide].x * pull, y: start.y + DIRECTION[sourceSide].y * pull }
+        ? { x: start.x + DIRECTION[sourceSide].x * sourcePull, y: start.y + DIRECTION[sourceSide].y * sourcePull }
         : vertical
           ? { x: start.x, y: reach(start.y) }
           : { x: reach(start.x), y: start.y }
     const c2 =
       detour === undefined
-        ? { x: end.x + DIRECTION[targetSide].x * pull, y: end.y + DIRECTION[targetSide].y * pull }
+        ? { x: end.x + DIRECTION[targetSide].x * targetPull, y: end.y + DIRECTION[targetSide].y * targetPull }
         : vertical
           ? { x: end.x, y: reach(end.y) }
           : { x: reach(end.x), y: end.y }
@@ -285,19 +302,21 @@ export function routeEdges(
   }
 
   const placed: Box[] = []
+  const curves = ends.map((end) => curveOf(end, slotOf))
+  const lines = curves.map(pointsOn)
 
-  return ends.map((end) => {
+  return ends.map((end, at) => {
     const { edge } = end
-    const [start, c1, c2, finish] = curveOf(end, slotOf)
-    const curve: Curve = [start, c1, c2, finish]
+    const curve = curves[at]!
+    const [start, c1, c2, finish] = curve
     const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`
     // What the curve covers as drawn: its ends and its sampled points. Its control points can swing far past it, and a frame fit to them would leave a margin no line reaches.
-    const hull = [curve[0]!, ...pointsOn(curve), curve.at(-1)!].map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
-    if (!edge.label) return { id: edge.id, path, curve, extent: boxOf(hull) }
+    const hull = [start, ...lines[at]!, finish].map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
+    if (!edge.label) return { id: edge.id, path, points: lines[at]!, extent: boxOf(hull) }
 
-    const lines = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
-    const w = Math.ceil(Math.max(...lines.map(measure))) + LABEL_PADDING_X
-    const h = LABEL_HEIGHT + (lines.length - 1) * LABEL_LINE
+    const text = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
+    const w = Math.ceil(Math.max(...text.map(measure))) + LABEL_PADDING_X
+    const h = LABEL_HEIGHT + (text.length - 1) * LABEL_LINE
     const boxAt = (t: number): Box => {
       const point = bezierAt(curve, t)
       return { x: point.x - w / 2, y: point.y - h / 2, w, h }
@@ -306,7 +325,9 @@ export function routeEdges(
       !placed.some((other) => intersects(box, other, LABEL_GAP)) &&
       !nodeBoxes.some((node) => intersects(box, node, LABEL_GAP)) &&
       !obstacles.some((obstacle) => intersects(box, obstacle, LABEL_GAP))
-    let box = LABEL_STOPS.map(boxAt).find(clear)
+    // A label over another line reads as that line's name, so a stop where none passes comes first.
+    const stops = LABEL_STOPS.map(boxAt).filter(clear)
+    let box = stops.find((stop) => !lines.some((points, other) => other !== at && points.some((point) => inside(point, stop)))) ?? stops[0]
     if (!box) {
       const mid = bezierAt(curve, 0.5)
       outer: for (let radius = 24; radius <= 240; radius += 18) {
@@ -330,11 +351,20 @@ export function routeEdges(
     return {
       id: edge.id,
       path,
-      curve,
+      points: lines[at]!,
       extent: boxOf([...hull, finalBox]),
-      label: { x: finalBox.x + w / 2, y: finalBox.y + h / 2, w, h, lines },
+      label: { x: finalBox.x + w / 2, y: finalBox.y + h / 2, w, h, lines: text },
     }
   })
+}
+
+/** How many times the drawn edges run through a box that is not one of their ends. */
+export function crossedBoxes(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeInput[], routes: readonly RoutedEdge[]): number {
+  const ends = new Map(edges.map((edge) => [edge.id, edge]))
+  return routes.reduce((sum, route) => {
+    const { source, target } = ends.get(route.id)!
+    return sum + [...boxes].filter(([id, box]) => id !== source && id !== target && route.points.some((point) => inside(point, box))).length
+  }, 0)
 }
 
 function boxOf(boxes: Box[]): Box {
@@ -359,10 +389,13 @@ export function boundsOf(boxes: Iterable<Box>, padding = 0): { left: number; top
 
 let measureContext: CanvasRenderingContext2D | null | undefined
 
-/** Text width in px for edge labels, measured with the label font. */
-export function measureLabel(text: string): number {
+/** Text width in px in the page's sans, at a weight and size such as "600 14.5px". */
+export function measureText(text: string, face: string): number {
   if (measureContext === undefined) measureContext = document.createElement("canvas").getContext("2d")
   if (!measureContext) return text.length * 6.6
-  measureContext.font = `500 12px ${getComputedStyle(document.documentElement).getPropertyValue("--font-sans")}`
+  measureContext.font = `${face} ${getComputedStyle(document.documentElement).getPropertyValue("--font-sans")}`
   return measureContext.measureText(text).width
 }
+
+/** Text width in px for edge labels, measured with the label font. */
+export const measureLabel = (text: string): number => measureText(text, "500 12px")

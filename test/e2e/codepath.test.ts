@@ -193,7 +193,8 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     for (const [node, expected] of [
       ["handler", { text: "Architecture→Refund handler(2 files, +42/−1)", files: ["server/refunds.js", "server/limits.js"] }],
       ["button", { text: "Architecture→Refund button(1 file, +3/−1)", files: ["web/refund.js"] }],
-      ["ledger", { text: "Architecture→Ledger(1 file, +10/−0)", files: ["server/ledger.js"] }],
+      // The packet cites 10 of the module's 11 new lines.
+      ["ledger", { text: "Architecture→Ledger(1 file, +10/−0 shown of +11/−0)", files: ["server/ledger.js"] }],
     ] as const) {
       await desktop.click(`.am-node[data-node-id="${node}"]`)
       await waitFor(() => desktop.evaluate(() => Boolean(document.querySelector("[data-node-diff]"))), { what: `node ${node}'s changes` })

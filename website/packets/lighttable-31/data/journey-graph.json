@@ -1,0 +1,80 @@
+{
+  "provenance": {
+    "capturedFrom": "Headless Chrome, both themes, cropped to the map. One graph of this repository in the current map, first with folding off and implied lines on, then as it opens."
+  },
+  "journeys": [
+    {
+      "id": "own-map",
+      "title": "Lighttable's own modules",
+      "summary": "One import graph, before and after the rules of this change.",
+      "screenIds": [
+        "close-before",
+        "close-after",
+        "own-before",
+        "own-after"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "close-before",
+      "journeyId": "own-map",
+      "title": "Every import drawn",
+      "caption": "Three of this repository's nine modules with every import between them drawn. The dotted lines repeat a route that is already there.",
+      "assetFile": "own-map-close-before.png",
+      "assetSha256": "5ec14aea0907fdb05e7c2e2abca769882b19493c9d56fdda4f1f57adfe8498b2",
+      "asset2xFile": "own-map-close-before@2x.png",
+      "asset2xSha256": "6a265ca15c89291f94ac6e25fef9ba6e20085988498fec70d5f9e6c9ca858dbc",
+      "pins": []
+    },
+    {
+      "id": "close-after",
+      "journeyId": "own-map",
+      "title": "Only the lines that add something",
+      "caption": "The same three modules with the shared module folded and the implied lines hidden.",
+      "assetFile": "own-map-close-after.png",
+      "assetSha256": "c1ac6842672753427cbad83f560d94c18ad76cdfe92bc69d698ad95908ab8f48",
+      "asset2xFile": "own-map-close-after@2x.png",
+      "asset2xSha256": "9638bcdbbe8b05a7e54d6c7b95bd3562f5015e55f92fb46d951622f729a53c8f",
+      "pins": []
+    },
+    {
+      "id": "own-before",
+      "journeyId": "own-map",
+      "title": "The whole graph, every import drawn",
+      "caption": "Nine modules of this repository with all 25 imports between them. The dotted lines repeat a route that is already there.",
+      "assetFile": "own-map-before.png",
+      "assetSha256": "91f025d419c1e39988e356a8ca0c6bb4c12fff4a4d811024d19c1a281678b2e3",
+      "asset2xFile": "own-map-before@2x.png",
+      "asset2xSha256": "6c305a706f34187f2c7d74b22cdc3b231010b3e58f08441a4c5e381993a0ab6d",
+      "pins": []
+    },
+    {
+      "id": "own-after",
+      "journeyId": "own-map",
+      "title": "The whole graph, sorted",
+      "caption": "The same nine modules: one folded into the bar underneath, eleven lines left on the map.",
+      "assetFile": "own-map-after.png",
+      "assetSha256": "09f5b1932d1f13aa273e6c3f84fab055d5c9a89747bfe117889c39fe14eaa193",
+      "asset2xFile": "own-map-after@2x.png",
+      "asset2xSha256": "d9c79b357038772f69c84ead0e506acf2edc7cec0e1fdc409fb3d955e9d7dc33",
+      "pins": []
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t-close",
+      "source": "close-before",
+      "target": "close-after",
+      "kind": "next",
+      "label": "This change"
+    },
+    {
+      "id": "t-own",
+      "source": "own-before",
+      "target": "own-after",
+      "kind": "next",
+      "label": "This change"
+    }
+  ]
+}

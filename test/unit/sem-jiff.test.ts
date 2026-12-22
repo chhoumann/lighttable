@@ -402,6 +402,6 @@ test("FileTreeDiff and CodeViewer render structural tags when present and stay c
   }
   const codeHtml = renderToStaticMarkup(createElement(CodeViewer, { hunk }))
   assert.match(codeHtml, /data-hunk-structural/)
-  assert.match(codeHtml, /EXTRACTED L1-3/)
-  assert.match(codeHtml, /REFORMATTED/)
+  assert.match(codeHtml, /Extracted L1-3/)
+  assert.match(codeHtml, />Reformatted</)
 })

@@ -25,6 +25,7 @@
         "src/schema/**",
         "src/types.ts",
         "src/privacy.ts",
+        "src/usageError.ts",
         "src/kit/narrative/inline.ts"
       ]
     },

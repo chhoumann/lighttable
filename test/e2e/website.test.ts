@@ -8,7 +8,7 @@ import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { ROOT, tempDir } from "../helpers.ts"
 import { stop } from "./map-browser.ts"
 
-test("the built website shows the packaged version and opens the demo hub and PR 42", async (t) => {
+test("the built website shows the packaged version and opens its live review, its map and the demo", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
   t.after(() => site.close())
   const base = site.resolvedUrls!.local[0]!
@@ -43,12 +43,16 @@ test("the built website shows the packaged version and opens the demo hub and PR
       }
       assert.equal(await tab.evaluate(() => document.querySelector(".version")?.textContent), `v${version}`)
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} landing page overflows`)
-      const [hub, review] = await tab.evaluate(() => ["a.nav-link", "a[data-tab-link]"].map((selector) => document.querySelector<HTMLAnchorElement>(selector)!.href))
-      assert.equal(hub, `${base}demo/`)
-      assert.equal(review, `${hub}#/r/acme-ledger-pr42/`)
-      await tab.load(hub)
+      const [review, map, demo] = await tab.evaluate(() => ["a.button", '.nav-links a[href$="map/"]', 'main a[href$="demo/"]'].map((selector) => document.querySelector<HTMLAnchorElement>(selector)!.href))
+      assert.deepEqual([review, map, demo], [`${base}review/`, `${base}map/`, `${base}demo/`])
+      await tab.load(review!)
+      assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-decision="hide-implied"]') && document.querySelector('[data-question="large-maps"]'))))
+      await tab.load(map!)
+      // The published map is of the commit: no branch, no dirty worktree.
+      assert.deepEqual(await tab.evaluate(() => [document.querySelector(".lt-rail-repo")?.textContent, document.querySelector(".rm-branch, .rm-dirty")]), ["lighttable", null])
+      await tab.load(demo!)
       assert.ok(await tab.evaluate(() => Boolean(document.querySelector("[data-review-hub]"))))
-      await tab.load(review)
+      await tab.load(`${demo}#/r/acme-ledger-pr42/`)
       assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-question="signing-key-default"]') && document.querySelector('[data-decision="mirror-entry"]'))))
       assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
     }
@@ -132,8 +136,8 @@ test("landing page hero showcase renders real mobile demo captures across themes
 
       assert.equal(layout.overflow, false, `${vp.width}x${vp.height} overflows horizontally (${layout.scrollWidth} > ${layout.innerWidth})`)
       assert.equal(layout.mockCount, 0, `${vp.width}x${vp.height} must not render contrived mobile mock cards`)
-      assert.equal(layout.shotClass, `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
-      assert.match(layout.shotSrc, new RegExp(`brief-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
+      assert.equal(layout.shotClass?.split(" ")[0], `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
+      assert.match(layout.shotSrc, new RegExp(`map-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
       assert.equal(layout.shotComplete, true, `${vp.width}x${vp.height} mobile shot should finish loading`)
       assert.equal(layout.shotNaturalWidth, 780, `${vp.width}x${vp.height} mobile shot naturalWidth should be 780`)
       assert.equal(layout.shotNaturalHeight, 1200, `${vp.width}x${vp.height} mobile shot naturalHeight should be 1200`)
@@ -162,13 +166,13 @@ test("landing page hero showcase renders real mobile demo captures across themes
           return { theme: document.documentElement.dataset.theme, src: img?.currentSrc ?? "", naturalWidth: img?.naturalWidth ?? 0 }
         })
         assert.equal(toggled.theme, toggledScheme, "theme toggle should update data-theme")
-        assert.match(toggled.src, new RegExp(`brief-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
+        assert.match(toggled.src, new RegExp(`map-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
         assert.equal(toggled.naturalWidth, 780, "toggled mobile shot should be loaded")
         await tab.click("[data-theme-toggle]")
       }
 
       // Step through all 6 mobile showcase views via the stepper and verify real mobile shots load with zero height jump.
-      const expectedTabs = ["brief", "codepath", "nodediff", "decisions", "proof", "map"]
+      const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
       const heights = new Set<number>()
       for (let i = 0; i < expectedTabs.length; i++) {
         const expected = expectedTabs[i]!
@@ -202,10 +206,10 @@ test("landing page hero showcase renders real mobile demo captures across themes
         assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
         assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
         assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
-        assert.equal(state.stepCount, `0${i + 1} / 06`)
+        assert.equal(state.stepCount, `${i + 1} of 6`)
         assert.equal(
           state.demoLink,
-          expected === "map" ? "./demo/#/r/acme-ledger-pr57/architecture" : "./demo/#/r/acme-ledger-pr42/",
+          expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
         )
         assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
         assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
@@ -221,6 +225,17 @@ test("landing page hero showcase renders real mobile demo captures across themes
       assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
     }
 
+    // On a phone the before and the after are both there, whole and one over the other.
+    await load(390, 844, true, "dark")
+    assert.deepEqual(
+      await tab.evaluate(() => {
+        const shown = [...document.querySelectorAll<HTMLImageElement>(".sides img")].filter((image) => image.getClientRects().length)
+        const [before, after] = shown.map((image) => image.getBoundingClientRect()) as [DOMRect, DOMRect]
+        return [shown.map((image) => /close-(\w+)@2x(\.dark)?\.png$/.exec(image.currentSrc)?.slice(1).join("")), before.bottom < after.top, before.width === after.width && after.right <= innerWidth]
+      }),
+      [["before.dark", "after.dark"], true, true],
+    )
+
     // Desktop 1440x900 baseline regression check: desktop screenshot contact sheet remains intact.
     await load(1440, 900, false, "light")
     const desktop = await tab.evaluate(() => {
@@ -232,7 +247,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
       const stepper = document.querySelector<HTMLElement>(".sheet-stepper")!
       return {
         overflow,
-        stageAboveTabs: stageRect.bottom <= tabsRect.top,
+        tabsAboveStage: tabsRect.bottom <= stageRect.top && tabsRect.bottom <= innerHeight,
         stageWidth: Math.round(stageRect.width),
         desktopImgVisible: getComputedStyle(desktopImg.closest("picture")!).display !== "none" && desktopImg.naturalWidth === 2720,
         desktopSrc: desktopImg.currentSrc,
@@ -240,19 +255,65 @@ test("landing page hero showcase renders real mobile demo captures across themes
       }
     })
     assert.equal(desktop.overflow, false, "desktop 1440x900 overflows horizontally")
-    assert.equal(desktop.stageAboveTabs, true, "desktop contact sheet frame should sit above tabs")
+    assert.equal(desktop.tabsAboveStage, true, "the desktop tabs should sit over the frame, on the first screen")
     assert.ok(desktop.stageWidth >= 960, `desktop contact sheet width shrank (${desktop.stageWidth}px)`)
     assert.equal(desktop.desktopImgVisible, true, "desktop 1440x900 should render full 2720px lighttable screenshot")
-    assert.match(desktop.desktopSrc, /brief-light\.webp$/, "desktop 1440x900 should load desktop screenshot")
+    assert.match(desktop.desktopSrc, /map-light\.webp$/, "desktop 1440x900 should load desktop screenshot")
     assert.equal(desktop.stepperDisplay, "none", "desktop 1440x900 should hide mobile stepper")
-    await tab.click('[data-tab="map"]')
+    await tab.click('[data-tab="brief"]')
     await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     assert.equal(
       await tab.evaluate(() => document.querySelector<HTMLElement>("[data-panel][data-active]")?.dataset.panel),
-      "map",
-      "desktop tab click should activate map panel",
+      "brief",
+      "desktop tab click should activate the brief's panel",
     )
     assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
+  } finally {
+    await tab.close()
+  }
+})
+
+test("the loupe follows the pointer and the arrow keys over two captures of one size, and its lens shows the lower one", async (t) => {
+  const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
+  t.after(() => site.close())
+  const profile = tempDir("website-loupe")
+  const chrome = startChrome(profile)
+  t.after(() => { chrome.kill() })
+  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
+  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  t.after(() => cdp.close())
+  const tab = await Tab.open(cdp)
+  try {
+    await tab.configure({ id: "loupe", mobile: false, width: 1440, height: 900, scheme: "dark" })
+    await tab.send("Page.navigate", { url: site.resolvedUrls!.local[0]! })
+    await waitFor(async () => tab.loaded, { what: "landing page" })
+    const shots = await tab.evaluate(async () => {
+      const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((picture) => getComputedStyle(picture).display !== "none")!.querySelector("img")!
+      const images = [visible(".loupe-base"), visible(".loupe-under")]
+      for (const image of images) image.loading = "eager"
+      await Promise.all(images.map((image) => image.decode()))
+      document.querySelector("[data-loupe-stage]")!.scrollIntoView({ block: "center" })
+      return images.map((image) => [image.currentSrc.split("/").pop(), image.naturalWidth, image.naturalHeight])
+    })
+    assert.deepEqual(shots.map(([name]) => name), ["map-dark.webp", "map-all-dark.webp"])
+    assert.deepEqual(shots[0]!.slice(1), shots[1]!.slice(1), "the two captures differ in size, so the lens would show the wrong place")
+    // The ring's center and the lens's hole, in px from the stage's corner.
+    const lens = () =>
+      tab.evaluate(() => {
+        const stage = document.querySelector("[data-loupe-stage]")!.getBoundingClientRect()
+        const ring = document.querySelector("[data-loupe-ring]")!.getBoundingClientRect()
+        const [, x, y] = getComputedStyle(document.querySelector("[data-loupe-lens]")!).clipPath.match(/at ([\d.]+)% ([\d.]+)%/)!.map(Number)
+        return { left: stage.left, top: stage.top, ring: [ring.left + ring.width / 2 - stage.left, ring.top + ring.height / 2 - stage.top].map(Math.round), hole: [(x! / 100) * stage.width, (y! / 100) * stage.height].map(Math.round) }
+      })
+    const { left, top } = await lens()
+    await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: left + 300, y: top + 200 })
+    const moved = await lens()
+    assert.deepEqual([moved.ring, moved.hole], [[300, 200], [300, 200]])
+    await tab.evaluate(() => document.querySelector<HTMLElement>("[data-loupe-ring]")!.focus({ preventScroll: true }))
+    await tab.key("ArrowRight", "ArrowRight", 39)
+    const stepped = await lens()
+    assert.ok(stepped.ring[0]! > 300 && stepped.ring[1] === 200, JSON.stringify(stepped))
+    assert.deepEqual(stepped.ring, stepped.hole)
   } finally {
     await tab.close()
   }

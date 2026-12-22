@@ -14,7 +14,7 @@ import { Primers } from "../Primers"
 import { ProofView } from "../proof"
 import { usePacket, useNav } from "../ReviewContext"
 import { formatNumber } from "../Typography"
-import { mediaKindOf, ScreenLightbox, ScreenMedia, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
+import { mediaKindOf, ScreenLightbox, ScreenMedia } from "../UserJourneyCanvas"
 import { BRIEF_ANCHORS, citedPages, decisionAnchor } from "../viewRefs"
 import { shortSha } from "../code/anchors"
 import "./brief.css"
@@ -30,17 +30,21 @@ import "./brief.css"
   at the bottom.
 */
 
-function MetaStrip({ review }: { review: LoadedReview }) {
+/** The page title's id, which the top bar watches to know when to repeat it. */
+export const BRIEF_TITLE_ID = "brief-title"
+
+function Head({ review }: { review: LoadedReview }) {
   const { meta } = review
   const stack = meta.stackContext
   const number = `#${meta.pullRequest}`
   return (
     <header className="br-head">
+      <h1 id={BRIEF_TITLE_ID}>{meta.title}</h1>
       <p className="br-meta">
         <span>
           {meta.repository}{" "}
           {meta.pullRequestUrl ? (
-            <a className="br-pr-link" href={meta.pullRequestUrl} target="_blank" rel="noreferrer" data-pr-link="">
+            <a className="br-change-link" href={meta.pullRequestUrl} target="_blank" rel="noreferrer" data-change-link="">
               {number}
             </a>
           ) : (
@@ -67,17 +71,16 @@ function Screen({ screen, label }: { screen: JourneyScreen; label: string }) {
   const { review } = usePacket()
   const [zoomed, setZoomed] = useState(false)
   const graph = review.journeys!
-  const src = screenSrc(graph, screen.assetFile)
   const video = mediaKindOf(screen.assetFile, screen.mediaKind) === "video"
   return (
     <figure className="br-shot" data-media={video ? "video" : "image"}>
       <div className="br-shot-frame">
         <MediaAnnotator name={ltAnchor.media(screen.id)} path={`screens/${screen.assetFile}`} video={video}>
           {video ? (
-            <ScreenMedia src={src} file={screen.assetFile} kind="video" alt={screen.caption} controls />
+            <ScreenMedia files={graph.assets} file={screen.assetFile} kind="video" alt={screen.caption} controls />
           ) : (
             <button type="button" className="br-shot-zoom" onClick={() => setZoomed(true)} aria-label={`${label}: ${screen.title}, at actual size`}>
-              <img src={src} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
+              <ScreenMedia files={graph.assets} file={screen.assetFile} file2x={screen.asset2xFile} kind="image" alt={screen.caption} />
             </button>
           )}
         </MediaAnnotator>
@@ -117,7 +120,7 @@ function Example() {
   const { review, index } = usePacket()
   const example = review.brief.example
   let body: ReactNode = null
-  let wide = false
+  let wide = example.kind === "screens"
   if (example.kind === "story") body = <Story story={example} />
   else if (example.kind === "specimen") {
     const specimen = index.specimens.get(example.specimenId)
@@ -176,22 +179,20 @@ function Judgment({ review }: { review: LoadedReview }) {
       </p>
       {(calls > 0 || questions > 0) && (
         <p className="br-judgment-links">
+          {undecided.length > 0 && (
+            <a className="lt-button" data-variant="solid" href={href({ page: "brief" })} onClick={jump(decisionAnchor(undecided[0]!.id))} data-decide={undecided.length}>
+              {undecided.length === 1 ? "Decide this call" : `Decide these ${undecided.length}`}
+              <ArrowRight aria-hidden="true" />
+            </a>
+          )}
           {calls > 0 && (
             <a href={href({ page: "brief" })} onClick={jump(BRIEF_ANCHORS.decisions)} data-judgment-calls={calls}>
               {countOf(calls, "judgment call")}
-              <ArrowRight aria-hidden="true" />
             </a>
           )}
           {questions > 0 && (
             <a href={href({ page: "brief" })} onClick={jump(BRIEF_ANCHORS.questions)} data-judgment-questions={questions}>
               {countOf(questions, "open question")}
-              <ArrowRight aria-hidden="true" />
-            </a>
-          )}
-          {undecided.length > 0 && (
-            <a href={href({ page: "brief" })} onClick={jump(decisionAnchor(undecided[0]!.id))} data-decide={undecided.length}>
-              {undecided.length === 1 ? "Decide this call" : `Decide these ${undecided.length}`}
-              <ArrowRight aria-hidden="true" />
             </a>
           )}
         </p>
@@ -298,7 +299,7 @@ export function BriefPage() {
   const [page, setPage] = useState<HTMLDivElement | null>(null)
   return (
     <div ref={setPage} className="lt-page br" data-brief="" data-anchor-page="">
-      <MetaStrip review={review} />
+      <Head review={review} />
       <dl className="br-story" data-change-brief="">
         <div>
           <dt>Touches</dt>

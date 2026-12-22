@@ -1,0 +1,152 @@
+{
+  "sections": [
+    {
+      "id": "three-piles",
+      "title": "Every line lands in one of three piles",
+      "lead": "The map sorts dependencies before it places a single box, using only the graph and nothing an author wrote about it.",
+      "blocks": [
+        {
+          "kind": "diagram",
+          "title": "From dependencies to drawn lines",
+          "source": "flowchart LR\n  all[\"25 dependencies\"] --> fold[\"Fold shared modules\"]\n  fold -->|7| bar[\"Foundation Bar\"]\n  fold -->|18| reduce[\"Drop implied lines\"]\n  reduce -->|7| dotted[\"Behind the toggle\"]\n  reduce -->|11| route[\"Route and draw\"]",
+          "nodeLinks": {
+            "all": "receipt:lines-head"
+          },
+          "nodeHunks": {
+            "fold": [
+              "fold"
+            ],
+            "reduce": [
+              "reduce"
+            ],
+            "route": [
+              "route"
+            ]
+          }
+        },
+        {
+          "kind": "table",
+          "columns": [
+            "Hidden line",
+            "The route that already says it"
+          ],
+          "rows": [
+            [
+              "`cli` to `extractor`",
+              "`engine`"
+            ],
+            [
+              "`cli` to `review`",
+              "`engine`, `extractor`"
+            ],
+            [
+              "`cli` to `projections`",
+              "`engine`, `extractor`, `review`"
+            ],
+            [
+              "`engine` to `review`",
+              "`extractor`"
+            ],
+            [
+              "`showcase` to `review`",
+              "`engine`, `extractor`"
+            ]
+          ],
+          "caption": "Five of the seven, as [the counting run](receipt:lines-head) printed them."
+        }
+      ]
+    },
+    {
+      "id": "around",
+      "title": "Lines that stay go around the boxes",
+      "lead": "Removing lines was not enough: the old router let a curve pass behind an unrelated module.",
+      "blocks": [
+        {
+          "kind": "prose",
+          "text": "It checked a straight line between two box centers, then drew a curve from a different point on the edge. [The new test](receipt:routes-base) caught one line of the sample map running through the audit module. [The router now](hunk:route) measures the curve it will draw."
+        },
+        {
+          "kind": "codepath",
+          "title": "One graph, before and after",
+          "steps": [
+            {
+              "id": "tangled",
+              "kind": "screen",
+              "label": "Before: all 25 lines",
+              "screenId": "own-before",
+              "hunkId": "view",
+              "lineRange": {
+                "start": 517,
+                "end": 536
+              },
+              "receiptId": "lines-head"
+            },
+            {
+              "id": "sorted",
+              "kind": "screen",
+              "label": "After: the 11 that say something new",
+              "screenId": "own-after",
+              "hunkId": "route",
+              "lineRange": {
+                "start": 261,
+                "end": 275
+              },
+              "receiptId": "lines-head"
+            }
+          ]
+        }
+      ],
+      "checks": [
+        {
+          "id": "cycle-lines",
+          "kind": "predict",
+          "prompt": "Two modules import each other, and a third imports both. Which of the four lines does the map hide?",
+          "choices": [
+            {
+              "id": "none",
+              "label": "None of them",
+              "correct": true,
+              "feedback": "The two modules share a cycle, so they count as one place. No third place sits between the caller and either of them."
+            },
+            {
+              "id": "one",
+              "label": "One of the caller's two lines",
+              "feedback": "The loop makes each module reachable through the other, yet the rule needs a route through a third place."
+            },
+            {
+              "id": "loop",
+              "label": "The two lines inside the loop",
+              "feedback": "Lines inside a cycle always stay, since the loop is what a reader needs to see."
+            }
+          ],
+          "reveal": "Cycles collapse to a single point before anything is hidden, and [the graph tests](receipt:graph-head) pin that rule.",
+          "evidence": [
+            {
+              "kind": "receipt",
+              "id": "graph-head"
+            },
+            {
+              "kind": "hunk",
+              "id": "reduce"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "where",
+      "title": "Where the rules live",
+      "lead": "One pure module holds the graph rules, and both the map and the command-line gate read it.",
+      "blocks": [
+        {
+          "kind": "system-map",
+          "title": "Modules this change touches"
+        },
+        {
+          "kind": "prose",
+          "text": "Sharing the rule matters because an author can force a fold. [The gate](hunk:gate) rejects a packet whose folded module still depends on one left on the map."
+        }
+      ]
+    }
+  ]
+}

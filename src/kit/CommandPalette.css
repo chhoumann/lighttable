@@ -1,7 +1,9 @@
 .cp-trigger {
-  min-width: 200px;
   color: var(--ink-3);
   font-weight: 400;
+  min-width: 176px;
+  background: var(--surface-2);
+  box-shadow: none;
 }
 
 .cp-trigger-label {
@@ -11,7 +13,6 @@
 
 .cp-shortcut {
   color: var(--ink-3);
-  font-family: var(--font-mono);
   font-size: 11px;
 }
 
@@ -30,7 +31,6 @@
   margin: 12vh auto auto;
   padding: 0;
   overflow: hidden;
-  border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--surface);
   color: var(--ink);
@@ -107,9 +107,6 @@
   padding: 8px 10px 4px;
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
 }
 
 .cp-item {
@@ -167,6 +164,7 @@
     width: 30px;
     padding: 0;
     justify-content: center;
+    background: transparent;
   }
 
   .cp-trigger-label,

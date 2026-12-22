@@ -3,54 +3,52 @@
 .wt {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 88px;
   min-width: 0;
+  gap: 28px;
 }
 
-/* The group heading sits close over the first section, not a section's distance away. */
-.wt > .lt-block-title {
-  margin-bottom: -60px;
+.wt-section + .wt-section {
+  margin-top: 60px;
 }
 
 .wt-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 22px;
   min-width: 0;
   scroll-margin-top: 12px;
+  gap: 20px;
 }
 
 .wt-section > .wt-figure,
 .wt-section > .wt-aside,
 .wt-section > .mc {
-  margin-block: 14px;
+  margin-block: 20px;
 }
 
 .wt-title {
   color: var(--ink);
-  font-size: var(--text-h2);
   font-weight: 600;
+  font-size: var(--text-h3);
   letter-spacing: -0.014em;
-  line-height: 1.3;
-  text-wrap: balance;
+  line-height: var(--leading-heading);
 }
 
 .wt-title + .wt-lead {
-  margin-top: -8px;
+  margin-top: -12px;
 }
 
 .wt-lead {
   color: var(--ink-2);
-  font-size: var(--text-lead);
-  line-height: 1.55;
-  text-wrap: pretty;
+  max-width: var(--measure);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
 
 .wt-p {
   color: var(--ink);
   font-size: var(--text-body);
-  line-height: 1.7;
-  text-wrap: pretty;
+  max-width: var(--measure);
+  line-height: var(--leading-body);
 }
 
 .wt .lt-inline-code {
@@ -63,14 +61,11 @@
   overflow-wrap: anywhere;
 }
 
-/* Callouts: a quiet surface with a hairline edge and a small mark beside the label. */
+/* Callouts: a label with a small mark, and its words at the measure. */
 .wt-aside {
   display: grid;
-  gap: 8px;
-  padding: 20px 24px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--bg-subtle);
+  gap: 4px;
+  max-width: var(--measure);
 }
 
 .wt-aside-label {
@@ -91,9 +86,8 @@
 
 .wt-aside-text {
   color: var(--ink-2);
-  font-size: var(--text-ui);
   line-height: 1.65;
-  text-wrap: pretty;
+  font-size: var(--text-body);
 }
 
 .wt-figure {
@@ -108,24 +102,23 @@
   color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
+  max-width: var(--measure);
 }
 
 .wt-table-scroll {
   overflow-x: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
 }
 
 .wt-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: var(--text-sm);
   line-height: 1.5;
+  font-size: var(--text-sm);
 }
 
 .wt-table th,
 .wt-table td {
-  padding: 10px 14px;
+  padding: 10px 20px 10px 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
   vertical-align: top;
@@ -136,15 +129,15 @@
 }
 
 .wt-table thead th {
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-weight: 600;
   white-space: nowrap;
+  padding-top: 0;
+  color: var(--ink-3);
+  font-weight: 450;
 }
 
 .wt-table tbody th {
   color: var(--ink);
-  font-weight: 500;
+  font-weight: 450;
 }
 
 .wt-table td {
@@ -156,9 +149,8 @@
 .wt-visual-frame {
   min-width: 0;
   padding: 24px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--bg-subtle);
 }
 
 .wt-visual-frame .st {
@@ -191,9 +183,9 @@
 
 .wt-media-frame {
   overflow: hidden;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface-2);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .wt-media-frame img,
@@ -204,29 +196,17 @@
 }
 
 @media (max-width: 640px) {
-  .wt {
-    gap: 64px;
-  }
-
-  .wt-aside {
-    padding: 16px 18px;
+  .wt-section + .wt-section {
+    margin-top: 40px;
   }
 
   .wt-visual-frame {
     padding: 16px;
   }
 
-  .wt-title {
-    font-size: 19px;
-  }
-
-  .wt-lead {
-    font-size: var(--text-body);
-  }
-
   .wt-table th,
   .wt-table td {
-    padding: 8px 10px;
+    padding: 8px 14px 8px 0;
   }
 
   .wt-table tbody th .lt-inline-code {

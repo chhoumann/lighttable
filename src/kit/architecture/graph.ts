@@ -272,18 +272,12 @@ export function neighborhood(id: string, edges: readonly GraphEdge[]): { nodes: 
   return { nodes: new Set([id, ...touching.flatMap((edge) => [edge.source, edge.target])]), edges: new Set(touching.map((edge) => edge.id)) }
 }
 
-export interface Mass {
-  /** Lines of code where any node says, else lines changed. */
-  metric: "loc" | "churn"
-  /** Each node's mass and its share of the largest, for the nodes that have one. */
-  of: Map<string, { value: number; share: number }>
-}
+/** A module's size: its lines of code, or the lines a change adds to and takes from it. */
+type Metric = "loc" | "churn"
 
-/** Module mass for the node sparkbars, scaled to the largest module on the map. */
-export function massOf(nodes: readonly { id: string; loc?: number; additions?: number; deletions?: number }[]): Mass | undefined {
-  const metric = nodes.some((node) => node.loc !== undefined) ? "loc" : "churn"
+/** Each module's size and its share of the largest on the map, for the modules that have one. */
+export function massOf(nodes: readonly { id: string; loc?: number; additions?: number; deletions?: number }[], metric: Metric): Map<string, { value: number; share: number }> {
   const values = nodes.map((node) => [node.id, metric === "loc" ? (node.loc ?? 0) : (node.additions ?? 0) + (node.deletions ?? 0)] as const).filter(([, value]) => value > 0)
   const largest = Math.max(0, ...values.map(([, value]) => value))
-  if (!largest) return undefined
-  return { metric, of: new Map(values.map(([id, value]) => [id, { value, share: value / largest }])) }
+  return new Map(values.map(([id, value]) => [id, { value, share: value / largest }]))
 }

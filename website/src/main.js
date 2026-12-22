@@ -97,7 +97,7 @@ function setupSheet() {
       other.tabIndex = other === tab ? 0 : -1
     }
     link.href = tab.dataset.href
-    if (stepCount) stepCount.textContent = `${String(index + 1).padStart(2, "0")} / ${String(tabs.length).padStart(2, "0")}`
+    if (stepCount) stepCount.textContent = `${index + 1} of ${tabs.length}`
     if (focus) tab.focus()
     place()
     centerTab(tab)
@@ -149,6 +149,82 @@ function setupSheet() {
   sheet.addEventListener("focusin", revealPanels, { once: true })
 }
 
+/** The loupe follows the pointer over the map, or the arrow keys when it has focus, and stays where it was left. */
+function setupLoupe() {
+  const stage = document.querySelector("[data-loupe-stage]")
+  if (!stage) return
+  const ring = stage.querySelector("[data-loupe-ring]")
+  const at = { x: parseFloat(getComputedStyle(stage).getPropertyValue("--at-x")), y: parseFloat(getComputedStyle(stage).getPropertyValue("--at-y")) }
+  const clamp = (value) => Math.min(100, Math.max(0, value))
+  const place = (x, y) => {
+    at.x = clamp(x)
+    at.y = clamp(y)
+    stage.style.setProperty("--at-x", `${at.x}%`)
+    stage.style.setProperty("--at-y", `${at.y}%`)
+    ring.setAttribute("aria-valuenow", String(Math.round(at.x)))
+  }
+  const follow = (event) => {
+    const box = stage.getBoundingClientRect()
+    place(((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100)
+  }
+  stage.addEventListener("pointermove", follow)
+  stage.addEventListener("pointerdown", follow)
+  ring.addEventListener("keydown", (event) => {
+    const step = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -3], ArrowDown: [0, 3] }[event.key]
+    if (!step) return
+    event.preventDefault()
+    place(at.x + step[0], at.y + step[1])
+  })
+}
+
+/**
+ * The mark in halftone at the foot of the page, whole. Dots sit on one grid
+ * and grow with their depth. Inside the mark they are large enough to close
+ * its edges from the top down, and smaller again where the loupe lies over the
+ * sheet and lets the light through.
+ */
+function setupField() {
+  const canvas = document.querySelector("[data-field]")
+  if (!canvas) return
+  const context = canvas.getContext("2d")
+  const GRID = 9
+  const draw = () => {
+    const { clientWidth: width, clientHeight: height } = canvas
+    const scale = window.devicePixelRatio || 1
+    canvas.width = Math.round(width * scale)
+    canvas.height = Math.round(height * scale)
+    context.scale(scale, scale)
+    context.fillStyle = getComputedStyle(canvas).color
+    // The mark's 16 units stand on the page's left line with a unit of room at the foot.
+    const unit = height / 16
+    const left = document.querySelector(".footer-row").getBoundingClientRect().left - unit
+    const inMark = (x, y) => {
+      const u = (x - left) / unit
+      const v = y / unit
+      const sheet = u >= 1 && u <= 9 && v >= 1 && v <= 13
+      const loupe = (u - 10) ** 2 + (v - 10) ** 2 <= 25
+      return sheet && loupe ? 0.52 : sheet || loupe ? 1 : 0
+    }
+    context.beginPath()
+    for (let y = GRID / 2; y < height; y += GRID) {
+      const depth = y / height
+      for (let x = (width / 2) % GRID; x < width; x += GRID) {
+        const mark = inMark(x, y)
+        const radius = mark ? mark * (1.5 + 2.7 * depth ** 0.7) : 1.2 * depth ** 1.8
+        if (radius < 0.12) continue
+        context.moveTo(x + radius, y)
+        context.arc(x, y, radius, 0, 2 * Math.PI)
+      }
+    }
+    context.fill()
+  }
+  new ResizeObserver(draw).observe(canvas)
+  new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ["data-theme"] })
+  darkQuery.addEventListener("change", draw)
+}
+
 setupThemeToggle()
 setupCopyButtons()
 setupSheet()
+setupLoupe()
+setupField()

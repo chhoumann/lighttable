@@ -1,0 +1,192 @@
+{
+ "modules": [
+  {
+   "id": "cli",
+   "status": "unchanged"
+  },
+  {
+   "id": "showcase",
+   "status": "unchanged"
+  },
+  {
+   "id": "engine",
+   "status": "unchanged"
+  },
+  {
+   "id": "extractor",
+   "status": "unchanged"
+  },
+  {
+   "id": "map-shell",
+   "status": "unchanged"
+  },
+  {
+   "id": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "system-map",
+   "status": "unchanged"
+  },
+  {
+   "id": "projections",
+   "status": "unchanged"
+  },
+  {
+   "id": "contracts",
+   "status": "unchanged"
+  }
+ ],
+ "imports": [
+  {
+   "id": "e0",
+   "source": "cli",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e1",
+   "source": "cli",
+   "target": "engine",
+   "status": "unchanged"
+  },
+  {
+   "id": "e2",
+   "source": "cli",
+   "target": "extractor",
+   "status": "unchanged"
+  },
+  {
+   "id": "e3",
+   "source": "cli",
+   "target": "projections",
+   "status": "unchanged"
+  },
+  {
+   "id": "e4",
+   "source": "cli",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e5",
+   "source": "cli",
+   "target": "system-map",
+   "status": "unchanged"
+  },
+  {
+   "id": "e6",
+   "source": "engine",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e7",
+   "source": "engine",
+   "target": "extractor",
+   "status": "unchanged"
+  },
+  {
+   "id": "e8",
+   "source": "engine",
+   "target": "projections",
+   "status": "unchanged"
+  },
+  {
+   "id": "e9",
+   "source": "engine",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e10",
+   "source": "extractor",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e11",
+   "source": "extractor",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e12",
+   "source": "extractor",
+   "target": "system-map",
+   "status": "unchanged"
+  },
+  {
+   "id": "e13",
+   "source": "map-shell",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e14",
+   "source": "map-shell",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e15",
+   "source": "map-shell",
+   "target": "system-map",
+   "status": "unchanged"
+  },
+  {
+   "id": "e16",
+   "source": "projections",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e17",
+   "source": "projections",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e18",
+   "source": "review",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e19",
+   "source": "review",
+   "target": "projections",
+   "status": "unchanged"
+  },
+  {
+   "id": "e20",
+   "source": "review",
+   "target": "system-map",
+   "status": "unchanged"
+  },
+  {
+   "id": "e21",
+   "source": "showcase",
+   "target": "engine",
+   "status": "unchanged"
+  },
+  {
+   "id": "e22",
+   "source": "showcase",
+   "target": "review",
+   "status": "unchanged"
+  },
+  {
+   "id": "e23",
+   "source": "system-map",
+   "target": "contracts",
+   "status": "unchanged"
+  },
+  {
+   "id": "e24",
+   "source": "system-map",
+   "target": "review",
+   "status": "unchanged"
+  }
+ ]
+}

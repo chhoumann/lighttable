@@ -1,51 +1,25 @@
 /*
-  Model checks: a raised card with a solid hairline. A quiet header names the
-  kind, the prompt reads near body size, each choice is a full-width row
-  with a letter key, and a footer bar holds the one action. A revealed
-  answer sits between the choices and the footer, under its own hairline:
-  a status pill, the pick's feedback, then what the code does.
+  Model checks: a question on the page, its answers one ruled row each. A
+  revealed answer follows the choices: a status, the pick's feedback, then
+  what the code does.
 */
 
 .mc {
   margin: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(16, 17, 22, 0.04), 0 4px 16px -8px rgba(16, 17, 22, 0.08);
+  gap: 16px;
 }
 
 .mc-body {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 24px 28px;
+  gap: 12px;
 }
 
 .mc-kicker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
   color: var(--ink-3);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.mc-tag {
-  padding: 0 8px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 20px;
-  text-transform: none;
+  font-size: var(--text-sm);
 }
 
 .mc-title {
@@ -58,16 +32,19 @@
 
 .mc-prompt {
   color: var(--ink);
-  font-size: 15px;
   line-height: 1.6;
-  text-wrap: pretty;
+  max-width: var(--measure);
+  font-size: var(--text-body);
 }
 
 .mc-choices {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
   margin-top: 4px;
+}
+
+.mc-choice + .mc-choice:not([aria-pressed="true"], [data-mark]) {
+  border-top-color: var(--line);
 }
 
 .mc-choice {
@@ -75,10 +52,6 @@
   grid-template-columns: 22px minmax(0, 1fr);
   align-items: start;
   gap: 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--line-strong);
-  border-radius: 8px;
-  background: var(--surface);
   color: var(--ink);
   font: inherit;
   font-size: var(--text-ui);
@@ -86,6 +59,10 @@
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  padding: 10px 12px 10px 0;
+  border: 0;
+  border-top: 1px solid transparent;
+  background: none;
 }
 
 .mc-choice-key {
@@ -94,13 +71,12 @@
   justify-content: center;
   width: 22px;
   height: 22px;
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: var(--bg-subtle);
   color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 1;
+  border-radius: 5px;
+  background: var(--surface-2);
 }
 
 .mc-choice-key svg {
@@ -114,9 +90,9 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .mc-choice:hover {
-    border-color: color-mix(in srgb, var(--ink-3) 55%, var(--line-strong));
-    background: var(--bg-subtle);
+  .mc-choice:not([aria-pressed="true"], [data-mark]):hover .mc-choice-key {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 }
 
@@ -125,19 +101,12 @@
   outline-offset: 2px;
 }
 
-.mc-choice[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-
 .mc-choice[aria-pressed="true"] .mc-choice-key {
-  border-color: var(--accent);
   background: var(--accent);
   color: var(--ink-inverse);
 }
 
-/* Revealed: the answer in soft green, a wrong pick in soft red, the rest stepped back. */
+/* Revealed: the answer's key in green, a wrong pick's in red, the rest stepped back. */
 .mc[data-check-revealed] .mc-choice {
   color: var(--ink-2);
 }
@@ -146,28 +115,19 @@
   color: var(--ink);
 }
 
+.mc-choice[data-mark][aria-pressed="true"] {
+  font-weight: 500;
+}
+
 .mc-choice[data-mark="correct"] {
   --mark: var(--added-mark);
-  background: var(--added-soft);
 }
 
 .mc-choice[data-mark="wrong"] {
   --mark: var(--removed-mark);
-  background: var(--removed-soft);
-}
-
-.mc-choice[data-mark] {
-  border-color: color-mix(in srgb, var(--mark) 55%, transparent);
-  box-shadow: none;
-}
-
-/* The reader's own pick keeps a full-strength edge. */
-.mc-choice[data-mark][aria-pressed="true"] {
-  border-color: var(--mark);
 }
 
 .mc-choice[data-mark] .mc-choice-key {
-  border-color: var(--mark);
   background: var(--mark);
   color: var(--ink-inverse);
 }
@@ -175,30 +135,22 @@
 .mc-answer {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  padding: 20px 28px 22px;
-  border-top: 1px solid var(--line);
+  gap: 8px;
+  max-width: var(--measure);
 }
 
 /* The status: a small pill in the tone of the pick, then the pick's feedback and the reveal as sentences of their own. */
 .mc-status {
-  justify-self: start;
-  padding: 0 9px;
-  border-radius: 999px;
-  background: var(--surface-2);
   color: var(--ink-2);
-  font-size: var(--text-xs);
+  font-size: var(--text-ui);
   font-weight: 600;
-  line-height: 22px;
 }
 
 .mc-status[data-tone="good"] {
-  background: var(--added-soft);
   color: var(--added);
 }
 
 .mc-status[data-tone="bad"] {
-  background: var(--removed-soft);
   color: var(--removed);
 }
 
@@ -207,28 +159,11 @@
   color: var(--ink);
   font-size: var(--text-ui);
   line-height: 1.65;
-  text-wrap: pretty;
 }
 
 .mc-foot {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 28px;
-  border-top: 1px solid var(--line);
-  background: var(--bg-subtle);
 }
 
-@media (max-width: 640px) {
-  .mc-body {
-    padding: 16px 18px;
-  }
-
-  .mc-answer {
-    padding: 16px 18px 18px;
-  }
-
-  .mc-foot {
-    padding: 10px 18px;
-  }
-}

@@ -86,7 +86,7 @@ export function JourneysPage() {
   if (!review.journeys?.screens.length) return null
   return (
     <div className="lt-page">
-      <PageHeader title="User journeys" />
+      <PageHeader title="Screens" />
       <UserJourneyCanvas
         graph={review.journeys}
         journeyId={route.page === "journeys" ? route.journeyId : undefined}

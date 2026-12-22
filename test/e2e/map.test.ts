@@ -74,7 +74,15 @@ const dimmed = (page: Tab) => page.evaluate(() => [...document.querySelectorAll<
 /** The muted names of a filtered matrix: each sticky header's opacity and background alpha, and every muted text's contrast against what is under it. */
 const mutedMatrix = (page: Tab) =>
   page.evaluate(() => {
-    const rgba = (color: string) => (color.match(/[\d.]+/g) ?? []).map(Number)
+    // The palette is OKLCH, which computed styles keep; a canvas pixel gives any color its sRGB bytes.
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
+    const rgba = (color: string) => {
+      canvas.clearRect(0, 0, 1, 1)
+      canvas.fillStyle = color
+      canvas.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data
+      return [r!, g!, b!, a! / 255]
+    }
     const luminance = ([r, g, b]: number[]) => {
       const channel = (value: number) => ((value /= 255) <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
       return 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!)
@@ -127,14 +135,20 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
         ["src/cli src/report drawn runtime", "src/format src/report drawn type"],
       )
       assert.equal(await text("[data-implied-toggle]"), "Implied refs1")
+      // The implied reference has a place kept for it: showing it moves nothing already drawn.
+      const drawn = () => page.evaluate(() => [...document.querySelectorAll("path.am-edge:not([data-implied])")].map((path) => path.getAttribute("d")))
+      const before = await drawn()
+      await page.click("[data-implied-toggle]")
+      assert.deepEqual([await drawn(), await page.evaluate(() => document.querySelectorAll("path.am-edge[data-implied]").length)], [before, 1])
+      await page.click("[data-implied-toggle]")
       assert.equal(await page.evaluate(() => document.querySelectorAll("path.am-edge[data-type-only]").length > 0), true, "type-only references draw in their own dash")
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-check-strip] [data-check]")].map((item) => item.textContent)), ["1 runtime cycle", "Longest chain 3", "11 of 15 refs drawn"])
+      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-check-strip] [data-check]")].map((item) => item.textContent)), ["11 of 15 refs drawn"])
 
-      // A group's segment lights its modules; a click keeps them lit and Escape lets go.
+      // A group in the rail lights its modules; a click keeps them lit and Escape lets go.
       await page.hover('[data-group="src/app"]')
       const rest = ["src/cli", "src/format", "src/legacy", "src/plugins", "src/report", "src/store", "src/types"]
       assert.deepEqual(await dimmed(page), rest)
-      assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".rm-groups-caption > span, .rm-groups-caption .lt-parts > span")].map((item) => item.textContent)), ["src/app", "10 lines22%1 module", "10 lines", "22%", "1 module"])
+      assert.deepEqual(await page.evaluate(() => { const group = document.querySelector('[data-group="src/app"]')!; return [group.textContent, group.getAttribute("aria-label")] }), ["src/app22%", "src/app, 10 lines, 22%"])
       await page.click('[data-group="src/app"]')
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 880 })
       assert.equal(await page.evaluate(() => document.querySelector('[data-group="src/app"]')?.getAttribute("aria-pressed")), "true")
@@ -143,7 +157,38 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
       assert.deepEqual(await dimmed(page), [])
       // A selection outranks a filter on the map, so locking a filter lets go of the selection and the map lights the group, as the matrix does.
       await page.click('.am-node[data-node-id="src/store"]')
-      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] [data-inspector]"))), true)
+      // The inspector opens beside the map, which gives up the width: every module still shows whole.
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const canvas = document.querySelector("[data-architecture-map] .lt-canvas")!.getBoundingClientRect()
+          const inspector = document.querySelector("[data-architecture-map] [data-inspector]")!.getBoundingClientRect()
+          const hidden = [...document.querySelectorAll<HTMLElement>(".am-node")].filter((node) => {
+            const box = node.getBoundingClientRect()
+            return box.left < canvas.left || box.right > canvas.right || box.right > inspector.left
+          })
+          return [canvas.right <= inspector.left, hidden.map((node) => node.dataset.nodeId)]
+        }),
+        [true, []],
+      )
+      // In a window shorter than the map, the inspector stays in it as the page scrolls, title first and down to its edge.
+      await page.send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 420, deviceScaleFactor: 1, mobile: false })
+      const inspector = () =>
+        page.evaluate(() => {
+          window.scrollTo({ top: 120, behavior: "instant" })
+          const box = document.querySelector("[data-inspector] .lt-canvas-inspector-scroll")!.getBoundingClientRect()
+          const bar = document.querySelector(".rm-top")!.getBoundingClientRect().bottom
+          return scrollY > 0 && Math.abs(box.top - bar) <= 1 && Math.abs(box.bottom - innerHeight) <= 1
+        })
+      await waitFor(async () => (await inspector()) || undefined, { what: "the inspector filling the window under the top bar" })
+      await page.configure(VIEWPORTS[0]!)
+      // Each group's bar is its share of the repo's lines, the number beside it.
+      for (const [share, width] of await page.evaluate(() =>
+        [...document.querySelectorAll("[data-group]")].map((group) => {
+          const bar = group.querySelector(".rm-group-bar")!
+          return [parseFloat(group.querySelector(".rm-group-share")!.textContent!), (100 * bar.firstElementChild!.getBoundingClientRect().width) / bar.getBoundingClientRect().width]
+        }),
+      ))
+        assert.ok(Math.abs(share! - width!) <= 1, `a ${share}% group fills ${width}% of its bar`)
       await page.click('[data-group="src/app"]')
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 880 })
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] [data-inspector]"))), false, "the selection outlives the filter")
@@ -209,6 +254,25 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
   )
 })
 
+test("browser e2e: on a phone a small matrix shows every column and name whole", async () => {
+  await inChrome(writeRepo(FIXTURE), async (page, base) => {
+    await page.configure(PHONE)
+    await page.load(`${base}#/matrix`)
+    const seen = await page.evaluate(() => {
+      const frame = document.querySelector(".dsm-scroll")!.getBoundingClientRect()
+      const whole = (el: Element) => {
+        const box = el.getBoundingClientRect()
+        return box.width > 0 && box.left >= frame.left - 1 && box.right <= Math.min(frame.right, innerWidth) + 1
+      }
+      const cells = [...document.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll(".dsm-cell")])
+      return { modules: cells.length, columns: cells.map((row) => row.filter(whole).length), names: [...document.querySelectorAll(".dsm-name")].filter(whole).length }
+    })
+    assert.equal(seen.modules, 9)
+    assert.deepEqual(new Set(seen.columns), new Set([9]))
+    assert.equal(seen.names, 9)
+  })
+})
+
 /** 64 characters with nothing a line may break at. */
 const LONG = "averylongfoldernamewithnowhereforalinetobreakatallsothatitmustgo".padEnd(64, "x")
 
@@ -232,19 +296,26 @@ test("browser e2e: on a phone, 24 groups and a 64-character folder stay inside t
     }
     await page.configure(PHONE)
     await page.load(`${base}#/map`)
+    // The groups wait in the menu, as a review's contents do, and picking one closes it.
+    await page.click("[data-map-menu]")
     assert.equal(await page.evaluate(() => document.querySelectorAll("[data-group]").length), 24)
+    await page.key("Escape", "Escape", 27)
     // The long folder selected on the map, and locked as the group filter, still fits.
     await page.click(`.am-node[data-node-id="src/${LONG}"]`)
     assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] [data-inspector]"))), true)
     assert.equal(await overflow(page), 0, "the selected long folder's inspector scrolls sideways")
+    await page.click("[data-map-menu]")
     await page.click(`[data-group="src/${LONG}"]`)
-    assert.equal(await overflow(page), 0, "the long folder's caption scrolls sideways")
+    assert.equal(await page.evaluate(() => document.querySelector(".rm-filter")?.textContent), `src/${LONG}`, "the filter names itself once the menu closes")
+    assert.equal(await overflow(page), 0, "the long folder's filter scrolls sideways")
     await page.load(`${base}#/checks`)
     assert.equal(await overflow(page), 0, "Checks with the long folder scrolls sideways")
     assert.equal(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-jump]")].every((button) => button.getBoundingClientRect().right <= innerWidth)), true, "a jump button sits off screen")
 
     // Highlight on Map scrolls to the cycle's first lit module, far down the phone's map, and puts the keyboard in the map.
     await page.click('[data-check-section="runtime-cycles"] [data-jump="map"]')
+    // A phone has no pointer left hovering whatever module lands under the button.
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 })
     const landed = () =>
       page.evaluate(() => {
         const bar = document.querySelector(".rm-top")!.getBoundingClientRect().bottom
@@ -284,6 +355,20 @@ test("the built diff marks changed modules and shows dynamic boundaries in Check
       assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="before"]')?.textContent), "Base")
       assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="after"]')?.textContent), "Head")
       assert.equal(await overflow(page), 0)
+      // The inspector takes its width from the canvas, which leaves the least room beside the zoom controls.
+      await page.click(changed)
+      await page.settle()
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const tools = document.querySelector(".lt-canvas-tools")?.getBoundingClientRect()
+          return [...document.querySelectorAll(".am-controls > *, .am-key > *")].filter((item) => {
+            const box = item.getBoundingClientRect()
+            return tools && box.left < tools.right && tools.left < box.right && box.top < tools.bottom && tools.top < box.bottom
+          }).map((item) => item.textContent)
+        }),
+        [],
+        `${viewport.id}: the switches and legend stay clear of the zoom controls`,
+      )
       await page.load(`${base}#/checks`)
       const row = await page.evaluate(() => document.querySelector('[data-check-section="dynamic"] li')?.textContent)
       assert.match(row ?? "", /src\/plugins\/load.ts:1.*import\(key\)/)

@@ -12,12 +12,8 @@
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  gap: 14px;
 }
 
 .cdp:focus-visible {
@@ -26,12 +22,13 @@
 
 .cdp-head {
   display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+  align-items: center;
   gap: 12px;
+  min-height: 32px;
 }
 
 .cdp-title {
+  flex: 1;
   min-width: 0;
   color: var(--ink);
   font-size: var(--text-ui);
@@ -41,15 +38,73 @@
 .cdp-count {
   flex: none;
   color: var(--ink-3);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
 }
 
-.cdp-range {
+.cdp-transport {
+  display: flex;
+  gap: 4px;
+}
+
+/* A bar per step, filled to where the reader is. The slider over it is the keyboard's. */
+.cdp-track {
+  position: relative;
+  display: flex;
+  gap: 4px;
+  border-radius: 4px;
+}
+
+.cdp-track > button {
   flex: 1;
-  min-width: 0;
-  margin: 0;
-  accent-color: var(--accent);
+  height: 20px;
+  padding: 0;
+  border: 0;
+  background: linear-gradient(var(--surface-2) 0 0) center / 100% 3px no-repeat;
+}
+
+.cdp-track > button[data-done] {
+  background-image: linear-gradient(var(--accent) 0 0);
+}
+
+.cdp-track:has(:focus-visible),
+.cdp-switch:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Two pictures to compare: each side of the switch says what it shows. */
+.cdp-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-2);
+}
+
+.cdp-side {
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 20px;
+}
+
+.cdp-side[aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: var(--shadow-sheet);
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .cdp-side:hover {
+    color: var(--ink);
+  }
 }
 
 .cdp-step {
@@ -68,8 +123,8 @@
   min-height: 32px;
 }
 
-.cdp-label {
-  color: var(--ink);
+.cdp-step-head .cdp-label {
+  color: var(--ink-2);
   font-size: var(--text-ui);
   line-height: 1.5;
 }
@@ -107,16 +162,14 @@
   min-width: 0;
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--bg-subtle);
 }
 
 .cdp-stage[data-stage="payload"] {
   place-items: stretch;
   align-content: start;
   padding: 0;
-  border: 0;
   background: transparent;
 }
 
@@ -141,11 +194,73 @@
   min-width: 0;
 }
 
+/* A comparison: the picture is the surface, as wide as the block, with its code under it at the same width and as tall as it needs. */
+.cdp[data-compare] .cdp-stage {
+  height: auto;
+  min-height: 0;
+  padding: 0;
+  overflow: visible;
+  background: none;
+}
+
+.cdp[data-compare] .cdp-picture {
+  grid-area: 1 / 1;
+  width: 100%;
+  min-width: 0;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
+}
+
+.cdp[data-compare] .cdp-picture[inert] {
+  visibility: hidden;
+}
+
+.cdp[data-compare] .cdp-stage :is(.jc-shot, .jc-shot-zoom, .jc-shot-zoom img) {
+  display: block;
+  width: 100%;
+  max-height: none;
+}
+
+.cdp[data-compare] .cdp-stage .jc-shot-zoom img {
+  max-width: none;
+  border-radius: var(--radius-lg);
+}
+
+/* A desktop's picture shrunk to a phone or beside a docked drawer is a thumbnail: with none made for the width, it keeps the size its labels read at and scrolls sideways. */
+.cdp[data-compare] .cdp-stage .jc-shot-zoom img:not([data-narrow]) {
+  min-width: 800px;
+}
+
+.cdp[data-compare] .cdp-split {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.cdp[data-compare] .cdp-code {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 12px;
+}
+
+.cdp[data-compare] .cdp-code .cv {
+  width: 100%;
+  height: auto;
+  min-height: 0;
+  max-height: 80dvh;
+}
+
 .cdp-code .cv {
   display: flex;
   flex-direction: column;
   height: var(--cdp-code);
   min-height: 240px;
+}
+
+.cdp-code .cv-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
 .cdp-code .cv-scroll {
@@ -165,7 +280,6 @@
     --cdp-stage: 27dvh;
     --cdp-code: 38dvh;
     gap: 10px;
-    padding: 12px;
   }
 
   .cdp .ds {

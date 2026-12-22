@@ -9,16 +9,16 @@ import { CommandPalette } from "./CommandPalette"
 import { countOf } from "./count"
 import { evidenceStore } from "./evidenceStore"
 import { EvidenceDrawer } from "./EvidenceDrawer"
-import { BriefPage } from "./pages/BriefPage"
+import { BRIEF_TITLE_ID, BriefPage } from "./pages/BriefPage"
 import { ArchitecturePage, JourneysPage } from "./pages/DefaultPages"
 import { ReviewProvider, useNav, usePacket, type EvidenceTarget, type ReviewNav } from "./ReviewContext"
 import { goTo, HUB_HREF, reviewBase, routeHref, type Route } from "./router"
 import { BRIEF_ANCHORS, buildIndex, citedPages, evidenceCount, refTarget, resolveTarget, sectionAnchor, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
+import { Mark } from "./Typography"
 import { FeedbackProvider } from "./feedback"
 import { FeedbackDock } from "./FeedbackDock"
 import "./ReviewShell.css"
-import { shortSha } from "./code/anchors"
 
 const NARROW = "(max-width: 900px)"
 const DEFAULT_EVIDENCE_WIDTH = 46
@@ -224,7 +224,7 @@ function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger className="lt-switcher" data-review-switcher="" aria-label={`Switch review, showing ${review.meta.repository} #${review.meta.pullRequest}`}>
-        <span className="lt-rail-mark" aria-hidden="true" />
+        <Mark />
         <ReviewName review={review} />
         <ChevronsUpDown className="lt-switcher-chevron" aria-hidden="true" />
       </PopoverTrigger>
@@ -272,7 +272,7 @@ function RailHeader({ reviews }: { reviews: LoadedReview[] | null }) {
         <ReviewSwitcher reviews={reviews} />
       ) : (
         <>
-          <span className="lt-rail-mark" aria-hidden="true" />
+          <Mark />
           <ReviewName review={review} />
         </>
       )}
@@ -306,22 +306,45 @@ function MobileNav({ reviews, onJump }: { reviews: LoadedReview[] | null; onJump
   )
 }
 
-/** The title and pinned head, then search, the evidence drawer and the theme. */
+/** True while the brief's own title is still below the top bar, so the bar need not repeat it. */
+function useTitleInView(enabled: boolean): boolean {
+  const [inView, setInView] = useState(enabled)
+  useLayoutEffect(() => {
+    const title = enabled ? document.getElementById(BRIEF_TITLE_ID) : null
+    if (!title) return setInView(false)
+    const bar = document.querySelector<HTMLElement>(".lt-topbar")!.offsetHeight
+    setInView(title.getBoundingClientRect().bottom > bar)
+    const observer = new IntersectionObserver(([entry]) => setInView(entry!.isIntersecting), { rootMargin: `-${bar}px 0px 0px 0px` })
+    observer.observe(title)
+    return () => observer.disconnect()
+  }, [enabled])
+  return inView
+}
+
+/** The change's title once the page has scrolled past its own, then search, the evidence drawer and the theme. */
 function TopBar({ narrow, reviews, onJump, evidenceOpen, onEvidence }: { narrow: boolean; reviews: LoadedReview[] | null; onJump: (anchor: string) => void; evidenceOpen: boolean; onEvidence: () => void }) {
   const { review } = usePacket()
   // Code, runs, data examples and trace excerpts: what the drawer's index lists.
   const evidence = evidenceCount(review)
-  const head = shortSha(review.meta.head)
+  const { page } = useNav().route
+  const atTitle = useTitleInView(page === "brief")
   return (
-    <header className="lt-topbar">
-      {narrow && <MobileNav reviews={reviews} onJump={onJump} />}
+    <header className="lt-topbar" data-over={narrow ? undefined : page} data-at-title={atTitle ? "" : undefined}>
+      {narrow && (
+        <>
+          <MobileNav reviews={reviews} onJump={onJump} />
+          <Mark />
+        </>
+      )}
       <div className="lt-topbar-title">
-        <span className="lt-topbar-pr" title={review.meta.title}>
+        <span className="lt-topbar-change" title={review.meta.title}>
           {review.meta.title}
         </span>
-        <span className="lt-sha" title={`${review.meta.base}..${review.meta.head}`}>
-          {head}
-        </span>
+        {narrow && (
+          <span className="lt-topbar-name">
+            <ReviewName review={review} />
+          </span>
+        )}
       </div>
       <div className="lt-topbar-actions">
         <CommandPalette />
@@ -329,7 +352,7 @@ function TopBar({ narrow, reviews, onJump, evidenceOpen, onEvidence }: { narrow:
           <button
             type="button"
             className="lt-button"
-            data-variant={evidenceOpen ? "solid" : undefined}
+            data-variant="ghost"
             onClick={onEvidence}
             aria-pressed={evidenceOpen}
             data-evidence-button=""

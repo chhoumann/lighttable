@@ -26,6 +26,26 @@ async function stopProcess(child: ChildProcess | null) {
 
 const faded = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node[data-faded]")].map((node) => node.dataset.nodeId).sort())
 const implied = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll("path.am-edge[data-implied]")].map((path) => path.getAttribute("data-route-ends")).sort())
+/** Whether the faded cards have settled: opaque, with names a reader can still make out and never takes for lit ones. */
+const steppedBack = (tab: Tab) =>
+  tab.evaluate(() => {
+    const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true })!
+    const luminance = (color: string) => {
+      canvas.clearRect(0, 0, 1, 1)
+      canvas.fillStyle = color
+      canvas.fillRect(0, 0, 1, 1)
+      const [r, g, b, a] = canvas.getImageData(0, 0, 1, 1).data
+      const channel = (value: number) => ((value /= 255) <= 0.03928 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4)
+      return { value: 0.2126 * channel(r!) + 0.7152 * channel(g!) + 0.0722 * channel(b!), opaque: a === 255 }
+    }
+    return [...document.querySelectorAll(".am-node[data-faded]")].every((node) => {
+      const card = luminance(getComputedStyle(node).backgroundColor)
+      const text = luminance(getComputedStyle(node.querySelector(".am-node-label")!).color)
+      const [low, high] = [card.value, text.value].sort((a, b) => a - b) as [number, number]
+      const ratio = (high + 0.05) / (low + 0.05)
+      return getComputedStyle(node).opacity === "1" && card.opaque && ratio >= 2.5 && ratio <= 3.2
+    })
+  })
 const strip = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll("[data-check-strip] [data-check]")].map((item) => item.textContent))
 
 test("browser e2e: the system map folds hubs, hides implied references, isolates neighborhoods and explains each edge", async () => {
@@ -49,7 +69,8 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     await page.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
     await page.load(url)
 
-    // 1. Before -> After hides the two unchanged references the head and base both imply, folds Domain Errors, and measures the PR.
+    // 1. Compare hides the two unchanged references the head and base both imply, folds Domain Errors, and measures the change.
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-mode-option]")].map((item) => item.textContent)), ["Before", "After", "Compare"])
     assert.equal(await page.evaluate(() => document.querySelector("[data-implied-toggle]")?.textContent), "Implied refs2")
     assert.deepEqual(await implied(page), [])
     assert.equal(await page.evaluate(() => document.querySelectorAll('path.am-edge:not([data-implied])').length), 15)
@@ -57,19 +78,24 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
       "n-errors Domain Errors, used by 4 modules",
     ])
     assert.equal(await page.evaluate(() => document.querySelector('.am-node[data-node-id="n-errors"]')), null, "a folded hub has no box on the map")
-    assert.deepEqual(
-      await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-hub-dot]")].map((dot) => `${dot.closest<HTMLElement>(".am-node")!.dataset.nodeId} ${dot.dataset.key}`).sort()),
-      ["n-app 1", "n-core 1", "n-repos 1", "n-transport 1"],
-    )
     // Base: clients, server, app, transport, audit, the store facade, core. Head adds the repositories and Domain Errors.
     assert.deepEqual(await strip(page), ["0 cycles", "Longest chain 9, was 7", "15 of 21 refs drawn"])
 
-    // 2. Each sparkbar is its module's lines of code over the largest module's, Focused Repositories' 280.
+    // 2. In Compare each bar is the lines the change adds and removes, over the largest change on the map, in two parts; an unchanged module has none, and neither does a view of one version.
     const bars = await page.evaluate(() =>
-      Object.fromEntries([...document.querySelectorAll<HTMLElement>("[data-node-mass]")].map((bar) => [bar.closest<HTMLElement>(".am-node")!.dataset.nodeId, [Number(bar.dataset.nodeMass), bar.getBoundingClientRect().width / bar.parentElement!.getBoundingClientRect().width]])),
+      [...document.querySelectorAll<HTMLElement>("[data-node-mass]")].map((bar) => {
+        const node = bar.closest<HTMLElement>(".am-node")!
+        const count = (sel: string) => Number(node.querySelector(sel)!.textContent!.replace(/[^\d]/g, ""))
+        const width = (el: Element) => el.getBoundingClientRect().width
+        return { id: node.dataset.nodeId, status: node.dataset.status, added: count(".lt-num-add"), removed: count(".lt-num-del"), share: width(bar) / width(bar.parentElement!), split: width(bar.querySelector("[data-side=added]")!) / width(bar) }
+      }),
     )
-    assert.equal(Object.keys(bars).length, 8, "every module with a size has a bar; the external clients have none")
-    for (const [id, [loc, share]] of Object.entries(bars) as [string, [number, number]][]) assert.ok(Math.abs(share - loc / 280) < 0.02, `${id}: ${loc} lines draws ${share}, not ${loc / 280}`)
+    assert.ok(bars.length > 0 && bars.every((bar) => bar.status !== "unchanged"), JSON.stringify(bars))
+    const largest = Math.max(...bars.map((bar) => bar.added + bar.removed))
+    for (const { id, added, removed, share, split } of bars) {
+      assert.ok(Math.abs(share - (added + removed) / largest) < 0.02, `${id}: ${added + removed} of ${largest} lines draws ${share}`)
+      assert.ok(Math.abs(split - added / (added + removed)) < 0.1, `${id}: +${added} -${removed} draws ${split} of its bar as added`)
+    }
 
     // 3. The toggle draws the implied references, dashed, keyed in the legend.
     await page.click("[data-implied-toggle]")
@@ -81,17 +107,18 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     assert.equal(await page.evaluate(() => document.querySelector("[data-implied-toggle]")?.textContent), "Implied refs4")
     assert.deepEqual(await implied(page), ["n-app n-audit", "n-app n-uow", "n-transport n-core", "n-transport n-uow"])
     await page.click("[data-implied-toggle]")
+    assert.equal(await page.evaluate(() => document.querySelectorAll("[data-node-mass]").length), 0, "After alone changes nothing, so no module shows a change")
     // Before draws the base's own references: the dispatcher app.js built then, never the worker it builds now.
     await page.click('[data-mode-option="before"]')
     assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<SVGElement>('path[data-route-ends="n-app n-events"]')].map((path) => path.dataset.edgePath)), ["e57-app-dispatcher"])
     assert.deepEqual(await strip(page), ["0 cycles", "Longest chain 7", "8 of 13 refs drawn"])
     await page.click('[data-mode-option="diff"]')
 
-    // 4. Hovering a node fades all but it, its callers and its callees to a tenth, and draws its implied references too.
+    // 4. Hovering a node steps all but it, its callers and its callees back, still opaque and still readable, and draws its implied references too.
     await page.hover('.am-node[data-node-id="n-transport"]')
     assert.deepEqual(await faded(page), ["n-clients", "n-events", "n-repos", "n-server"])
     assert.deepEqual(await implied(page), ["n-transport n-uow"])
-    await waitFor(async () => (await page.evaluate(() => getComputedStyle(document.querySelector(".am-node[data-faded]")!).opacity)) === "0.1", { what: "the rest of the map faded to a tenth" })
+await waitFor(async () => (await steppedBack(page)) || undefined, { what: "the rest of the map stepped back to words between 2.5 and 3.2 to 1 on an opaque card" })
     assert.equal(await page.evaluate(() => document.querySelector('[data-foundation-hub="n-errors"]')!.hasAttribute("data-faded")), false, "transport's foundation hub stays lit")
     assert.deepEqual(await strip(page), ["0 cycles", "Longest chain 9, was 7", "16 of 21 refs drawn"], "the count follows the lines on screen, the hovered implied one included")
 
@@ -163,7 +190,7 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
       await page.evaluate(() => document.querySelector('[data-hub-edge="e57-transport-errors"] [data-edge-note="after"]')?.textContent),
       "After The status table moved here from src/http/responseHelpers.js",
     )
-    // A selection the next view leaves out closes with the switch: Domain Errors does not exist before the PR.
+    // A selection the next view leaves out closes with the switch: Domain Errors does not exist before the change.
     await page.click('[data-mode-option="before"]')
     assert.deepEqual(await page.evaluate(() => [Boolean(document.querySelector("[data-inspector]")), location.hash]), [false, "#/architecture"])
     await page.click('[data-mode-option="diff"]')
@@ -172,6 +199,7 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     await page.evaluate(() => document.querySelector<HTMLElement>('.am-node[data-node-id="n-uow"]')!.focus())
     await page.key("Tab", "Tab", 9)
     assert.equal(await page.evaluate(() => document.activeElement?.getAttribute("data-edge-id")), "e57-clients-server")
+    await page.evaluate(() => document.activeElement!.scrollIntoView({ block: "center" }))
     await page.send("Emulation.setDeviceMetricsOverride", { width: 1150, height: 900, deviceScaleFactor: 2, mobile: false })
     await waitFor(
       () => page.evaluate(() => {
@@ -197,12 +225,44 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
       await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
       await sleep(250)
     }
+    const tapLine = async (edge: string) => {
+      const point = await page.evaluate((id: string) => {
+        const hit = document.querySelector<SVGPathElement>(`[data-edge-hit="${id}"]`)!
+        const at = hit.getPointAtLength(hit.getTotalLength() / 2)
+        hit.scrollIntoView({ block: "center" })
+        const matrix = hit.getScreenCTM()!
+        return { x: at.x * matrix.a + matrix.e, y: at.y * matrix.d + matrix.f }
+      }, edge)
+      await page.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
+      await page.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+      await sleep(250)
+    }
+    // Every count on a card is whole: nothing sits over it or cuts it.
+    assert.deepEqual(
+      await page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".am-node-stats")]
+          .filter((stats) => {
+            const box = stats.getBoundingClientRect()
+            const card = stats.closest(".am-node")!.getBoundingClientRect()
+            const over = [...document.querySelectorAll("[data-node-details]")].some((button) => {
+              const other = button.getBoundingClientRect()
+              return other.left < box.right && box.left < other.right && other.top < box.bottom && box.top < other.bottom
+            })
+            return over || stats.scrollWidth > stats.clientWidth + 1 || box.right > card.right
+          })
+          .map((stats) => stats.textContent),
+      ),
+      [],
+      "a count on a card is covered or cut",
+    )
     await tap('.am-node[data-node-id="n-events"]')
     assert.deepEqual(await faded(page), ["n-audit", "n-clients", "n-core", "n-repos", "n-server", "n-transport"])
     assert.equal(await page.evaluate(() => document.querySelector("[data-inspector]")), null)
     await tap('.am-node[data-node-id="n-events"]')
     assert.equal(await page.evaluate(() => document.querySelector<HTMLElement>(".am-node[data-selected]")?.dataset.nodeId), "n-events")
-    await tap('[data-edge-id="e57-transport-audit"]')
+    // As a list the lines carry no labels; a tap on one names it.
+    assert.equal(await page.evaluate(() => document.querySelectorAll("[data-edge-label]").length), 0)
+    await tapLine("e57-transport-audit")
     assert.equal(
       await page.evaluate(() => {
         const box = document.querySelector("[data-edge-tip]")!.getBoundingClientRect()
@@ -213,26 +273,26 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     )
     await tap(".am-band-label")
     assert.deepEqual(await faded(page), [])
-    // Tab from the last node to the first edge label scrolls the page up to it; the focused tip and its isolation survive the scroll.
-    await page.evaluate(() => document.querySelector<HTMLElement>('.am-node[data-node-id="n-uow"]')!.focus())
+    // Tab from the map to its first line; the focused tip and its isolation survive the scroll.
+    await page.evaluate(() => document.querySelector<HTMLElement>("[data-architecture-map] .lt-canvas")!.focus())
     await page.key("Tab", "Tab", 9)
     await sleep(300)
     assert.deepEqual(
       await page.evaluate(() => {
         const tip = document.querySelector('[data-edge-tip="e57-clients-server"]')?.getBoundingClientRect()
-        return [document.activeElement?.getAttribute("data-edge-id"), Boolean(tip && tip.left >= 0 && tip.right <= innerWidth && tip.top >= 0 && tip.bottom <= innerHeight), document.querySelectorAll(".am-node[data-faded]").length > 0]
+        return [document.activeElement?.getAttribute("data-edge-hit"), Boolean(tip && tip.left >= 0 && tip.right <= innerWidth && tip.top >= 0 && tip.bottom <= innerHeight), document.querySelectorAll(".am-node[data-faded]").length > 0]
       }),
       ["e57-clients-server", true, true],
     )
     // Scrolled out of the viewport, the edge takes its tip with it; scrolled back, the tip returns beside it.
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight))
-    await waitFor(() => page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.getBoundingClientRect().bottom < 0 && !document.querySelector("[data-edge-tip]")), { what: "the tip gone with its edge" })
+    await waitFor(() => page.evaluate(() => document.querySelector('[data-edge-hit="e57-clients-server"]')!.getBoundingClientRect().bottom < 0 && !document.querySelector("[data-edge-tip]")), { what: "the tip gone with its edge" })
     const describes = () => page.evaluate(() => {
-      const id = document.querySelector('[data-edge-id="e57-clients-server"]')!.getAttribute("aria-describedby")
+      const id = document.querySelector('[data-edge-hit="e57-clients-server"]')!.getAttribute("aria-describedby")
       return id === null ? null : (document.getElementById(id)?.getAttribute("data-edge-tip") ?? `missing #${id}`)
     })
     assert.equal(await describes(), null, "an edge whose tip waits off screen points at no tooltip")
-    await page.evaluate(() => document.querySelector('[data-edge-id="e57-clients-server"]')!.scrollIntoView({ block: "center" }))
+    await page.evaluate(() => document.querySelector('[data-edge-hit="e57-clients-server"]')!.scrollIntoView({ block: "center" }))
     await waitFor(() => page.evaluate(() => Boolean(document.querySelector('[data-edge-tip="e57-clients-server"]'))), { what: "the tip back with its edge" })
     assert.equal(await describes(), "e57-clients-server")
     assert.deepEqual(Object.values(page.takeProblems()).flat(), [])
@@ -249,7 +309,7 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
   }
 })
 
-test("browser e2e: a folded hub opens its changes and every reference's data example, long names wrap, tips count what they leave out, and mass follows the view", async () => {
+test("browser e2e: a folded hub opens its changes and every reference's data example, long names wrap, tips count what they leave out, and bars scale to the largest change", async () => {
   const work = mkdtempSync(path.join(tmpdir(), "lighttable-e2e-system-map-hub-"))
   const reviews = path.join(work, "reviews")
   const dist = path.join(work, "dist")
@@ -268,7 +328,7 @@ test("browser e2e: a folded hub opens its changes and every reference's data exa
   Object.assign(hub, { hunkIds: ["h57-errors-diff"], label: "Domain errors and the HTTP status for every error code" })
   map.edges.find((edge: { id: string }) => edge.id === "e57-repos-errors").specimenId = "duplicate-code"
   map.edges.find((edge: { id: string }) => edge.id === "e57-audit-uow").symbols = Array.from({ length: 35 }, (_, i) => `store.method${i + 1}`)
-  map.nodes.push({ id: "n-legacy", label: "Legacy monolith", layer: "storage", status: "removed", loc: 5000, position: { x: 488, y: 0 } })
+  map.nodes.push({ id: "n-legacy", label: "Legacy monolith", layer: "storage", status: "removed", loc: 5000, fileCount: 1, additions: 0, deletions: 5000, position: { x: 488, y: 0 } })
   map.edges.push({ id: "e57-legacy-core", source: "n-legacy", target: "n-core", label: "Everything", status: "removed" })
   write("architecture-diff.json", map)
   write("data-specimens.json", { specimens: [{ id: "duplicate-code", title: "A duplicate account code on the wire", scenarios: [{ id: "dup", label: "409", view: { kind: "json", value: { error: { code: "DUPLICATE_ACCOUNT_CODE" } } } }] }] })
@@ -319,14 +379,12 @@ test("browser e2e: a folded hub opens its changes and every reference's data exa
       [9, "+27 more", "35 symbols1 file", true],
     )
 
-    // 4. Mass scales to the largest module the view shows: the removed 5,000-line monolith shrinks every bar in Before -> After, none in After.
-    const share = () => page.evaluate(() => {
+    // 4. Bars scale to the largest change on the map, so a module that removes 5,000 lines shrinks every other.
+    const share = await page.evaluate(() => {
       const bar = document.querySelector('.am-node[data-node-id="n-repos"] [data-node-mass]')!
-      return Math.round((bar.getBoundingClientRect().width / bar.parentElement!.getBoundingClientRect().width) * 100) / 100
+      return bar.getBoundingClientRect().width / bar.parentElement!.getBoundingClientRect().width
     })
-    assert.ok((await share()) < 0.1, "Before -> After scales to the 5,000-line monolith it shows")
-    await page.click('[data-mode-option="after"]')
-    assert.equal(await share(), 1, "After scales to its own largest module, the repositories")
+    assert.ok(share < 0.1, `the repositories' change draws ${share} beside one of 5,000 lines`)
 
     // 5. On a phone, a long hub name wraps inside its pill and the page keeps its width.
     await page.configure({ id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" })

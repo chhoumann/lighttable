@@ -1,0 +1,116 @@
+{
+  "decisions": [
+    {
+      "id": "hide-implied",
+      "title": "Leave implied lines off the map by default",
+      "kind": "judgment",
+      "summary": "A cleaner first view costs the reader a click to learn that a direct import exists.",
+      "scenario": "Drawing every import makes the structure unreadable; dropping some makes the picture incomplete.",
+      "choice": "Lines a longer path already explains wait behind an `Implied refs` toggle that shows how many there are.",
+      "why": "The count keeps the omission visible, and changed lines are always drawn when comparing two versions.",
+      "impact": "A reader checking for a forbidden direct import has to open the toggle first.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "view"
+        },
+        {
+          "kind": "receipt",
+          "id": "lines-head"
+        }
+      ],
+      "options": [
+        {
+          "id": "toggle",
+          "label": "Hide behind a counted toggle",
+          "summary": "The first view shows 11 of 25 lines and a button reading 7.",
+          "recommended": true,
+          "pros": [
+            "Structure reads at a glance",
+            "The count admits what is missing"
+          ],
+          "cons": [
+            "One click to see a direct import"
+          ]
+        },
+        {
+          "id": "faint",
+          "label": "Draw them faintly",
+          "summary": "All 18 lines between visible modules stay on screen, seven of them dimmed.",
+          "pros": [
+            "Nothing is hidden"
+          ],
+          "cons": [
+            "Dim lines still cross and compete for room"
+          ]
+        },
+        {
+          "id": "all",
+          "label": "Draw everything",
+          "summary": "The map keeps showing each import it was given, as it did before.",
+          "pros": [
+            "The picture equals the code"
+          ],
+          "cons": [
+            "Shared modules turn it back into a tangle"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fold-threshold",
+      "title": "Call a module shared at a third of the system",
+      "kind": "judgment",
+      "summary": "The cutoff decides which modules lose their place on the map without anyone asking for it.",
+      "choice": "A module folds once three others, and a third of the rest, depend on it.",
+      "why": "Two lines into a box never tangle, and past a third they arrive from across the whole drawing.",
+      "impact": "Adding one caller can move a module off the map between two reviews.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "fold"
+        }
+      ],
+      "options": [
+        {
+          "id": "third",
+          "label": "Fold at a third",
+          "summary": "Three callers at the least, and a third of the other modules on a larger map.",
+          "recommended": true,
+          "pros": [
+            "No setup for an author",
+            "An author can overrule it for one module"
+          ],
+          "cons": [
+            "One new caller can move a module between two reviews"
+          ]
+        },
+        {
+          "id": "marked",
+          "label": "Fold only marked modules",
+          "summary": "A module leaves the map only when an author says so.",
+          "pros": [
+            "Nothing moves by itself"
+          ],
+          "cons": [
+            "Every map starts tangled until someone marks it"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "why-optional",
+      "title": "Keep line explanations optional",
+      "kind": "routine",
+      "summary": "Reasons, symbols and file counts on a line are extra fields, so packets written earlier still open.",
+      "choice": "The packet schema accepts the new fields and requires none of them.",
+      "why": "Older packets carry only a label for each line.",
+      "evidence": [
+        {
+          "kind": "hunk",
+          "id": "gate"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,184 @@
+{
+  "layers": [
+    {
+      "id": "surface",
+      "label": "What runs"
+    },
+    {
+      "id": "map",
+      "label": "Drawing"
+    },
+    {
+      "id": "rules",
+      "label": "Rules"
+    }
+  ],
+  "nodes": [
+    {
+      "id": "qa",
+      "label": "Browser checks",
+      "subtitle": "src/cli/qa-page.ts",
+      "layer": "surface",
+      "status": "modified",
+      "fileCount": 1,
+      "additions": 10,
+      "deletions": 7,
+      "loc": 581,
+      "beforeSummary": "Looked for module cards on the canvas only.",
+      "afterSummary": "Finds a module as a card or as a pill in the bar.",
+      "foundation": false
+    },
+    {
+      "id": "verify",
+      "label": "Packet gate",
+      "subtitle": "src/cli/verify.ts",
+      "layer": "surface",
+      "status": "modified",
+      "fileCount": 1,
+      "additions": 7,
+      "deletions": 0,
+      "loc": 743,
+      "beforeSummary": "Checked that every line had two known ends.",
+      "afterSummary": "Rejects a fold that hides a dependency.",
+      "hunkIds": [
+        "gate"
+      ],
+      "foundation": false
+    },
+    {
+      "id": "map",
+      "label": "System map",
+      "subtitle": "src/kit/ArchitectureMap.tsx",
+      "layer": "map",
+      "status": "modified",
+      "fileCount": 1,
+      "additions": 620,
+      "deletions": 75,
+      "loc": 1072,
+      "beforeSummary": "Drew every line it was given.",
+      "afterSummary": "Sorts lines, draws what is left and fades the rest on hover.",
+      "hunkIds": [
+        "view"
+      ],
+      "foundation": false
+    },
+    {
+      "id": "tip",
+      "label": "Line tooltip",
+      "subtitle": "src/kit/architecture/EdgeTip.tsx",
+      "layer": "map",
+      "status": "added",
+      "fileCount": 1,
+      "additions": 109,
+      "deletions": 0,
+      "loc": 109,
+      "beforeSummary": null,
+      "afterSummary": "Shows why one module depends on another.",
+      "foundation": false
+    },
+    {
+      "id": "graph",
+      "label": "Graph rules",
+      "subtitle": "src/kit/architecture/graph.ts",
+      "layer": "rules",
+      "status": "added",
+      "fileCount": 1,
+      "additions": 267,
+      "deletions": 0,
+      "loc": 267,
+      "beforeSummary": null,
+      "afterSummary": "Implied lines, shared modules, cycles and the longest chain.",
+      "hunkIds": [
+        "reduce",
+        "fold"
+      ],
+      "foundation": false
+    },
+    {
+      "id": "routing",
+      "label": "Line routing",
+      "subtitle": "src/kit/canvas/geometry.ts",
+      "layer": "rules",
+      "status": "modified",
+      "fileCount": 1,
+      "additions": 132,
+      "deletions": 41,
+      "loc": 367,
+      "beforeSummary": "Tested a straight line and drew a curve.",
+      "afterSummary": "Tests the real curve and tries other ways round.",
+      "hunkIds": [
+        "route"
+      ],
+      "foundation": false
+    }
+  ],
+  "edges": [
+    {
+      "id": "qa-map",
+      "source": "qa",
+      "target": "map",
+      "label": "Reads the page",
+      "status": "modified",
+      "why": "The browser checks address each module by the id the map writes into the page.",
+      "symbols": [
+        "data-node-id"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "verify-graph",
+      "source": "verify",
+      "target": "graph",
+      "label": "foundationIds",
+      "status": "added",
+      "why": "The gate asks the same rule the map uses which modules fold.",
+      "symbols": [
+        "foundationIds"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "map-tip",
+      "source": "map",
+      "target": "tip",
+      "label": "EdgeTip",
+      "status": "added",
+      "why": "A hovered or focused line shows its facts beside it.",
+      "symbols": [
+        "EdgeTip"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "map-graph",
+      "source": "map",
+      "target": "graph",
+      "label": "Graph rules",
+      "status": "added",
+      "why": "The map computes its piles, checks and module sizes here.",
+      "symbols": [
+        "foundationIds",
+        "impliedEdges",
+        "massOf",
+        "neighborhood",
+        "structureOf"
+      ],
+      "fileCount": 1
+    },
+    {
+      "id": "map-routing",
+      "source": "map",
+      "target": "routing",
+      "label": "routeEdges",
+      "status": "modified",
+      "why": "Each drawn line and its label come from the router.",
+      "symbols": [
+        "routeEdges",
+        "boundsOf",
+        "measureLabel",
+        "pointsOn"
+      ],
+      "fileCount": 1
+    }
+  ]
+}

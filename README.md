@@ -1,13 +1,11 @@
 # lighttable
 
-Stay in touch with the critical changes to your system.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/readme-hero-dark.png">
+  <img alt="lighttable: stay in touch with the critical changes to your system. Its map of its own code, with a loupe showing the references it folds" src="docs/media/readme-hero-light.png">
+</picture>
 
 [Website](https://lighttable.bagerbach.com) | [Live demo](https://lighttable.bagerbach.com/demo/) | [MIT license](LICENSE)
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/media/brief-dark.png">
-  <img alt="The change brief of a demo review: what the change touches, what was broken, what changed for users, and the judgment asked of the reviewer, above a before-and-after ledger table" src="docs/media/brief-light.png">
-</picture>
 
 When code moves fast, reading every diff line by line breaks down.
 A raw diff shows which lines moved. It leaves out what changed for users, which domain rules apply, which tradeoffs were chosen, and whether anyone ran the code.
@@ -38,6 +36,13 @@ When agents author reviews, lighttable separates engineering from explanation so
 ## What a review looks like
 
 These captures come from the bundled demo reviewing two change sets in `acme/ledger`, a generated sample repository.
+
+**Change brief.** What the change touches, what was broken, what changed for users, and the call the reviewer is asked to make, above one real before and after.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/media/brief-dark.png">
+  <img alt="The change brief of a demo review: what the change touches, what was broken, what changed for users, and the judgment asked of the reviewer, above a before-and-after ledger table" src="docs/media/brief-light.png">
+</picture>
 
 **Key concepts.** A crisp, zero-context TLDR right before How it works, teaching unfamiliar domain rules with concrete scenarios and data tables.
 

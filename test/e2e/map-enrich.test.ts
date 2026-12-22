@@ -158,7 +158,7 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
           }
         }),
         {
-          annotated: "Annotated Where a run keeps its numbers. OWNS Opening the store and auditing what goes in. INVARIANTS Every open is audited. KEY TYPES open audit",
+          annotated: "Annotated Where a run keeps its numbers. Owns Opening the store and auditing what goes in. Invariants Every open is audited. Key types open audit",
           files: ["src/store/db.ts 3", "src/app/audit.ts 2"],
           meta: "2 files5 lines",
         },
@@ -185,13 +185,23 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
       assert.deepEqual(await badges(page), ["entry 1", "flow 2", "storage 3"])
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<SVGElement>("path.am-edge[data-traced]")].map((edge) => edge.dataset.edgePath).sort()), [id("entry", "flow"), id("flow", "storage")])
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node[data-faded]")].map((node) => node.dataset.nodeId).sort()), ["legacy", "model"])
-      assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.am-node[data-node-id="model"]')!).opacity), "0.1")
-      assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption]")?.textContent), "Step 3 of 4Storageopen audits the number.")
+      // Beside the map, inside the window: the step's words, and the controls that move it.
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const panel = document.querySelector("[data-trace-player]")!.getBoundingClientRect()
+          const canvas = document.querySelector("[data-architecture-map] .lt-canvas")!.getBoundingClientRect()
+          const controls = ["[data-step-previous]", "[data-step-next]", "[data-flow-exit]"].map((sel) => document.querySelector(sel)!.getBoundingClientRect())
+          return [canvas.right <= panel.left + 1, controls.every((box) => box.top >= 0 && box.bottom <= innerHeight)]
+        }),
+        [true, true],
+      )
+      assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption]")?.textContent), "open audits the number.")
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node")].map((node) => `${node.dataset.nodeId} ${node.style.left} ${node.style.top}`)), before)
       // The last step reaches a hub in the Foundation Bar, which carries its number there.
       await page.click('[data-flow-step="4"]')
       assert.deepEqual(await badges(page), ["entry 1", "flow 2", "shared 4", "storage 3"])
       assert.equal(await page.evaluate(() => document.querySelector('[data-foundation-hub="shared"]')?.hasAttribute("data-trace-active")), true)
+      assert.equal(await page.evaluate(() => document.querySelector('[data-trace-exit="shared"]')?.textContent), "4Shared", "the card the walk leaves from says where it went")
       assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption] .tf-data")?.textContent), "Data the audited number")
       await page.key("Escape", "Escape", 27)
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-trace-player], [data-trace-node]"))), false, "Escape puts the flow away")
@@ -218,7 +228,9 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
       for (const scheme of ["light", "dark"] as const) {
         await page.configure({ ...VIEWPORTS[2]!, scheme })
         await page.load(`${base}#/map`)
+        await page.click("[data-map-menu]")
         await page.click('[data-flow="a-run"]')
+        assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption]")?.textContent), "Step 1 of 4EntryThe CLI starts a run.")
         await page.click("[data-step-next]")
         await page.click("[data-step-next]")
         await waitFor(
@@ -302,8 +314,10 @@ test("browser e2e: a jump to the map ends a running flow, the keyboard's node is
       assert.equal(await running(), false, "the flow outlived Show on Map")
       assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-architecture-map] [data-inspector] [data-inspector-kind="edge"]'))), true)
 
-      await page.configure(VIEWPORTS[2]!)
+      // Short enough that the page can scroll the second node under the controls.
+      await page.configure({ ...VIEWPORTS[2]!, height: 600 })
       await page.load(`${base}#/map`)
+      await page.click("[data-map-menu]")
       await page.click('[data-flow="a-run"]')
       // flow sits faded under the flow's stuck controls; the keyboard reaching it brings it out whole.
       const behind = await page.evaluate(async () => {
@@ -331,6 +345,7 @@ test("browser e2e: a jump to the map ends a running flow, the keyboard's node is
       )
 
       // A walk longer than the strip starts at its first step and keeps the active one in sight.
+      await page.click("[data-map-menu]")
       await page.click('[data-flow="a-long-run"]')
       const inStrip = (step: number) =>
         page.evaluate((n: number) => {
@@ -350,6 +365,7 @@ test("browser e2e: a jump to the map ends a running flow, the keyboard's node is
       // Where the strip sits between the buttons, a walk that outgrows it starts at its first step rather than centring past both ends.
       await page.configure({ id: "narrow-desktop", width: 720, height: 900, mobile: false, scheme: "light" })
       await page.load(`${base}#/map`)
+      await page.click("[data-map-menu]")
       await page.click('[data-flow="a-long-run"]')
       assert.equal(await page.evaluate(() => { const strip = document.querySelector("[data-trace-player] .tf-steps")!; return strip.scrollWidth > strip.clientWidth }), true, "the long walk fits its strip at 720px")
       assert.equal(await inStrip(1), true, "the first step is cut off where the strip centres")

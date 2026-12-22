@@ -26,10 +26,7 @@ export function ModelCheck({ check }: { check: ModelCheckData }) {
   return (
     <aside className="mc" data-model-check={check.id} data-check-kind={check.kind} data-check-revealed={shown ? "" : undefined} aria-label={`Check your model: ${check.title ?? CHECK_LABEL[check.kind]}`}>
       <div className="mc-body">
-        <p className="mc-kicker">
-          <span>Check your model</span>
-          <span className="mc-tag">{CHECK_LABEL[check.kind]}</span>
-        </p>
+        <p className="mc-kicker">Check your model</p>
         {check.title && <p className="mc-title">{check.title}</p>}
         <p className="mc-prompt">
           <RichText text={check.prompt} />
