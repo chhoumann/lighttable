@@ -22,9 +22,11 @@ import { checkOutDir, MAP_PAGE, mapConfig, serveUntilInterrupted } from "./app"
  * the matrix frame shows about 20 of its 30px rows: 24 modules is six rows of cards
  * and one short scroll of matrix, past which neither reads at a glance.
  */
-const MAX_MODULES = 24
+export const MAX_MODULES = 24
 
 export const MAP_FLAGS: FlagSpec[] = [
+  { name: "base", value: "<ref>", help: "Compare this commit with the head and report changed exports, dependencies and affected tests." },
+  { name: "head", value: "<ref>", help: "Map this commit instead of the current working tree." },
   { name: "out", value: "<distDir>", help: "Build a static site there instead of serving, for lighttable preview --out or any static host." },
   { name: "json", help: "Print the map's data as JSON and exit: every file, import, module, edge and check." },
   { name: "max-modules", value: "<n>", help: `How many folder modules the grouping may split into (default ${MAX_MODULES}).` },
@@ -49,6 +51,8 @@ function summary(data: RepoMapData, ms: number): string {
   const loc = data.files.reduce((sum, file) => sum + file.loc, 0)
   const cycles = data.checks.cycles.runtime.length
   const lines = [`Mapped ${data.meta.name}: ${countOf(data.files.length, "file")}, ${countOf(loc, "line")}, ${countOf(data.modules.length, "module")}, ${countOf(cycles, "runtime cycle")} in ${Math.round(ms)} ms.`]
+  if (data.diff) lines.push(`${countOf(data.diff.dependents.length, "dependent")}, ${countOf(data.diff.affectedTests.length, "affected test")}.`)
+  if (data.dynamicBoundaries?.length) lines.push(`${countOf(data.dynamicBoundaries.length, "dynamic boundary", "dynamic boundaries")}. See Checks for source locations.`)
   const { conceptual } = data
   if (conceptual) {
     const unmapped = conceptual.unmappedFiles.length
@@ -76,7 +80,7 @@ export async function map(args: ParsedArgs): Promise<number> {
   const given = args.get("enrich")
   const enrich = given === undefined ? undefined : path.resolve(given)
   if (enrich !== undefined && (!existsSync(enrich) || !statSync(enrich).isFile())) throw new UsageError(`No enrichment file at ${given}.`)
-  const load = () => buildRepoMap(dir, limit, enrich === undefined ? undefined : loadEnrichment(enrich, dir))
+  const load = () => buildRepoMap(dir, limit, enrich === undefined ? undefined : loadEnrichment(enrich, dir), { base: args.get("base"), head: args.get("head") })
   const out = args.get("out")
   const outDir = out === undefined ? undefined : path.resolve(out)
   if (outDir !== undefined) checkOutDir(outDir, dir, { readOnly: true, what: "the mapped folder", keep: enrich === undefined ? [] : [{ path: given!, what: "the enrichment file" }] })

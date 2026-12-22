@@ -485,6 +485,8 @@ export interface ArchitectureLayer {
 }
 
 export interface ArchitectureNode {
+  /** Exact source paths when the node claims code dependencies. */
+  files?: string[]
   id: string
   label: string
   subtitle?: string
@@ -530,6 +532,8 @@ export interface ArchitectureEdge {
 }
 
 export interface ArchitectureGraph {
+  /** Claimed dependents in the pinned change set, including tests. */
+  blastRadius?: { file: string; hop: number }[]
   layers: ArchitectureLayer[]
   nodes: ArchitectureNode[]
   edges: ArchitectureEdge[]

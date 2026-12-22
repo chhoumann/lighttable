@@ -203,8 +203,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
               <ArchitectureMap
                 key={view}
                 graph={projection.graph}
-                variant="snapshot"
-                defaultMode="after"
+                variant={data.diff ? "diff" : "snapshot"}
                 showImplied={showImplied}
                 onShowImpliedChange={setShowImplied}
                 typeOnly={typeOnly}
@@ -236,7 +235,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
           )}
         </TabsPanel>
         <TabsPanel value="checks" className="rm-panel">
-          {tab === "checks" && <ChecksView data={projection} unmapped={unmapped} scrollTo={check} onJump={jump} />}
+          {tab === "checks" && <ChecksView data={projection} boundaries={data.dynamicBoundaries} unmapped={unmapped} scrollTo={check} onJump={jump} />}
         </TabsPanel>
       </Tabs>
     </div>

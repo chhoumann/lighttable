@@ -104,6 +104,7 @@ const COMMANDS: Command[] = [
       DIR_FLAG,
       REVIEW_FLAG,
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review." },
+      { name: "base", value: "<ref>", help: "Check architecture dependencies against this base in --target-repo or the current repository." },
       { name: "sem-jiff", help: "Run @plannotator/sem-jiff read-only over --target-repo and report mechanical vs behavioral diff breakdown." },
     ],
     run: verify,
@@ -215,7 +216,7 @@ const COMMANDS: Command[] = [
     name: "map",
     summary: "Map a repo's architecture from its imports.",
     details:
-      "Reads every TypeScript and JavaScript file git keeps in <dir> (default .), resolves each import as the project's tsconfig and package.json would, and groups the files into folder modules. Serves the map with its dependency matrix and structure checks: runtime and type-only cycles, the longest chain, coupling hotspots, orphans and redundant imports. With --enrich <file>, layers conceptual grouping, explainers, edge notes and trace flows checked against those same imports. Reads only; nothing is written into <dir>. Tests, declarations and stories are left out.",
+      "Reads every TypeScript and JavaScript file git keeps in <dir> (default .), resolves each import as the project's tsconfig and package.json would, and groups the files into folder modules. Serves the map with its dependency matrix and structure checks: runtime and type-only cycles, the longest chain, coupling hotspots, orphans and redundant imports. With --enrich <file>, layers conceptual grouping, explainers, edge notes and trace flows checked against those same imports. Reads only; nothing is written into <dir>. Tests are indexed only for change sets. Declarations and stories are left out.",
     positionals: [{ name: "dir", help: "The folder to map (default .).", optional: true }],
     flags: [...MAP_FLAGS, PORT_FLAG],
     run: map,

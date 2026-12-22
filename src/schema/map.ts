@@ -41,13 +41,26 @@ const projection = {
   annotations: optional(annotations),
 }
 
+const positive: Schema<number> = (v, p, issue) => typeof v === "number" && Number.isInteger(v) && v > 0 ? v : invalid(issue, p + " must be a positive integer")
+const site = object({ line: positive, symbols: strings, exported: optional(text), reads: optional(array(object({ line: positive, symbol: text }))), via: optional(array(object({ file: text, line: positive }))) })
+const edges = array(object({ sourceFile: text, targetFile: text, kind, symbols: strings, line: optional(positive), sites: optional(array(site)) }))
+const dependents = array(object({ file: text, line: positive, hop: positive, target: text, side: oneOf(["base", "head"] as const) }))
+const diff = object({
+  base: text,
+  files: array(object({ path: text, status: oneOf(vocab.CHANGE_STATUSES), symbols: strings })),
+  addedEdges: edges, removedEdges: edges, dependents, affectedTests: dependents,
+})
+
 const repoMap = object({
   meta: object({
     name: text, branch: nullableText, head: nullableText, date: nullableText, dirty: bool, adapters: strings,
     sourceRoot: text, excludedFiles: count, unresolvedImports: count, maxModules: count,
   }),
   files,
-  fileEdges: array(object({ sourceFile: text, targetFile: text, kind, symbols: strings })),
+  fileEdges: edges,
+  forwardedEdges: optional(edges),
+  dynamicBoundaries: optional(array(object({ file: text, line: positive, kind: oneOf(["import", "require", "namespace", "escape"] as const), expression: text }))),
+  diff: optional(diff),
   ...projection,
   conceptual: optional(object({ files, ...projection, unmappedFiles: array(object({ path: text, loc: count, moduleId: text })) })),
 })

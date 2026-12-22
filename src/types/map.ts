@@ -1,5 +1,5 @@
 import type { IMPORT_KINDS, MAP_VIEWS, MODULE_ROLES } from "./vocab.js"
-import type { ArchitectureGraph } from "./review.js"
+import type { ArchitectureGraph, ChangeStatus } from "./review.js"
 
 /*
   The whole-repo map `lighttable map` builds and `lighttable map --json`
@@ -36,6 +36,44 @@ export interface FileEdge {
   kind: ImportKind
   /** What it takes: named symbols, `default`, or `*` for the whole module. Empty for a side-effect import. */
   symbols: string[]
+  /** First import line. Each site keeps its own symbols and forwarding path. */
+  line?: number
+  sites?: ImportSite[]
+}
+
+export interface ImportSite {
+  line: number
+  symbols: string[]
+  /** Public name of a re-export, or * for a star. */
+  exported?: string
+  /** Statically read members of a namespace import, with their use sites. */
+  reads?: { line: number; symbol: string }[]
+  via?: { file: string; line: number }[]
+}
+
+export interface DynamicBoundary {
+  file: string
+  line: number
+  kind: "import" | "require" | "namespace" | "escape"
+  expression: string
+}
+
+export interface Dependent {
+  file: string
+  line: number
+  /** One physical import per hop, with the preceding file toward the change. */
+  hop: number
+  target: string
+  side: "base" | "head"
+}
+
+export interface MapDiff {
+  base: string
+  files: { path: string; status: ChangeStatus; symbols: string[] }[]
+  addedEdges: FileEdge[]
+  removedEdges: FileEdge[]
+  dependents: Dependent[]
+  affectedTests: Dependent[]
 }
 
 export interface RepoGroup {
@@ -206,6 +244,10 @@ export interface ConceptualProjection extends MapProjection {
 export interface RepoMapData extends MapProjection {
   meta: RepoMapMeta
   fileEdges: FileEdge[]
+  /** Definitions reached through barrels. These never shorten physical paths. */
+  forwardedEdges?: FileEdge[]
+  dynamicBoundaries?: DynamicBoundary[]
+  diff?: MapDiff
   conceptual?: ConceptualProjection
 }
 

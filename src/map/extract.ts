@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { git } from "../git.ts"
-import type { FileEdge, RepoGroup } from "../types/map.ts"
-import { IMPORT_KINDS } from "../types/vocab.ts"
-import type { LanguageAdapter, Workspace } from "./adapter.ts"
+import type { DynamicBoundary, FileEdge, RepoGroup } from "../types/map.ts"
+import { collectEdges } from "./edges.ts"
+import type { ExtractedFile, LanguageAdapter, Workspace } from "./adapter.ts"
 import { typescriptAdapter } from "./adapters/typescript.ts"
 import type { Partition } from "./analyze.ts"
 
@@ -20,7 +20,8 @@ const ADAPTERS: readonly LanguageAdapter[] = [typescriptAdapter]
 const SKIPPED_DIRS = new Set(["node_modules", ".git", "dist", "build", ".next", "coverage"])
 
 /** Tests, declarations and stories: code about the product rather than the product, left out of every module. */
-const EXCLUDED = [/\.(?:test|spec|stories)\.[^/]+$/, /\.d\.[cm]?ts$/, /(?:^|\/)(?:__tests__|__mocks__|tests?)\//]
+const TEST = /\.(?:test|spec)\.[^/]+$|(?:^|\/)(?:__tests__|tests?)\//
+const EXCLUDED = /\.stories\.[^/]+$|\.d\.[cm]?ts$|(?:^|\/)__mocks__\//
 
 /** The folders a source root may be, and the share of source files that makes one primary. */
 const SOURCE_ROOTS = ["src", "app", "lib"]
@@ -42,6 +43,10 @@ export interface Extraction {
   adapters: string[]
   files: ExtractedSource[]
   fileEdges: FileEdge[]
+  forwardedEdges: FileEdge[]
+  dynamicBoundaries: DynamicBoundary[]
+  index: Map<string, ExtractedFile>
+  tests: Set<string>
   workspaces: Workspace[]
   sourceRoot: string
   entry: { files: string[]; rules: string[] }
@@ -177,30 +182,19 @@ function entryFiles(root: string, all: readonly string[], sources: ReadonlySet<s
 }
 
 /** Reads the folder: its source files, each resolved import between them, its workspaces, source root and entry files. */
-export function extract(dir: string): Extraction {
+export function extract(dir: string, diff = false): Extraction {
   const root = realpathSync(dir)
   if (!statSync(root).isDirectory()) throw new Error(`${dir} is not a folder.`)
   const all = discoverFiles(root)
   const adapters = ADAPTERS.map((adapter) => ({ adapter, files: all.filter((file) => adapter.extensions.some((extension) => file.endsWith(extension))) }))
   const candidates = adapters.flatMap(({ files }) => files)
-  const kept = (file: string) => !EXCLUDED.some((rule) => rule.test(file))
   const workspaces = findWorkspaces(root, all)
-  const read = adapters.flatMap(({ adapter, files }) => adapter.extract({ root, workspaces }, files.filter(kept)))
+  const tests = new Set(candidates.filter((file) => !EXCLUDED.test(file) && TEST.test(file)))
+  const kept = (file: string) => !EXCLUDED.test(file) && (diff || !tests.has(file))
+  const allSources = adapters.flatMap(({ adapter, files }) => adapter.extract({ root, workspaces, diff }, files.filter(kept)))
+  const index = new Map(allSources.map((file) => [file.path, file]))
+  const read = allSources.filter((file) => !tests.has(file.path))
   const sources = new Set(read.map((file) => file.path))
-  const order = new Map(IMPORT_KINDS.map((kind, i) => [kind, i]))
-  const fileEdges: FileEdge[] = read
-    .flatMap((file) => file.imports.filter((item) => sources.has(item.target) && item.target !== file.path).map((item) => ({ sourceFile: file.path, targetFile: item.target, kind: item.kind, symbols: item.symbols })))
-    .sort((a, b) => (a.sourceFile < b.sourceFile ? -1 : a.sourceFile > b.sourceFile ? 1 : a.targetFile < b.targetFile ? -1 : a.targetFile > b.targetFile ? 1 : order.get(a.kind)! - order.get(b.kind)!))
-  // One file can import another twice under one kind, through two specifiers: one edge, every symbol.
-  const merged: FileEdge[] = []
-  for (const edge of fileEdges) {
-    const last = merged.at(-1)
-    if (last && last.sourceFile === edge.sourceFile && last.targetFile === edge.targetFile && last.kind === edge.kind) {
-      for (const symbol of edge.symbols) if (!last.symbols.includes(symbol)) last.symbols.push(symbol)
-    } else merged.push({ ...edge, symbols: [...edge.symbols] })
-  }
-  // Symbols in one order whatever order the imports came in, so the same code always reads the same.
-  for (const edge of merged) edge.symbols.sort()
   const sourceRoot = workspaces.length ? "." : primaryRoot([...sources])
   // A page's module script resolves as a JavaScript import does.
   const resolveScript = (from: string, request: string) => typescriptAdapter.resolve({ root, workspaces }, from, request)
@@ -208,7 +202,10 @@ export function extract(dir: string): Extraction {
     root,
     adapters: ADAPTERS.map((adapter) => adapter.id),
     files: read.map(({ path: file, loc, exports }) => ({ path: file, loc, exports })),
-    fileEdges: merged,
+    ...collectEdges(index, sources),
+    dynamicBoundaries: allSources.flatMap((file) => file.dynamicBoundaries),
+    index,
+    tests,
     workspaces,
     sourceRoot,
     entry: { files: entryFiles(root, all, sources, sourceRoot, workspaces, resolveScript), rules: ENTRY_RULES },

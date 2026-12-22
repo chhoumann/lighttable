@@ -36,6 +36,7 @@ import {
   type ReviewData,
 } from "./gates"
 import { checkNarrative, checkWalkthrough, formatWalkthroughSpend } from "./narrative"
+import { checkDependencies } from "./dependencies"
 import { checkProjections } from "./projectionGates"
 import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
@@ -486,7 +487,7 @@ function firstDifference(have: readonly string[], expected: readonly string[], s
 /** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
 type RawPack = Partial<Record<keyof typeof PACKET_DATA_FILES, unknown>>
 
-async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, source: RawPack, runSemJiff: boolean): Promise<void> {
+async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, source: RawPack, runSemJiff: boolean, base?: string): Promise<void> {
   const { core } = review
   const before = snapshotRepoState(repo)
   if (!before.head) {
@@ -582,6 +583,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     }
   }
 
+  checkDependencies(r, review, index, repo, base)
   const after = snapshotRepoState(repo)
   r.require(sameRepoState(before, after), `the target repo's HEAD or git status changed during the check`)
   r.pass(`target repo HEAD and git status --short unchanged (${after.head}, ${countOf((after.status ?? "").split("\n").filter(Boolean).length, "status row")})`)
@@ -625,7 +627,7 @@ function schemaMessage(message: string, pack: RawPack): string {
 }
 
 /** Verifies one packet, printing a line per check group and its failures last. Returns the failure count. */
-async function verifyPacket(packet: Packet, targetRepo: string | undefined, runSemJiff: boolean): Promise<number> {
+async function verifyPacket(packet: Packet, targetRepo: string | undefined, runSemJiff: boolean, base?: string): Promise<number> {
   const r = new Report()
   const present = new Set<string>()
   const pack: RawPack = {}
@@ -713,7 +715,8 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   )
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, pack, runSemJiff)
+  if (targetRepo) await checkProvenance(r, targetRepo, review, index, pack, runSemJiff, base)
+  else checkDependencies(r, review, index, process.cwd(), base)
   if (r.failures.length === 0) {
     assembleReview(data)
     r.pass("the app loads data/ as lighttable dev, build and qa will")
@@ -734,7 +737,7 @@ export async function verify(args: ParsedArgs): Promise<number> {
   let failed = 0
   for (const packet of packets) {
     console.log(`\n${packet.slug}`)
-    const failures = await verifyPacket(packet, targetRepo, runSemJiff)
+    const failures = await verifyPacket(packet, targetRepo, runSemJiff, args.get("base"))
     console.log(failures ? `verify ${packet.slug}: ${countOf(failures, "failure")}` : `verify ${packet.slug}: PASS`)
     if (failures) failed++
   }

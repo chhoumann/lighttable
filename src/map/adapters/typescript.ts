@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs"
 import path from "node:path"
-import { parseSync, type StaticExportEntry, type StaticImportEntry } from "oxc-parser"
+import { parseSync, visitorKeys, type ArrowFunctionExpression, type Function as FunctionNode, type Node, type Program, type StaticExportEntry, type StaticImportEntry } from "oxc-parser"
 import { ResolverFactory } from "oxc-resolver"
-import type { ImportKind } from "../../types/map.ts"
+import type { DynamicBoundary, ImportKind } from "../../types/map.ts"
 import { physicalLines, type ExtractedImport, type LanguageAdapter, type RepoContext, type Workspace } from "../adapter.ts"
 
 /*
@@ -37,6 +37,8 @@ function importSymbol(entry: StaticImportEntry): string | undefined {
   }
 }
 
+const exportName = (entry: StaticExportEntry) => entry.exportName.kind === "Default" ? "default" : entry.exportName.kind === "Name" ? entry.exportName.name : null
+
 function reexportSymbol(entry: StaticExportEntry): string | undefined {
   switch (entry.importName.kind) {
     case "Name":
@@ -47,13 +49,6 @@ function reexportSymbol(entry: StaticExportEntry): string | undefined {
     default:
       return undefined
   }
-}
-
-/** The text of a string literal or a template with no substitutions, else undefined: `import(name)` names no file we can know. */
-function literal(source: string): string | undefined {
-  const match = /^(["'`])(.*)\1$/s.exec(source.trim())
-  if (!match || (match[1] === "`" && match[2]!.includes("${"))) return undefined
-  return match[2]
 }
 
 const relative = (specifier: string) => specifier.startsWith(".") || specifier.startsWith("/")
@@ -148,99 +143,174 @@ function resolveWorkspace(repo: RepoContext, resolver: ResolverFactory, sources:
 const workspaceOf = (repo: RepoContext, specifier: string) =>
   repo.workspaces.filter((item) => specifier === item.name || specifier.startsWith(`${item.name}/`)).sort((a, b) => b.name.length - a.name.length)[0]
 
-type Node = { type?: string; [key: string]: unknown }
-
-const named = (node: unknown, name: string) => (node as Node | undefined)?.type === "Identifier" && (node as Node).name === name
-const stringOf = (node: unknown) => ((node as Node | undefined)?.type === "Literal" && typeof (node as Node).value === "string" ? ((node as Node).value as string) : undefined)
-
-/** A binding of `require` a scope declares: the real one when createRequire made it, else something else by that name. */
-function bindsRequire(declarator: Node): "real" | "other" | undefined {
-  if (!named(declarator.id, "require")) return undefined
-  const init = declarator.init as Node | null
-  const callee = init?.type === "CallExpression" ? (init.callee as Node) : undefined
-  return named(callee, "createRequire") || (callee?.type === "MemberExpression" && named(callee.property, "createRequire")) ? "real" : "other"
+interface Request extends Omit<ExtractedImport, "target"> {
+  specifier: string
+  loader?: Loader
 }
 
-const FUNCTIONS = new Set(["FunctionDeclaration", "FunctionExpression", "ArrowFunctionExpression"])
-
-/** The `var` declarators a function or the program holds, outside any function nested in it: they bind in its scope. */
-function* hoisted(value: unknown): Generator<Node> {
-  for (const node of children(value)) {
-    if (FUNCTIONS.has(node.type!)) continue
-    if (node.type === "VariableDeclaration" && node.kind === "var") yield* node.declarations as Node[]
-    yield* hoisted(node)
-  }
-}
-
-/** A node's direct child nodes. */
-function* children(value: unknown): Generator<Node> {
-  for (const child of Object.values(value as object)) {
-    if (Array.isArray(child)) for (const item of child) if (item && typeof item === "object" && typeof (item as Node).type === "string") yield item as Node
-    if (child && typeof child === "object" && !Array.isArray(child) && typeof (child as Node).type === "string") yield child as Node
-  }
-}
-
-/** The names a parameter or catch binding binds: its binding positions alone, never a default value or a property key. */
-function boundNames(pattern: Node | null | undefined): string[] {
-  switch (pattern?.type) {
-    case "Identifier":
-      return [pattern.name as string]
-    case "AssignmentPattern":
-      return boundNames(pattern.left as Node)
-    case "RestElement":
-      return boundNames(pattern.argument as Node)
-    case "ArrayPattern":
-      return (pattern.elements as (Node | null)[]).flatMap(boundNames)
-    case "ObjectPattern":
-      return (pattern.properties as Node[]).flatMap((property) => boundNames((property.type === "Property" ? property.value : property) as Node))
-    case "TSParameterProperty":
-      return boundNames(pattern.parameter as Node)
-    default:
-      return []
-  }
-}
-
-/** What a scope node makes `require` inside it: the real one, something else, or what it was outside. */
-function requireIn(node: Node): "real" | "other" | undefined {
-  let found: "real" | "other" | undefined
-  const take = (kind: "real" | "other" | undefined) => (found = kind ?? found)
-  if (node.type === "Program" || FUNCTIONS.has(node.type!)) {
-    for (const param of (node.params as Node[] | undefined) ?? []) if (boundNames(param).includes("require")) take("other")
-    for (const declarator of hoisted(node.type === "Program" ? node : node.body)) take(bindsRequire(declarator))
-  }
-  if (node.type === "CatchClause" && boundNames(node.param as Node | null).includes("require")) take("other")
-  for (const statement of (node.type === "Program" || node.type === "BlockStatement" ? (node.body as Node[]) : [])) {
-    if (statement.type === "VariableDeclaration" && statement.kind !== "var") for (const declarator of statement.declarations as Node[]) take(bindsRequire(declarator))
-    if ((statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") && named(statement.id, "require")) take("other")
-    if (statement.type === "ImportDeclaration" && (statement.specifiers as Node[]).some((specifier) => named(specifier.local, "require"))) take("other")
-  }
-  return found
-}
-
-/**
- * The `import('...')` types and `require('...')` calls a file makes, which the module record leaves out. A call only
- * counts where `require` is the real one: a scope that binds the name to anything but createRequire's result, such as
- * `function load(require)`, calls something else inside it, and only inside it.
- */
-function typesAndRequires(program: Node): { types: { specifier: string; symbol: string }[]; requires: string[] } {
-  const types: { specifier: string; symbol: string }[] = []
-  const requires: string[] = []
-  const visit = (node: Node, other: boolean) => {
-    const binding = requireIn(node)
-    const inside = binding === undefined ? other : binding === "other"
-    if (node.type === "TSImportType") {
-      const specifier = stringOf(node.source)
-      let qualifier = node.qualifier as Node | null
-      while (qualifier?.type === "TSQualifiedName") qualifier = qualifier.left as Node
-      if (specifier !== undefined) types.push({ specifier, symbol: typeof qualifier?.name === "string" ? qualifier.name : ALL })
-    } else if (node.type === "CallExpression" && !inside && named(node.callee, "require") && (node.arguments as unknown[]).length === 1) {
-      const specifier = stringOf((node.arguments as unknown[])[0])
-      if (specifier !== undefined) requires.push(specifier)
+/** oxc offsets and JS string offsets both count UTF-16 code units. */
+function lineNumbers(source: string) {
+  const starts = [0]
+  for (const match of source.matchAll(/\r\n?|\n|\u2028|\u2029/g)) starts.push(match.index + match[0].length)
+  return (offset: number) => {
+    let low = 0
+    let high = starts.length
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2)
+      if (starts[mid]! <= offset) low = mid + 1
+      else high = mid
     }
-    for (const child of children(node)) visit(child, inside)
+    return low
   }
-  visit(program, false)
-  return { types, requires }
+}
+
+function boundNames(pattern: Node | null): string[] {
+  switch (pattern?.type) {
+    case "Identifier": return [pattern.name]
+    case "AssignmentPattern": return boundNames(pattern.left)
+    case "RestElement": return boundNames(pattern.argument)
+    case "ArrayPattern": return pattern.elements.flatMap(boundNames)
+    case "ObjectPattern": return pattern.properties.flatMap((property) => boundNames(property.type === "Property" ? property.value : property))
+    case "TSParameterProperty": return boundNames(pattern.parameter)
+    default: return []
+  }
+}
+
+/** Compare each exported binding's declaration, including locals exported under another name. */
+function declarations(program: Program, source: string) {
+  const bodies = new Map<string, string>()
+  for (const statement of program.body) {
+    const node = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration" ? statement.declaration : statement
+    if (node?.type === "VariableDeclaration") {
+      for (const decl of node.declarations) {
+        for (const name of boundNames(decl.id)) bodies.set(name, node.kind + source.slice(decl.start, decl.end))
+      }
+    } else if (node && "id" in node && node.id?.type === "Identifier") {
+      bodies.set(node.id.name, (bodies.get(node.id.name) ?? "") + source.slice(node.start, node.end))
+    }
+  }
+  return bodies
+}
+
+/** Only changed files need declaration bodies. Do not retain parsed trees for both revisions. */
+function definitions(file: string, source: string) {
+  const parsed = parseSync(file, source)
+  const locals = declarations(parsed.program, source)
+  const result = new Map<string, string>()
+  for (const item of parsed.module.staticExports) {
+    for (const entry of item.entries) {
+      const name = exportName(entry)
+      if (!name) continue
+      const local = entry.localName.name
+      const body = entry.moduleRequest
+        ? JSON.stringify([entry.moduleRequest.value, reexportSymbol(entry), entry.isType])
+        : (local && locals.get(local)) || source.slice(entry.start, entry.end)
+      result.set(name, body)
+    }
+  }
+  return result
+}
+
+function children(node: Node, visit: (child: Node, key: string) => void) {
+  for (const key of visitorKeys[node.type] ?? []) {
+    const child = (node as unknown as Record<string, Node | Node[] | null>)[key]
+    if (Array.isArray(child)) {
+      for (const item of child) if (item) visit(item, key)
+    } else if (child) visit(child, key)
+  }
+}
+
+const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
+
+/** Lexical declarations shadow the whole block. Only var crosses a nested block. */
+function bindings(node: Node, bind: (name: string, realRequire?: boolean) => void) {
+  const declare = (statement: Node) => {
+    if (statement.type === "VariableDeclaration") {
+      for (const { id, init } of statement.declarations) {
+        const callee = init?.type === "CallExpression" ? init.callee : undefined
+        const fn = callee?.type === "MemberExpression" ? callee.property : callee
+        for (const name of boundNames(id)) bind(name, id.type === "Identifier" && fn?.type === "Identifier" && fn.name === "createRequire")
+      }
+    } else if ((statement.type === "FunctionDeclaration" || statement.type === "ClassDeclaration") && statement.id) bind(statement.id.name)
+    else if (statement.type === "ImportDeclaration") {
+      for (const item of statement.specifiers) if (item.local.name === "require") bind("require")
+    }
+  }
+  if (node.type === "Program" || isFunction(node)) {
+    if (isFunction(node)) {
+      if (node.id) bind(node.id.name)
+      for (const param of node.params) for (const name of boundNames(param)) bind(name)
+    }
+    const hoisted = (child: Node) => {
+      if (isFunction(child)) return
+      if (child.type === "VariableDeclaration" && child.kind === "var") declare(child)
+      children(child, hoisted)
+    }
+    children(node, hoisted)
+  }
+  if (node.type === "CatchClause") for (const name of boundNames(node.param)) bind(name)
+  if (node.type === "Program" || node.type === "BlockStatement" || node.type === "StaticBlock") {
+    for (const item of node.body) declare(item)
+  }
+  if (node.type === "ForStatement" && node.init) declare(node.init)
+  if (node.type === "ForOfStatement" || node.type === "ForInStatement") declare(node.left)
+}
+
+function literal(node: Node) {
+  if (node.type === "Literal" && typeof node.value === "string") return node.value
+  if (node.type === "TemplateLiteral" && !node.expressions.length) return node.quasis[0]?.value.cooked ?? undefined
+  return undefined
+}
+
+/** Exclude identifier positions that name a property or declaration instead of reading its value. */
+function isName(parent: Node, key: string) {
+  if (key === "key" && "computed" in parent && !parent.computed) return true
+  if (key === "property" && (parent.type === "JSXMemberExpression" || parent.type === "MemberExpression" && !parent.computed)) return true
+  if (key === "right" && parent.type === "TSQualifiedName") return true
+  return key === "id" || key === "exported" || key === "label" || parent.type === "JSXAttribute"
+}
+
+function readExpressions(program: Program, namespaces: Map<string, Request>, requests: Request[], line: (offset: number) => number, boundary: (kind: DynamicBoundary["kind"], node: Node) => void) {
+  const visit = (node: Node, scope: ReadonlySet<string>) => {
+    let local: Set<string> | undefined
+    bindings(node, (name, real) => {
+      if (name !== "require" && !namespaces.has(name)) return
+      local ??= new Set(scope)
+      if (name === "require" && real) local.delete(name)
+      else local.add(name)
+    })
+    const shadowed = local ?? scope
+    if (node.type === "ImportDeclaration") return
+    if (node.type === "TSImportType") {
+      const specifier = literal(node.source)
+      let qualifier = node.qualifier
+      while (qualifier?.type === "TSQualifiedName") qualifier = qualifier.left
+      if (specifier !== undefined) requests.push({ specifier, kind: "type", line: line(node.start), symbols: [qualifier?.name ?? ALL] })
+    } else if (node.type === "ImportExpression" || (node.type === "CallExpression" && !shadowed.has("require") && node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments.length === 1)) {
+      const dynamic = node.type === "ImportExpression"
+      const specifier = literal(dynamic ? node.source : node.arguments[0]!)
+      if (specifier === undefined) boundary(dynamic ? "import" : "require", node)
+      else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
+    }
+    children(node, (child, key) => {
+      if ((child.type === "Identifier" || child.type === "JSXIdentifier") && namespaces.has(child.name) && !shadowed.has(child.name)) {
+        const request = namespaces.get(child.name)!
+        if ((key === "object" && (node.type === "MemberExpression" || node.type === "JSXMemberExpression")) || (key === "left" && node.type === "TSQualifiedName")) {
+          const property = node.type === "TSQualifiedName" ? node.right : node.property
+          if (node.type === "MemberExpression" && node.computed) boundary("namespace", node)
+          else if (property.type === "Identifier" || property.type === "JSXIdentifier") {
+            request.reads!.push({ line: line(child.start), symbol: property.name })
+            if (request.symbols.includes(ALL)) request.symbols = request.symbols.filter((name) => name !== ALL)
+            if (!request.symbols.includes(property.name)) request.symbols.push(property.name)
+          }
+        } else if (!isName(node, key)) {
+          boundary("escape", child)
+        }
+      }
+      visit(child, shadowed)
+    })
+  }
+  visit(program, new Set())
 }
 
 export const typescriptAdapter: LanguageAdapter = {
@@ -255,55 +325,62 @@ export const typescriptAdapter: LanguageAdapter = {
       const source = readFileSync(absolute, "utf8")
       const parsed = parseSync(absolute, source)
       const { module } = parsed
+      const line = lineNumbers(source)
+      const dynamicBoundaries: DynamicBoundary[] = []
+      const localExports = new Set<string>()
       // Under verbatimModuleSyntax, `import { type X }` stays in the output as `import {}`, which still runs the module.
       const verbatim = resolvers.import.findTsconfigSync(absolute)?.tsconfig.compilerOptions.verbatimModuleSyntax === true
       // The declarations written `import type` or `export type`, by where they start: TypeScript drops them whole, while it keeps an inline `{ type X }` under verbatimModuleSyntax.
       let typeOnly: Set<number> | undefined
       const declaredType = (start: number) =>
         (typeOnly ??= new Set(
-          (parsed.program.body as unknown as Node[]).flatMap((statement) => (statement.importKind === "type" || statement.exportKind === "type" ? [statement.start as number] : [])),
+          parsed.program.body.flatMap((statement) => ("importKind" in statement && statement.importKind === "type" || "exportKind" in statement && statement.exportKind === "type" ? [statement.start] : [])),
         )).has(start)
-      // One record per specifier, kind and loader, its symbols in source order.
-      const requests = new Map<string, { specifier: string; kind: ImportKind; loader: Loader; symbols: string[] }>()
-      const add = (specifier: string, kind: ImportKind, symbols: (string | undefined)[], loader: Loader = "import") => {
-        const key = `${kind}\0${loader}\0${specifier}`
-        const request = requests.get(key) ?? { specifier, kind, loader, symbols: [] }
-        requests.set(key, request)
-        for (const symbol of symbols) if (symbol !== undefined && !request.symbols.includes(symbol)) request.symbols.push(symbol)
-      }
+      const requests: Request[] = []
+      const namespaces = new Map<string, Request>()
       for (const item of module.staticImports) {
         const types = item.entries.filter((entry) => entry.isType)
         const values = item.entries.filter((entry) => !entry.isType)
         const survives = verbatim && !values.length && types.length > 0 && !declaredType(item.start)
-        if (types.length) add(item.moduleRequest.value, survives ? "static" : "type", types.map(importSymbol))
-        // An import with no bindings runs the module for its side effects.
-        if (values.length || !item.entries.length) add(item.moduleRequest.value, "static", values.map(importSymbol))
+        const add = (entries: StaticImportEntry[], kind: ImportKind) => {
+          const request: Request = { specifier: item.moduleRequest.value, line: line(item.start), kind, symbols: entries.map(importSymbol).filter((name) => name !== undefined) }
+          requests.push(request)
+          for (const entry of entries) {
+            if (entry.importName.kind !== "NamespaceObject") continue
+            request.reads = []
+            namespaces.set(entry.localName.value, request)
+          }
+        }
+        if (types.length) add(types, survives ? "static" : "type")
+        if (values.length || !item.entries.length) add(values, "static")
       }
       const exports: string[] = []
       for (const item of module.staticExports) {
         const survives = verbatim && item.entries.every((entry) => entry.isType) && !declaredType(item.start)
         for (const entry of item.entries) {
-          const name = entry.exportName.kind === "Default" ? "default" : entry.exportName.kind === "Name" ? entry.exportName.name : null
+          const name = exportName(entry)
+          if (name && !entry.moduleRequest) localExports.add(name)
           if (name && !exports.includes(name)) exports.push(name)
-          if (entry.moduleRequest) add(entry.moduleRequest.value, entry.isType && !survives ? "type" : "reexport", [reexportSymbol(entry)])
+          const imported = reexportSymbol(entry)
+          if (entry.moduleRequest && imported) {
+            requests.push({
+              specifier: entry.moduleRequest.value, line: line(entry.start >= item.end ? entry.start : item.start), kind: entry.isType && !survives ? "type" : "reexport",
+              symbols: [imported], exported: name ?? ALL,
+            })
+          }
         }
       }
-      for (const item of module.dynamicImports) {
-        const specifier = literal(source.slice(item.moduleRequest.start, item.moduleRequest.end))
-        if (specifier !== undefined) add(specifier, "dynamic", [ALL])
-      }
-      // Reading the whole tree costs far more than the module record, so only a file that may hold either pays for it.
-      if (/\b(?:import|require)\s*\(/.test(source)) {
-        const { types, requires } = typesAndRequires(parsed.program as unknown as Node)
-        for (const { specifier, symbol } of types) add(specifier, "type", [symbol])
-        for (const specifier of requires) add(specifier, "static", [ALL], "require")
+      // Only materialize the full syntax tree for files with expressions to inspect.
+      if (namespaces.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/)/.test(source)) {
+        const boundary = (kind: DynamicBoundary["kind"], node: Node) => dynamicBoundaries.push({ file, line: line(node.start), kind, expression: source.slice(node.start, node.end) })
+        readExpressions(parsed.program, namespaces, requests, line, boundary)
       }
       const imports: ExtractedImport[] = []
-      let unresolved = 0
-      for (const request of requests.values()) {
-        const { specifier, kind, symbols } = request
+      const unresolved = new Set<string>()
+      for (const request of requests) {
+        const { specifier, loader: requested, ...site } = request
         // A type-only import is resolved as TypeScript reads it; anything that runs, as Node loads it.
-        const loader: Loader = kind === "type" ? "types" : request.loader
+        const loader: Loader = site.kind === "type" ? "types" : requested ?? "import"
         const resolver = resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
         const resolved = resolver.resolveFileSync(absolute, relative(specifier) ? specifier.replace(/[?#].*$/, "") : specifier).path
@@ -312,15 +389,18 @@ export const typescriptAdapter: LanguageAdapter = {
         if (workspace && (target === undefined || !sources.has(target))) {
           // The repo's own package, which tsconfig paths and node_modules did not lead to a source file: its package.json says where, and a request that names none of its files is counted.
           const found = resolveWorkspace(repo, resolver, sources, workspace, specifier, loader)
-          if (found === undefined) unresolved++
-          else imports.push({ target: found, kind, symbols })
+          if (found === undefined) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
+          else imports.push({ target: found, ...site })
           continue
         }
         // A relative request that names no file is counted; an external package is not.
-        if (!resolved && relative(specifier)) unresolved++
-        if (target !== undefined) imports.push({ target, kind, symbols })
+        if (!resolved && relative(specifier)) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
+        if (target !== undefined) imports.push({ target, ...site })
       }
-      return { path: file, loc: physicalLines(source), exports, imports, unresolved }
+      return {
+        path: file, loc: physicalLines(source), exports, localExports, imports, unresolved: unresolved.size, dynamicBoundaries,
+        ...(repo.diff && { source, definitions: () => definitions(file, source) }),
+      }
     })
   },
 }

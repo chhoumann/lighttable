@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { readdirSync } from "node:fs"
+import { readdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { test } from "node:test"
 import { waitFor, type Tab } from "../../src/cli/cdp.ts"
@@ -269,4 +269,21 @@ test("browser e2e: on a phone, 24 groups and a 64-character folder stay inside t
       { what: "the matrix inspector in view with focus on it" },
     )
   })
+})
+
+test("the built diff marks changed modules and shows dynamic boundaries in Checks", async () => {
+  const repo = writeRepo(FIXTURE)
+  writeFileSync(`${repo}/src/plugins/load.ts`, 'export const load = (key: string) => import(key)\n')
+  await inChrome(repo, async (page, base) => {
+    for (const viewport of VIEWPORTS) {
+      await page.configure(viewport)
+      await page.load(`${base}#/map`)
+      assert.equal(await page.evaluate(() => document.querySelector('.am-node[data-node-id="src/plugins"]')?.getAttribute("data-status")), "modified")
+      assert.equal(await overflow(page), 0)
+      await page.load(`${base}#/checks`)
+      const row = await page.evaluate(() => document.querySelector('[data-check-section="dynamic"] li')?.textContent)
+      assert.match(row ?? "", /src\/plugins\/load.ts:1.*import\(key\)/)
+      assert.equal(await overflow(page), 0)
+    }
+  }, { flags: ["--base", "HEAD"], check: (output) => assert.match(output, /1 dynamic boundary/) })
 })

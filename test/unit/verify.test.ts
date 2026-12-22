@@ -66,6 +66,8 @@ before(() => {
   repo = tempDir("verify-repo")
   git(["init", "-q", "-b", "main"])
   write(repo, "src/orders.ts", BASE_ORDERS)
+  write(repo, "src/summary.ts", 'import type {Order} from "./orders"\nexport type Summary = Order')
+  write(repo, "src/loader.ts", 'export const load = (name: string) => import(name)')
   git(["add", "."])
   git(["commit", "-q", "-m", "base"])
   base = git(["rev-parse", "HEAD"])
@@ -1440,4 +1442,70 @@ test("against a tiny pinned repo, a diff hunk passes only with git's own rows on
     [`${from}:gone.ts:1-1`, "@@ -1,3 +1 @@\n-g1\n-g2\n-g3\n+g1", "gone.ts is deleted at meta.head, so its diff has no new lines"],
   ]
   assert.deepEqual(cases.map(([anchor, diff]) => check(anchor, diff)), cases.map(([, , expected]) => expected))
+})
+
+function dependencies(source: string, target: string) {
+  const packet = cleanPacket()
+  packet.architecture.nodes[0].files = [`src/${source}.ts`]
+  packet.architecture.nodes[1].files = [`src/${target}.ts`]
+  return packet
+}
+
+test("dependency verification rejects a fabricated reverse edge at the pinned head", () => {
+  const packet = dependencies("orders", "summary")
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*no import/)
+  assert.equal(result.code, 1)
+  assert.equal(verify(packet, { targetRepo: false }).code, 0)
+})
+
+test("dependency verification reports the source line for a real import", () => {
+  const packet = dependencies("summary", "orders")
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /e1.*src\/summary.ts:1/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification flags an unprovable computed import at its source", () => {
+  const result = verify(dependencies("loader", "summary"), { targetRepo: true })
+  assert.match(result.output, /UNVERIFIED.*e1.*dynamic boundary.*src\/loader.ts:1/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification checks declared blast radius and exact hops", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.blastRadius = [{ file: "src/summary.ts", hop: 2 }]
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL blast radius.*src\/summary.ts.*hop 2.*hop 1/)
+})
+
+test("dependency verification checks a named import against an explicit base from the current repo", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].symbols = ["madeUp"]
+  const result = lighttable(["verify", "--dir", writePacket(packet), "--base", "HEAD~1"], { cwd: repo })
+  assert.match(result.output, /FAIL architecture edge e1.*no import of madeUp/)
+  assert.equal(result.code, 1)
+})
+
+test("dependency verification refuses a removed edge still present at head", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].status = "removed"
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*still exists at head/)
+})
+
+test("dependency verification uses exact file ids in the current repository without flags", () => {
+  const packet = cleanPacket()
+  for (const id of ["src/orders.ts", "src/summary.ts"]) packet.architecture.nodes.push({ id, label: "Source", layer: "app", status: "unchanged" })
+  packet.architecture.edges.push({ id: "fake", source: "src/orders.ts", target: "src/summary.ts", label: "Imports", status: "unchanged" })
+  const result = lighttable(["verify", "--dir", writePacket(packet)], { cwd: repo })
+  assert.match(result.output, /FAIL architecture edge fake.*no import/)
+  assert.equal(result.code, 1)
+})
+
+test("dependency verification refuses an added edge already present at base", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].status = "added"
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*already exists at base/)
 })

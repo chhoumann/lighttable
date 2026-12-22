@@ -44,8 +44,9 @@ export function DependencyMatrix({
   const label = (id: string) => data.graph.nodes.find((node) => node.id === id)?.label ?? id
   // Keyed by source, then target, so no module id can make two cells read the same key.
   const edges = new Map<string, Map<string, ArchitectureEdge>>()
-  for (const edge of data.graph.edges) edges.set(edge.source, (edges.get(edge.source) ?? new Map()).set(edge.target, edge))
-  const most = Math.max(1, ...data.graph.edges.map((edge) => edge.fileCount ?? 1))
+  const current = data.graph.edges.filter((edge) => edge.status !== "removed")
+  for (const edge of current) edges.set(edge.source, (edges.get(edge.source) ?? new Map()).set(edge.target, edge))
+  const most = Math.max(1, ...current.map((edge) => edge.fileCount ?? 1))
   const cycleEdges = new Set(data.checks.cycles.runtime.flatMap((cycle) => cycle.edges))
   const lit = focus?.length ? new Set(focus) : null
   const [hover, setHover] = useState<{ edge: ArchitectureEdge; row: number; col: number; anchor: Rect; avoid: Rect[] }>()
