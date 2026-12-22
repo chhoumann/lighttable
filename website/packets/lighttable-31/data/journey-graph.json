@@ -1,0 +1,49 @@
+{
+  "provenance": {
+    "capturedFrom": "Headless Chrome at 1440x1500 in the dark theme, cropped to the map, from builds of the base and head commits given one identical graph."
+  },
+  "journeys": [
+    {
+      "id": "own-map",
+      "title": "Lighttable's own modules",
+      "summary": "One import graph drawn by both versions.",
+      "screenIds": [
+        "own-before",
+        "own-after"
+      ]
+    }
+  ],
+  "screens": [
+    {
+      "id": "own-before",
+      "journeyId": "own-map",
+      "title": "Every import drawn",
+      "caption": "Nine modules of this repository with all 25 imports between them, on the old map.",
+      "assetFile": "own-map-before.png",
+      "assetSha256": "dd2f0d7ed51895e2bcf3d5dea4f79048023370108775fc513637151fde8fde62",
+      "asset2xFile": "own-map-before@2x.png",
+      "asset2xSha256": "2b661d890b4f4673963be6493beb3fcdee92bb946d9a4dfbd673958ca3398540",
+      "pins": []
+    },
+    {
+      "id": "own-after",
+      "journeyId": "own-map",
+      "title": "Implied and shared lines folded",
+      "caption": "The same nine modules and imports on the new map.",
+      "assetFile": "own-map-after.png",
+      "assetSha256": "c76ccae473c227a20079349131f479e0764f4132d374ef8d239a2f00714880cb",
+      "asset2xFile": "own-map-after@2x.png",
+      "asset2xSha256": "78a282717ec902124485e37f6423ab1aee9885768615bc8834978c0167d8d840",
+      "pins": []
+    }
+  ],
+  "transitions": [
+    {
+      "id": "t-change",
+      "source": "own-before",
+      "target": "own-after",
+      "kind": "next",
+      "label": "This change"
+    }
+  ]
+}

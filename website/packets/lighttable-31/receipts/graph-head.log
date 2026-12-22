@@ -1,0 +1,26 @@
+✔ a chain hides the shortcut it already implies, with the path that implies it (2.140462ms)
+✔ a diamond hides only the edge across it (0.187635ms)
+✔ a long chain hides every shortcut, each explained by the shortest path over the edges that stay (0.211648ms)
+✔ separate parts of a map reduce on their own, and an edge to a node off the map is ignored (0.144052ms)
+✔ a self-loop and two parallel edges are never implied (0.112339ms)
+✔ edges inside a cycle stay, and so does every edge into or out of it that no third component implies (0.129932ms)
+✔ two hidden edges out of a cycle never explain each other: each path runs through the third component, over kept edges only (0.186531ms)
+✔ a path names the exact edge it takes at each hop, so a parallel edge between the same two modules is never mistaken for it (0.127452ms)
+✔ After and Before each reduce their own picture of the system (0.347353ms)
+✔ Before -> After keeps every changed edge, and hides an unchanged one only where each picture holding it implies it (0.256449ms)
+✔ cycles count each loop of mutually dependent modules once, a self-loop included (0.292954ms)
+✔ the longest chain counts modules, a cycle as one step, whatever order the edges come in (0.198778ms)
+✔ a shared module folds when at least three modules, and a third of the map, depend on it and it depends on no module left on the map (0.331802ms)
+✔ folding counts the head alone, and a dependency the PR removed still keeps a module on the map (0.132782ms)
+✔ an author can fold a module the rule keeps, and keep one it would fold (0.081147ms)
+✔ a hover keeps a node's direct callers and callees lit, with the edges between them (0.112587ms)
+✔ sparkbars scale lines of code to the largest module, or lines changed when no node gives its size (0.197487ms)
+✔ the PR #57 demo folds its shared errors module, hides implied references and measures base and head from the fixture's own imports (0.600338ms)
+ℹ tests 18
+ℹ suites 0
+ℹ pass 18
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 90.175846

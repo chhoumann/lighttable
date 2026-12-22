@@ -1,0 +1,150 @@
+{
+  "meta": {
+    "repository": "chhoumann/lighttable",
+    "pullRequest": 31,
+    "title": "Untangle the system map",
+    "base": "690dfa828cefa311646f376eb4316df526fdc0c7",
+    "head": "508714702552ac265fd14229c5ae51b2b961f593",
+    "fileCount": 17,
+    "additions": 2538,
+    "deletions": 184,
+    "pullRequestUrl": "https://github.com/chhoumann/lighttable/pull/31"
+  },
+  "brief": {
+    "touches": "Lighttable turns a set of code changes into a page a reviewer can judge from, and one of its pages draws the system as a map of modules. This change decides which lines that map draws.",
+    "before": "The map drew every dependency it was given. On a system with shared modules the lines crossed, overlapped and ran behind boxes, and no single one was easy to follow.",
+    "after": "The map draws only the lines that say something new. Shared modules move to a bar underneath, and pointing at a module fades everything it does not touch.",
+    "example": {
+      "kind": "screens",
+      "beforeScreenId": "own-before",
+      "afterScreenId": "own-after"
+    },
+    "judgment": "Decide whether the map is right to leave lines out by default, and whether a third of the system is the right point to call a module shared."
+  },
+  "unchecked": [
+    "This review did not time the map on a large system.",
+    "The two screens use one graph, taken from a later version of this repository."
+  ],
+  "subsystems": [
+    {
+      "id": "map",
+      "label": "System map",
+      "summary": "Folds, hides and explains lines; the map view, its tooltip, graph rules and styles.",
+      "fileCount": 4,
+      "additions": 1426,
+      "deletions": 76
+    },
+    {
+      "id": "routing",
+      "label": "Line routing",
+      "summary": "Checks the drawn curve against every box and tries other ways round.",
+      "fileCount": 1,
+      "additions": 132,
+      "deletions": 41
+    },
+    {
+      "id": "contract",
+      "label": "Packet fields and gates",
+      "summary": "Adds optional line and module facts, and refuses a fold that hides a dependency.",
+      "fileCount": 5,
+      "additions": 43,
+      "deletions": 13
+    },
+    {
+      "id": "tests",
+      "label": "Tests",
+      "summary": "Graph rules, routing and browser checks.",
+      "fileCount": 5,
+      "additions": 644,
+      "deletions": 2
+    },
+    {
+      "id": "demo",
+      "label": "Demo packet and skill guide",
+      "summary": "Gives the sample refactor its real import graph.",
+      "fileCount": 2,
+      "additions": 293,
+      "deletions": 52
+    }
+  ],
+  "hunks": [
+    {
+      "id": "reduce",
+      "title": "Hide a line only when a longer path already says it",
+      "anchor": "508714702:src/kit/architecture/graph.ts:117-145",
+      "diff": "@@ -0,0 +117,29 @@\n+export function transitiveReduction(ids: readonly string[], edges: readonly GraphEdge[]): Map<string, Witness> {\n+  const known = new Set(ids)\n+  const inside = edges.filter((edge) => known.has(edge.source) && known.has(edge.target))\n+  const { groups, groupOf, next } = condense(ids, inside)\n+  // Components come after everything they reach, so each one's reach is ready when it is computed.\n+  const reach: Set<number>[] = []\n+  groups.forEach((_, group) => {\n+    const set = new Set<number>()\n+    for (const to of next[group]!) {\n+      set.add(to)\n+      for (const far of reach[to]!) set.add(far)\n+    }\n+    reach[group] = set\n+  })\n+  const hidden = new Set(\n+    inside\n+      .filter((edge) => {\n+        const from = groupOf.get(edge.source)!\n+        const to = groupOf.get(edge.target)!\n+        return from !== to && [...next[from]!].some((via) => via !== to && reach[via]!.has(to))\n+      })\n+      .map((edge) => edge.id),\n+  )\n+  // The kept edges reach everything the hidden ones did: within a component every edge stays, and between components the reduction keeps reachability.\n+  const kept = inside.filter((edge) => !hidden.has(edge.id))\n+  const implied = new Map<string, Witness>()\n+  for (const edge of inside) if (hidden.has(edge.id)) implied.set(edge.id, shortestPath(edge.source, edge.target, kept)!)\n+  return implied\n+}",
+      "annotations": [
+        {
+          "line": 136,
+          "kind": "invariant",
+          "text": "Two modules in one cycle always keep their lines, because neither end comes first."
+        },
+        {
+          "line": 141,
+          "kind": "invariant",
+          "text": "Every explanation runs over lines still on screen, so two hidden lines never explain each other.",
+          "decisionId": "hide-implied",
+          "receiptId": "lines-head"
+        }
+      ]
+    },
+    {
+      "id": "fold",
+      "title": "Fold a module once a third of the system depends on it",
+      "anchor": "508714702:src/kit/architecture/graph.ts:232-246",
+      "diff": "@@ -0,0 +232,15 @@\n+  const needed = Math.max(FOUNDATION_CALLERS, Math.ceil((head.length - 1) * FOUNDATION_SHARE))\n+  const folded = new Set(nodes.filter((node) => node.foundation === true).map((node) => node.id))\n+  const candidates = head.filter((node) => node.foundation === undefined && (callers.get(node.id)?.size ?? 0) >= needed)\n+  // Folding a module can let the modules that depend only on it fold too, so repeat until nothing changes.\n+  for (let changed = true; changed; ) {\n+    changed = false\n+    for (const node of candidates) {\n+      if (folded.has(node.id) || ![...(targets.get(node.id) ?? [])].every((id) => folded.has(id))) continue\n+      folded.add(node.id)\n+      changed = true\n+    }\n+  }\n+  return folded\n+}\n+",
+      "annotations": [
+        {
+          "line": 232,
+          "kind": "boundary",
+          "text": "Three callers at the least, and a third of the other modules on a larger map.",
+          "decisionId": "fold-threshold"
+        },
+        {
+          "line": 239,
+          "kind": "invariant",
+          "text": "A module that still depends on something on the map stays there, so the bar never swallows a line."
+        }
+      ]
+    },
+    {
+      "id": "view",
+      "title": "The map splits its lines three ways",
+      "anchor": "508714702:src/kit/ArchitectureMap.tsx:517-536",
+      "diff": "@@ -306,4 +517,20 @@\n-  const layout = useMemo(() => layoutGraph(graph, fitWidth), [graph, fitWidth])\n-  const visibleNodes = graph.nodes.filter((node) => shown(node.status))\n-  const visibleIds = new Set(visibleNodes.map((node) => node.id))\n-  const visibleEdges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && visibleIds.has(edge.source) && visibleIds.has(edge.target))\n+  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth), [graph, mainNodes, fitWidth])\n+\n+  const view = useMemo(() => {\n+    const nodes = mainNodes.filter((node) => shown(node.status))\n+    const hubs = graph.nodes.filter((node) => folded.has(node.id) && shown(node.status))\n+    const ids = new Set(nodes.map((node) => node.id))\n+    const all = new Set([...ids, ...hubs.map((hub) => hub.id)])\n+    // Every reference in this picture between nodes it shows: drawn, implied, or into the Foundation Bar.\n+    const edges = graph.edges.filter((edge) => VISIBLE[mode].has(edge.status) && all.has(edge.source) && all.has(edge.target))\n+    const main = edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))\n+    const implied = impliedEdges(mode, nodes, main)\n+    return { nodes, hubs, ids, edges, direct: main.filter((edge) => !implied.has(edge.id)), indirect: main.filter((edge) => implied.has(edge.id)), implied }\n+    // shown derives from mode, scope and hasContext.\n+  }, [graph, mainNodes, folded, mode, scope, hasContext])\n+  // Mass scales to the largest module in this view, so one the view leaves out never shrinks the rest.\n+  const mass = useMemo(() => massOf([...view.nodes, ...view.hubs]), [view])\n+\n+  // Bands keep their labels clear of every line and edge label, so a stroke is never cut where it meets one.\n+  const bands = layout.bands.filter((band) => view.nodes.some((node) => node.layer === band.id))\n+  const bandLabels = useMemo(() => bands.map((band) => ({ x: 12, y: band.y + 10, w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])"
+    },
+    {
+      "id": "route",
+      "title": "Try the next way round until the curve runs clear",
+      "anchor": "508714702:src/kit/canvas/geometry.ts:246-293",
+      "diff": "@@ -203,2 +246,48 @@\n-    const curve: [Point, Point, Point, Point] = [start, c1, c2, end]\n-    const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${end.x},${end.y}`\n+    return [start, c1, c2, end]\n+  }\n+  // The test above draws a straight line between centered ports; the curve leaves from its own port and bows. One that still runs through a box swings around instead, until none does.\n+  /** How badly a curve runs through what it must not: each node box it enters outweighs every obstacle it does. */\n+  const crossings = (curve: Curve, skip: Box[]) => {\n+    // A cubic stays inside its control points' hull, so only boxes that meet the hull's bounds need a test.\n+    const hull = boxOf(curve.map((point) => ({ ...point, w: 0, h: 0 })))\n+    const near = (box: Box) => intersects(box, hull) && !skip.includes(box)\n+    const nodes = nodeBoxes.filter(near)\n+    const others = obstacles.filter(near)\n+    if (!nodes.length && !others.length) return 0\n+    const points = pointsOn(curve)\n+    const hit = (box: Box) => points.some((point) => inside(point, box))\n+    return nodes.filter(hit).length * (obstacles.length + 1) + others.filter(hit).length\n+  }\n+  let slotOf = slotsFor(ends)\n+  // An edge whose curve runs through a box or an obstacle takes its next way to be drawn; one with none left keeps the way that crossed least, the first on a tie.\n+  // Only a box is worth a detour: a curve that crosses nothing but an obstacle tries the other ways into its ends and keeps its line if none runs clear.\n+  const best = options.map(() => ({ index: 0, score: Infinity }))\n+  const settled = new Set<number>()\n+  for (;;) {\n+    const through = ends.flatMap((end, i) => {\n+      if (settled.has(i)) return []\n+      const score = crossings(curveOf(end, slotOf), [end.source, end.target])\n+      if (score < best[i]!.score) best[i] = { index: picked[i]!, score }\n+      return score ? [{ i, boxes: score > obstacles.length }] : []\n+    })\n+    if (!through.length) break\n+    for (const { i, boxes } of through) {\n+      let next = picked[i]! + 1\n+      while (!boxes && next < options[i]!.length && options[i]![next]!.detour !== undefined) next++\n+      if (next < options[i]!.length) picked[i] = next\n+      else {\n+        picked[i] = best[i]!.index\n+        settled.add(i)\n+      }\n+    }\n+    ends = options.map((list, i) => list[picked[i]!]!)\n+    slotOf = slotsFor(ends)\n+  }\n+\n+  const placed: Box[] = []\n+\n+  return ends.map((end) => {\n+    const { edge } = end\n+    const [start, c1, c2, finish] = curveOf(end, slotOf)\n+    const curve: Curve = [start, c1, c2, finish]\n+    const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`",
+      "annotations": [
+        {
+          "line": 261,
+          "kind": "note",
+          "text": "The old router tested a straight line, then drew a curve from a different port.",
+          "receiptId": "routes-base"
+        }
+      ]
+    },
+    {
+      "id": "gate",
+      "title": "Refuse a fold that would hide a dependency",
+      "anchor": "508714702:src/cli/verify.ts:167-172",
+      "diff": "@@ -165,0 +167,6 @@\n+  // The Foundation Bar draws no lines, so a folded module that depended on one left on the map would hide that dependency. Only an author's foundation: true can.\n+  const folded = foundationIds(list(architecture.nodes), list(architecture.edges))\n+  for (const edge of list(architecture.edges)) {\n+    if (!folded.has(edge.source) || folded.has(edge.target) || edge.source === edge.target) continue\n+    r.fail(`architecture node ${edge.source} folds into the Foundation Bar but depends on ${edge.target}, which stays on the map; set its foundation to false, or fold ${edge.target} too`)\n+  }"
+    }
+  ],
+  "openQuestions": [
+    {
+      "id": "large-maps",
+      "title": "Behavior on much larger maps is unmeasured",
+      "summary": "`routeEdges` retries every line that still crosses a box and tests points three units apart along it.",
+      "question": "Time the router on a map of a hundred modules before a caller depends on it, or cap maps at the sizes tested here?",
+      "proof": {
+        "kind": "static-witness",
+        "anchor": "508714702:src/kit/canvas/geometry.ts:53-53",
+        "quote": "const CURVE_STEP = 3"
+      }
+    }
+  ]
+}

@@ -30,12 +30,16 @@ import "./brief.css"
   at the bottom.
 */
 
-function MetaStrip({ review }: { review: LoadedReview }) {
+/** The page title's id, which the top bar watches to know when to repeat it. */
+export const BRIEF_TITLE_ID = "brief-title"
+
+function Head({ review }: { review: LoadedReview }) {
   const { meta } = review
   const stack = meta.stackContext
   const number = `#${meta.pullRequest}`
   return (
     <header className="br-head">
+      <h1 id={BRIEF_TITLE_ID}>{meta.title}</h1>
       <p className="br-meta">
         <span>
           {meta.repository}{" "}
@@ -176,22 +180,20 @@ function Judgment({ review }: { review: LoadedReview }) {
       </p>
       {(calls > 0 || questions > 0) && (
         <p className="br-judgment-links">
+          {undecided.length > 0 && (
+            <a className="lt-button" data-variant="solid" href={href({ page: "brief" })} onClick={jump(decisionAnchor(undecided[0]!.id))} data-decide={undecided.length}>
+              {undecided.length === 1 ? "Decide this call" : `Decide these ${undecided.length}`}
+              <ArrowRight aria-hidden="true" />
+            </a>
+          )}
           {calls > 0 && (
             <a href={href({ page: "brief" })} onClick={jump(BRIEF_ANCHORS.decisions)} data-judgment-calls={calls}>
               {countOf(calls, "judgment call")}
-              <ArrowRight aria-hidden="true" />
             </a>
           )}
           {questions > 0 && (
             <a href={href({ page: "brief" })} onClick={jump(BRIEF_ANCHORS.questions)} data-judgment-questions={questions}>
               {countOf(questions, "open question")}
-              <ArrowRight aria-hidden="true" />
-            </a>
-          )}
-          {undecided.length > 0 && (
-            <a href={href({ page: "brief" })} onClick={jump(decisionAnchor(undecided[0]!.id))} data-decide={undecided.length}>
-              {undecided.length === 1 ? "Decide this call" : `Decide these ${undecided.length}`}
-              <ArrowRight aria-hidden="true" />
             </a>
           )}
         </p>
@@ -298,7 +300,7 @@ export function BriefPage() {
   const [page, setPage] = useState<HTMLDivElement | null>(null)
   return (
     <div ref={setPage} className="lt-page br" data-brief="" data-anchor-page="">
-      <MetaStrip review={review} />
+      <Head review={review} />
       <dl className="br-story" data-change-brief="">
         <div>
           <dt>Touches</dt>

@@ -36,7 +36,6 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 12px 20px;
-  border-bottom: 1px solid var(--line);
 }
 
 .jc-bar [data-slot="tabs-list"] {
@@ -65,15 +64,12 @@
 .jc-actors {
   margin-right: 10px;
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
 }
 
 .jc-caption {
   color: var(--ink-2);
   font-size: var(--text-ui);
   line-height: 1.6;
-  text-wrap: pretty;
 }
 
 .jc-section {
@@ -88,9 +84,7 @@
   margin: 0;
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-weight: 400;
 }
 
 .jc-inline-icon {

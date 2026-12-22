@@ -24,9 +24,8 @@
   padding: 0 14px 14px;
   overflow: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--bg-subtle);
 }
 
 .nd-crumb {
@@ -39,9 +38,8 @@
   gap: 4px 8px;
   margin: 0 -14px;
   padding: 12px 14px 10px;
-  border-bottom: 1px solid var(--line);
-  background: var(--surface);
   font-size: var(--text-ui);
+  background: var(--bg-subtle);
 }
 
 .nd-sep {

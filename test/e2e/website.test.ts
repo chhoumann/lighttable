@@ -8,7 +8,7 @@ import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { ROOT, tempDir } from "../helpers.ts"
 import { stop } from "./map-browser.ts"
 
-test("the built website shows the packaged version and opens the demo hub and PR 42", async (t) => {
+test("the built website shows the packaged version and opens its live review, its map and the demo", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
   t.after(() => site.close())
   const base = site.resolvedUrls!.local[0]!
@@ -43,12 +43,16 @@ test("the built website shows the packaged version and opens the demo hub and PR
       }
       assert.equal(await tab.evaluate(() => document.querySelector(".version")?.textContent), `v${version}`)
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} landing page overflows`)
-      const [hub, review] = await tab.evaluate(() => ["a.nav-link", "a[data-tab-link]"].map((selector) => document.querySelector<HTMLAnchorElement>(selector)!.href))
-      assert.equal(hub, `${base}demo/`)
-      assert.equal(review, `${hub}#/r/acme-ledger-pr42/`)
-      await tab.load(hub)
+      const [review, map, demo] = await tab.evaluate(() => ["a.button", '.nav-links a[href$="map/"]', 'main a[href$="demo/"]'].map((selector) => document.querySelector<HTMLAnchorElement>(selector)!.href))
+      assert.deepEqual([review, map, demo], [`${base}review/`, `${base}map/`, `${base}demo/`])
+      await tab.load(review!)
+      assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-decision="hide-implied"]') && document.querySelector('[data-question="large-maps"]'))))
+      await tab.load(map!)
+      // The published map is of the commit: no branch, no dirty worktree.
+      assert.deepEqual(await tab.evaluate(() => [document.querySelector(".lt-rail-repo")?.textContent, document.querySelector(".rm-branch, .rm-dirty")]), ["lighttable", null])
+      await tab.load(demo!)
       assert.ok(await tab.evaluate(() => Boolean(document.querySelector("[data-review-hub]"))))
-      await tab.load(review)
+      await tab.load(`${demo}#/r/acme-ledger-pr42/`)
       assert.ok(await tab.evaluate(() => Boolean(document.querySelector('[data-question="signing-key-default"]') && document.querySelector('[data-decision="mirror-entry"]'))))
       assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
     }
@@ -202,10 +206,10 @@ test("landing page hero showcase renders real mobile demo captures across themes
         assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
         assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
         assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
-        assert.equal(state.stepCount, `0${i + 1} / 06`)
+        assert.equal(state.stepCount, `${i + 1} of 6`)
         assert.equal(
           state.demoLink,
-          expected === "map" ? "./demo/#/r/acme-ledger-pr57/architecture" : "./demo/#/r/acme-ledger-pr42/",
+          expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
         )
         assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
         assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
@@ -253,6 +257,52 @@ test("landing page hero showcase renders real mobile demo captures across themes
       "desktop tab click should activate map panel",
     )
     assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
+  } finally {
+    await tab.close()
+  }
+})
+
+test("the loupe follows the pointer and the arrow keys over two captures of one size, and its lens shows the lower one", async (t) => {
+  const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
+  t.after(() => site.close())
+  const profile = tempDir("website-loupe")
+  const chrome = startChrome(profile)
+  t.after(() => { chrome.kill() })
+  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
+  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  t.after(() => cdp.close())
+  const tab = await Tab.open(cdp)
+  try {
+    await tab.configure({ id: "loupe", mobile: false, width: 1440, height: 900, scheme: "dark" })
+    await tab.send("Page.navigate", { url: site.resolvedUrls!.local[0]! })
+    await waitFor(async () => tab.loaded, { what: "landing page" })
+    const shots = await tab.evaluate(async () => {
+      const visible = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].find((picture) => getComputedStyle(picture).display !== "none")!.querySelector("img")!
+      const images = [visible(".loupe-base"), visible(".loupe-under")]
+      for (const image of images) image.loading = "eager"
+      await Promise.all(images.map((image) => image.decode()))
+      document.querySelector("[data-loupe-stage]")!.scrollIntoView({ block: "center" })
+      return images.map((image) => [image.currentSrc.split("/").pop(), image.naturalWidth, image.naturalHeight])
+    })
+    assert.deepEqual(shots.map(([name]) => name), ["loupe-drawn-dark.webp", "loupe-all-dark.webp"])
+    assert.deepEqual(shots[0]!.slice(1), shots[1]!.slice(1), "the two captures differ in size, so the lens would show the wrong place")
+    // The ring's center and the lens's hole, in px from the stage's corner.
+    const lens = () =>
+      tab.evaluate(() => {
+        const stage = document.querySelector("[data-loupe-stage]")!.getBoundingClientRect()
+        const ring = document.querySelector("[data-loupe-ring]")!.getBoundingClientRect()
+        const [, x, y] = getComputedStyle(document.querySelector("[data-loupe-lens]")!).clipPath.match(/at ([\d.]+)% ([\d.]+)%/)!.map(Number)
+        return { left: stage.left, top: stage.top, ring: [ring.left + ring.width / 2 - stage.left, ring.top + ring.height / 2 - stage.top].map(Math.round), hole: [(x! / 100) * stage.width, (y! / 100) * stage.height].map(Math.round) }
+      })
+    const { left, top } = await lens()
+    await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: left + 300, y: top + 200 })
+    const moved = await lens()
+    assert.deepEqual([moved.ring, moved.hole], [[300, 200], [300, 200]])
+    await tab.evaluate(() => document.querySelector<HTMLElement>("[data-loupe-ring]")!.focus({ preventScroll: true }))
+    await tab.key("ArrowRight", "ArrowRight", 39)
+    const stepped = await lens()
+    assert.ok(stepped.ring[0]! > 300 && stepped.ring[1] === 200, JSON.stringify(stepped))
+    assert.deepEqual(stepped.ring, stepped.hole)
   } finally {
     await tab.close()
   }

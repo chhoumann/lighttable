@@ -1,6 +1,6 @@
 .hub {
   min-height: 100dvh;
-  background: var(--bg-subtle);
+  background: var(--bg);
 }
 
 .hub-bar {
@@ -12,7 +12,6 @@
   gap: 10px;
   height: var(--topbar-height);
   padding: 0 16px 0 24px;
-  border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
 
@@ -26,10 +25,10 @@
 
 .hub-main {
   display: grid;
-  gap: 24px;
-  max-width: 920px;
   margin: 0 auto;
   padding: 48px 24px 96px;
+  gap: 40px;
+  max-width: 760px;
 }
 
 .hub-title {
@@ -40,7 +39,6 @@
 
 .hub-count {
   color: var(--ink-3);
-  font-family: var(--font-mono);
   font-size: var(--text-ui);
   font-weight: 500;
   letter-spacing: 0;
@@ -53,33 +51,40 @@
 
 .hub-list {
   display: grid;
-  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
+  gap: 48px;
 }
 
 .hub-card {
   position: relative;
   display: grid;
-  gap: 10px;
-  padding: 20px 22px 18px;
-  border: 1px solid var(--line);
+  gap: 8px;
+}
+
+/* The hover fill reaches past the text on every side, so the text keeps the page's left line. */
+.hub-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -20px -24px;
   border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(16, 17, 22, 0.04);
-  transition: border-color 120ms ease, box-shadow 120ms ease;
+  transition: background-color 120ms ease;
+}
+
+.hub-card {
+  isolation: isolate;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .hub-card:hover {
-    border-color: var(--line-strong);
-    box-shadow: var(--shadow-pop);
+  .hub-card:hover::before {
+    background: var(--bg-subtle);
   }
 }
 
-.hub-card:focus-within {
-  border-color: var(--focus);
+.hub-card:has(:focus-visible)::before {
+  outline: 2px solid var(--focus);
 }
 
 .hub-card-top {
@@ -88,8 +93,7 @@
   align-items: baseline;
   gap: 4px 12px;
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .hub-card-repo {
@@ -97,19 +101,14 @@
 }
 
 .hub-stack {
-  padding: 1px 7px;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink-2);
-  font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 500;
 }
 
 .hub-card-title {
-  font-size: 19px;
-  line-height: 1.35;
   letter-spacing: -0.018em;
+  font-size: var(--text-h2);
+  line-height: var(--leading-heading);
 }
 
 .hub-card-link {
@@ -130,11 +129,10 @@
 }
 
 .hub-card-judgment {
-  max-width: 72ch;
   color: var(--ink-2);
-  font-size: var(--text-ui);
-  line-height: 1.5;
-  text-wrap: pretty;
+  max-width: var(--measure);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
 
 .hub-card-foot {
@@ -143,8 +141,6 @@
   align-items: center;
   gap: 10px 20px;
   margin-top: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
 }
 
 .hub-card-facts {
@@ -152,8 +148,8 @@
   flex-wrap: wrap;
   gap: 4px 16px;
   color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .hub-card-open {
@@ -187,8 +183,8 @@
     padding: 32px 16px 72px;
   }
 
-  .hub-card {
-    padding: 16px 16px 14px;
+  .hub-card::before {
+    inset: -16px -8px;
   }
 
   .hub-card-open {

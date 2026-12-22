@@ -9,8 +9,6 @@
   position: sticky;
   top: var(--topbar-height);
   height: calc(100dvh - var(--topbar-height));
-  border-left: 1px solid var(--line);
-  box-shadow: var(--shadow-drawer);
 }
 
 .ev--sheet {
@@ -30,10 +28,9 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  min-height: 52px;
   padding: 10px 12px 10px 18px;
-  border-bottom: 1px solid var(--line);
   background: var(--bg);
+  min-height: var(--topbar-height);
 }
 
 .ev-head .lt-button:first-child {
@@ -98,7 +95,6 @@
 .ev-log {
   margin: 0;
   padding: 10px 12px;
-  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--code-bg);
   color: var(--ink);
@@ -164,9 +160,8 @@
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--bg-subtle);
 }
 
 .ev-anchor > svg {
@@ -205,21 +200,20 @@
 
 .ev-index-heading {
   color: var(--ink-3);
-  font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+  font-size: var(--text-sm);
+  font-weight: 450;
 }
 
 .ev-index-item {
   display: grid;
   gap: 2px;
-  width: 100%;
-  padding: 8px 10px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
   text-align: left;
+  width: calc(100% + 20px);
+  margin-inline: -10px;
+  padding: 8px 10px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -273,19 +267,18 @@
   align-items: center;
   max-width: 100%;
   padding: 1px 8px;
-  border: 1px solid var(--line);
   border-radius: 999px;
   color: var(--ink-2);
   font-size: var(--text-xs);
   line-height: 18px;
   overflow-wrap: anywhere;
+  background: var(--surface-2);
 }
 
 .ev-badge[data-enforce="pass"],
 .ev-badge[data-rule-status="pass"],
 .ev-badge[data-level="additive"],
 .ev-badge[data-level="compatible"] {
-  border-color: transparent;
   background: var(--added-soft);
   color: var(--added);
 }
@@ -293,13 +286,11 @@
 .ev-badge[data-enforce="fail"],
 .ev-badge[data-rule-status="fail"],
 .ev-badge[data-level="breaking"] {
-  border-color: transparent;
   background: var(--removed-soft);
   color: var(--removed);
 }
 
 .ev-badge[data-rule-status="warn"] {
-  border-color: transparent;
   background: var(--modified-soft);
   color: var(--modified);
 }

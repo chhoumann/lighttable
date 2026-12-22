@@ -89,3 +89,20 @@ test("an edge label never covers an obstacle, and an obstacle far from every cur
   assert.equal(covers, false)
   assert.deepEqual(routeEdges(pair, edge, measure, Infinity, [box(2000, 2000, 50, 20)]), [free])
 })
+
+test("an edge that skips a layer keeps to its lane past the row in its way, then turns, when neither a straight pull nor a swing around the outside runs clear", () => {
+  // Rows of two, one and two boxes on one axis: the right column's box reaches the left one two rows down with a box square between them.
+  const hourglass = new Map<string, Box>([
+    ["left", box(40, 280, 248, 74)],
+    ["right", box(400, 280, 248, 74)],
+    ["middle", box(220, 420, 248, 74)],
+    ["far-left", box(40, 560, 248, 74)],
+    ["far-right", box(400, 560, 248, 74)],
+  ])
+  const crossed = ["right far-left", "left far-right"].map((pair) => {
+    const [source, target] = pair.split(" ") as [string, string]
+    const [route] = routeEdges(hourglass, [{ id: pair, source, target }], (text) => text.length * 7)
+    return [...hourglass].filter(([id, item]) => id !== source && id !== target && along(route!.path).some((p) => p.x > item.x + 1 && p.x < item.x + item.w - 1 && p.y > item.y + 1 && p.y < item.y + item.h - 1)).map(([id]) => `${pair} through ${id}`)
+  })
+  assert.deepEqual(crossed.flat(), [])
+})

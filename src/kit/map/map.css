@@ -1,91 +1,59 @@
-/* The whole-repo map: a top bar, three tabs, and full-width views under them. */
-
-.rm {
-  --rm-inline: 32px;
-  min-height: 100dvh;
-  min-width: 0;
-}
-
-/* Top bar */
-
-.rm-top {
-  position: sticky;
-  top: 0;
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  min-height: var(--topbar-height);
-  padding: 0 16px 0 var(--rm-inline);
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
+/* The whole-repo map: a review's shell, with the views, groups and flows in its rail and one view of the repo in the rest of the window. */
 
 .rm-origin {
-  display: flex;
+  min-width: 0;
+}
+
+.lt-nav-sheet-head .rm-origin {
   flex: 1;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
-.rm-name {
-  overflow: hidden;
-  color: var(--ink);
-  font-size: var(--text-ui);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
+/* Under the repo's name, on the rail's name line. */
 .rm-provenance {
-  flex-wrap: nowrap;
-  min-width: 0;
-  overflow: hidden;
+  gap: 0 10px;
+  margin: -10px 20px 8px 46px;
   color: var(--ink-3);
   font-size: var(--text-xs);
-  white-space: nowrap;
+  line-height: 18px;
 }
 
 .rm-branch {
   overflow: hidden;
+  max-width: 100%;
   font-family: var(--font-mono);
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .rm-dirty {
   color: var(--modified);
-  font-family: var(--font-mono);
 }
 
-/* The words an enrichment file adds: one quiet tag in the header, and the same tag over each annotation, never a banner. */
+.rm-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.rm-top .lt-topbar-actions {
+  gap: 8px;
+  margin-left: auto;
+}
+
+/* The words an enrichment file adds carry one quiet label, never a banner. */
 .rm-annotated {
-  display: inline-block;
-  flex: none;
-  padding: 0 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: 999px;
-  color: var(--ink-2);
-  font-family: var(--font-sans);
+  color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 500;
-  letter-spacing: 0;
-  line-height: 18px;
-  text-transform: none;
 }
 
 .rm-kpis {
   display: flex;
-  flex: none;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 18px;
+  gap: 2px 20px;
   margin: 0;
   padding: 0;
   color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   font-variant-numeric: tabular-nums;
   list-style: none;
   white-space: nowrap;
@@ -118,215 +86,214 @@
   }
 }
 
-/* Tabs and views */
+/* The rail: views, groups and flows, all on its three lines. */
 
-.rm-tabs {
+.rm-nav[data-slot="tabs-list"] {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
+  gap: 1px;
 }
 
-/* The tabs, and the projection switch when an enrichment file defines concepts, over one hairline. */
-.rm-subbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 16px;
-  padding: 0 var(--rm-inline) 0 calc(var(--rm-inline) - 12px);
-  border-bottom: 1px solid var(--line);
+.rm-nav .lt-nav-link {
+  width: 100%;
+  height: auto;
+  padding: 6px 10px;
+  text-align: left;
 }
 
-.rm-subbar [data-slot="tabs-list"] {
-  align-self: flex-end;
-  border-bottom: 0;
+.rm-nav .lt-nav-link::after {
+  display: none;
 }
 
-.rm-panel {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 20px;
-  min-width: 0;
-  padding: 24px var(--rm-inline) 64px;
+.rm-nav .lt-nav-link[data-selected] {
+  background: var(--surface-2);
 }
 
-/* Group breakdown */
-
-.rm-groups {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 16px;
+.rm-nav .lt-nav-link[data-selected] svg {
+  color: var(--ink);
 }
 
-.rm-groups-label {
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-/* However many groups there are, the bar stays in its column: a sliver can be thinner than a pixel, and gaps past the width scroll inside the bar. */
-.rm-groups-bar {
-  display: flex;
-  gap: 2px;
-  height: 30px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
+.rm-section .lt-nav-heading {
+  font-weight: 400;
+  letter-spacing: 0;
+  line-height: 18px;
 }
 
 .rm-group {
-  flex-basis: 0;
-  min-width: 0;
-  overflow: hidden;
-  padding: 0;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 12px;
+  width: 100%;
+  padding: 6px 10px 8px 36px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
   color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 500;
+  font-size: var(--text-sm);
+  line-height: 18px;
   text-align: left;
-  white-space: nowrap;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
-}
-
-.rm-group:first-child {
-  border-radius: var(--radius) var(--radius-sm) var(--radius-sm) var(--radius);
-}
-
-.rm-group:last-child {
-  border-radius: var(--radius-sm) var(--radius) var(--radius) var(--radius-sm);
 }
 
 .rm-group-name {
-  display: block;
   overflow: hidden;
-  padding: 0 8px;
-  text-overflow: clip;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rm-group-share {
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.rm-group-bar {
+  grid-column: 1 / -1;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--line);
+}
+
+.rm-group-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: 1px;
+  background: var(--unchanged-mark);
+  transition: background-color 120ms ease;
 }
 
 .rm-group[data-active] {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
-  background: var(--accent-soft);
+  background: var(--surface-2);
   color: var(--ink);
+}
+
+.rm-group[data-active] .rm-group-bar > span,
+.rm-group[aria-pressed="true"] .rm-group-bar > span {
+  background: var(--accent);
 }
 
 .rm-group[aria-pressed="true"] {
-  border-color: var(--accent);
-}
-
-/* The other groups step back in color, not opacity, so their names keep 4.5:1. */
-.rm-group[data-dimmed] {
-  border-color: var(--line);
-  color: var(--ink-3);
-}
-
-.rm-groups-caption {
-  display: flex;
-  flex-wrap: wrap;
-  grid-column: 2;
-  align-items: center;
-  gap: 4px 16px;
-  min-height: 30px;
-  margin-top: -4px;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-}
-
-.rm-groups-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
+  background: var(--accent-soft);
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.rm-groups-caption .lt-parts {
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
 }
 
 /* Flows */
 
-.tf {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 16px;
-}
-
-.tf-label {
-  color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
-.tf-pills {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  min-width: 0;
-}
-
-.tf-pill {
-  min-width: 0;
-  min-height: 30px;
-  padding: 4px 13px;
-  border: 1px solid var(--line-strong);
-  border-radius: 15px;
-  background: var(--surface);
+.tf-pick {
+  width: 100%;
+  border: 0;
+  background: transparent;
   color: var(--ink-2);
   font-size: var(--text-sm);
-  font-weight: 500;
-  line-height: 1.35;
+  font-weight: 400;
   text-align: left;
-  overflow-wrap: anywhere;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.tf-pick svg {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.tf-pick[aria-pressed="true"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.tf-pick[aria-pressed="true"] svg {
+  color: var(--accent);
+}
+
+.tf-walk {
+  padding: 2px 0 8px;
+}
+
+.tf-stops {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tf-stop {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  text-align: left;
+}
+
+.tf-stop[data-done] {
+  color: var(--ink-2);
+}
+
+.tf-stop[aria-current] {
+  color: var(--ink);
+  font-weight: 500;
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .tf-pill:hover {
-    border-color: var(--ink-3);
+  .rm-group:hover,
+  .tf-stop:hover {
+    background: var(--surface-2);
     color: var(--ink);
+  }
+
+  .rm-group[aria-pressed="true"]:hover {
+    background: var(--accent-soft);
   }
 }
 
-.tf-pill[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--ink);
+.tf-number {
+  flex: none;
+  width: 16px;
+  color: inherit;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
 }
 
-/* While a flow runs its controls stick under the top bar, opaque over the map that scrolls under them, with a strip of page above so the two never touch. */
+.tf-stop[data-done] .tf-number,
+.tf-stop[aria-current] .tf-number {
+  color: var(--accent);
+}
+
+.tf-words {
+  display: grid;
+  gap: 4px;
+  padding: 2px 10px 10px 36px;
+}
+
+.tf-walk .tf-step-label {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
+
+.tf-walk-controls {
+  display: flex;
+  gap: 4px;
+  padding: 6px 10px 0 36px;
+}
+
+.tf-walk-controls .tf-exit {
+  margin-left: auto;
+  margin-right: -10px;
+}
+
+/* A running flow on a narrow screen sticks under the top bar, opaque over the map that scrolls under it. */
 .tf-player {
-  --tf-gap: 12px;
   position: sticky;
   z-index: 15;
-  top: calc(var(--rm-top-height, var(--topbar-height)) + var(--tf-gap));
   display: grid;
-  gap: 14px;
   min-width: 0;
-  padding: 14px 16px 16px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-}
-
-.tf-player::before {
-  content: "";
-  position: absolute;
-  right: -1px;
-  bottom: 100%;
-  left: -1px;
-  height: calc(var(--tf-gap) + 1px);
+  top: var(--rm-top-height, var(--topbar-height));
+  gap: 12px;
+  margin-inline: calc(-1 * var(--rm-inline));
+  padding: 12px var(--rm-inline) 14px;
+  border-bottom: 1px solid var(--line);
   background: var(--bg);
 }
 
@@ -352,24 +319,22 @@
   width: 26px;
   height: 26px;
   padding: 0;
-  border: 1.5px solid var(--line-strong);
   border-radius: 13px;
-  background: var(--surface);
   color: var(--ink-2);
-  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1;
+  border: 0;
+  background: var(--surface-2);
 }
 
 .tf-step[data-done] {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line-strong));
   color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .tf-step[aria-current] {
-  border-color: var(--accent);
   background: var(--accent);
   color: var(--ink-inverse);
 }
@@ -380,10 +345,8 @@
 
 .tf-caption {
   display: grid;
-  gap: 6px;
   min-width: 0;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
+  gap: 4px;
 }
 
 .tf-where {
@@ -395,28 +358,22 @@
 
 .tf-position {
   color: var(--ink-3);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
 .tf-node {
-  padding: 1px 7px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  line-height: 20px;
+  font-size: var(--text-sm);
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .tf-step-label {
-  color: var(--ink);
-  font-size: var(--text-ui);
-  font-weight: 500;
   line-height: 1.5;
   overflow-wrap: anywhere;
+  color: var(--ink-2);
+  font-size: var(--text-sm);
 }
 
 .tf-data {
@@ -431,9 +388,52 @@
 .rm-note-facts dt {
   color: var(--ink-3);
   font-size: var(--text-xs);
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
+}
+
+/* The views */
+
+.rm {
+  --rm-inline: 24px;
+}
+
+.rm-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 20px;
+  min-width: 0;
+  padding: 24px var(--rm-inline) 64px;
+}
+
+/* The map takes everything the rail and the bars leave: no gutter, no frame. */
+.rm:not([data-narrow]) .rm-panel[data-panel-view="map"] {
+  padding: 0;
+}
+
+/* A narrow screen: the tabs, then the counts, then a group filter while one is on. */
+.rm-subbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 0 var(--rm-inline);
+}
+
+.rm-subbar [data-slot="tabs-list"],
+.rm-subbar .rm-kpis {
+  flex-basis: 100%;
+}
+
+.rm-filter {
+  max-width: 100%;
+  margin-top: 4px;
+  background: var(--accent-soft);
+  box-shadow: none;
+}
+
+.rm-filter > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Annotations: an enrichment file's words, apart from the files and counts that ground them */
@@ -484,7 +484,6 @@
 .rm-file-loc {
   flex: none;
   color: var(--ink-3);
-  font-family: var(--font-mono);
   font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
@@ -498,20 +497,12 @@
 .rm-edge-note {
   display: grid;
   gap: 4px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
 }
 
-.am-inspector-body > .rm-edge-note {
-  padding-top: 12px;
-}
-
-/* In a tip or the matrix's facts the symbols follow at once, so a hairline closes what was written before what the imports show. */
+/* In a tip or the matrix's facts the symbols follow at once, so a gap closes what was written before what the imports show. */
 .am-tip .rm-edge-note,
 .dsm-facts .rm-edge-note {
-  margin-bottom: 2px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line);
+  margin-bottom: 6px;
 }
 
 .rm-edge-why {
@@ -529,11 +520,11 @@
 /* Dependency matrix */
 
 .dsm {
-  --cell: 30px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
+  --cell: 34px;
 }
 
 .dsm-bar {
@@ -547,7 +538,6 @@
 .dsm-swatch {
   width: 14px;
   height: 14px;
-  border: 1px solid transparent;
   border-radius: 3px;
 }
 
@@ -565,13 +555,11 @@
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-  max-height: calc(100dvh - var(--topbar-height) - 196px);
   min-height: 240px;
   overflow: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
   overscroll-behavior: contain;
+  max-height: calc(100dvh - var(--topbar-height) - 104px);
+  background: var(--bg);
 }
 
 .dsm-table {
@@ -581,11 +569,10 @@
 }
 
 .dsm-table th {
-  background: var(--surface);
+  background: var(--bg);
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 11px;
   font-weight: 500;
+  font-size: var(--text-xs);
 }
 
 .dsm-table thead th {
@@ -595,7 +582,6 @@
   width: var(--cell);
   min-width: var(--cell);
   height: 30px;
-  border-bottom: 1px solid var(--line);
   text-align: center;
 }
 
@@ -605,16 +591,14 @@
   left: 0;
   max-width: 240px;
   height: var(--cell);
-  padding: 0 14px 0 10px;
-  border-right: 1px solid var(--line);
   text-align: left;
   white-space: nowrap;
+  padding: 0 16px 0 0;
 }
 
 .dsm-table .dsm-corner {
   z-index: 3;
   left: 0;
-  border-right: 1px solid var(--line);
 }
 
 .dsm-index {
@@ -629,10 +613,10 @@
   overflow: hidden;
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 12.5px;
-  font-weight: 500;
   text-overflow: ellipsis;
   vertical-align: bottom;
+  font-size: var(--text-sm);
+  font-weight: 450;
 }
 
 .dsm-table th[data-foundation] .dsm-name {
@@ -640,7 +624,6 @@
 }
 
 .dsm-table th[data-cross] {
-  background: var(--surface-2);
   color: var(--ink);
 }
 
@@ -648,17 +631,28 @@
   width: var(--cell);
   min-width: var(--cell);
   height: var(--cell);
-  padding: 1px;
-  border-right: 1px solid var(--line);
-  border-bottom: 1px solid var(--line);
+  padding: 1.5px;
 }
 
-.dsm-cell[data-diagonal] {
-  background: repeating-linear-gradient(135deg, var(--surface-2) 0 3px, transparent 3px 6px);
+/* An empty cell is a faint plate, so the grid reads without a line drawn; the diagonal, a module against itself, is a dot. */
+.dsm-cell:empty::before {
+  content: "";
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--bg-subtle);
 }
 
-.dsm-cell[data-cross]:not([data-diagonal]) {
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
+.dsm-cell[data-diagonal]::before {
+  height: 5px;
+  width: 5px;
+  margin: auto;
+  border-radius: 50%;
+  background: var(--unchanged-mark);
+}
+
+.dsm-cell[data-cross]:empty:not([data-diagonal])::before {
+  background: var(--surface-2);
 }
 
 /* Outside the filter, a header or cell steps back in color, never opacity: a sticky header stays opaque over what scrolls under it, and every muted name and count keeps 4.5:1. */
@@ -673,18 +667,17 @@
   width: 100%;
   height: 100%;
   padding: 0;
-  border: 1px solid transparent;
-  border-radius: 3px;
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 11px;
   font-weight: 600;
+  border: 0;
+  border-radius: 5px;
+  font-size: var(--text-xs);
 }
 
 /* Fills step by files: four mixes of the accent, every one under ink at 4.5:1 or better in both themes. */
 .dsm-ref[data-tone="forward"],
 .dsm-swatch[data-tone="forward"] {
-  background: color-mix(in srgb, var(--accent) var(--fill, 22%), var(--surface));
+  background: color-mix(in srgb, var(--accent) var(--fill, 22%), var(--bg));
 }
 
 .dsm-ref[data-step="1"] {
@@ -705,7 +698,6 @@
 
 .dsm-ref[data-tone="cycle"],
 .dsm-swatch[data-tone="cycle"] {
-  border-color: color-mix(in srgb, var(--removed-mark) 60%, transparent);
   background: var(--removed-soft);
   color: var(--removed);
 }
@@ -713,7 +705,8 @@
 .dsm-ref[data-tone="type"],
 .dsm-ref[data-tone="type-back"],
 .dsm-swatch[data-tone="type"] {
-  border: 1px dashed var(--line-strong);
+  outline: 1px dashed var(--line-strong);
+  outline-offset: -1px;
   background: transparent;
   color: var(--ink-2);
 }
@@ -731,7 +724,6 @@
 }
 
 .dsm-cell[data-dimmed] .dsm-ref {
-  border-color: var(--line);
   background: transparent;
   color: var(--ink-3);
   font-weight: 500;
@@ -743,7 +735,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .dsm-ref:hover {
-    border-color: var(--ink-3);
+    box-shadow: 0 0 0 1.5px var(--ink-3);
   }
 }
 
@@ -751,9 +743,8 @@
   position: relative;
   flex: 1 1 300px;
   max-width: 380px;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--bg-subtle);
 }
 
 .dsm-inspector-close {
@@ -782,24 +773,22 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   width: 100%;
-  max-width: var(--column-wide);
+  gap: 48px;
+  max-width: 760px;
+  margin-inline: auto;
+  padding-top: 16px;
 }
 
 .ck-section {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  padding: 22px 0;
-  border-bottom: 1px solid var(--line);
   scroll-margin-top: calc(var(--topbar-height) + 56px);
+  gap: 14px;
 }
 
-.ck-section:first-child {
-  padding-top: 4px;
-}
-
-.ck-section[data-state="pass"] {
-  padding: 14px 0;
+/* Two checks with nothing to report sit together as one short list. */
+.ck-section[data-state="pass"] + .ck-section[data-state="pass"] {
+  margin-top: -36px;
 }
 
 .ck-head {
@@ -811,12 +800,14 @@
 
 .ck-head h2 {
   font-size: var(--text-h3);
-  letter-spacing: -0.012em;
+  letter-spacing: -0.014em;
 }
 
 .ck-section[data-state="pass"] .ck-head h2 {
   color: var(--ink-2);
-  font-weight: 500;
+  font-size: var(--text-ui);
+  font-weight: 450;
+  letter-spacing: 0;
 }
 
 .ck-pass {
@@ -829,10 +820,9 @@
 .ck-count {
   margin-left: auto;
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  font-size: var(--text-sm);
 }
 
 .ck-count[data-tone="warn"] {
@@ -861,20 +851,19 @@
 
 .ck-chip {
   display: inline-block;
-  padding: 1px 7px;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12px;
   line-height: 20px;
   overflow-wrap: anywhere;
+  padding: 1px 8px;
+  font-size: var(--text-sm);
 }
 
 .ck-line {
   color: var(--ink-2);
-  font-size: var(--text-sm);
   line-height: 1.6;
+  font-size: var(--text-ui);
 }
 
 /* A finding per row: what it names, then its facts, then its jumps at the row's end. */
@@ -905,8 +894,7 @@
   align-items: center;
   gap: 2px 6px;
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
@@ -926,16 +914,14 @@
 .ck-path {
   min-width: 0;
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
 
 .ck-facts,
 .ck-muted {
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
 }
 
 .ck-jumps {
@@ -1007,14 +993,13 @@
 
 .ck-table thead th {
   color: var(--ink-3);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  font-size: var(--text-sm);
+  font-weight: 400;
 }
 
 .ck-table tbody th {
   color: var(--ink);
-  font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -1025,6 +1010,10 @@
 .ck-table tr[data-role="god-module"] td:last-child {
   color: var(--modified);
   font-weight: 600;
+}
+
+.ck-more summary::marker {
+  color: var(--ink-3);
 }
 
 .ck-more summary {
@@ -1047,61 +1036,20 @@
   font-size: var(--text-sm);
 }
 
-/* Narrow screens: the counts drop under the repo's name, and the views take the whole width. */
+/* Narrow screens: the views take the whole width. */
 
 @media (max-width: 900px) {
   .rm {
     --rm-inline: 16px;
   }
 
-  .rm-top {
-    flex-wrap: wrap;
-    gap: 0 12px;
-    padding: 8px 8px 10px var(--rm-inline);
-  }
-
-  .rm-origin {
-    flex-wrap: wrap;
-    gap: 0 10px;
-  }
-
-  .rm-kpis {
-    order: 3;
-    flex-basis: 100%;
-    gap: 2px 14px;
-    white-space: normal;
-  }
-
-  .rm-groups {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .rm-groups-caption {
-    grid-column: 1;
-    margin-top: 0;
-  }
-
   .rm-panel {
-    padding: 18px var(--rm-inline) 48px;
-  }
-
-  .tf {
-    grid-template-columns: minmax(0, 1fr);
+    padding: 16px var(--rm-inline) 48px;
   }
 }
 
-/* A phone puts the projection switch over the tabs, so the tab underline stays on the hairline, and a flow's numbered steps and Exit on one row with its buttons under them. */
+/* A phone puts a flow's numbered steps and Exit on one row with its buttons under them. */
 @media (max-width: 640px) {
-  /* The tabs' own padding sets their text in line with the views; the switch has none, so it steps in to the same line. */
-  .rm-views {
-    order: -1;
-    margin: 10px 0 0 12px;
-  }
-
-  .tf-player {
-    padding: 12px 12px 14px;
-  }
-
   .tf-controls {
     display: grid;
     grid-template-areas:

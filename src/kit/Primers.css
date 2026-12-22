@@ -1,4 +1,4 @@
-/* Concept primers: flat entries in the reading column, separated by space and a hairline, never boxed. */
+/* Concept primers: flat entries in the reading column, separated by space alone. */
 
 .prs {
   display: grid;
@@ -10,10 +10,10 @@
 .prs-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 40px;
   margin: 0;
   padding: 0;
   list-style: none;
+  gap: 64px;
 }
 
 .pr {
@@ -24,33 +24,28 @@
   scroll-margin-top: 12px;
 }
 
-.pr + .pr {
-  padding-top: 40px;
-  border-top: 1px solid var(--line);
-}
-
 .pr-title {
   color: var(--ink);
   font-size: var(--text-h3);
   font-weight: 600;
-  line-height: 1.4;
-  text-wrap: balance;
+  letter-spacing: -0.014em;
+  line-height: var(--leading-heading);
 }
 
 .pr-summary {
   color: var(--ink);
-  font-size: var(--text-lead);
-  line-height: 1.5;
-  text-wrap: pretty;
+  max-width: var(--measure);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
 }
 
 .pr-text,
 .pr-steps,
 .pr-why {
   color: var(--ink-2);
+  max-width: var(--measure);
   font-size: var(--text-body);
-  line-height: 1.7;
-  text-wrap: pretty;
+  line-height: var(--leading-body);
 }
 
 .pr-scenario {
@@ -83,8 +78,6 @@
 .pr-label {
   margin-right: 4px;
   color: var(--ink-3);
-  font-size: var(--text-sm);
-  font-weight: 600;
 }
 
 .pr .lt-inline-code {
@@ -103,14 +96,6 @@
 
 @media (max-width: 640px) {
   .prs-list {
-    gap: 32px;
-  }
-
-  .pr + .pr {
-    padding-top: 32px;
-  }
-
-  .pr-summary {
-    font-size: var(--text-body);
+    gap: 48px;
   }
 }

@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type Focu
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { EdgeTip, type Rect } from "./architecture/EdgeTip"
 import { foundationIds, impliedEdges, massOf, neighborhood, structureOf, type Mass, type Witness } from "./architecture/graph"
-import { boundsOf, inside, intersects, measureLabel, pointsOn, routeEdges, type Box } from "./canvas/geometry"
+import { boundsOf, crossedBoxes, inside, intersects, measureLabel, pointsOn, routeEdges, type Box } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { ltAnchor } from "./anchors"
@@ -48,18 +48,17 @@ const DETAILS_HEIGHT = 24
 const BAND_BOTTOM = 28
 /** A press that moves less than a native drag's threshold is a tap, not a pan. */
 const TAP_PX = 4
-/** A band label's box in canvas units: one line of its 11.5px mono type and 2px padding above and below. */
+/** A band label's box in canvas units: one line of its 12px type and 2px padding above and below. */
 const BAND_LABEL_HEIGHT = 20
 
 let bandContext: CanvasRenderingContext2D | null | undefined
 
-/** A band label's width in canvas units, measured in its own type: uppercase 11.5px mono, 0.04em apart, 4px padding a side. */
+/** A band label's width in canvas units, measured in its own type: 12px sans, 4px padding a side. */
 function measureBandLabel(text: string): number {
   if (bandContext === undefined) bandContext = document.createElement("canvas").getContext("2d")
-  const upper = text.toUpperCase()
-  if (!bandContext) return upper.length * 7.4 + 8
-  bandContext.font = `11.5px ${getComputedStyle(document.documentElement).getPropertyValue("--font-mono")}`
-  return Math.ceil(bandContext.measureText(upper).width + upper.length * 0.04 * 11.5 + 8)
+  if (!bandContext) return text.length * 6.6 + 8
+  bandContext.font = `450 12px ${getComputedStyle(document.documentElement).getPropertyValue("--font-sans")}`
+  return Math.ceil(bandContext.measureText(text).width + 8)
 }
 
 export interface ArchitectureMapProps {
@@ -85,8 +84,10 @@ export interface ArchitectureMapProps {
   inline?: boolean
   /** Node ids to keep lit while nothing is selected. */
   focus?: string[]
-  /** Cap the canvas height in px (default 900, or 560 inline). */
+  /** Cap the canvas height in px (default 900, or 760 inline, where four layers still show their 12px paths at 8px or more). */
   height?: number
+  /** The least canvas height in px, so a map in a full-window view fills it (default 420, or 280 inline). */
+  minHeight?: number
   /** More the inspector shows about a node, and the inspector and tip about an edge, such as what an author wrote about it. */
   explain?: { node?: (id: string) => ReactNode; edge?: (id: string) => ReactNode }
   /** A walk through the map, drawn over the layout without moving it. */
@@ -107,6 +108,10 @@ interface Layout {
 const MIN_COL_GAP = 164
 /** Without edge labels a gap between columns needs only room for a detour from each side: two of geometry's 56-unit swings. */
 const SNAPSHOT_COL_GAP = 112
+/** A snapshot's card holds a name, its mass and its counts, and its rows need only room for a curve to turn in. */
+const SNAPSHOT_NODE_HEIGHT = 78
+const SNAPSHOT_ROW_GAP = 40
+const SNAPSHOT_LAYER_GAP = 64
 const MIN_ROW_GAP = 112
 /** A snapshot never shrinks its 15px module names below 12px, the kit's smallest text; past that the frame grows and the map wraps. */
 const SNAPSHOT_MIN_ZOOM = 0.8
@@ -115,9 +120,11 @@ const SNAPSHOT_MIN_ZOOM = 0.8
  * Places each layer's nodes in a row of columns, at the author's x when
  * given. When the columns are wider than `maxWidth` canvas units, a layer
  * wraps its columns into rows inside its band, so a narrow frame shows the
- * map whole instead of cutting it off at the edge.
+ * map whole instead of cutting it off at the edge. A snapshot draws no bands.
+ * `centered` puts every row on one axis instead of in columns from the left.
  */
-function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], maxWidth = Infinity, colGap = MIN_COL_GAP): Layout {
+function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], maxWidth = Infinity, snapshot = false, centered = false): Layout {
+  const colGap = snapshot ? SNAPSHOT_COL_GAP : MIN_COL_GAP
   const nodeWidth = Math.min(graph.layout?.nodeWidth ?? 284, 300)
   const nodeHeight = Math.min(graph.layout?.nodeHeight ?? 136, 146)
 
@@ -145,12 +152,12 @@ function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[
   const fits = columns.filter((x) => x + nodeWidth + 48 <= maxWidth).length || 1
   const stacked = wide && fits === 1
   const boxW = stacked ? Math.min(nodeWidth, 256) : nodeWidth
-  const boxH = stacked ? Math.min(nodeHeight, 118) : nodeHeight
-  const rowGap = stacked ? 68 : MIN_ROW_GAP
-  const layerGap = stacked ? 96 : MIN_ROW_GAP
-  const bandTop = stacked ? 36 : BAND_TOP
-  const bandBottom = stacked ? 16 : BAND_BOTTOM
-  const padRight = stacked ? 18 : 48
+  const boxH = snapshot ? SNAPSHOT_NODE_HEIGHT : stacked ? Math.min(nodeHeight, 118) : nodeHeight
+  const rowGap = snapshot ? SNAPSHOT_ROW_GAP : stacked ? 68 : MIN_ROW_GAP
+  const layerGap = snapshot ? SNAPSHOT_LAYER_GAP : stacked ? 96 : MIN_ROW_GAP
+  const bandTop = snapshot ? 0 : stacked ? 36 : BAND_TOP
+  const bandBottom = snapshot ? 0 : stacked ? 16 : BAND_BOTTOM
+  const padRight = snapshot && !stacked ? 40 : stacked ? 18 : 48
 
   const boxes = new Map<string, Box>()
   const bands: Layout["bands"] = []
@@ -180,6 +187,14 @@ function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[
   }
   // With every node folded into the Foundation Bar nothing stands on the map, and it is no width at all.
   const right = boxes.size ? Math.max(...[...boxes.values()].map((box) => box.x + box.w)) + padRight : 0
+  if (centered && !stacked) {
+    const rows = new Map<number, Box[]>()
+    for (const box of boxes.values()) rows.set(box.y, [...(rows.get(box.y) ?? []), box])
+    for (const row of rows.values()) {
+      const shift = Math.round((right - padRight - Math.max(...row.map((box) => box.x + box.w))) / 2)
+      for (const box of row) box.x += shift
+    }
+  }
   return { boxes, bands, width: right }
 }
 
@@ -312,7 +327,7 @@ function NodeCard({
             <span className="lt-visually-hidden">{massMetric === "loc" ? countOf(mass.value, "line") : countOf(mass.value, "changed line")}</span>
           </>
         )}
-        {mode === "diff" ? <StatusMark status={node.status} /> : <span />}
+        {mode === "diff" && <StatusMark status={node.status} />}
         {repository ? (
           <span className="am-node-stats lt-parts">
             {node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>}
@@ -516,7 +531,7 @@ function Inspector({
  * The structure checks, computed from the map's own picture of the system: cycles, the longest chain, and how many
  * of its references draw as lines. With `typeOnly`, both count runtime references only, and say so.
  */
-function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: ArchitectureGraph; mode: ArchitectureMode; typeOnly?: ReadonlySet<string>; drawn: number; total: number }) {
+function CheckStrip({ graph, mode, snapshot, typeOnly, drawn, total }: { graph: ArchitectureGraph; mode: ArchitectureMode; snapshot: boolean; typeOnly?: ReadonlySet<string>; drawn: number; total: number }) {
   const label = (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id
   const measure = (picture: "after" | "before") => {
     const ids = graph.nodes.filter((node) => VISIBLE[picture].has(node.status)).map((node) => node.id)
@@ -527,6 +542,12 @@ function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: Architectu
   const base = mode === "diff" ? measure("before") : undefined
   const was = (count: number, before: number | undefined) => (before !== undefined && before !== count ? `, was ${formatCount(before)}` : "")
   const cycles = now.cycles.length
+  const refs = drawn < total && (
+    <span data-check="refs">
+      {formatCount(drawn)} of {countOf(total, "ref")} drawn
+    </span>
+  )
+  if (snapshot) return refs ? <p className="am-checks" data-check-strip="">{refs}</p> : null
   return (
     <p className="am-checks lt-parts" data-check-strip="">
       <span
@@ -541,16 +562,12 @@ function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: Architectu
         Longest chain {formatCount(now.chain.length)}
         {was(now.chain.length, base?.chain.length)}
       </span>
-      {drawn < total && (
-        <span data-check="refs">
-          {formatCount(drawn)} of {countOf(total, "ref")} drawn
-        </span>
-      )}
+      {refs}
     </p>
   )
 }
 
-export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height, explain, trace }: ArchitectureMapProps) {
+export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height, minHeight, explain, trace }: ArchitectureMapProps) {
   const snapshot = variant === "snapshot"
   const repository = variant !== "diff"
   const [chosenMode, setMode] = useState<ArchitectureMode>(defaultMode)
@@ -578,7 +595,19 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const folded = useMemo(() => foundationIds(graph.nodes, graph.edges), [graph])
   const mainNodes = useMemo(() => graph.nodes.filter((node) => !folded.has(node.id)), [graph, folded])
   const [fitWidth, setFitWidth] = useState(Infinity)
-  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth, repository ? SNAPSHOT_COL_GAP : MIN_COL_GAP), [graph, mainNodes, fitWidth, repository])
+  // A small graph reads best on one axis; a dense one needs the clear lanes that columns leave between them. A repository map takes the axis unless columns keep more lines clear of the boxes.
+  const layout = useMemo(() => {
+    if (!repository) return layoutGraph(graph, mainNodes, fitWidth)
+    // A line that swings around the outermost column needs its gap beside the map as much as between columns.
+    const room = fitWidth - SNAPSHOT_COL_GAP
+    const columns = layoutGraph(graph, mainNodes, room, true)
+    const axis = layoutGraph(graph, mainNodes, room, true, true)
+    const ids = new Set(mainNodes.map((node) => node.id))
+    const implied = impliedEdges(snapshot ? "after" : "diff", mainNodes, graph.edges)
+    const drawn = graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target) && !implied.has(edge.id)).map(({ id, source, target }) => ({ id, source, target }))
+    const crossed = ({ boxes }: Layout) => crossedBoxes(boxes, drawn, routeEdges(boxes, drawn, () => 0))
+    return crossed(axis) <= crossed(columns) ? axis : columns
+  }, [graph, mainNodes, fitWidth, snapshot, repository])
 
   const view = useMemo(() => {
     const nodes = mainNodes.filter((node) => shown(node.status))
@@ -595,9 +624,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   // Mass scales to the largest module in this view, so one the view leaves out never shrinks the rest.
   const mass = useMemo(() => massOf([...view.nodes, ...view.hubs]), [view])
 
+  // Each layer's name starts on its first card's left edge, 4px of padding out.
   // Bands keep their labels clear of every line and edge label, so a stroke is never cut where it meets one.
-  const bands = layout.bands.filter((band) => view.nodes.some((node) => node.layer === band.id))
-  const bandLabels = useMemo(() => bands.map((band) => ({ x: 12, y: band.y + 10, w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])
+  const bands = repository ? [] : layout.bands.filter((band) => view.nodes.some((node) => node.layer === band.id))
+  const bandLabels = useMemo(() => bands.map((band) => ({ x: Math.min(...[...layout.boxes.values()].map((box) => box.x)) - 4, y: band.y + 12, w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])
   const routes = useMemo(() => {
     const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
     // A snapshot's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them.
@@ -934,13 +964,13 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
       <div className="lt-canvas-stage" inert={Boolean(zoom)} onClick={onStageClick} data-empty={view.nodes.length ? undefined : ""}>
         {/* A map whose every node folds into the Foundation Bar draws no canvas: the bar under it holds them all. */}
         {view.nodes.length > 0 && (
-          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={repository ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
+          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={repository ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: minHeight ?? (inline ? 280 : 420), max: height ?? (inline ? 760 : 900) }} onFitWidth={setFitWidth}>
             {bands.map((band) => (
               <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
             ))}
             {/* Under the lines, so a line the router could not keep clear of a label still shows whole. */}
             {bands.map((band, index) => (
-              <span key={band.id} className="am-band-label" style={{ top: band.y + 10, left: placedLabels[index]!.x }}>
+              <span key={band.id} className="am-band-label" style={{ top: band.y + 12, left: placedLabels[index]!.x }}>
                 {band.label}
               </span>
             ))}
@@ -953,13 +983,13 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                     viewBox="0 0 10 10"
                     refX="9"
                     refY="5"
-                    markerWidth="8"
-                    markerHeight="8"
+                    markerWidth="6.5"
+                    markerHeight="6.5"
                     orient="auto-start-reverse"
                     className="am-marker"
                     data-tone={tone}
                   >
-                    <path d="M0,0 L10,5 L0,10 z" className="lt-edge-marker" />
+                    <path d="M0,1 L10,5 L0,9 z" className="lt-edge-marker" />
                   </marker>
                 ))}
               </defs>
@@ -999,7 +1029,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                     data-dimmed={edgeDimmed(edge) ? "" : undefined}
                     data-faded={edgeFaded(edge) ? "" : undefined}
                     data-traced={traced?.edges.has(edge.id) ? "" : undefined}
-                    markerEnd={`url(#${uid}-${traced?.edges.has(edge.id) ? "traced" : edgeTone(edge)})`}
+                    markerEnd={`url(#${uid}-traced)`}
                   />
                 )
               })}
@@ -1206,7 +1236,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               })}
             </div>
           )}
-          {!inline && <CheckStrip graph={graph} mode={mode} typeOnly={typeOnly} drawn={drawnCount} total={view.edges.length} />}
+          {!inline && <CheckStrip graph={graph} mode={mode} snapshot={snapshot} typeOnly={typeOnly} drawn={drawnCount} total={view.edges.length} />}
         </div>
       )}
 

@@ -1,11 +1,10 @@
 .lt-canvas {
   min-width: 0;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background-color: var(--surface-sunken);
-  background-image: radial-gradient(circle, var(--line-strong) 1px, transparent 1.2px);
   background-size: 22px 22px;
   cursor: grab;
+  background-color: var(--bg-subtle);
+  background-image: radial-gradient(circle, var(--line) 1px, transparent 1.2px);
 }
 
 .lt-canvas:active {
@@ -26,13 +25,11 @@
   right: 10px;
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
   cursor: default;
+  gap: 0;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
 }
 
 .lt-canvas-tool {
@@ -42,9 +39,9 @@
   height: 28px;
   padding: 0;
   border: 0;
-  border-radius: 4px;
   background: transparent;
   color: var(--ink-2);
+  border-radius: 5px;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -73,9 +70,9 @@
 .lt-edge {
   fill: none;
   stroke: var(--edge-color, var(--line-strong));
-  stroke-width: 1.65;
   vector-effect: non-scaling-stroke;
   transition: opacity 160ms ease, stroke 160ms ease;
+  stroke-width: 1.4;
 }
 
 .lt-edge[data-dashed] {
@@ -93,16 +90,16 @@
   align-items: center;
   justify-content: center;
   padding: 0 8px;
-  border: 1px solid var(--edge-color, var(--line-strong));
-  border-radius: 11px;
-  background: var(--surface);
   color: var(--ink-2);
   font-size: 12px;
-  font-weight: 500;
   line-height: 15px;
   white-space: nowrap;
   transform: translate(-50%, -50%);
   transition: opacity 160ms ease;
+  border: 0;
+  border-radius: 5px;
+  background: var(--bg-subtle);
+  font-weight: 450;
 }
 
 button.lt-edge-label {
@@ -111,13 +108,12 @@ button.lt-edge-label {
 
 .lt-edge-label[data-selected] {
   color: var(--ink);
-  border-width: 1.5px;
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 @media (hover: hover) and (pointer: fine) {
   button.lt-edge-label:hover {
     color: var(--ink);
-    border-width: 1.5px;
   }
 }
 
@@ -137,7 +133,6 @@ button.lt-edge-label {
   width: 320px;
   max-height: calc(100% - 66px);
   overflow: auto;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-pop);

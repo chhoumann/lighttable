@@ -6,6 +6,15 @@ import type { ChangeStatus, KindStyle, ToneName } from "../types/review"
   for status, quiet monospace for ids and SHAs, hairlines between sections.
 */
 
+/** The Lighttable mark: a sheet and a loupe over its corner. Where the loupe covers the sheet the two trade places, so the overlap shows as light. */
+export function Mark() {
+  return (
+    <svg className="lt-mark" viewBox="0 0 16 16" aria-hidden="true" data-lighttable-mark="">
+      <path fill="currentColor" fillRule="evenodd" d="M1 1h9v9H1zM10 5a5 5 0 1 0 0 10a5 5 0 0 0 0-10z" />
+    </svg>
+  )
+}
+
 export const STATUS_LABEL: Record<ChangeStatus, string> = {
   added: "Added",
   modified: "Modified",
@@ -73,4 +82,15 @@ export function Section({ title, aside, children, id }: { title: ReactNode; asid
 
 export function Prose({ children }: { children: ReactNode }) {
   return <div className="lt-prose">{children}</div>
+}
+
+/** A file path that gives up its folders first when room runs out, so the start and the whole file name stay readable. */
+export function PathText({ path }: { path: string }) {
+  const cut = path.lastIndexOf("/") + 1
+  return (
+    <span className="lt-path" title={path}>
+      <span className="lt-path-folders">{path.slice(0, cut)}</span>
+      <span className="lt-path-file">{path.slice(cut)}</span>
+    </span>
+  )
 }

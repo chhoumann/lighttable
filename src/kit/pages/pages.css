@@ -20,8 +20,7 @@
   flex-wrap: wrap;
   gap: 12px 36px;
   margin: 8px 0 0;
-  padding-top: 16px;
-  border-top: 1px solid var(--line);
+  padding-top: 4px;
 }
 
 .lt-facts dt {

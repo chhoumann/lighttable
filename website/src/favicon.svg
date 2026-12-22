@@ -1,11 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16">
   <style>
-    .mark { color: #16171d; }
-    @media (prefers-color-scheme: dark) { .mark { color: #ededf0; } }
+    path { fill: #15181f; }
+    @media (prefers-color-scheme: dark) { path { fill: #eef0f4; } }
   </style>
-  <g class="mark">
-    <clipPath id="c"><rect x="1.5" y="1.5" width="13" height="13" rx="3.25" /></clipPath>
-    <rect x="1.5" y="1.5" width="13" height="13" rx="3.25" fill="none" stroke="currentColor" stroke-width="1.5" />
-    <path d="M15 1v14H1z" fill="currentColor" clip-path="url(#c)" />
-  </g>
+  <path fill-rule="evenodd" d="M1 1h9v9H1zM10 5a5 5 0 1 0 0 10a5 5 0 0 0 0-10z" />
 </svg>

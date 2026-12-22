@@ -44,7 +44,7 @@ function layout() {
   const messages = [...(http?.querySelectorAll(".ds-http-message") ?? [])]
   return {
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-    column: box(document.querySelector(".wt-p")),
+    column: box(document.querySelector(".wt-section")),
     diff: box(diff),
     diffHead: box(diff?.querySelector(".ds-head")),
     diffLayout: diff?.querySelector(".ds-code")?.getAttribute("data-layout"),

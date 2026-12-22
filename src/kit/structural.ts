@@ -10,12 +10,12 @@ export interface StructuralTagMeta {
 }
 
 export const STRUCTURAL_TAG_META: Record<StructuralTag, StructuralTagMeta> = {
-  moved: { label: "Moved", short: "MOVED", mechanical: true, tone: "info" },
-  renamed: { label: "Renamed", short: "RENAMED", mechanical: true, tone: "info" },
-  extracted: { label: "Extracted", short: "EXTRACTED", mechanical: true, tone: "good" },
-  inlined: { label: "Inlined", short: "INLINED", mechanical: true, tone: "info" },
-  reformatted: { label: "Reformatted", short: "REFORMATTED", mechanical: true, tone: "unchanged" },
-  edited: { label: "Edited", short: "EDITED", mechanical: false, tone: "warn" },
+  moved: { label: "Moved", short: "Moved", mechanical: true, tone: "info" },
+  renamed: { label: "Renamed", short: "Renamed", mechanical: true, tone: "info" },
+  extracted: { label: "Extracted", short: "Extracted", mechanical: true, tone: "good" },
+  inlined: { label: "Inlined", short: "Inlined", mechanical: true, tone: "info" },
+  reformatted: { label: "Reformatted", short: "Reformatted", mechanical: true, tone: "unchanged" },
+  edited: { label: "Edited", short: "Edited", mechanical: false, tone: "warn" },
 }
 
 /** True when a node carries structural tags and all of them are purely mechanical (no behavioral edit). */

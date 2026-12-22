@@ -29,7 +29,7 @@
   padding: 6px 6px 6px 14px;
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-pop);
+  box-shadow: var(--shadow-pop);
 }
 
 .fd-counts {
@@ -80,7 +80,7 @@
   left: 0;
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: 0 0 0 1px var(--line-strong), var(--shadow-pop);
+  box-shadow: var(--shadow-pop);
 }
 
 .fd-tray {

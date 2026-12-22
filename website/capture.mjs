@@ -1,24 +1,23 @@
 import { startChrome } from "../src/cli/chrome.ts"
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { Cdp, Tab, waitFor } from "../src/cli/cdp.ts"
 
 /*
-  Recaptures the landing page's desktop and mobile demo screenshots, OG image,
-  and README media PNGs from the built demo, so every image matches the current
-  release:
+  Recaptures the landing page's screenshots, its OG image, and the README's
+  media PNGs from the built site, so every image matches the current release:
 
-    pnpm build:website && node website/capture.mjs
+    pnpm build:website && node website/capture.mjs [name ...]
 
-  Desktop website captures use 1360x900 at 2x (website/src/shots/<name>-<scheme>.webp).
-  Mobile website captures use 390x600 at 2x (website/src/shots/<name>-mobile-<scheme>.webp),
-  matching iPhone reading scale (~1:1 CSS pixels inside the mobile hero frame).
-  README captures use 1360x900 at 2x (docs/media/<name>-<scheme>.png).
-  og.png is a 1200x630 card: the site's wordmark and headline beside a
-  framed crop of the light desktop brief that ends below its judgment.
+  Names limit the run to those website shots, "og" or "readme".
+  The website's come from /review/ and /map/: 1360x850 for a desktop and
+  390x600 for a phone, all at 2x (website/src/shots/<name>[-mobile]-<scheme>.webp).
+  loupe-drawn and loupe-all are one map canvas twice, with the references it
+  folds put away and shown; nothing else differs, which the loupe relies on.
+  The README's come from /demo/ at 1360x900 (docs/media/<name>-<scheme>.png).
   CHROME_PATH overrides the Chrome binary.
 */
 
@@ -27,7 +26,8 @@ const ROOT = path.resolve(WEBSITE_DIR, "..")
 const SITE = path.join(WEBSITE_DIR, "dist")
 const SRC = path.join(WEBSITE_DIR, "src")
 const DOCS_MEDIA = path.join(ROOT, "docs", "media")
-const DESKTOP_VIEWPORT = { width: 1360, height: 900 }
+const DESKTOP_VIEWPORT = { width: 1360, height: 850 }
+const README_VIEWPORT = { width: 1360, height: 900 }
 const MOBILE_VIEWPORT = { width: 390, height: 600 }
 /** The Open Graph image size every network renders a large link card at. */
 const OG = { width: 1200, height: 630 }
@@ -36,81 +36,19 @@ const OG = { width: 1200, height: 630 }
 const scrollTo = (tab, selector, offset) =>
   tab.evaluate((sel, px) => window.scrollBy(0, document.querySelector(sel).getBoundingClientRect().top - px), selector, offset)
 
-/** Drags an empty spot inside a canvas by `(dx, dy)` CSS px, which pans its contents. */
-async function pan(tab, selector, dx, dy, origin = { xOffset: 40, yRatio: 0.5 }) {
-  const { x, y } = await tab.evaluate(
-    (sel, xOffset, yRatio) => {
-      const rect = document.querySelector(sel).getBoundingClientRect()
-      return { x: rect.left + xOffset, y: rect.top + rect.height * yRatio }
-    },
-    selector,
-    origin.xOffset,
-    origin.yRatio,
-  )
-  const mouse = (type, toX, toY) => tab.send("Input.dispatchMouseEvent", { type, x: toX, y: toY, button: "left", buttons: 1, clickCount: 1 })
-  await mouse("mousePressed", x, y)
-  for (let step = 1; step <= 12; step++) await mouse("mouseMoved", x + (dx * step) / 12, y + (dy * step) / 12)
-  await mouse("mouseReleased", x + dx, y + dy)
-  await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
-}
-
-const CODEPATH_PAYLOAD = '[data-codepath][aria-label="From mirror entry to HTTP replay"]'
-
 /** Wait for async Pele diagrams in PR #42 to finish laying out before scrolling below them. */
 const waitForDiagrams = async (tab) => {
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
   await tab.settle()
 }
 
-const prepareCodepathDesktop = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, CODEPATH_PAYLOAD, 76)
-  await tab.settle()
-  await tab.click(`${CODEPATH_PAYLOAD} [data-lt-line="81"] [data-note-dot]`)
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector(".cv-popover [data-note-trace]"))), { what: "inline provenance card" })
-  await tab.settle()
-  await scrollTo(tab, CODEPATH_PAYLOAD, 76)
-}
-
-const prepareCodepathMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, CODEPATH_PAYLOAD, 58)
-}
-
-const prepareNodeDiffDesktop = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
-  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-node-diff="tx"]'))), { what: "click-to-zoom NodeDiff" })
-  await tab.settle()
-  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
-}
-
-const prepareNodeDiffMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 60)
-  await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-node-diff="tx"]'))), { what: "click-to-zoom NodeDiff" })
-  await tab.settle()
-  await scrollTo(tab, '[data-node-diff="tx"]', 60)
-}
-
-const prepareDecisionsDesktop = async (tab) => {
+const prepareDecisionsReadme = async (tab) => {
   await waitForDiagrams(tab)
   await scrollTo(tab, '[data-decision="inline-webhook"]', 72)
   await tab.click('[data-decision-options="inline-webhook"] [data-option-pick="inline-with-fix"]')
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
   await tab.settle()
   await scrollTo(tab, '[data-decision-options="inline-webhook"]', 265)
-}
-
-const prepareDecisionsMobile = async (tab) => {
-  await waitForDiagrams(tab)
-  await scrollTo(tab, '[data-decision="inline-webhook"]', 60)
-  await tab.click('[data-decision-options="inline-webhook"] [data-option-pick="inline-with-fix"]')
-  await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-feedback-dock]"))), { what: "draft feedback dock" })
-  await tab.settle()
-  await scrollTo(tab, '[data-decision-options="inline-webhook"]', 64)
 }
 
 const prepareWalkthroughReadme = async (tab) => {
@@ -122,7 +60,7 @@ const prepareWalkthroughReadme = async (tab) => {
   await scrollTo(tab, '[data-walkthrough-section="one-reversal"]', 72)
 }
 
-const prepareProofDesktop = async (tab) => {
+const prepareProofReadme = async (tab) => {
   await waitForDiagrams(tab)
   await scrollTo(tab, '[data-question="signing-key-default"]', 72)
   await tab.click('[data-question="signing-key-default"] [data-proof-chip]')
@@ -133,58 +71,74 @@ const prepareProofDesktop = async (tab) => {
   await scrollTo(tab, '[data-question="signing-key-default"]', 72)
 }
 
-/** Each website shot opens a route in the demo hub, then `prepare` / `mobilePrepare` sets up its state and framing. */
+const settled = (tab, selector, what) => waitFor(() => tab.evaluate((sel) => Boolean(document.querySelector(sel)), selector), { what })
+/** Under the sticky bar with a little of the page's own room above it. */
+const BELOW_BAR = 84
+
+/** Each website shot opens a page of the site, then `prepare` sets up its state and framing for a desktop or a phone. */
 const WEBSITE_SHOTS = [
-  { name: "brief", route: "r/acme-ledger-pr42" },
+  { name: "brief", page: "review/" },
   {
     name: "codepath",
-    route: "r/acme-ledger-pr42",
-    prepare: prepareCodepathDesktop,
-    mobilePrepare: prepareCodepathMobile,
+    page: "review/",
+    prepare: async (tab, mobile) => {
+      await settled(tab, "[data-diagram] .pele-node", "the diagram above the codepath")
+      await tab.settle()
+      if (mobile) return scrollTo(tab, "[data-codepath]", 72)
+      await scrollTo(tab, '[data-walkthrough-section="around"]', BELOW_BAR)
+    },
   },
   {
     name: "nodediff",
-    route: "r/acme-ledger-pr42",
-    prepare: prepareNodeDiffDesktop,
-    mobilePrepare: prepareNodeDiffMobile,
+    page: "review/",
+    route: "#/architecture",
+    prepare: async (tab) => {
+      await settled(tab, '[data-node-id="graph"]', "the system map")
+      await tab.click('[data-node-id="graph"]')
+      await settled(tab, "[data-node-diff]", "the node's diff")
+      await tab.settle()
+      await scrollTo(tab, "[data-node-diff]", 72)
+    },
   },
   {
     name: "decisions",
-    route: "r/acme-ledger-pr42",
-    prepare: prepareDecisionsDesktop,
-    mobilePrepare: prepareDecisionsMobile,
+    page: "review/",
+    prepare: async (tab, mobile) => {
+      await settled(tab, "[data-diagram] .pele-node", "the diagram above the decisions")
+      await tab.settle()
+      await tab.click('[data-option-pick="toggle"]')
+      await settled(tab, "[data-feedback-dock]", "the draft dock")
+      await tab.settle()
+      await scrollTo(tab, mobile ? "[data-decision-options]" : '[data-decision="hide-implied"]', BELOW_BAR)
+    },
   },
   {
     name: "proof",
-    route: "r/acme-ledger-pr42",
-    prepare: prepareProofDesktop,
-    mobilePrepare: async (tab) => {
-      await waitForDiagrams(tab)
-      await scrollTo(tab, '[data-question="signing-key-default"]', 60)
-      await tab.click('[data-question="signing-key-default"] [data-proof-chip]')
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source] summary"))), { what: "probe source toggle" })
+    page: "review/",
+    prepare: async (tab, mobile) => {
+      await settled(tab, "[data-diagram] .pele-node", "the diagram above the citation")
       await tab.settle()
-      await tab.click("[data-evidence-drawer] [data-probe-source] summary")
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-probe-source][open]"))), { what: "expanded probe source" })
+      await tab.click('[data-walkthrough-section="around"] .lt-cite')
+      await settled(tab, "[data-evidence-drawer] mark", "the run's highlighted line")
+      await tab.settle()
+      if (!mobile) await scrollTo(tab, '[data-walkthrough-section="around"]', BELOW_BAR)
     },
   },
-  {
-    name: "map",
-    route: "r/acme-ledger-pr57/architecture",
-    // One step out and a short pan fit all four layers of the map in the frame, below its toggles.
+  { name: "map", page: "map/" },
+  ...["drawn", "all"].map((state) => ({
+    name: `loupe-${state}`,
+    page: "map/",
+    clip: ".lt-canvas",
+    // The canvas alone, at the frame the page gives it.
+    viewports: { desktop: { width: 1368, height: 740 + 56 + 52 }, mobile: { width: 390, height: 844 } },
     prepare: async (tab) => {
-      await tab.click('[aria-label="Zoom out"]')
-      await tab.evaluate(() => window.scrollTo(0, 100))
-      await pan(tab, ".lt-canvas", 0, -55)
+      if (state === "all") await tab.click("[data-implied-toggle]")
+      await tab.evaluate(() => {
+        for (const control of document.querySelectorAll(".lt-canvas-tools, .rm:not([data-narrow]) .am-bar")) control.style.visibility = "hidden"
+        window.scrollTo(0, 0)
+      })
     },
-    mobilePrepare: async (tab) => {
-      await waitFor(() => tab.evaluate(() => Boolean(document.querySelector(".lt-canvas [data-canvas-node]"))), { what: "system map nodes" })
-      await scrollTo(tab, ".lt-canvas", 60)
-      await tab.settle()
-      // Frame the Entrypoint & Transport layer with Server Entrypoint, App Composition Root, HTTP Transport Layer, and curved edges whole.
-      await tab.evaluate(() => window.scrollBy(0, 148))
-    },
-  },
+  })),
 ]
 
 /** Desktop PNGs referenced in README.md under docs/media/. */
@@ -206,12 +160,12 @@ const README_SHOTS = [
   {
     name: "decisions",
     route: "r/acme-ledger-pr42",
-    prepare: prepareDecisionsDesktop,
+    prepare: prepareDecisionsReadme,
   },
   {
     name: "evidence",
     route: "r/acme-ledger-pr42",
-    prepare: prepareProofDesktop,
+    prepare: prepareProofReadme,
   },
   {
     name: "system-map",
@@ -259,63 +213,67 @@ async function launchChrome() {
       cdp.close()
       chrome.kill()
       await new Promise((resolve) => chrome.once("exit", resolve))
-      await rm(profile, { recursive: true, force: true })
+      // Chrome can still be writing its profile as it exits.
+      await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     },
   }
 }
 
-async function capture(tab, base, shot, scheme, { viewport, mobile = false, prepare }) {
+/** Opens a page in the given frame and scheme, sets it up, and fails if it logged an error or missed a request. */
+async function open(tab, url, name, scheme, viewport, mobile, prepare) {
   await tab.configure({ id: scheme, ...viewport, mobile, scheme })
-  await tab.load(`${base}#/${shot.route}`)
-  await prepare?.(tab)
+  await tab.load(url)
+  await prepare?.(tab, mobile)
   // Settling after the scroll lets the contents rail's highlight and a docking drawer finish moving.
   await tab.settle()
   const problems = tab.takeProblems()
-  if (Object.values(problems).some((list) => list.length)) throw new Error(`${shot.name} (${scheme}) reported ${JSON.stringify(problems)}`)
+  if (Object.values(problems).some((list) => list.length)) throw new Error(`${name} (${scheme}) reported ${JSON.stringify(problems)}`)
 }
 
-/** The card for links to the site: its mark, wordmark and hero headline, read from index.html, beside a framed preview. */
-async function ogCard(preview, previewWidth) {
+async function save(tab, file, options) {
+  const { data } = await tab.send("Page.captureScreenshot", options)
+  await writeFile(file, Buffer.from(data, "base64"))
+  console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
+}
+
+/** An element's box as a capture clip; on a narrow screen, where a map runs for screens, its top at the loupe's 390:620. */
+const clipOf = (tab, selector, mobile) =>
+  tab.evaluate(
+    (sel, narrow) => {
+      const box = document.querySelector(sel).getBoundingClientRect()
+      return { x: box.left, y: box.top + scrollY, width: box.width, height: narrow ? Math.round((box.width * 620) / 390) : box.height, scale: 1 }
+    },
+    selector,
+    mobile,
+  )
+
+/** The card for links to the site: its mark, wordmark and headline, read from index.html, over the whole-repo map. */
+async function ogCard(preview) {
   const html = await readFile(path.join(SRC, "index.html"), "utf8")
   const mark = html.match(/<symbol id="mark" viewBox="0 0 16 16">([\s\S]*?)<\/symbol>/)[1]
   const headline = html.match(/<h1>([\s\S]*?)<\/h1>/)[1].trim()
   return `<!doctype html>
+<html data-theme="dark">
 <link rel="stylesheet" href="/styles.css" />
 <style>
-  html, body { width: ${OG.width}px; height: ${OG.height}px; overflow: hidden; background: var(--bg-subtle); }
-  .og { display: grid; grid-template-columns: 430px minmax(0, 1fr); align-items: center; gap: 48px; height: 100%; padding: 0 64px; font-family: var(--font-sans); color: var(--ink); }
-  .og-brand { display: flex; align-items: center; gap: 10px; font-size: 26px; font-weight: 600; letter-spacing: -0.01em; }
-  .og-brand svg { width: 28px; height: 28px; }
-  .og h1 { margin: 30px 0 0; font-size: 52px; font-weight: 650; line-height: 1.06; letter-spacing: -0.03em; text-wrap: balance; }
-  .og-frame { justify-self: end; overflow: hidden; border-radius: 14px; background: var(--bg); box-shadow: var(--frame-shadow); }
-  .og-frame img { display: block; width: ${previewWidth}px; height: auto; }
+  html, body { width: ${OG.width}px; height: ${OG.height}px; overflow: hidden; }
+  .og { position: relative; height: 100%; padding: 56px 64px 0; background: linear-gradient(to bottom, var(--bg) 40%, var(--table)); }
+  .og-brand { display: flex; align-items: center; gap: 14px; font-size: 28px; font-weight: 600; letter-spacing: -0.024em; }
+  .og-brand svg { width: 30px; height: 30px; }
+  .og h1 { margin: 30px 0 0; max-width: 1040px; font-size: 66px; line-height: 1.04; letter-spacing: -0.044em; }
+  .og img { display: block; width: ${OG.width - 128}px; margin-top: 48px; border-radius: 12px 12px 0 0; box-shadow: var(--frame-shadow); }
 </style>
 <div class="og">
-  <div>
-    <div class="og-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
-    <h1>${headline}</h1>
-  </div>
-  <div class="og-frame"><img src="data:image/png;base64,${preview}" alt="" /></div>
+  <div class="og-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
+  <h1>${headline}</h1>
+  <img src="data:image/png;base64,${preview}" alt="" />
 </div>`
 }
 
-/**
- * og.png: the light brief, cut below its judgment block so no row is sliced, framed beside the wordmark and headline,
- * rendered at exactly 1200x630.
- */
-async function captureOg(tab, base, site) {
-  await capture(tab, base, WEBSITE_SHOTS[0], "light", { viewport: DESKTOP_VIEWPORT })
-  const clip = await tab.evaluate(() => {
-    const pad = 32
-    const bar = document.querySelector(".lt-topbar").getBoundingClientRect()
-    const page = document.querySelector("[data-brief]").getBoundingClientRect()
-    const judgment = document.querySelector("[data-judgment]").getBoundingClientRect()
-    return { x: page.left - pad, y: bar.bottom, width: page.width + 2 * pad, height: judgment.bottom + pad - bar.bottom, scale: 1 }
-  })
-  const { data: preview } = await tab.send("Page.captureScreenshot", { format: "png", clip })
-  // The frame fills the column beside the text, or less when the crop would run past the card's top and bottom margins.
-  const column = OG.width - 2 * 64 - 430 - 48
-  const previewWidth = Math.floor(Math.min(column, ((OG.height - 2 * 56) * clip.width) / clip.height))
+/** og.png, rendered at exactly 1200x630: the dark map running off the card's bottom edge under the headline. */
+async function captureOg(tab, site) {
+  await open(tab, `${site}map/`, "og", "dark", { width: 1360, height: 850 }, false)
+  const { data: preview } = await tab.send("Page.captureScreenshot", { format: "png" })
   await tab.send("Emulation.setDeviceMetricsOverride", { width: OG.width, height: OG.height, deviceScaleFactor: 1, mobile: false })
   tab.loaded = false
   await tab.send("Page.navigate", { url: `${site}404.html` })
@@ -324,57 +282,59 @@ async function captureOg(tab, base, site) {
     document.open()
     document.write(html)
     document.close()
-    await document.fonts.load('650 52px "Inter Variable"')
+    await document.fonts.load('600 66px "Inter Variable"')
     await document.fonts.ready
     await Promise.all([...document.images].map((image) => image.decode()))
-  }, await ogCard(preview, previewWidth))
-  const { data } = await tab.send("Page.captureScreenshot", { format: "png" })
-  return Buffer.from(data, "base64")
+  }, await ogCard(preview))
+  await save(tab, path.join(SRC, "og.png"), { format: "png" })
 }
+
+const only = process.argv.slice(2)
+const wanted = (name) => !only.length || only.includes(name)
+const jobs = []
+for (const shot of WEBSITE_SHOTS.filter((shot) => wanted(shot.name))) {
+  for (const scheme of ["light", "dark"]) {
+    for (const mobile of [false, true]) {
+      jobs.push(async (tab, site) => {
+        const viewport = shot.viewports?.[mobile ? "mobile" : "desktop"] ?? (mobile ? MOBILE_VIEWPORT : DESKTOP_VIEWPORT)
+        await open(tab, `${site}${shot.page}${shot.route ?? ""}`, shot.name, scheme, viewport, mobile, shot.prepare)
+        const clip = shot.clip && (await clipOf(tab, shot.clip, mobile))
+        await save(tab, path.join(SRC, "shots", `${shot.name}${mobile ? "-mobile" : ""}-${scheme}.webp`), { format: "webp", quality: 88, ...(clip && { clip, captureBeyondViewport: mobile }) })
+      })
+    }
+  }
+}
+if (wanted("readme")) {
+  for (const shot of README_SHOTS) {
+    for (const scheme of ["light", "dark"]) {
+      jobs.push(async (tab, site) => {
+        await open(tab, `${site}demo/#/${shot.route}`, shot.name, scheme, README_VIEWPORT, false, shot.prepare)
+        await save(tab, path.join(DOCS_MEDIA, `${shot.name}-${scheme}.png`), { format: "png" })
+      })
+    }
+  }
+}
+if (wanted("og")) jobs.push(captureOg)
 
 const server = await serve(SITE)
 const site = `http://127.0.0.1:${server.address().port}/`
-const base = `${site}demo/`
 const chrome = await launchChrome()
-const tabs = []
 try {
   await mkdir(DOCS_MEDIA, { recursive: true })
-  const tab = await Tab.open(chrome.cdp)
-  tabs.push(tab)
-  await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "try { sessionStorage.clear(); } catch {}" })
-  for (const shot of WEBSITE_SHOTS) {
-    for (const scheme of ["light", "dark"]) {
-      await capture(tab, base, shot, scheme, { viewport: DESKTOP_VIEWPORT, mobile: false, prepare: shot.prepare })
-      const { data } = await tab.send("Page.captureScreenshot", { format: "webp", quality: 85 })
-      const file = path.join(SRC, "shots", `${shot.name}-${scheme}.webp`)
-      await writeFile(file, Buffer.from(data, "base64"))
-      console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
-
-      await capture(tab, base, shot, scheme, { viewport: MOBILE_VIEWPORT, mobile: true, prepare: shot.mobilePrepare })
-      const mobileShot = await tab.send("Page.captureScreenshot", { format: "webp", quality: 85 })
-      const mobileFile = path.join(SRC, "shots", `${shot.name}-mobile-${scheme}.webp`)
-      await writeFile(mobileFile, Buffer.from(mobileShot.data, "base64"))
-      console.log(`${path.relative(process.cwd(), mobileFile)} ${(await stat(mobileFile)).size} bytes`)
+  await mkdir(path.join(SRC, "shots"), { recursive: true })
+  // Each worker opens its shots in a tab, and so a browser context, of its own: no draft or theme carries from one to the next.
+  const worker = async () => {
+    for (let job; (job = jobs.shift()); ) {
+      const tab = await Tab.open(chrome.cdp)
+      try {
+        await job(tab, site)
+      } finally {
+        await tab.close()
+      }
     }
   }
-  for (const shot of README_SHOTS) {
-    for (const scheme of ["light", "dark"]) {
-      await capture(tab, base, shot, scheme, { viewport: DESKTOP_VIEWPORT, prepare: shot.prepare })
-      const { data } = await tab.send("Page.captureScreenshot", { format: "png" })
-      const file = path.join(DOCS_MEDIA, `${shot.name}-${scheme}.png`)
-      await writeFile(file, Buffer.from(data, "base64"))
-      console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
-    }
-  }
-  const og = path.join(SRC, "og.png")
-  await writeFile(og, await captureOg(tab, base, site))
-  console.log(`${path.relative(process.cwd(), og)} ${(await stat(og)).size} bytes`)
+  await Promise.all(Array.from({ length: availableParallelism() }, worker))
 } finally {
-  // The tab disposes the browser context it made; Chrome and the server stop even if that close fails.
-  try {
-    for (const tab of tabs) await tab.close()
-  } finally {
-    await chrome.close()
-    server.close()
-  }
+  await chrome.close()
+  server.close()
 }

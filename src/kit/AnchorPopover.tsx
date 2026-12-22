@@ -438,7 +438,7 @@ export function MediaAnnotator({ name, path, video, children }: { name: string; 
       )}
       <button ref={toggle} type="button" className="ap-annotate" aria-pressed={video ? undefined : marking} onClick={onToggle} data-ap-ui="" data-annotate-media={name}>
         {video ? <Clock aria-hidden="true" /> : <SquareDashed aria-hidden="true" />}
-        {video ? "Note this moment" : marking ? "Drag a region" : "Annotate region"}
+        <span className="ap-annotate-label">{video ? "Note this moment" : marking ? "Drag a region" : "Annotate region"}</span>
       </button>
     </div>
   )

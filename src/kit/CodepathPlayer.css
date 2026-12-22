@@ -12,12 +12,8 @@
   container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
   min-width: 0;
-  padding: 16px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
+  gap: 14px;
 }
 
 .cdp:focus-visible {
@@ -48,8 +44,29 @@
 .cdp-range {
   flex: 1;
   min-width: 0;
+  height: 20px;
   margin: 0;
-  accent-color: var(--accent);
+  appearance: none;
+  background: linear-gradient(var(--line-strong) 0 0) center / 100% 2px no-repeat;
+  cursor: pointer;
+}
+
+.cdp-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  appearance: none;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--bg);
+}
+
+.cdp-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 4px var(--bg);
 }
 
 .cdp-step {
@@ -69,9 +86,9 @@
 }
 
 .cdp-label {
-  color: var(--ink);
   font-size: var(--text-ui);
   line-height: 1.5;
+  color: var(--ink-2);
 }
 
 .cdp-run {
@@ -107,16 +124,14 @@
   min-width: 0;
   padding: 12px;
   overflow: auto;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface-2);
+  background: var(--bg-subtle);
 }
 
 .cdp-stage[data-stage="payload"] {
   place-items: stretch;
   align-content: start;
   padding: 0;
-  border: 0;
   background: transparent;
 }
 
@@ -165,7 +180,6 @@
     --cdp-stage: 27dvh;
     --cdp-code: 38dvh;
     gap: 10px;
-    padding: 12px;
   }
 
   .cdp .ds {

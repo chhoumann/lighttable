@@ -1,12 +1,11 @@
 .pd {
   display: grid;
-  gap: 12px;
   min-width: 0;
   margin: 0;
-  padding: 18px;
-  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  gap: 16px;
+  padding: 20px 24px 28px;
+  background: var(--bg-subtle);
 }
 
 .pd-title {
@@ -28,10 +27,10 @@
   margin: 0 auto;
 }
 
-/* Edge labels sit on the surface color, so lines never run through their text. */
+/* Edge labels sit on the figure's own color, so lines never run through their text. */
 .pd-host .pele-edge-label rect,
 .pd-host .pele-edge-labels rect {
-  fill: var(--surface);
+  fill: var(--bg-subtle);
 }
 
 .pd-caption {

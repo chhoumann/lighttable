@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process"
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -10,15 +11,16 @@ import { fileURLToPath } from "node:url"
     2. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
     3. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
        and their licenses into website/dist/fonts/.
-    4. Builds the bundled examples/demo/ hub into website/dist/demo/ via
-       dist/cli.js so the live demo is always in sync with the package.
+    4. Builds, with that dist/cli.js so each is in sync with the package:
+       /review/  the review of lighttable's own change #31 (website/packets/)
+       /map/     lighttable's map of this repository at HEAD
+       /demo/    the bundled examples/demo/ hub
 */
 
 const WEBSITE_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(WEBSITE_DIR, "..")
 const SRC_DIR = path.join(WEBSITE_DIR, "src")
 const OUT_DIR = path.join(WEBSITE_DIR, "dist")
-const DEMO_OUT = path.join(OUT_DIR, "demo")
 const FONTS_SRC = path.join(ROOT, "dist", "fonts")
 const FONTS_OUT = path.join(OUT_DIR, "fonts")
 const CLI = path.join(ROOT, "dist", "cli.js")
@@ -58,6 +60,21 @@ for (const fontFile of FONT_FILES) {
   copyFileSync(path.join(FONTS_SRC, fontFile), path.join(FONTS_OUT, fontFile))
 }
 
-runNode(CLI, ["build", "--dir", path.join(ROOT, "examples", "demo"), "--out", DEMO_OUT])
+runNode(CLI, ["build", "--dir", path.join(WEBSITE_DIR, "packets"), "--review", "lighttable-31", "--out", path.join(OUT_DIR, "review")])
 
-console.log(`Built website into ${path.relative(ROOT, OUT_DIR)}/ (with live demo at /demo/)`)
+// The map names the repository, branch and state it was read in, so the site maps a detached clone of HEAD: the published commit, never a branch or a dirty worktree.
+const clones = mkdtempSync(path.join(tmpdir(), "lighttable-site-"))
+try {
+  const clone = path.join(clones, "lighttable")
+  for (const args of [["clone", "--quiet", ROOT, clone], ["-C", clone, "checkout", "--quiet", "--detach"]]) {
+    const result = spawnSync("git", args, { stdio: "inherit" })
+    if (result.status !== 0) process.exit(result.status ?? 1)
+  }
+  runNode(CLI, ["map", clone, "--enrich", path.join(clone, "examples", "map", "lighttable-enrich.json"), "--out", path.join(OUT_DIR, "map")])
+} finally {
+  rmSync(clones, { recursive: true, force: true })
+}
+
+runNode(CLI, ["build", "--dir", path.join(ROOT, "examples", "demo"), "--out", path.join(OUT_DIR, "demo")])
+
+console.log(`Built website into ${path.relative(ROOT, OUT_DIR)}/ (with /review/, /map/ and /demo/)`)

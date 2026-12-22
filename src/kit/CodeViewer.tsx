@@ -9,6 +9,7 @@ import { failed, locate } from "./code/lines"
 import { buildRows } from "./code/rows"
 import { useOptionalNav, useOptionalPacket } from "./ReviewContext"
 import { STRUCTURAL_TAG_META } from "./structural"
+import { PathText } from "./Typography"
 import "./CodeViewer.css"
 
 /*
@@ -148,7 +149,10 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       const bottom = targets.at(-1)!.getBoundingClientRect().bottom - box.top + el.scrollTop
       const pad = parseFloat(getComputedStyle(el).paddingTop) || 0
       const next = bottom - top <= el.clientHeight - 2 * pad ? (top + bottom - el.clientHeight) / 2 : top - pad
-      el.scrollTop = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight))
+      const scroll = Math.max(0, Math.min(next, el.scrollHeight - el.clientHeight))
+      // Back up to the row edge at or above that, so the code opens on a whole line.
+      const row = targets[0]!.offsetHeight
+      el.scrollTop = Math.max(0, top - Math.ceil((top - scroll) / row) * row)
     }
     place()
     const observer = new ResizeObserver(place)
@@ -197,8 +201,8 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
         {showTitle && <figcaption className="cv-title">{hunk.title}</figcaption>}
         <div className="cv-file">
           <FileCode2 className="cv-file-icon" aria-hidden="true" />
-          <span className="cv-path" title={anchor.path}>
-            {anchor.path}
+          <span className="cv-path">
+            <PathText path={anchor.path} />
           </span>
           <span className="cv-range">
             L{firstLine}–{lastLine}

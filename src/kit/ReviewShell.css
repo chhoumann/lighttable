@@ -8,7 +8,12 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Navigation rail */
+/*
+  Navigation rail. Three vertical lines carry everything in it: marks and
+  icons at 20px, every name at 46px, and trailing controls at the right
+  edge's 20px. A row's hover fill runs 10px wider on each side, so the text
+  inside never leaves its line.
+*/
 
 .lt-rail {
   border-right: 1px solid var(--line);
@@ -20,45 +25,39 @@
   top: 0;
   max-height: 100dvh;
   overflow-y: auto;
-  scrollbar-width: none;
+  scrollbar-gutter: stable;
+  scrollbar-color: transparent transparent;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .lt-rail-inner:hover {
-    scrollbar-width: thin;
-    scrollbar-color: var(--line-strong) transparent;
+    scrollbar-color: var(--scroll-thumb) transparent;
   }
 }
 
 .lt-rail-head {
   display: flex;
+  flex: 1;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   height: var(--topbar-height);
-  padding: 0 18px;
-  border-bottom: 1px solid var(--line);
-}
-
-.lt-rail-mark {
-  flex: none;
-  width: 14px;
-  height: 14px;
-  border: 1.5px solid var(--ink);
-  border-radius: 4px;
-  background: linear-gradient(135deg, transparent 50%, var(--ink) 50%);
+  padding: 0 20px;
 }
 
 .lt-rail-repo {
   overflow: hidden;
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
+  color: var(--ink);
+  font-size: var(--text-ui);
+  font-weight: 600;
+  letter-spacing: -0.012em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .lt-rail-number {
-  color: var(--ink);
+  color: var(--ink-3);
+  font-weight: 450;
   font-variant-numeric: tabular-nums;
 }
 
@@ -75,15 +74,9 @@
 }
 
 .lt-nav-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  margin: 18px 10px 6px;
+  margin: 28px 10px 6px 36px;
   color: var(--ink-3);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
+  font-size: var(--text-xs);
 }
 
 .lt-nav-label {
@@ -99,83 +92,66 @@
   padding: 6px 10px;
   border-radius: var(--radius);
   color: var(--ink-2);
-  font-size: var(--text-sm);
+  font-size: var(--text-ui);
   font-weight: 500;
-  line-height: 1.35;
+  letter-spacing: -0.006em;
+  line-height: 20px;
   text-decoration: none;
 }
 
 .lt-nav-link svg {
   flex: none;
+  width: 16px;
+  height: 16px;
   color: var(--ink-3);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .lt-nav-link:hover {
-    background: var(--surface-2);
-    color: var(--ink);
-  }
-}
-
-.lt-nav-link[aria-current="page"] {
-  background: var(--surface);
-  color: var(--ink);
-  box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.lt-nav-link[aria-current="page"] svg {
-  color: var(--ink);
-}
-
-/* The brief's contents: indented under Brief along a hairline guide, the section in view marked on the guide. */
-
-.lt-toc {
-  display: grid;
-  gap: 1px;
-  margin: 4px 0 10px 17px;
-  padding: 0;
-  border-left: 1px solid var(--line);
-  list-style: none;
-}
-
-.lt-toc-link {
-  position: relative;
-  display: block;
-  padding: 5px 10px 5px 17px;
-  border-radius: 0 var(--radius) var(--radius) 0;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  line-height: 1.4;
-  text-decoration: none;
-  text-wrap: pretty;
-}
-
-/* A walkthrough section sits one step in, under "How it works". */
-.lt-toc li[data-depth] .lt-toc-link {
-  padding-left: 29px;
-}
-
-@media (hover: hover) and (pointer: fine) {
+  .lt-nav-link:hover,
   .lt-toc-link:hover {
     background: var(--surface-2);
     color: var(--ink);
   }
 }
 
-.lt-toc-link[aria-current] {
+.lt-nav-link[aria-current="page"],
+.lt-nav-link[aria-current="page"] svg {
   color: var(--ink);
-  font-weight: 500;
 }
 
-.lt-toc-link[aria-current]::before {
-  content: "";
-  position: absolute;
-  top: 5px;
-  bottom: 5px;
-  left: -1px;
-  width: 2px;
-  border-radius: 1px;
-  background: var(--accent);
+/* A page with contents under it hands the fill to the section in view; any other current page carries it itself. */
+.lt-nav-link[aria-current="page"]:not(:has(+ .lt-toc)) {
+  background: var(--surface-2);
+}
+
+/* The brief's contents, on the same line as every other name. A section of the walkthrough is told by its lighter ink, not by a further step in. */
+
+.lt-toc {
+  display: grid;
+  gap: 1px;
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lt-toc-link {
+  display: block;
+  padding: 5px 10px 5px 36px;
+  border-radius: var(--radius);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 18px;
+  text-decoration: none;
+}
+
+.lt-toc li[data-depth] .lt-toc-link {
+  color: var(--ink-3);
+}
+
+.lt-toc-link[aria-current],
+.lt-toc li[data-depth] .lt-toc-link[aria-current] {
+  background: var(--surface-2);
+  color: var(--ink);
 }
 
 /* Top bar */
@@ -197,14 +173,34 @@
   padding: 0 16px 0 24px;
   border-bottom: 1px solid var(--line);
   background: var(--bg);
+  transition: border-color 160ms ease;
+}
+
+/* While the page still shows its own title, the bar is blank paper above it. */
+.lt-topbar[data-at-title] {
+  border-bottom-color: transparent;
 }
 
 .lt-topbar-title {
-  display: flex;
+  display: grid;
   flex: 1;
   align-items: center;
-  gap: 10px;
   min-width: 0;
+}
+
+.lt-topbar-title > * {
+  grid-area: 1 / 1;
+  transition: opacity 160ms ease, transform 200ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+.lt-topbar[data-at-title] .lt-topbar-pr,
+.lt-topbar:not([data-at-title]) .lt-topbar-name {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.lt-topbar[data-at-title] .lt-topbar-pr {
+  transform: translateY(6px);
 }
 
 .lt-topbar-pr {
@@ -217,38 +213,17 @@
   white-space: nowrap;
 }
 
-.lt-sha {
-  flex: none;
-  padding: 2px 7px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-}
-
 .lt-topbar-actions {
   display: flex;
   flex: none;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .lt-count {
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: 9px;
-  background: var(--surface-2);
-  color: var(--ink-2);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-}
-
-.lt-button[data-variant="solid"] .lt-count {
-  background: color-mix(in srgb, var(--ink-inverse) 18%, transparent);
-  color: var(--ink-inverse);
+  color: var(--ink-3);
+  font-size: var(--text-sm);
+  font-weight: 450;
 }
 
 .lt-menu-button {
@@ -316,26 +291,22 @@
   box-shadow: var(--shadow-pop);
 }
 
-.lt-nav-sheet-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-right: 8px;
-  border-bottom: 1px solid var(--line);
+/* The close button is level with the name, whatever sits under it. */
+.lt-nav-sheet-head > .lt-button {
+  margin-top: calc((var(--topbar-height) - 44px) / 2);
 }
 
-.lt-nav-sheet-head .lt-rail-head {
-  border-bottom: 0;
+.lt-nav-sheet-head {
+  display: flex;
+  justify-content: space-between;
+  padding-right: 8px;
+  align-items: flex-start;
 }
 
 @media (max-width: 900px) {
   .lt-topbar {
     gap: 8px;
     padding: 0 12px 0 16px;
-  }
-
-  .lt-sha {
-    display: none;
   }
 }
 
@@ -359,8 +330,8 @@
   gap: 10px;
   min-width: 0;
   height: 34px;
-  margin: 0 -8px;
-  padding: 0 8px;
+  margin: 0 -10px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
@@ -396,7 +367,6 @@
   z-index: 60;
   width: min(340px, calc(100vw - 24px));
   padding: 6px;
-  border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
   background: var(--surface);
   box-shadow: var(--shadow-pop);
@@ -413,9 +383,8 @@
 .lt-switcher-list {
   display: grid;
   gap: 1px;
-  margin: 6px 0 0;
-  padding: 6px 0 0;
-  border-top: 1px solid var(--line);
+  margin: 10px 0 0;
+  padding: 0;
   list-style: none;
 }
 
@@ -424,7 +393,7 @@
   align-items: center;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: calc(var(--radius-lg) - 6px);
   color: var(--ink);
   text-decoration: none;
 }
@@ -452,8 +421,7 @@
 .lt-switcher-repo {
   overflow: hidden;
   color: var(--ink-3);
-  font-family: var(--font-mono);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

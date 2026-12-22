@@ -1,17 +1,10 @@
-import { X } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
 import type { MapProjection } from "../../types/map"
-import { measureLabel } from "../canvas/geometry"
-import { countOf, formatCount } from "../Typography"
-
-/** A name's side padding and the gap between segments, as .rm-group-name and .rm-groups-bar set them: a name shows only where it fits. */
-const SEGMENT_PADDING = 16
-const SEGMENT_GAP = 2
+import { countOf } from "../Typography"
 
 /**
- * Each top-level group as its share of the repo's lines. Hovering one lights
- * its modules on the map and matrix; a click keeps it lit, and a second click
- * or Escape lets go.
+ * Each top-level group by its share of the repo's lines, largest first, with
+ * the share drawn under its name. Hovering one lights its modules on the map
+ * and matrix; a click keeps it lit, and a second click or Escape lets go.
  */
 export function GroupBreakdownBar({
   data,
@@ -26,76 +19,49 @@ export function GroupBreakdownBar({
   /** The group a click keeps lit. */
   locked: string | undefined
   onHover: (group: string | undefined) => void
-  onToggle: (group: string | undefined) => void
+  onToggle: (group: string) => void
 }) {
-  const bar = useRef<HTMLDivElement>(null)
-  const [width, setWidth] = useState(0)
-  useLayoutEffect(() => {
-    const el = bar.current
-    if (!el) return
-    const observer = new ResizeObserver(() => setWidth(el.clientWidth))
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [])
   const total = data.files.reduce((sum, file) => sum + file.loc, 0)
   const groups = data.groups
-    .map((group) => {
-      const files = data.files.filter((file) => file.group === group.id)
-      return { ...group, loc: files.reduce((sum, file) => sum + file.loc, 0), files: files.length, modules: data.modules.filter((module) => module.group === group.id).length }
-    })
+    .map((group) => ({ ...group, loc: data.files.filter((file) => file.group === group.id).reduce((sum, file) => sum + file.loc, 0) }))
     .filter((group) => group.loc > 0)
     .sort((a, b) => b.loc - a.loc || (a.id < b.id ? -1 : 1))
-  const shown = groups.find((group) => group.id === active)
-  const share = (loc: number) => (total ? loc / total : 0)
+  // Shares read against the largest group, so the bars use the rail's whole width.
+  const largest = groups[0]?.loc ?? 1
   return (
-    <div className="rm-groups" data-group-bar="">
-      <span className="rm-groups-label" id="rm-groups-label">
+    <section className="rm-section" data-group-bar="" aria-labelledby="rm-groups-label">
+      <h2 className="lt-nav-heading" id="rm-groups-label">
         Groups
-      </span>
-      <div ref={bar} className="rm-groups-bar" role="group" aria-labelledby="rm-groups-label" onPointerLeave={() => onHover(undefined)}>
+      </h2>
+      <ul className="rm-groups" onPointerLeave={() => onHover(undefined)}>
         {groups.map((group) => {
-          // Segments share what the gaps leave, by lines.
-          const room = share(group.loc) * Math.max(0, width - (groups.length - 1) * SEGMENT_GAP)
+          const share = `${Math.round((group.loc / total) * 100)}%`
           return (
-            <button
-              key={group.id}
-              type="button"
-              className="rm-group"
-              data-group={group.id}
-              data-active={active === group.id ? "" : undefined}
-              data-dimmed={active !== undefined && active !== group.id ? "" : undefined}
-              aria-pressed={locked === group.id}
-              aria-label={`${group.label}, ${countOf(group.loc, "line")}, ${Math.round(share(group.loc) * 100)}%`}
-              style={{ flexGrow: group.loc }}
-              onPointerEnter={(event) => event.pointerType !== "touch" && onHover(group.id)}
-              onFocus={(event) => event.currentTarget.matches(":focus-visible") && onHover(group.id)}
-              onBlur={() => onHover(undefined)}
-              onClick={() => onToggle(group.id)}
-            >
-              {room >= measureLabel(group.label) + SEGMENT_PADDING && <span className="rm-group-name">{group.label}</span>}
-            </button>
+            <li key={group.id}>
+              <button
+                type="button"
+                className="rm-group"
+                data-group={group.id}
+                data-active={active === group.id ? "" : undefined}
+                data-dimmed={active !== undefined && active !== group.id ? "" : undefined}
+                aria-pressed={locked === group.id}
+                aria-label={`${group.label}, ${countOf(group.loc, "line")}, ${share}`}
+                title={`${group.label}, ${countOf(group.loc, "line")}`}
+                onPointerEnter={(event) => event.pointerType !== "touch" && onHover(group.id)}
+                onFocus={(event) => event.currentTarget.matches(":focus-visible") && onHover(group.id)}
+                onBlur={() => onHover(undefined)}
+                onClick={() => onToggle(group.id)}
+              >
+                <span className="rm-group-name">{group.label}</span>
+                <span className="rm-group-share">{share}</span>
+                <span className="rm-group-bar" aria-hidden="true">
+                  <span style={{ width: `${(group.loc / largest) * 100}%` }} />
+                </span>
+              </button>
+            </li>
           )
         })}
-      </div>
-      <p className="rm-groups-caption" aria-live="polite">
-        {shown ? (
-          <>
-            <span className="rm-groups-name">{shown.label}</span>
-            <span className="lt-parts">
-              <span>{formatCount(shown.loc)} lines</span>
-              <span>{Math.round(share(shown.loc) * 100)}%</span>
-              <span>{countOf(shown.modules, "module")}</span>
-            </span>
-            {locked === shown.id && (
-              <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" aria-label="Show every group" onClick={() => onToggle(undefined)}>
-                <X aria-hidden="true" />
-              </button>
-            )}
-          </>
-        ) : (
-          <span className="rm-groups-hint">{countOf(groups.length, "group")}</span>
-        )}
-      </p>
-    </div>
+      </ul>
+    </section>
   )
 }
