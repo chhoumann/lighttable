@@ -221,11 +221,14 @@
   max-height: none;
 }
 
-/* Shrunk to a phone or beside a docked drawer a desktop picture is a thumbnail: past the size its labels read at, it scrolls sideways instead. */
 .cdp[data-compare] .cdp-stage .jc-shot-zoom img {
-  min-width: 800px;
   max-width: none;
   border-radius: var(--radius-lg);
+}
+
+/* A desktop's picture shrunk to a phone or beside a docked drawer is a thumbnail: with none made for the width, it keeps the size its labels read at and scrolls sideways. */
+.cdp[data-compare] .cdp-stage .jc-shot-zoom img:not([data-narrow]) {
+  min-width: 800px;
 }
 
 .cdp[data-compare] .cdp-split {

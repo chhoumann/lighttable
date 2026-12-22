@@ -24,8 +24,6 @@ export interface PanZoomCanvasProps {
   label: string
   /** Everything drawn, in canvas units. Fit-to-view frames this. */
   bounds: CanvasRect
-  /** The boxes in it without the lines around them, which an inspector beside the frame never pushes out of it. */
-  core?: CanvasRect
   /** Fit again whenever this changes, e.g. on a mode or journey switch. */
   fitKey?: string
   /** Zoom limits for fit-to-view. 1 keeps text at its designed size; below the minimum the content pans instead of shrinking. */
@@ -68,13 +66,12 @@ function topRoom(el: HTMLElement): number {
   return tools ? Math.max(PADDING, 2 * tools.offsetTop + tools.offsetHeight) : PADDING
 }
 
-/** Beside an inspector the drawing keeps its layout and shrinks until what it is about fits: a 15px name is still 9px, and one gesture from full size. */
+/** Beside an inspector the drawing keeps its layout and shrinks to stay whole, lines and all: a 15px name is still 9px, and one gesture from full size. */
 const BESIDE_MIN_ZOOM = 0.6
 
 export function PanZoomCanvas({
   label,
   bounds,
-  core = bounds,
   fitKey,
   fitMaxZoom = 1,
   fitMinZoom = 0.45,
@@ -89,8 +86,6 @@ export function PanZoomCanvas({
   const handle = usePrimitive(canvasViewport, {})
   const boundsRef = useRef(bounds)
   boundsRef.current = bounds
-  const coreRef = useRef(core)
-  coreRef.current = core
   const frame = useRef<HTMLDivElement | null>(null)
   const [height, setHeight] = useState<number>()
   // The inner height fit() gave an auto-height frame. A reveal that runs right after a fit,
@@ -119,22 +114,18 @@ export function PanZoomCanvas({
     // One rule for both directions: the largest zoom that shows the whole drawing across the frame and within its
     // height, kept between the zoom limits. On narrow screens where a tall map stacks vertically, keep the zoom
     // legible horizontally instead of shrinking a single column down to the desktop min-zoom floor.
-    const zoomIn = (frameWidth: number): { min: number; pad: number; zoom: number; across?: CanvasRect } => {
+    const zoomIn = (frameWidth: number): { min: number; pad: number; zoom: number } => {
       const pad = padFor(frameWidth)
       if (flush) return { min: 1, pad, zoom: 1 }
       const across = (frameWidth - 2 * pad) / width
       const down = ((autoHeight?.max ?? el.clientHeight) - above - pad) / tall
-      // Beside an inspector there may be no room for every line at a size worth reading; then the boxes fit, and the lines around them run off the edge.
-      if (frameWidth < stageWidth(el) - 1 && across < fitMinZoom) {
-        const { left: from, right: to } = coreRef.current
-        const min = Math.min(fitMinZoom, BESIDE_MIN_ZOOM)
-        return { min, pad, zoom: clamp((frameWidth - 2 * pad) / (to - from), min, fitMinZoom), across: coreRef.current }
-      }
+      // An inspector narrows the view alone: the drawing gives up size for width, never for height it had room for without one.
+      if (frameWidth < stageWidth(el) - 1) return { min: Math.min(fitMinZoom, BESIDE_MIN_ZOOM), pad, zoom: clamp(Math.min(across, zoomIn(stageWidth(el)).zoom), Math.min(fitMinZoom, BESIDE_MIN_ZOOM), fitMaxZoom) }
       const min = autoHeight && frameWidth <= 540 && tall > width * 1.4 ? Math.min(across, Math.max(fitMinZoom, 0.82)) : fitMinZoom
       return { min, pad, zoom: clamp(Math.min(across, down), min, fitMaxZoom) }
     }
     const frameWidth = el.clientWidth
-    const { min, pad, zoom: best, across: span = boundsRef.current } = zoomIn(frameWidth)
+    const { min, pad, zoom: best } = zoomIn(frameWidth)
     el.dataset.minZoom = String(min)
     let zoom = best
     let frameHeight = el.clientHeight
@@ -146,9 +137,8 @@ export function PanZoomCanvas({
     }
     const room = frameHeight - above - pad
     // The frame's height is whole pixels; a frame rounded down takes the drawing a hair smaller to match.
-    if (span === boundsRef.current) zoom = Math.max(min, Math.min(zoom, room / tall))
-    const wide = (span.right - span.left) * zoom
-    const x = wide <= frameWidth - 2 * pad + 1 ? (frameWidth - wide) / 2 - span.left * zoom : pad - span.left * zoom
+    zoom = Math.max(min, Math.min(zoom, room / tall))
+    const x = width * zoom <= frameWidth - 2 * pad + 1 ? (frameWidth - width * zoom) / 2 - left * zoom : pad - left * zoom
     const y = tall * zoom <= room ? above + (room - tall * zoom) / 2 - top * zoom : above - top * zoom
     fitted.current = { x, y, zoom }
     handle.api.viewport.setViewport(fitted.current)

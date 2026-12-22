@@ -243,6 +243,25 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
   )
 })
 
+test("browser e2e: on a phone a small matrix shows every column and name whole", async () => {
+  await inChrome(writeRepo(FIXTURE), async (page, base) => {
+    await page.configure(PHONE)
+    await page.load(`${base}#/matrix`)
+    const seen = await page.evaluate(() => {
+      const frame = document.querySelector(".dsm-scroll")!.getBoundingClientRect()
+      const whole = (el: Element) => {
+        const box = el.getBoundingClientRect()
+        return box.width > 0 && box.left >= frame.left - 1 && box.right <= Math.min(frame.right, innerWidth) + 1
+      }
+      const cells = [...document.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll(".dsm-cell")])
+      return { modules: cells.length, columns: cells.map((row) => row.filter(whole).length), names: [...document.querySelectorAll(".dsm-name")].filter(whole).length }
+    })
+    assert.equal(seen.modules, 9)
+    assert.deepEqual(new Set(seen.columns), new Set([9]))
+    assert.equal(seen.names, 9)
+  })
+})
+
 /** 64 characters with nothing a line may break at. */
 const LONG = "averylongfoldernamewithnowhereforalinetobreakatallsothatitmustgo".padEnd(64, "x")
 

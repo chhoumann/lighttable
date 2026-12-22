@@ -8,8 +8,6 @@ import { afterLayout, reveal } from "./reveal"
 import { cellTone } from "./tone"
 import type { Jump } from "./RepoMap"
 
-/** Cell fills step with a reference's files, as a share of the most any one reference has; four steps stay apart in both themes. */
-const STEPS = 4
 
 /**
  * Every dependency between modules as a cell: rows depend on columns, in the
@@ -156,7 +154,8 @@ export function DependencyMatrix({
                           onPointerEnter={(event) => hoverCell(undefined, row, col, event.currentTarget)}
                         />
                       )
-                    const step = Math.min(STEPS, Math.ceil(((edge.fileCount ?? 1) / most) * STEPS))
+                    // Most references are a file or a few and one is dozens, so the fill follows the count's logarithm.
+                    const heat = most > 1 ? Math.log(Math.max(1, edge.fileCount ?? 1)) / Math.log(most) : 0
                     return (
                       <td key={colId} className="dsm-cell" data-cross={crossed ? "" : undefined} data-dimmed={dimmed ? "" : undefined}>
                         <button
@@ -164,7 +163,7 @@ export function DependencyMatrix({
                           className="dsm-ref"
                           data-matrix-edge={edge.id}
                           data-tone={cellTone(edge.id, row, col, typeOnly, cycleEdges)}
-                          data-step={step}
+                          style={{ "--heat": heat.toFixed(3) } as CSSProperties}
                           data-implied={implied.has(edge.id) ? "" : undefined}
                           data-quiet={implied.has(edge.id) && !showImplied ? "" : undefined}
                           aria-pressed={open === edge.id}

@@ -86,25 +86,7 @@ const RAIL_PAGE = 940
 
 /** Pieces of a page the landing page shows at their own size: the element each starts at, `top` px above it, and its box on a desktop. */
 const CROPS = [
-  { name: "ask-changed", page: "review/", selector: ".br-example", width: 640, height: 372, mobileHeight: 396, top: 24 },
-  { name: "ask-learn", page: "review/", selector: "[data-primer]", width: 456, height: 372, mobileHeight: 384, top: 20 },
-  { name: "ask-how", page: "review/", selector: "[data-diagram]", width: 456, height: 476, mobileHeight: 384, top: 16, prepare: drawn },
-  {
-    name: "ask-call",
-    page: "review/",
-    selector: '[data-decision="fold-threshold"]',
-    width: 640,
-    height: 476,
-    mobileHeight: 440,
-    top: 24,
-    prepare: async (tab) => {
-      await drawn(tab)
-      await tab.click('[data-option-pick="third"]')
-      await settled(tab, '[data-option="third"][data-picked]', "the picked option")
-      await tab.evaluate(() => document.querySelector("[data-feedback-dock]")?.remove())
-    },
-  },
-  { name: "matrix", page: "map/", route: "#/matrix", selector: ".dsm-table", width: 548, height: 360, top: 12 },
+  { name: "ask-learn", page: "review/", selector: "[data-primer]", width: 456, height: 357, mobileHeight: 384, top: 20 },
   { name: "checks", page: "map/", route: "#/checks", selector: '[data-check-section="runtime-cycles"]', width: 548, height: 360, top: 20 },
 ]
 
@@ -168,6 +150,51 @@ const WEBSITE_SHOTS = [
       // A phone's frame is short: the step before keeps the module it lights in it.
       for (let step = 1; step < (mobile ? 2 : 3); step++) await tab.click("[data-step-next]")
     },
+  },
+  {
+    // The diagram's panel alone, inside its rounded corners: the tile it fills has the same color.
+    name: "ask-how",
+    page: "review/",
+    viewports: { desktop: { width: 456, height: 900 }, mobile: { width: 390, height: 900 } },
+    prepare: drawn,
+    clip: (tab) =>
+      tab.evaluate(() => {
+        window.scrollTo(0, 0)
+        const box = document.querySelector("[data-diagram] .nd-host").getBoundingClientRect()
+        return { x: box.left + 10, y: box.top + scrollY + 10, width: box.width - 20, height: box.height - 20, scale: 1 }
+      }),
+  },
+  {
+    // One call from its title to its options, with no margin: it stands on the page as it does in a review.
+    name: "ask-call",
+    page: "review/",
+    viewports: { desktop: { width: 940, height: 900 }, mobile: { width: 390, height: 900 } },
+    prepare: async (tab) => {
+      await drawn(tab)
+      await tab.click('[data-option-pick="third"]')
+      await settled(tab, '[data-option="third"][data-picked]', "the picked option")
+    },
+    clip: (tab) =>
+      tab.evaluate(() => {
+        document.querySelector("[data-feedback-dock]")?.remove()
+        window.scrollTo(0, 0)
+        const card = document.querySelector('[data-decision="fold-threshold"]').getBoundingClientRect()
+        const options = document.querySelector('[data-decision-options="fold-threshold"]').getBoundingClientRect()
+        return { x: card.left, y: card.top + scrollY, width: options.width, height: options.bottom - card.top, scale: 1 }
+      }),
+  },
+  {
+    // The whole grid: at its own size beside its names, and on a phone under them.
+    name: "matrix",
+    page: "map/",
+    route: "#/matrix",
+    viewports: { desktop: { width: 640, height: 900 }, mobile: { width: 358, height: 900 } },
+    clip: (tab, mobile) =>
+      tab.evaluate((narrow) => {
+        window.scrollTo(0, 0)
+        const box = document.querySelector(".dsm-table").getBoundingClientRect()
+        return { x: box.left - 16, y: box.top + scrollY - 12, width: narrow ? 358 : 548, height: narrow ? 668 : 360, scale: 1 }
+      }, mobile),
   },
   ...CROPS.map(({ name, page, route, selector, width, height, mobileHeight = height, top = 0, prepare }) => ({
     name,
@@ -291,8 +318,8 @@ async function save(tab, file, options) {
 /** The social card, and the banner at the top of the README in each theme: one composition at two sizes. */
 const CARDS = {
   og: { width: 1200, height: 630, scale: 1, scheme: "dark", inset: 64, top: 46, headline: 66, files: [path.join(SRC, "og.png"), path.join(DOCS_MEDIA, "social-preview.png")] },
-  "readme-hero-light": { width: 1280, height: 640, scale: 2, scheme: "light", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-light.png")] },
-  "readme-hero-dark": { width: 1280, height: 640, scale: 2, scheme: "dark", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-dark.png")] },
+  "readme-hero-light": { width: 1280, height: 700, scale: 2, scheme: "light", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-light.png")] },
+  "readme-hero-dark": { width: 1280, height: 700, scale: 2, scheme: "dark", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-dark.png")] },
 }
 
 /** The landing page's mark, wordmark and headline, read from index.html, over the live map with the loupe on the references it folds. */
@@ -309,12 +336,13 @@ async function cardHtml({ width, height, scheme, inset, top, headline: size, rad
   .card { height: 100%; box-sizing: border-box; padding: ${top}px ${inset}px 0; overflow: hidden; border-radius: ${radius}px; background: ${radius ? "var(--table)" : "linear-gradient(to bottom, var(--bg) 38%, var(--table))"}; }
   .card-brand { display: flex; align-items: center; gap: 14px; color: var(--ink); font-size: 28px; font-weight: 600; letter-spacing: -0.024em; }
   .card-brand svg { width: 30px; height: 30px; }
+  .card-brand span { margin-left: auto; color: var(--ink-3); font-size: 24px; font-weight: 450; letter-spacing: -0.014em; }
   .card h1 { margin: 20px 0 0; max-width: 1080px; font-size: ${size}px; line-height: 1.04; letter-spacing: -0.044em; }
   .card-map { position: relative; margin-top: 32px; overflow: hidden; border-radius: 14px 14px 0 0; box-shadow: var(--frame-shadow); --at-x: ${lens.x}%; --at-y: ${lens.y}%; --r: ${lens.r}px; }
   .card-map img { display: block; width: 100%; }
 </style>
 <div class="card">
-  <div class="card-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
+  <div class="card-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable<span>Verified review pages and repository maps</span></div>
   <h1>${headline}</h1>
   <div class="card-map">${image(map, "")}<div class="loupe-lens">${image(all, scheme === "dark" ? "shot-dark loupe-under" : "")}</div><span class="loupe-ring"></span></div>
 </div>`

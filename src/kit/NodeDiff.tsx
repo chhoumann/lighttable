@@ -9,7 +9,8 @@ import "./NodeDiff.css"
 /*
   A node of a map, opened into its changes line by line: the hunks it maps,
   grouped by file in the order the node names them, each file's hunks in
-  source order, under a breadcrumb that counts only these changes. It grows
+  source order, under a breadcrumb that counts these changes, and says so when the
+  module has more. It grows
   out of the node that opened it and shrinks back into it, unless the reader
   asked for less motion. The map stays mounted behind it, so Back finds it as
   it was.
@@ -20,6 +21,8 @@ export interface NodeDiffProps {
   parent: string
   label: string
   hunkIds: readonly string[]
+  /** All the module's changed lines, which can be more than the hunks here show. */
+  whole?: { additions?: number; deletions?: number }
   /** The map's anchor host, "system" or a diagram's id, and the node's id, for `diff:<host>:<node>`. */
   host: string
   nodeId: string
@@ -37,12 +40,13 @@ function insetOf(box: DOMRect, from: DOMRect) {
   return `inset(${at(from.top - box.top)} ${at(box.right - from.right)} ${at(box.bottom - from.bottom)} ${at(from.left - box.left)} round 10px)`
 }
 
-export function NodeDiff({ parent, label, hunkIds, host, nodeId, origin, onBack }: NodeDiffProps) {
+export function NodeDiff({ parent, label, hunkIds, whole, host, nodeId, origin, onBack }: NodeDiffProps) {
   const { index } = usePacket()
   const surface = useRef<HTMLElement>(null)
   const back = useRef<HTMLButtonElement>(null)
   const hunks = useMemo(() => hunkIds.flatMap((id) => index.hunks.get(id) ?? []), [hunkIds, index])
   const scope = useMemo(() => scopeOf(hunks), [hunks])
+  const partial = whole && ((whole.additions ?? 0) > scope.additions || (whole.deletions ?? 0) > scope.deletions)
   const reduced = () => window.matchMedia(REDUCED_MOTION).matches
 
   useLayoutEffect(() => {
@@ -81,7 +85,14 @@ export function NodeDiff({ parent, label, hunkIds, host, nodeId, origin, onBack 
         </span>
         <span className="nd-node">{label}</span>
         <span className="nd-counts" data-node-diff-counts={`${scope.files.length} ${scope.additions} ${scope.deletions}`}>
-          ({countOf(scope.files.length, "file")}, <span className="lt-num-add">+{formatCount(scope.additions)}</span>/<span className="lt-num-del">−{formatCount(scope.deletions)}</span>)
+          ({countOf(scope.files.length, "file")}, <span className="lt-num-add">+{formatCount(scope.additions)}</span>/<span className="lt-num-del">−{formatCount(scope.deletions)}</span>
+          {partial && (
+            <>
+              {" "}
+              shown of <span className="lt-num-add">+{formatCount(whole.additions ?? 0)}</span>/<span className="lt-num-del">−{formatCount(whole.deletions ?? 0)}</span>
+            </>
+          )}
+          )
         </span>
       </nav>
       <div className="nd-files">

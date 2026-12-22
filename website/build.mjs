@@ -60,6 +60,10 @@ for (const fontFile of FONT_FILES) {
   copyFileSync(path.join(FONTS_SRC, fontFile), path.join(FONTS_OUT, fontFile))
 }
 
+// The landing page shows the review's own before and after.
+mkdirSync(path.join(OUT_DIR, "evidence"))
+for (const side of ["before", "after"]) for (const file of [`own-map-close-${side}@2x.png`, `own-map-close-${side}@2x.dark.png`]) copyFileSync(path.join(WEBSITE_DIR, "packets", "lighttable-31", "screens", file), path.join(OUT_DIR, "evidence", file))
+
 runNode(CLI, ["build", "--dir", path.join(WEBSITE_DIR, "packets"), "--review", "lighttable-31", "--out", path.join(OUT_DIR, "review")])
 
 // The map names the repository, branch and state it was read in, so the site maps a detached clone of HEAD: the published commit, never a branch or a dirty worktree.

@@ -498,11 +498,13 @@ export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, on
 
         {(selectedTable || selectedRelation) && (
           <aside className="lt-canvas-inspector" aria-label="Inspector" data-inspector="">
+            <div className="lt-canvas-inspector-scroll">
             <button type="button" className="lt-button lt-canvas-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => select(undefined)} aria-label="Close inspector">
               <X aria-hidden="true" />
             </button>
             {selectedTable && <TableInspector schema={schema} table={selectedTable} mode={mode} onPickMigration={pickMigration} />}
             {selectedRelation && <RelationInspector schema={schema} relation={selectedRelation} mode={mode} onPickMigration={pickMigration} />}
+            </div>
           </aside>
         )}
       </div>

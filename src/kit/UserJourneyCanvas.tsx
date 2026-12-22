@@ -49,7 +49,8 @@ export function mediaKindOf(file: string, kind?: MediaKind): MediaKind {
  * A screenshot, or a recording that plays muted and inline. With `controls` a recording shows its player; without,
  * it is a still of its first frame, as a canvas thumbnail is. `files` maps the names in screens/ to their URLs. A
  * screenshot of `map.png` that has a `map.dark.png` or `map.light.png` beside it shows the one the page's theme asks
- * for, so a capture of a themed product never sits in the other theme's page.
+ * for, so a capture of a themed product never sits in the other theme's page; in a `narrow` place, `map.narrow.png` and
+ * its `map.narrow.dark.png` stand in for a picture too wide to read there.
  */
 export function ScreenMedia({
   files,
@@ -58,6 +59,7 @@ export function ScreenMedia({
   kind,
   alt,
   controls = false,
+  narrow = false,
   videoRef,
 }: {
   files: Record<string, string> | undefined
@@ -66,19 +68,25 @@ export function ScreenMedia({
   kind?: MediaKind
   alt: string
   controls?: boolean
+  narrow?: boolean
   videoRef?: Ref<HTMLVideoElement>
 }) {
   const [theme] = useTheme()
   // A file missing from screens/ keeps its bare name, so it fails as a request instead of rendering nothing.
-  const url = (name: string) => files?.[name.replace(/(?=\.\w+$)/, `.${theme}`)] ?? files?.[name] ?? name
+  const as = (name: string, variant: string) => name.replace(/(?=\.\w+$)/, variant)
+  const small = narrow && files?.[as(file, ".narrow")] !== undefined
+  const url = (name: string) => {
+    const base = small ? as(name, ".narrow") : name
+    return files?.[as(base, `.${theme}`)] ?? files?.[base] ?? name
+  }
   return mediaKindOf(file, kind) === "video" ? (
     <video ref={videoRef} src={url(file)} controls={controls} muted playsInline preload="metadata" aria-label={alt || undefined} data-screen-video="" />
   ) : (
-    <img src={url(file)} srcSet={file2x ? `${url(file)} 1x, ${url(file2x)} 2x` : undefined} alt={alt} draggable={false} />
+    <img src={url(file)} srcSet={file2x ? `${url(file)} 1x, ${url(file2x)} 2x` : undefined} alt={alt} draggable={false} data-narrow={small ? "" : undefined} />
   )
 }
 
-function useSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
+export function useSize(ref: RefObject<HTMLElement | null>): { width: number; height: number } {
   const [size, setSize] = useState({ width: 0, height: 0 })
   useEffect(() => {
     const el = ref.current
@@ -243,6 +251,7 @@ function SpatialView({
 
       {selected && (
         <aside className="lt-canvas-inspector" aria-label="Screen details" data-inspector="">
+          <div className="lt-canvas-inspector-scroll">
           <button type="button" className="lt-button lt-canvas-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => onSelect(undefined)} aria-label="Close details">
             <X aria-hidden="true" />
           </button>
@@ -258,6 +267,7 @@ function SpatialView({
               Walk through from here
             </button>
             <TransitionList graph={graph} layout={layout} screenId={selected.id} onScreen={onSelect} />
+          </div>
           </div>
         </aside>
       )}
@@ -296,18 +306,20 @@ export interface ScreenShotProps {
   onZoom: () => void
   /** Carry the screen's media anchor; off when a feedback annotator around the shot carries it. */
   anchor?: boolean
+  /** Shown in a column too narrow for a desktop's picture. */
+  narrow?: boolean
   videoRef?: Ref<HTMLVideoElement>
 }
 
 /** A screen as a guided view shows it: an image that opens at actual size, or a recording that plays muted inline, under its pins. */
-export function ScreenShot({ graph, screen, markers, activePin, onActivePin, onZoom, anchor = true, videoRef }: ScreenShotProps) {
+export function ScreenShot({ graph, screen, markers, activePin, onActivePin, onZoom, anchor = true, narrow, videoRef }: ScreenShotProps) {
   return (
     <div className="jc-shot" data-lt-anchor={anchor ? ltAnchor.media(screen.id) : undefined}>
       {mediaKindOf(screen.assetFile, screen.mediaKind) === "video" ? (
         <ScreenMedia files={graph.assets} file={screen.assetFile} kind="video" alt={screen.caption} controls videoRef={videoRef} />
       ) : (
         <button type="button" className="jc-shot-zoom" onClick={onZoom} aria-label={`View ${screen.title} at actual size`}>
-          <ScreenMedia files={graph.assets} file={screen.assetFile} file2x={screen.asset2xFile} kind="image" alt={screen.caption} />
+          <ScreenMedia files={graph.assets} file={screen.assetFile} file2x={screen.asset2xFile} kind="image" alt={screen.caption} narrow={narrow} />
         </button>
       )}
       <Callouts screen={screen} markers={markers} activePin={activePin} onActive={onActivePin} />

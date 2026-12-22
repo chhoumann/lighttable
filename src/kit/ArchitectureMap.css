@@ -762,11 +762,8 @@
   gap: 0;
 }
 
-/* Beside a map taller than the window the inspector stays in it, under the top bar. */
 .rm:not([data-narrow]) .lt-canvas-inspector {
-  position: sticky;
-  top: var(--topbar-height);
-  height: calc(100dvh - var(--topbar-height) - var(--rm-foot));
+  --inspector: var(--bg);
   border-width: 0 0 0 1px;
   border-radius: 0;
   background: var(--bg);

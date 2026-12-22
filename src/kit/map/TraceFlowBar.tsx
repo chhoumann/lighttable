@@ -101,7 +101,8 @@ export function FlowPanel(props: FlowProps) {
   }, [flow?.id, index])
   if (!flow) return null
   return (
-    <section className="lt-canvas-inspector tf-panel" data-trace-player="" aria-label={flow.title}>
+    <section className="lt-canvas-inspector" data-trace-player="" aria-label={flow.title}>
+      <div className="lt-canvas-inspector-scroll tf-panel">
       <header className="tf-panel-head">
         <h2>{flow.title}</h2>
         <button type="button" className="lt-button" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={() => onChange(undefined)}>
@@ -136,6 +137,7 @@ export function FlowPanel(props: FlowProps) {
           <ArrowRight aria-hidden="true" />
         </button>
       </footer>
+      </div>
     </section>
   )
 }

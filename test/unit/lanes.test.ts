@@ -104,3 +104,12 @@ test("as a list, every line keeps to the gutter beside the cards, and lines from
     }
   }
 })
+
+test("in a list one module's lines of two kinds run in two lanes, so no line changes color on the way", () => {
+  const layers = [{ id: "all", label: "All", nodes: ["a", "b", "c", "d"].map((id) => ({ id, height: 80 })) }]
+  const mixed = [{ id: "a b", source: "a", target: "b", kind: "added" }, { id: "a c", source: "a", target: "c", kind: "modified" }, { id: "a d", source: "a", target: "d", kind: "added" }]
+  const { boxes } = layoutList(layers, mixed, 358, true)
+  const lane = new Map(routeList(boxes, mixed, 358).map((route) => [route.id, route.points[0]!.x]))
+  assert.equal(lane.get("a b"), lane.get("a d"))
+  assert.notEqual(lane.get("a b"), lane.get("a c"))
+})

@@ -3,8 +3,9 @@ import type { Box, EdgeInput, Point, RoutedEdge } from "../canvas/geometry"
 /*
   The map as a list, for a column too narrow for two modules side by side:
   one card per row, and a gutter beside them that holds every line. A module's
-  references share one lane, so a line is told apart by where it starts, and
-  lanes keep a finger's width of nothing between them and any text.
+  references of one kind share a lane, so a line is told apart by where it
+  starts and never changes color on the way, and lanes keep a finger's width of
+  nothing between them and any text.
 */
 
 const LANE = 12
@@ -20,13 +21,18 @@ const GUTTER_MAX = 0.3
 
 type Spots = ReadonlyMap<string, { y: number; h: number }>
 
-/** The lane each source's references share, inner lanes to the shortest reaches; two sources share one only when their reaches never pass each other. */
+/** What shares a lane: one module's lines of one kind. */
+const bundleOf = (edge: EdgeInput) => `${edge.source} ${edge.kind ?? ""}`
+
+/** The lane of each bundle, inner lanes to the shortest reaches; two bundles share one only when their reaches never pass each other. */
 function lanesOf(spots: Spots, edges: readonly EdgeInput[]): { laneOf: Map<string, number>; count: number } {
   const middle = (id: string) => spots.get(id)!.y + spots.get(id)!.h / 2
-  const reaches = [...new Set(edges.map((edge) => edge.source))]
-    .map((source) => {
-      const stops = [middle(source), ...edges.filter((edge) => edge.source === source).map((edge) => middle(edge.target))]
-      return { source, low: Math.min(...stops), high: Math.max(...stops) }
+  const bundles = new Map<string, EdgeInput[]>()
+  for (const edge of edges) bundles.set(bundleOf(edge), [...(bundles.get(bundleOf(edge)) ?? []), edge])
+  const reaches = [...bundles]
+    .map(([bundle, list]) => {
+      const stops = [middle(list[0]!.source), ...list.map((edge) => middle(edge.target))]
+      return { bundle, low: Math.min(...stops), high: Math.max(...stops) }
     })
     .sort((a, b) => a.high - a.low - (b.high - b.low) || a.low - b.low)
   const lanes: { low: number; high: number }[][] = []
@@ -35,7 +41,7 @@ function lanesOf(spots: Spots, edges: readonly EdgeInput[]): { laneOf: Map<strin
     let lane = lanes.findIndex((taken) => taken.every((other) => other.high + CARD_GAP < reach.low || reach.high + CARD_GAP < other.low))
     if (lane < 0) lane = lanes.push([]) - 1
     lanes[lane]!.push(reach)
-    laneOf.set(reach.source, lane)
+    laneOf.set(reach.bundle, lane)
   }
   return { laneOf, count: lanes.length }
 }
@@ -77,16 +83,16 @@ export function routeList(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeI
   for (const [id, box] of boxes) {
     const fromAbove = (edge: EdgeInput) => middle(edge.source) < box.y
     const into = drawn.filter((edge) => edge.target === id)
-    const above = into.filter(fromAbove).sort((a, b) => laneOf.get(b.source)! - laneOf.get(a.source)!)
-    const below = into.filter((edge) => !fromAbove(edge)).sort((a, b) => laneOf.get(a.source)! - laneOf.get(b.source)!)
-    const ends = [...above.map((edge) => edge.id), ...(laneOf.has(id) ? [`from ${id}`] : []), ...below.map((edge) => edge.id)]
+    const above = into.filter(fromAbove).sort((a, b) => laneOf.get(bundleOf(b))! - laneOf.get(bundleOf(a))!)
+    const below = into.filter((edge) => !fromAbove(edge)).sort((a, b) => laneOf.get(bundleOf(a))! - laneOf.get(bundleOf(b))!)
+    const ends = [...above.map((edge) => edge.id), ...new Set(drawn.filter((edge) => edge.source === id).map((edge) => `from ${bundleOf(edge)}`)), ...below.map((edge) => edge.id)]
     const step = Math.min(LANE, (box.h - 24) / Math.max(1, ends.length - 1))
     ends.forEach((end, i) => ports.set(end, middle(id) + (i - (ends.length - 1) / 2) * step))
   }
 
   return drawn.map((edge) => {
-    const x = right + GUTTER + laneOf.get(edge.source)! * pitch
-    const start = ports.get(`from ${edge.source}`)!
+    const x = right + GUTTER + laneOf.get(bundleOf(edge))! * pitch
+    const start = ports.get(`from ${bundleOf(edge)}`)!
     const end = ports.get(edge.id)!
     const down = end > start ? 1 : -1
     const r = Math.min(CORNER, Math.abs(end - start) / 2)

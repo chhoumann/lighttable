@@ -225,6 +225,17 @@ test("landing page hero showcase renders real mobile demo captures across themes
       assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
     }
 
+    // On a phone the before and the after are both there, whole and one over the other.
+    await load(390, 844, true, "dark")
+    assert.deepEqual(
+      await tab.evaluate(() => {
+        const shown = [...document.querySelectorAll<HTMLImageElement>(".sides img")].filter((image) => image.getClientRects().length)
+        const [before, after] = shown.map((image) => image.getBoundingClientRect()) as [DOMRect, DOMRect]
+        return [shown.map((image) => /close-(\w+)@2x(\.dark)?\.png$/.exec(image.currentSrc)?.slice(1).join("")), before.bottom < after.top, before.width === after.width && after.right <= innerWidth]
+      }),
+      [["before.dark", "after.dark"], true, true],
+    )
+
     // Desktop 1440x900 baseline regression check: desktop screenshot contact sheet remains intact.
     await load(1440, 900, false, "light")
     const desktop = await tab.evaluate(() => {

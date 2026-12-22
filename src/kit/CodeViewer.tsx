@@ -185,6 +185,8 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
     go(dot)
   }
 
+  // Code that is all new has no old lines to number.
+  const hasOld = rows.some((row) => row.oldLine !== undefined)
   const firstLine = rows.find((row) => row.newLine !== undefined)?.newLine ?? anchor.start
   const lastLine = rows.findLast((row) => row.newLine !== undefined)?.newLine ?? anchor.end
 
@@ -259,7 +261,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
                 onMouseLeave={note ? () => setHovered(null) : undefined}
               >
                 <span className="cv-gutter">
-                  {isDiff && (
+                  {isDiff && hasOld && (
                     // A context line is on both sides: its row answers to the new line, its old number to the old one.
                     <span className="cv-num" data-lt-anchor={row.kind === "context" ? ltAnchor.line(hunk.id, "old", row.oldLine!) : undefined} data-lt-line={row.kind === "context" ? row.oldLine : undefined}>
                       {row.oldLine ?? ""}

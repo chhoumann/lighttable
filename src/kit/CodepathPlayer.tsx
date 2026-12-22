@@ -7,7 +7,7 @@ import { parseAnchor } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
 import { useNav, usePacket } from "./ReviewContext"
-import { mediaKindOf, ScreenLightbox, ScreenShot } from "./UserJourneyCanvas"
+import { mediaKindOf, ScreenLightbox, ScreenShot, useSize } from "./UserJourneyCanvas"
 import "./CodepathPlayer.css"
 
 /*
@@ -30,6 +30,8 @@ const STEP_KEYS: Record<string, (current: number, count: number) => number> = {
   Home: () => 0,
   End: (_, count) => count - 1,
 }
+/** The least width a desktop's picture reads at, in px; under it the picture made for a narrow column shows, where the packet has one. */
+const WIDE_PICTURE = 640
 const OWN_KEYS = "input:not([data-step-range]), textarea, select, [contenteditable], video, [role=dialog], [data-open], .cv-scroll"
 
 type ScreenStep = Extract<CodepathStep, { kind: "screen" }>
@@ -67,6 +69,8 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
   const [activePin, setActivePin] = useState<string | null>(null)
   const root = useRef<HTMLDivElement>(null)
   const video = useRef<HTMLVideoElement>(null)
+  const { width } = useSize(root)
+  const narrow = width > 0 && width < WIDE_PICTURE
   const count = block.steps.length
   const step = block.steps[current]!
   const hunk = index.hunks.get(step.hunkId)
@@ -134,7 +138,7 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
 
   const shot = (item: JourneyScreen, shown: boolean) => (
     <MediaAnnotator key={item.id} name={ltAnchor.media(item.id)} path={`screens/${item.assetFile}`} video={item === recording}>
-      <ScreenShot graph={graph!} screen={item} markers activePin={activePin} onActivePin={setActivePin} onZoom={() => setZoomed(true)} anchor={false} videoRef={shown ? video : undefined} />
+      <ScreenShot graph={graph!} screen={item} markers activePin={activePin} onActivePin={setActivePin} onZoom={() => setZoomed(true)} anchor={false} narrow={narrow} videoRef={shown ? video : undefined} />
     </MediaAnnotator>
   )
   let stage = null

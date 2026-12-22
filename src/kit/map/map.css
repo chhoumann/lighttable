@@ -705,26 +705,14 @@
   font-size: var(--text-xs);
 }
 
-/* Fills step by files: four mixes of the accent, every one under ink at 4.5:1 or better in both themes. */
-.dsm-ref[data-tone="forward"],
+/* The fill follows a reference's files, from a trace of the accent to a third of it: every mix sits under ink at 4.5:1 or better in both themes. */
+.dsm-ref[data-tone="forward"] {
+  background: color-mix(in srgb, var(--accent) calc(7% + 29% * var(--heat)), var(--bg));
+}
+
 .dsm-swatch[data-tone="forward"] {
-  background: color-mix(in srgb, var(--accent) var(--fill, 22%), var(--bg));
-}
-
-.dsm-ref[data-step="1"] {
-  --fill: 10%;
-}
-
-.dsm-ref[data-step="2"] {
-  --fill: 18%;
-}
-
-.dsm-ref[data-step="3"] {
-  --fill: 26%;
-}
-
-.dsm-ref[data-step="4"] {
-  --fill: 34%;
+  width: 36px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--accent) 7%, var(--bg)), color-mix(in srgb, var(--accent) 36%, var(--bg)));
 }
 
 .dsm-ref[data-tone="cycle"],
@@ -742,14 +730,15 @@
   color: var(--ink-2);
 }
 
-/* An implied reference keeps its count readable; with Implied refs off it steps back to a dotted outline, and on it fills like any other. */
+/* An implied reference keeps its count readable; with Implied refs off it steps back to a plain plate, and on it fills like any other inside a dotted line. */
 .dsm-ref[data-implied] {
   outline: 1px dotted var(--ink-3);
   outline-offset: -3px;
 }
 
 .dsm-ref[data-implied][data-quiet] {
-  background: transparent;
+  outline: none;
+  background: var(--bg-subtle);
   color: var(--ink-3);
   font-weight: 500;
 }
@@ -767,6 +756,50 @@
 @media (hover: hover) and (pointer: fine) {
   .dsm-ref:hover {
     box-shadow: 0 0 0 1.5px var(--ink-3);
+  }
+}
+
+/* On a phone each module's name stands over its row, so the cells have the whole width: a dozen fit whole, and more scroll under names that stay. */
+@container (max-width: 560px) {
+  .dsm-table {
+    --cell: clamp(30px, 100cqi / var(--modules), 56px);
+  }
+
+  .dsm-table :is(thead, tbody) {
+    display: block;
+  }
+
+  .dsm-table tr {
+    display: grid;
+    grid-template-columns: repeat(var(--modules), var(--cell));
+    width: max-content;
+  }
+
+  .dsm-table .dsm-corner {
+    position: absolute;
+  }
+
+  .dsm-cell[data-diagonal] {
+    display: grid;
+    place-items: center;
+  }
+
+  .dsm-table tbody th {
+    position: static;
+    grid-column: 1 / -1;
+    max-width: none;
+    height: auto;
+    padding: 10px 0 3px;
+  }
+
+  .dsm-table tbody th > span {
+    position: sticky;
+    left: 0;
+  }
+
+  .dsm-table tbody th > .dsm-name {
+    left: 22px;
+    max-width: calc(100cqi - 24px);
   }
 }
 

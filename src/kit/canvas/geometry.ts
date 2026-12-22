@@ -26,6 +26,8 @@ export interface EdgeInput {
   source: string
   target: string
   label?: string
+  /** What kind of line it is. In a list, one module's lines share a lane only within a kind. */
+  kind?: string
 }
 
 /** A cubic Bezier: start, two control points, end. */

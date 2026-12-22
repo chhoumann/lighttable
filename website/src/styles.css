@@ -44,6 +44,7 @@
   --bg: oklch(1 0 0);
   --table: oklch(0.97 0.004 248);
   --fill: oklch(0.965 0.005 248);
+  --panel: oklch(0.978 0.003 248);
   --ink: oklch(0.21 0.018 248);
   --ink-2: oklch(0.4 0.022 248);
   --ink-3: oklch(0.505 0.024 248);
@@ -71,6 +72,7 @@
     --bg: oklch(0.168 0.008 248);
     --table: oklch(0.2 0.01 248);
     --fill: oklch(0.212 0.01 248);
+    --panel: oklch(0.192 0.009 248);
     --ink: oklch(0.955 0.004 248);
     --ink-2: oklch(0.81 0.011 248);
     --ink-3: oklch(0.69 0.016 248);
@@ -89,6 +91,7 @@
   --bg: oklch(0.168 0.008 248);
   --table: oklch(0.2 0.01 248);
   --fill: oklch(0.212 0.01 248);
+  --panel: oklch(0.192 0.009 248);
   --ink: oklch(0.955 0.004 248);
   --ink-2: oklch(0.81 0.011 248);
   --ink-3: oklch(0.69 0.016 248);
@@ -680,6 +683,50 @@ pre {
   box-shadow: var(--frame-shadow);
 }
 
+/* A drawing is its own surface: its panel is the tile, and nothing frames it again. */
+.crop[data-plain] {
+  background: var(--panel);
+  box-shadow: none;
+}
+
+.crop[data-plain] img {
+  object-fit: contain;
+  object-position: 50% 50%;
+}
+
+/* A whole piece of a page needs no frame at all. */
+.crop[data-whole] {
+  overflow: visible;
+  height: auto;
+  aspect-ratio: auto;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.crop[data-whole] img {
+  height: auto;
+}
+
+/* A before and an after stand on their own, side by side, or on a phone one over the other. */
+.sides {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px;
+}
+
+.sides img {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.ask .side {
+  margin-top: 8px;
+  color: var(--ink-3);
+  font-size: 15px;
+}
+
 /* A piece of a page that goes on fades where it is cut. */
 .crop[data-more] {
   position: relative;
@@ -773,7 +820,7 @@ pre {
 
 /* Light comes through the glass: what it shows is a step brighter than the film around it. */
 .shot-dark.loupe-under {
-  filter: brightness(1.2);
+  filter: brightness(1.36);
 }
 
 .loupe-lens {
@@ -1174,15 +1221,27 @@ figcaption {
     aspect-ratio: 358 / var(--mh);
   }
 
+  .sides {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  /* Two modules and the lines between them, so both sides fit one screen. */
+  .sides img {
+    aspect-ratio: 380 / 264;
+    object-fit: cover;
+    object-position: 0 0;
+  }
+
   .passes {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
 
   [data-loupe-stage] {
-    --at-x: 62%;
-    --at-y: 66%;
-    --r: 30cqi;
+    --at-x: 86%;
+    --at-y: 58%;
+    --r: 17cqi;
   }
 
   .walk figcaption {
@@ -1201,9 +1260,6 @@ figcaption {
     font-size: 12.5px;
   }
 
-  .wide-only {
-    display: none;
-  }
 
   .footer {
     margin-top: 112px;

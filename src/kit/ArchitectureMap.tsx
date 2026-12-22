@@ -600,10 +600,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     const inside = graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))
     // A repository map's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them. A line that waits for the reader never has a name.
     return {
-      drawn: inside.filter((edge) => !implied.has(edge.id)).map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label })),
-      waiting: inside.filter((edge) => implied.has(edge.id)).map(({ id, source, target }) => ({ id, source, target })),
+      drawn: inside.filter((edge) => !implied.has(edge.id)).map(({ id, source, target, label, status }) => ({ id, source, target, label: repository ? undefined : label, kind: typeOnly?.has(id) ? "type" : status })),
+      waiting: inside.filter((edge) => implied.has(edge.id)).map(({ id, source, target }) => ({ id, source, target, kind: "implied" })),
     }
-  }, [graph, mainNodes, snapshot, repository])
+  }, [graph, mainNodes, snapshot, repository, typeOnly])
   const layout = useMemo((): Layout => {
     const placed = bestLayout(graph, mainNodes, labelled, frame.width, repository)
     if (placed) return placed
@@ -633,8 +633,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const bandLabels = useMemo(() => bands.map((band) => ({ x: Math.min(...[...layout.boxes.values()].map((box) => box.x)) - (layout.lines === "list" ? 0 : 4), y: band.y + (layout.lines === "list" ? 4 : 12), w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])
   const routes = useMemo(() => {
     const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
-    const drawn = view.direct.map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label }))
-    const waiting = view.indirect.map(({ id, source, target }) => ({ id, source, target }))
+    const drawn = view.direct.map(({ id, source, target, label, status }) => ({ id, source, target, label: repository ? undefined : label, kind: typeOnly?.has(id) ? "type" : status }))
+    const waiting = view.indirect.map(({ id, source, target }) => ({ id, source, target, kind: "implied" }))
     const routed =
       layout.lines === "curves"
         ? routeEdges(boxes, drawn, measureLabel, 148, bandLabels)
@@ -671,10 +671,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   }, [routes, bandLabels, layout])
 
   // Nodes keep their place in every view; a layer with no node in this view is not in this picture, and the camera frames the ones that are.
-  const core = boundsOf(view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? []))
+  const foot = boundsOf(view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? [])).bottom
   const bounds = boundsOf(
     [
-      ...(layout.lines === "list" ? [{ x: 0, y: 0, w: layout.width, h: core.bottom + 1 }] : []),
+      ...(layout.lines === "list" ? [{ x: 0, y: 0, w: layout.width, h: foot + 1 }] : []),
       ...view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
       ...bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })),
       ...[...routes.values(), ...impliedRoutes.values()].map((route) => route.extent),
@@ -984,7 +984,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
       <div className="lt-canvas-stage" inert={Boolean(zoom)} onClick={onStageClick} data-empty={view.nodes.length ? undefined : ""}>
         {/* A map whose every node folds into the Foundation Bar draws no canvas: the bar under it holds them all. */}
         {view.nodes.length > 0 && (
-          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} core={core} fitKey={`${mode} ${scope}`} fitMinZoom={repository ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: minHeight ?? (inline ? 280 : 420), max: height ?? (inline ? 760 : 900) }} onFitWidth={(width, full) => setFrame((now) => (now.width === width && now.full === full ? now : { width, full }))} flush={layout.lines === "list"}>
+          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={repository ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: minHeight ?? (inline ? 280 : 420), max: height ?? (inline ? 760 : 900) }} onFitWidth={(width, full) => setFrame((now) => (now.width === width && now.full === full ? now : { width, full }))} flush={layout.lines === "list"}>
             {bands.map((band) => (
               <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
             ))}
@@ -1188,6 +1188,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
         {!hasSelection && panel}
         {hasSelection && (
           <aside className="lt-canvas-inspector" aria-label="Inspector" data-inspector="">
+            <div className="lt-canvas-inspector-scroll">
             <button type="button" className="lt-button lt-canvas-inspector-close" data-variant="ghost" data-icon-only="" onClick={() => select(undefined)} aria-label="Close inspector">
               <X aria-hidden="true" />
             </button>
@@ -1200,6 +1201,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               folded={listed && { into: view.edges.filter((edge) => edge.target === listed.id), out: view.edges.filter((edge) => edge.source === listed.id) }}
               explain={explain}
             />
+            </div>
           </aside>
         )}
       </div>
@@ -1282,7 +1284,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
           avoid={active.avoid}
         />
       )}
-      {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
+      {zoom && <NodeDiff parent="Architecture" label={zoom.node.label} hunkIds={zoom.node.hunkIds ?? []} whole={zoom.node} host="system" nodeId={zoom.node.id} origin={zoom.origin} onBack={leave} />}
     </div>
   )
 }
