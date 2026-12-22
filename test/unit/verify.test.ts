@@ -1472,8 +1472,8 @@ test("dependency verification flags an unprovable computed import at its source"
   assert.equal(result.code, 0, result.output)
 })
 
-test("dependency verification checks declared blast radius and exact hops", () => {
-  const packet = dependencies("summary", "orders")
+test("dependency verification checks declared blast radius and exact hops even without bound edges", () => {
+  const packet = cleanPacket()
   packet.architecture.blastRadius = [{ file: "src/summary.ts", hop: 2 }]
   const result = verify(packet, { targetRepo: true })
   assert.match(result.output, /FAIL blast radius.*src\/summary.ts.*hop 2.*hop 1/)
@@ -1492,6 +1492,16 @@ test("dependency verification refuses a removed edge still present at head", () 
   packet.architecture.edges[0].status = "removed"
   const result = verify(packet, { targetRepo: true })
   assert.match(result.output, /FAIL architecture edge e1.*still exists at head/)
+})
+
+test("dependency verification skips snapshots for unbound edges even without a usable temp directory", () => {
+  const result = lighttable(["verify", "--dir", writePacket(cleanPacket())], {
+    cwd: repo,
+    env: { ...process.env, TMPDIR: path.join(repo, "src/orders.ts") },
+  })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.output, /UNVERIFIED architecture edge e1.*bind both nodes/)
+  assert.doesNotMatch(result.output, /dependency map:/)
 })
 
 test("dependency verification treats inferred file ids as context without explicit files", () => {

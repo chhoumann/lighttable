@@ -164,7 +164,7 @@ Live mode watches the enrichment file and reloads on edit.
 
 ## What `verify` and `qa` enforce
 
-With a resolvable packet base or `verify --base <ref>`, dependency checks use `--target-repo` or the current repository. In `architecture-diff.json`, bind nodes with `files` (exact paths) or use file paths or folder module IDs as node IDs. Unmatched context links and dynamic boundaries are reported as unverified. Optional `blastRadius` entries claim `{ file, hop }`.
+With a resolvable packet base or `verify --base <ref>`, dependency checks use `--target-repo` or the current repository. In `architecture-diff.json`, an edge binds only when both nodes declare exact paths in `files`. `verify` marks other edges `UNVERIFIED` and skips them. Dynamic boundaries are reported as unverified. Optional `blastRadius` entries claim `{ file, hop }`.
 
 Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git without modifying `HEAD` or `git status`, and `verify` fails if either changes during the run.
 

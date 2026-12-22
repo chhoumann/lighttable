@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { once } from "node:events"
-import { mkdirSync, readdirSync, rmSync, watch, writeFileSync } from "node:fs"
+import { mkdirSync, readdirSync, rmSync, symlinkSync, watch, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { buildRepoMap } from "../../src/map/build.ts"
@@ -254,6 +254,18 @@ test("unscoped top-level effects keep all consumers even when another export cha
   assert.equal(diff!.dependents[0]?.file, "user.ts")
 })
 
+for (const effect of ["register(routes)", "const load = () => routes; register(load)"]) {
+  test("top-level effect reads retain sibling consumers through " + effect, () => {
+    const code = `const routes = 1; ${effect}; export const a = 1; export const b = 1`
+    const { diff } = compareFiles({
+      "leaf.ts": code,
+      "user.ts": 'import {a} from "./leaf"',
+    }, "leaf.ts", code.replace("routes = 1", "routes = 2").replace("b = 1", "b = 2"))
+    assert.deepEqual(diff!.dependents.map(({ file, hop }) => [file, hop]), [["user.ts", 1]])
+    assert.deepEqual(diff!.files[0]!.symbols, ["*", "b"])
+  })
+}
+
 test("destructured and string namespace keys keep precise reads and escapes stay possible", () => {
   const use = (body: string) => 'import * as ns from "./leaf"\n' + body
   const map = compareFiles({
@@ -347,6 +359,37 @@ test("snapshot reads raw tracked files despite required smudge filters and archi
   assert.equal(result.code, 0, result.stderr)
   assert.deepEqual(JSON.parse(result.stdout).files.map((file: { path: string }) => file.path), ["dist/leaf.ts"])
 })
+
+for (const file of ["src/leaf.ts", "templates/app/leaf.ts"]) {
+  test("map --base skips an unparseable template tsconfig while indexing " + file, () => {
+    const repo = writeRepo({ [file]: leaf, "templates/app/tsconfig.json": "{{options}}" })
+    const result = lighttable(["map", repo, "--base", "HEAD", "--json"])
+    assert.equal(result.code, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout).diff.files, [{ path: file, status: "unchanged", symbols: [] }])
+  })
+}
+
+for (const entry of ["dangling symlink", "gitlink"] as const) {
+  test("map --base skips a tracked " + entry + " with a source extension", () => {
+    const repo = writeRepo({ "src/leaf.ts": leaf })
+    const git = (...args: string[]) => {
+      const result = run("git", ["-C", repo, ...args])
+      assert.equal(result.code, 0, result.output)
+      return result.stdout.trim()
+    }
+    if (entry === "dangling symlink") {
+      symlinkSync("absent.ts", path.join(repo, "src/gone.ts"))
+      git("add", "src/gone.ts")
+    } else {
+      mkdirSync(path.join(repo, "vendor/three.js"), { recursive: true })
+      git("update-index", "--add", "--cacheinfo", "160000", git("rev-parse", "HEAD"), "vendor/three.js")
+    }
+    git("-c", "user.name=Acme Bot", "-c", "user.email=bot@acme.example", "commit", "-qm", entry)
+    const result = lighttable(["map", repo, "--base", "HEAD", "--json"])
+    assert.equal(result.code, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout).diff.files, [{ path: "src/leaf.ts", status: "unchanged", symbols: [] }])
+  })
+}
 
 test("a gitignored extended config resolves aliases identically at a clean base", () => {
   const repo = writeRepo({

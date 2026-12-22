@@ -3,7 +3,8 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { ResolverFactory } from "oxc-resolver"
 import { git } from "../git.ts"
-import { extract } from "./extract.ts"
+import { findTsconfig } from "./adapters/typescript.ts"
+import { extract, gitFiles } from "./extract.ts"
 
 const active = new Set<string>()
 let pending = 0
@@ -25,7 +26,7 @@ function generatedConfigs(root: string, tree: string, files: string[]) {
   const resolver = new ResolverFactory({ tsconfig: "auto" })
   for (const file of files) {
     if (!/^(?:.*\/)?(?:ts|js)config\.json$/.test(file)) continue
-    const config = resolver.findTsconfigSync(path.join(root, file))
+    const config = findTsconfig(resolver, path.join(root, file))
     configs: for (const source of config?.tsconfigFilePaths.slice(1) ?? []) {
       const relative = path.relative(root, source)
       const target = path.join(tree, relative)
@@ -61,8 +62,8 @@ export function checkout(dir: string, commit: string, diff: boolean) {
     const filters = git(root, ["config", "--name-only", "--get-regexp", "^filter\\..*\\.(required|smudge|process)$"])
     const disable = (filters ?? "").split("\n").filter(Boolean).flatMap((key) => ["-c", key + (key.endsWith(".required") ? "=false" : "=")])
     read("read-tree", commit)
-    const files = read("ls-files", "-z").split("\0").filter(Boolean)
     read(...disable, "checkout-index", "--all", "--prefix=" + tree + "/")
+    const files = gitFiles(tree, read("ls-files", "-z"))
     const prefix = path.relative(root, dir).split(path.sep).join("/")
     const tracked = prefix ? files.filter((file) => file.startsWith(prefix + "/")).map((file) => file.slice(prefix.length + 1)) : files
     if (!tracked.length) return extract(temp, diff, [])

@@ -31,6 +31,18 @@ export function checkDependencies(r: Report, review: ReviewData, repo: string, e
   if (!architecture?.edges.length && !architecture?.blastRadius?.length) return
   const baseRef = resolveCommit(repo, explicitBase ?? meta.base)
   if (!baseRef && explicitBase !== undefined) throw new UsageError(`Cannot resolve commit "${explicitBase}" in ${repo}.`)
+  const files = new Map(architecture.nodes.map((node) => [node.id, node.files]))
+  const edges = architecture.edges.flatMap((edge) => {
+    const claim = `architecture edge ${edge.id} (${edge.source} -> ${edge.target})`
+    const from = files.get(edge.source)
+    const to = files.get(edge.target)
+    if (!from?.length || !to?.length) {
+      console.log(`UNVERIFIED ${claim}: bind both nodes with files to check a dependency`)
+      return []
+    }
+    return [{ edge, claim, from, to }]
+  })
+  if (!edges.length && !architecture.blastRadius?.length) return
   const headRef = resolveCommit(repo, meta.head)
   if (!baseRef || !headRef) {
     const missing = !baseRef ? `base ${explicitBase ?? meta.base}` : `head ${meta.head}`
@@ -41,7 +53,6 @@ export function checkDependencies(r: Report, review: ReviewData, repo: string, e
     const root = git(repo, ["rev-parse", "--show-toplevel"])?.trim() ?? repo
     const { base, head, diff } = extractRange(root, { base: baseRef, head: headRef })
     if (!base || !diff) return
-    const files = new Map(architecture.nodes.map((node) => [node.id, node.files]))
     const bound = new Set(architecture.nodes.flatMap((node) => node.files ?? []))
     const sources = (snapshot: Extraction) => {
       const includesTests = [...bound].some((file) => snapshot.tests.has(file))
@@ -50,19 +61,12 @@ export function checkDependencies(r: Report, review: ReviewData, repo: string, e
     }
     const before = sources(base)
     const after = sources(head)
-    for (const edge of architecture.edges) {
-      const claim = `architecture edge ${edge.id} (${edge.source} -> ${edge.target})`
-      const from = files.get(edge.source)
-      const to = files.get(edge.target)
-      if (!from || !to) {
-        console.log(`UNVERIFIED ${claim}: bind both nodes with files to check a dependency`)
-        continue
-      }
+    for (const { edge, claim, from, to } of edges) {
       const removed = edge.status === "removed"
       const side = removed ? before : after
       const unmapped = [from, to].find((paths) => !paths.some((file) => side.snapshot.index.has(file)))
       if (unmapped) {
-        r.fail(`${claim}: no mapped source at ${unmapped.join(", ") || "empty files list"}`)
+        r.fail(`${claim}: no mapped source at ${unmapped.join(", ")}`)
         continue
       }
       const connections = (graph: typeof side) => graph.edges.filter((item) => from.includes(item.sourceFile) && to.includes(item.targetFile))

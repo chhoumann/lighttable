@@ -59,11 +59,21 @@ const dirOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastInd
 const join = (dir: string, child: string) => (dir === "." ? child : `${dir}/${child}`)
 const within = (file: string, dir: string) => dir === "." || file.startsWith(`${dir}/`)
 
+/** Git can list deleted files, dangling symlinks and submodule directories. */
+export function gitFiles(root: string, listed: string): string[] {
+  return [...new Set(listed.split("\0").filter(Boolean))].filter((file) => {
+    try {
+      return statSync(path.join(root, file)).isFile()
+    } catch {
+      return false
+    }
+  })
+}
+
 /** Every file in the folder: in git, the tracked and untracked files .gitignore keeps; elsewhere, a walk past dependencies and build output. */
 export function discoverFiles(root: string): string[] {
   const listed = git(root, ["ls-files", "--cached", "--others", "--exclude-standard", "-z"])
-  // A tracked file deleted in the worktree is still in the index.
-  if (listed !== null) return [...new Set(listed.split("\0").filter(Boolean))].filter((file) => existsSync(path.join(root, file))).sort()
+  if (listed !== null) return gitFiles(root, listed).sort()
   const found: string[] = []
   const walk = (dir: string) => {
     for (const entry of readdirSync(path.join(root, dir), { withFileTypes: true })) {

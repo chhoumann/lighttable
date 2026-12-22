@@ -77,6 +77,15 @@ function resolverFor(loader: Loader): ResolverFactory {
   })
 }
 
+/** A template or fixture may contain a tsconfig that oxc cannot parse. */
+export function findTsconfig(resolver: ResolverFactory, file: string) {
+  try {
+    return resolver.findTsconfigSync(file)
+  } catch {
+    return undefined
+  }
+}
+
 /** A resolved path relative to the root, or undefined when it is outside it or in node_modules. */
 function inRepo(repo: RepoContext, resolved: string | undefined): string | undefined {
   if (!resolved) return undefined
@@ -176,13 +185,14 @@ function boundNames(pattern: Node | null): string[] {
   }
 }
 
-/** Compare an export with the top-level bindings its declaration reads. Only changed files need these bodies. */
+/** Compare exports and top-level effects with the bindings they read. Only changed files need these bodies. */
 function definitions(file: string, source: string) {
   const parsed = parseSync(file, source)
   const bodies = new Map<string, { node: Node; text: string }[]>()
-  const effects: string[] = []
   const add = (name: string, node: Node, text = source.slice(node.start, node.end)) => {
-    bodies.set(name, [...(bodies.get(name) ?? []), { node, text }])
+    const nodes = bodies.get(name) ?? []
+    nodes.push({ node, text })
+    bodies.set(name, nodes)
   }
   for (const statement of parsed.program.body) {
     const node = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration" ? statement.declaration : statement
@@ -197,7 +207,7 @@ function definitions(file: string, source: string) {
       for (const specifier of node.specifiers) {
         add(specifier.local.name, node, JSON.stringify([node.source.value, node.importKind, source.slice(specifier.start, specifier.end)]))
       }
-    } else effects.push(source.slice(node.start, node.end))
+    } else add(ALL, node)
   }
   const bindings = new Map<string, { text: string[]; uses: Set<string> }>()
   for (const [name, nodes] of bodies) {
@@ -205,8 +215,15 @@ function definitions(file: string, source: string) {
     for (const { node } of nodes) walk(node, bodies, (id) => uses.add(id.name))
     bindings.set(name, { text: nodes.map(({ text }) => text), uses })
   }
+  const signature = (local: string) => {
+    const reachable = new Set([local])
+    for (const binding of reachable) {
+      for (const dep of bindings.get(binding)?.uses ?? []) reachable.add(dep)
+    }
+    return JSON.stringify([...reachable].map((id) => [id, bindings.get(id)?.text]))
+  }
   const result = new Map<string, string>()
-  if (effects.length) result.set(ALL, JSON.stringify(effects))
+  if (bindings.has(ALL)) result.set(ALL, signature(ALL))
   for (const item of parsed.module.staticExports) {
     for (const entry of item.entries) {
       const name = exportName(entry)
@@ -215,12 +232,7 @@ function definitions(file: string, source: string) {
         result.set(name, JSON.stringify([entry.moduleRequest.value, reexportSymbol(entry), entry.isType]))
         continue
       }
-      const local = entry.localName.name ?? name
-      const reachable = new Set([local])
-      for (const binding of reachable) {
-        for (const dep of bindings.get(binding)?.uses ?? []) reachable.add(dep)
-      }
-      result.set(name, JSON.stringify([...reachable].map((id) => [id, bindings.get(id)?.text])))
+      result.set(name, signature(entry.localName.name ?? name))
     }
   }
   return result
@@ -392,7 +404,7 @@ export const typescriptAdapter: LanguageAdapter = {
       const namespaceBoundaries = new Map<Request, DynamicBoundary[]>()
       const localExports = new Set<string>()
       // Under verbatimModuleSyntax, `import { type X }` stays in the output as `import {}`, which still runs the module.
-      const verbatim = resolvers.import.findTsconfigSync(absolute)?.tsconfig.compilerOptions.verbatimModuleSyntax === true
+      const verbatim = findTsconfig(resolvers.import, absolute)?.tsconfig.compilerOptions.verbatimModuleSyntax === true
       // The declarations written `import type` or `export type`, by where they start: TypeScript drops them whole, while it keeps an inline `{ type X }` under verbatimModuleSyntax.
       let typeOnly: Set<number> | undefined
       const declaredType = (start: number) =>
