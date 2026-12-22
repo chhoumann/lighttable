@@ -140,6 +140,7 @@
   left: 0;
 }
 
+/* Opaque in the canvas's color, so no grid dot shows through a layer's name. */
 .am-band-label {
   position: absolute;
   padding: 2px 4px;
@@ -148,6 +149,7 @@
   font-size: 12px;
   font-weight: 450;
   line-height: 16px;
+  background: var(--bg-subtle);
 }
 
 .am-node {
