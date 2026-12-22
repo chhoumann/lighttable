@@ -110,10 +110,11 @@ const core = object({
 
 /** Also the drawing a whole-repo map carries (src/schema/map.ts). */
 export const architecture = object({
+  blastRadius: optional(array(object({ file: text, hop: count }))),
   layers: array(object({ id: text, label: text, y: optNum })),
   nodes: array(object({
     id: text, label: text, subtitle: optText, layer: text, status, fileCount: optional(count), additions: optional(count), deletions: optional(count),
-    loc: optional(count), foundation: optBool,
+    loc: optional(count), foundation: optBool, files: optStrings,
     beforeSummary: optional(nullableText), afterSummary: optional(nullableText), dataCrossing: optText, anchors: optStrings, hunkIds: optStrings, position,
   })),
   edges: array(object({

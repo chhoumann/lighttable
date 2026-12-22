@@ -252,8 +252,7 @@ function serve(root) {
 async function launchChrome() {
   const profile = await mkdtemp(path.join(tmpdir(), "lighttable-capture-"))
   const chrome = startChrome(profile)
-  const [port, wsPath] = await waitFor(async () => (await readFile(path.join(profile, "DevToolsActivePort"), "utf8")).trim().split("\n"), { what: "Chrome's DevTools port" })
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${wsPath}`)
+  const cdp = await Cdp.connectToProfile(profile)
   return {
     cdp,
     close: async () => {

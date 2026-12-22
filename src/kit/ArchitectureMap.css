@@ -341,7 +341,8 @@
 }
 
 /* A snapshot names modules by path, which has nowhere to wrap: one line that ends in an ellipsis, the whole path in its title, tip and inspector. */
-.am[data-variant="snapshot"] .am-node-label {
+.am[data-variant="snapshot"] .am-node-label,
+.am[data-variant="comparison"] .am-node-label {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

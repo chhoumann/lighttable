@@ -205,6 +205,7 @@
         "src/cli/trace.ts",
         "src/cli/readerText.ts",
         "src/cli/verify.ts",
+        "src/cli/dependencies.ts",
         "src/cli/qa.ts"
       ]
     },

@@ -143,6 +143,7 @@ npx lighttable map . --enrich ./map-enrich.json
 
 # Print full JSON or build a standalone static site
 npx lighttable map . --json
+npx lighttable map . --base main --head HEAD --json
 npx lighttable map . --enrich ./map-enrich.json --out ./map-dist
 ```
 
@@ -153,12 +154,17 @@ It serves three views:
 - **Matrix**: dependency structure matrix ordered entrypoints-first so upward cycles stand out below the diagonal.
 - **Checks**: runtime and type-only cycles (with cheapest break edges), longest runtime chain, coupling hotspots, orphan modules, redundant imports, and single-caller indirections.
 
+`--base <ref>` compares against the working tree or `--head <ref>`. JSON adds `diff.files` with changed export names, `addedEdges`, `removedEdges`, `dependents` and `affectedTests`. Each hop follows one import on the indicated side. Tests stay outside production counts and checks.
+`fileEdges[].sites` records import lines and namespace reads. `forwardedEdges` includes the barrel path in `sites[].via`. `dynamicBoundaries` lists computed loads and namespace accesses or escapes by file and line.
+
 Passing `--enrich <file>` adds an agent-authored `MapEnrichment` JSON (`schemaVersion: 1`, `concepts`, folder `modules`, `edges`, and `flows`) on top of those same imports, with a **Conceptual** / **Folders** toggle and step-through trace flows.
 The CLI makes no LLM calls and checks every claim against the code: missing files, globs matching nothing, overlapping concepts, notes or flow steps on edges with no real import, foundation hubs importing non-foundation concepts, or privacy violations fail with exit `1` and list every error at its JSON path.
 Files no concept claims stay out of the conceptual view and appear as unmapped files in the header and `Checks`.
 Live mode watches the enrichment file and reloads on edit.
 
 ## What `verify` and `qa` enforce
+
+With a resolvable packet base or `verify --base <ref>`, dependency checks use `--target-repo` or the current repository. In `architecture-diff.json`, an edge binds only when both nodes declare exact paths in `files`. `verify` marks other edges `UNVERIFIED` and skips them. Dynamic boundaries are reported as unverified. Optional `blastRadius` entries claim `{ file, hop }`.
 
 Both commands exit 1 when any gate fails. Rows marked `--target-repo` read git without modifying `HEAD` or `git status`, and `verify` fails if either changes during the run.
 

@@ -1,4 +1,4 @@
-import type { ImportKind } from "../types/map.ts"
+import type { DynamicBoundary, ImportKind, ImportSite } from "../types/map.ts"
 
 /*
   What a language adapter reads from source for `lighttable map`: each
@@ -17,20 +17,27 @@ export interface RepoContext {
   /** The mapped folder, absolute and with symlinks resolved. */
   root: string
   workspaces: readonly Workspace[]
+  diff?: boolean
 }
 
-export interface ExtractedImport {
+export interface ExtractedImport extends ImportSite {
+  /** Imports used exclusively by a corresponding re-export site. */
+  passThrough?: string[]
   /** The imported file, relative to the root: any file, which the caller keeps only when it is a mapped source file. */
   target: string
   kind: ImportKind
-  symbols: string[]
 }
 
 export interface ExtractedFile {
   path: string
   loc: number
   exports: string[]
+  localExports: Set<string>
   imports: ExtractedImport[]
+  dynamicBoundaries: DynamicBoundary[]
+  /** Kept only for comparisons, never serialized into the map. */
+  source?: string
+  definitions?(): Map<string, string>
   /** Relative imports that named no file. */
   unresolved: number
 }

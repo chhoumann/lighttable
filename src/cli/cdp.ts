@@ -1,4 +1,5 @@
-import { writeFile } from "node:fs/promises"
+import { readFile, writeFile } from "node:fs/promises"
+import path from "node:path"
 
 /*
   A minimal Chrome DevTools protocol client over Node's own WebSocket, with
@@ -44,6 +45,17 @@ export class Cdp {
     for (const { reject } of this.#pending.values()) reject(this.#closed)
     this.#pending.clear()
     this.#listeners.clear()
+  }
+
+  static async connectToProfile(profile: string): Promise<Cdp> {
+    const file = path.join(profile, "DevToolsActivePort")
+    const url = await waitFor(async () => {
+      // Chrome can create the file before either line is readable.
+      const [port, endpoint] = (await readFile(file, "utf8")).split(/\r?\n/)
+      if (!port || !/^\d+$/.test(port) || !endpoint?.startsWith("/")) return undefined
+      return `ws://127.0.0.1:${port}${endpoint}`
+    }, { what: "Chrome's DevTools port" })
+    return Cdp.connect(url!)
   }
 
   static async connect(url: string): Promise<Cdp> {

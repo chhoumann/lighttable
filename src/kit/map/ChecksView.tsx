@@ -1,6 +1,6 @@
 import { ArrowRight, Check, Grid3x3, Map as MapIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
-import type { CycleFinding, MapProjection, UnmappedFile } from "../../types/map"
+import type { CycleFinding, DynamicBoundary, MapProjection, UnmappedFile } from "../../types/map"
 import { countOf, formatCount } from "../Typography"
 import { afterLayout, reveal } from "./reveal"
 import type { Jump } from "./RepoMap"
@@ -11,12 +11,12 @@ import type { Jump } from "./RepoMap"
   modules and references, with a way to see them on the map or the matrix.
 */
 
-export type CheckId = "unmapped" | "runtime-cycles" | "type-cycles" | "chain" | "hotspots" | "orphans" | "redundant" | "indirections"
+export type CheckId = "dynamic" | "unmapped" | "runtime-cycles" | "type-cycles" | "chain" | "hotspots" | "orphans" | "redundant" | "indirections"
 
 const ROLE: Record<string, string> = { foundation: "Foundation", "god-module": "God-module candidate", coupled: "Coupled" }
 
 /** `unmapped` holds the files a conceptual projection leaves out; a folder projection, which maps every file, passes none. */
-export function ChecksView({ data, unmapped, scrollTo, onJump }: { data: MapProjection; unmapped?: readonly UnmappedFile[]; scrollTo: CheckId | undefined; onJump: (jump: Jump) => void }) {
+export function ChecksView({ data, boundaries, unmapped, scrollTo, onJump }: { data: MapProjection; boundaries?: DynamicBoundary[]; unmapped?: readonly UnmappedFile[]; scrollTo: CheckId | undefined; onJump: (jump: Jump) => void }) {
   const { checks } = data
   const label = (id: string) => data.graph.nodes.find((node) => node.id === id)?.label ?? id
   const edge = (id: string) => data.graph.edges.find((item) => item.id === id)!
@@ -118,6 +118,19 @@ export function ChecksView({ data, unmapped, scrollTo, onJump }: { data: MapProj
                   <span>{countOf(file.loc, "line")}</span>
                   <span>{file.moduleId}</span>
                 </span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+      {!!boundaries?.length && (
+        <Section id="dynamic" title="Dynamic boundaries" count={boundaries.length} tone="warn">
+          <ul className="ck-rows">
+            {boundaries.map(({ file, line, kind, expression }, i) => (
+              <li className="ck-row" key={i}>
+                <span className="ck-path">{file}:{line}</span>
+                <span className="ck-via">{kind === "escape" ? "Escaped namespace" : kind === "namespace" ? "Computed member" : "Computed load"}</span>
+                <code className="ck-path">{expression}</code>
               </li>
             ))}
           </ul>

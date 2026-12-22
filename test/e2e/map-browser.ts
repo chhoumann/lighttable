@@ -100,8 +100,7 @@ export async function withChrome(use: (tab: Tab) => Promise<void>) {
   let cdp: Cdp | null = null
   let tab: Tab | null = null
   try {
-    const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     tab = await Tab.open(cdp)
     await use(tab)
   } finally {

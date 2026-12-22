@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
-import { lighttable, run, tempDir } from "../helpers.ts"
+import { lighttable, run, tempDir, writeRepo } from "../helpers.ts"
 
 /*
   A small packet over a tiny git repo built here, then one mutant per
@@ -66,6 +66,8 @@ before(() => {
   repo = tempDir("verify-repo")
   git(["init", "-q", "-b", "main"])
   write(repo, "src/orders.ts", BASE_ORDERS)
+  write(repo, "src/summary.ts", 'import type {Order} from "./orders"\nexport type Summary = Order')
+  write(repo, "src/loader.ts", 'export const load = (name: string) => import(name)')
   git(["add", "."])
   git(["commit", "-q", "-m", "base"])
   base = git(["rev-parse", "HEAD"])
@@ -1440,4 +1442,191 @@ test("against a tiny pinned repo, a diff hunk passes only with git's own rows on
     [`${from}:gone.ts:1-1`, "@@ -1,3 +1 @@\n-g1\n-g2\n-g3\n+g1", "gone.ts is deleted at meta.head, so its diff has no new lines"],
   ]
   assert.deepEqual(cases.map(([anchor, diff]) => check(anchor, diff)), cases.map(([, , expected]) => expected))
+})
+
+function dependencies(source: string, target: string) {
+  const packet = cleanPacket()
+  packet.architecture.nodes[0].files = [`src/${source}.ts`]
+  packet.architecture.nodes[1].files = [`src/${target}.ts`]
+  return packet
+}
+
+test("dependency verification rejects a fabricated reverse edge at the pinned head", () => {
+  const packet = dependencies("orders", "summary")
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*no import/)
+  assert.equal(result.code, 1)
+  assert.equal(verify(packet, { targetRepo: false }).code, 0)
+})
+
+test("dependency verification reports the source line for a real import", () => {
+  const packet = dependencies("summary", "orders")
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /e1.*src\/summary.ts:1/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification flags an unprovable computed import at its source", () => {
+  const result = verify(dependencies("loader", "summary"), { targetRepo: true })
+  assert.match(result.output, /UNVERIFIED.*e1.*dynamic boundary.*src\/loader.ts:1/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification checks declared blast radius and exact hops even without bound edges", () => {
+  const packet = cleanPacket()
+  packet.architecture.blastRadius = [{ file: "src/summary.ts", hop: 2 }]
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL blast radius.*src\/summary.ts.*hop 2.*hop 1/)
+})
+
+test("dependency verification checks a named import against an explicit base from the current repo", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].symbols = ["madeUp"]
+  const result = lighttable(["verify", "--dir", writePacket(packet), "--base", "HEAD~1"], { cwd: repo })
+  assert.match(result.output, /FAIL architecture edge e1.*no import of madeUp/)
+  assert.equal(result.code, 1)
+})
+
+test("dependency verification refuses a removed edge still present at head", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].status = "removed"
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*still exists at head/)
+})
+
+test("dependency verification skips snapshots for unbound edges even without a usable temp directory", () => {
+  const result = lighttable(["verify", "--dir", writePacket(cleanPacket())], {
+    cwd: repo,
+    env: { ...process.env, TMPDIR: path.join(repo, "src/orders.ts") },
+  })
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.output, /UNVERIFIED architecture edge e1.*bind both nodes/)
+  assert.doesNotMatch(result.output, /dependency map:/)
+})
+
+test("dependency verification treats inferred file ids as context without explicit files", () => {
+  const packet = cleanPacket()
+  for (const id of ["src/orders.ts", "src/summary.ts"]) packet.architecture.nodes.push({ id, label: "Source", layer: "app", status: "unchanged" })
+  packet.architecture.edges.push({ id: "fake", source: "src/orders.ts", target: "src/summary.ts", label: "Imports", status: "unchanged" })
+  const result = lighttable(["verify", "--dir", writePacket(packet)], { cwd: repo })
+  assert.match(result.output, /UNVERIFIED architecture edge fake/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification refuses an added edge already present at base", () => {
+  const packet = dependencies("summary", "orders")
+  packet.architecture.edges[0].status = "added"
+  const result = verify(packet, { targetRepo: true })
+  assert.match(result.output, /FAIL architecture edge e1.*already exists at base/)
+})
+
+function at(dir: string, ...args: string[]) {
+  const result = run("git", ["-C", dir, "-c", "user.name=Acme Bot", "-c", "user.email=bot@acme.example", ...args])
+  assert.equal(result.code, 0, result.output)
+  return result.stdout.trim()
+}
+
+/** Pin the fixture's dependency claims to a second repo without asking for the unrelated hunk gates. */
+function checkImports(files: Record<string, string>, packet: Packet, edit?: (dir: string) => void) {
+  const cwd = writeRepo(files)
+  const from = at(cwd, "rev-parse", "HEAD")
+  edit?.(cwd)
+  at(cwd, "add", "-A")
+  at(cwd, "commit", "-q", "--allow-empty", "-m", "head")
+  const to = at(cwd, "rev-parse", "HEAD")
+  const pinned = JSON.parse(JSON.stringify(packet).replaceAll(base, from).replaceAll(head, to))
+  return lighttable(["verify", "--dir", writePacket(pinned)], { cwd })
+}
+
+test("dependency verification leaves a legacy HTTP edge between folder IDs unverified", () => {
+  const packet = cleanPacket()
+  for (const id of ["web", "api"]) packet.architecture.nodes.push({ id, label: id, layer: "app", status: "unchanged" })
+  packet.architecture.edges.push({ id: "get", source: "web", target: "api", label: "GET /api/orders", status: "unchanged" })
+  const result = checkImports({ "web/app.ts": 'fetch("/api/orders")', "api/orders.ts": "export const orders = []" }, packet)
+  assert.match(result.output, /UNVERIFIED architecture edge get/)
+  assert.equal(result.code, 0, result.output)
+})
+
+for (const [source, symbol, verdict] of [
+  ['const {a} = await import("./leaf")', "a", "UNVERIFIED"],
+  ['const {a} = require("./leaf")', "a", "UNVERIFIED"],
+  ['export * from "./leaf"', "a", "UNVERIFIED"],
+  ['import createApp from "./leaf"', "createApp", "PASS"],
+  ['import {store} from "./leaf"', "store.list", "PASS"],
+] as const) {
+  test("dependency verification accepts " + source, () => {
+    const packet = dependencies("app", "leaf")
+    packet.architecture.edges[0].symbols = [symbol]
+    const result = checkImports({ "src/app.ts": source, "src/leaf.ts": "export default 0; export const a = 1, store = { list() {} }" }, packet)
+    assert.match(result.output, new RegExp(verdict + " architecture edge e1"))
+    assert.equal(result.code, 0, result.output)
+  })
+}
+
+test("dependency verification and map use both fetched commits of a shallow detached checkout", () => {
+  const cwd = tempDir("shallow")
+  at(cwd, "clone", "--no-local", "--depth=1", repo, ".")
+  at(cwd, "checkout", "--detach", head)
+  at(cwd, "fetch", "--depth=1", "origin", base + ":refs/remotes/origin/base")
+  const result = lighttable(["verify", "--dir", writePacket(dependencies("summary", "orders"))], { cwd })
+  const map = lighttable(["map", "--base", "origin/base", "--head", "HEAD", "--json"], { cwd })
+  assert.deepEqual([result.code, map.code], [0, 0], result.output + map.stderr)
+  assert.match(result.stdout, /PASS architecture edge e1/)
+  assert.equal(JSON.parse(map.stdout).diff.base, base)
+  assert.equal(at(cwd, "status", "--short"), "")
+})
+
+test("dependency verification accepts a renamed source and a CSS sibling", () => {
+  const packet = dependencies("feature", "leaf")
+  packet.architecture.nodes[0].files.push("src/feature-a.ts", "src/comp.css")
+  const result = checkImports({ "src/feature.ts": 'import "./leaf"', "src/leaf.ts": "export {}", "src/comp.css": "" }, packet,
+    (dir) => at(dir, "mv", "src/feature.ts", "src/feature-a.ts"))
+  assert.match(result.output, /PASS architecture edge e1.*feature-a.ts:1/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification confirms same-file impact and leaves a filtered path unverified", () => {
+  const packet = dependencies("priceUser", "price")
+  packet.architecture.blastRadius = [{ file: "src/priceUser.ts", hop: 1 }, { file: "src/transitive.ts", hop: 2 }]
+  const code = "export const rate = 1, price = () => rate, other = 0"
+  const result = checkImports({
+    "src/price.ts": code, "src/priceUser.ts": 'import {price} from "./price"',
+    "src/sibling.ts": 'import {other} from "./price"', "src/transitive.ts": 'import "./sibling"',
+  }, packet, (dir) => write(dir, "src/price.ts", code.replace("1", "2")))
+  assert.match(result.output, /UNVERIFIED blast radius src\/transitive.ts/)
+  assert.doesNotMatch(result.output, /UNVERIFIED blast radius src\/priceUser.ts/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification skips a missing packet head even with an explicit base", () => {
+  const cwd = writeRepo({ "src/orders.ts": "export {}", "src/summary.ts": "export {}" })
+  const result = lighttable(["verify", "--dir", writePacket(dependencies("summary", "orders")), "--base", "HEAD"], { cwd })
+  assert.match(result.output, /UNVERIFIED dependency map.*head.*unavailable/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification explains a missing base", () => {
+  const result = verify(dependencies("orders", "summary"), { targetRepo: false })
+  assert.match(result.output, /UNVERIFIED dependency map.*base.*unavailable/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification limits boundary details to the packet", () => {
+  const result = verify(dependencies("summary", "orders"), { targetRepo: true })
+  assert.doesNotMatch(result.output, /loader.ts|import\(name\)/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification uses singular dependent and test counts", () => {
+  const result = checkImports({
+    "src/app.ts": 'import "./leaf"', "src/leaf.ts": "export const a = 1", "test/app.test.ts": 'import "../src/app"',
+  }, dependencies("app", "leaf"), (dir) => write(dir, "src/leaf.ts", "export const a = 2"))
+  assert.match(result.output, /dependency map: 1 dependent, 1 affected test\n/)
+  assert.equal(result.code, 0, result.output)
+})
+
+test("dependency verification reports an invalid explicit base as a usage error", () => {
+  const result = lighttable(["verify", "--dir", writePacket(dependencies("summary", "orders")), "--base", "missing-revision"], { cwd: repo })
+  assert.equal(result.code, 2, result.output)
+  assert.match(result.stderr, /missing-revision.*\nRun lighttable verify --help/)
 })

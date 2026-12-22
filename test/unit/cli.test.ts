@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs"
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { lighttable, ROOT, run, tempDir, writeRepo } from "../helpers.ts"
@@ -262,11 +262,12 @@ test("build refuses an --out whose emptying would delete the reviews dir", () =>
   assert.ok(existsSync(path.join(cwd, ".lighttable/acme-api-pr1/data/review-core.json")))
 })
 
-test("map --out refuses any folder whose emptying would touch the mapped repo, through a symlink too, and builds beside it", () => {
+test("map --out refuses any folder whose emptying would touch the mapped repo, through a symlink too, and builds beside it", (t) => {
   const project = writeRepo({ "src/app/main.ts": 'import { b } from "../lib/b"\nexport const a = b\n', "src/lib/b.ts": "export const b = 1\n", "SENTINEL.md": "keep\n" })
   const parent = path.dirname(project)
   const alias = path.join(parent, `${path.basename(project)}-alias`)
   symlinkSync(project, alias)
+  t.after(() => rmSync(alias, { force: true }))
   const intact = () => {
     assert.equal(readFileSync(path.join(project, "SENTINEL.md"), "utf8"), "keep\n")
     assert.equal(readFileSync(path.join(project, "src/lib/b.ts"), "utf8"), "export const b = 1\n")
@@ -285,6 +286,7 @@ test("map --out refuses any folder whose emptying would touch the mapped repo, t
     intact()
   }
   const site = path.join(parent, `${path.basename(project)}-site`)
+  t.after(() => rmSync(site, { recursive: true, force: true }))
   const built = lighttable(["map", project, "--out", site], { cwd: parent })
   assert.equal(built.code, 0, built.output)
   assert.ok(existsSync(path.join(site, "index.html")))
@@ -402,12 +404,13 @@ test("map --out tells a folder named ..something from the parent it sits in, bot
   assert.equal(existsSync(path.join(repo, "..generated")), false)
 })
 
-test("build refuses an --out that is the reviews dir through a symlink", () => {
+test("build refuses an --out that is the reviews dir through a symlink", (t) => {
   const reviews = tempDir("reviews-alias")
   assert.equal(lighttable(["init", "acme-api-pr1", "--dir", reviews]).code, 0)
   writeFileSync(path.join(reviews, "SENTINEL.md"), "keep\n")
   const alias = `${reviews}-alias`
   symlinkSync(reviews, alias)
+  t.after(() => rmSync(alias, { force: true }))
   const refused = lighttable(["build", "--dir", reviews, "--out", alias])
   assert.equal(refused.code, 2, refused.output)
   assert.match(refused.stderr, /would be emptied before the build, and it holds the reviews dir/)

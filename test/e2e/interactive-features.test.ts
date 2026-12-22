@@ -64,11 +64,7 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     const baseUrl = `http://127.0.0.1:${port}/`
 
     browser = startChrome(profile)
-    const activePort = await waitFor(
-      async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"),
-      { what: "Chrome DevTools port" },
-    )
-    cdp = await Cdp.connect(`ws://127.0.0.1:${activePort[0]}${activePort[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const tab = await Tab.open(cdp)
     tabs.push(tab)
     await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
@@ -271,8 +267,7 @@ test("browser e2e: a quote deep in a long trace opens in view, docked and in a p
     const baseUrl = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const chip = '[data-decision="flat-store"] [data-ref="trace:flat-store-choice"]'
     // Where the mark sits: inside the drawer's visible body and the viewport, or the reason it is not.
     const placed = (tab: Tab) =>

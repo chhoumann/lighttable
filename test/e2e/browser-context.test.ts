@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
-import { readFileSync, rmSync } from "node:fs"
-import path from "node:path"
+import { rmSync } from "node:fs"
 import { test } from "node:test"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
@@ -23,8 +22,7 @@ test("a page in Chrome's default context neither hides a tab nor stalls its clic
   let cdp: Cdp | null = null
   const tabs: Tab[] = []
   try {
-    const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+    cdp = await Cdp.connectToProfile(profile)
     const tab = await Tab.open(cdp)
     tabs.push(tab)
     await tab.configure({ id: "desktop-light", width: 800, height: 600, mobile: false, scheme: "light" })
