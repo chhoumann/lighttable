@@ -44,6 +44,7 @@ export interface FileEdge {
 export interface ImportSite {
   line: number
   symbols: string[]
+  localDefault?: string
   /** Public name of a re-export, or * for a star. */
   exported?: string
   /** Statically read members of a namespace import, with their use sites. */

@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { after } from "node:test"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -40,9 +41,17 @@ export function runAsync(command: string, args: string[], options: { cwd?: strin
   })
 }
 
+// A suite can share fixtures created in before() across all its tests.
+const temporary = new Set<string>()
+after(() => {
+  for (const dir of temporary) rmSync(dir, { recursive: true, force: true })
+})
+
 /** A fresh directory under the OS temp dir, by its real path (macOS links /var to /private/var). */
 export function tempDir(prefix: string): string {
-  return realpathSync(mkdtempSync(path.join(tmpdir(), `lighttable-test-${prefix}-`)))
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `lighttable-test-${prefix}-`)))
+  temporary.add(dir)
+  return dir
 }
 
 export function qaFailure(qa: Run): string {

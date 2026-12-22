@@ -1,32 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
-import path from "node:path"
-import { git, resolveCommit } from "../git.ts"
+import { UsageError } from "../cli/args.ts"
+import { resolveCommit } from "../git.ts"
 import type { Dependent, FileEdge, MapDiff, MapProjection } from "../types/map.ts"
 import type { ExtractedFile, ExtractedImport } from "./adapter.ts"
 import { analyzeProjection, type Partition } from "./analyze.ts"
 import { resolveExport } from "./edges.ts"
 import { extract, type Extraction } from "./extract.ts"
-
-/** A local shared clone has its own index, refs and checkout. It writes nothing into the mapped repository. */
-function checkout(dir: string, commit: string, diff: boolean) {
-  const root = git(dir, ["rev-parse", "--show-toplevel"])!.trim()
-  const temp = mkdtempSync(path.join(tmpdir(), "lighttable-map-"))
-  try {
-    if (git(dir, ["clone", "--quiet", "--shared", "--no-checkout", "--", root, temp]) === null ||
-        git(temp, ["-c", "core.hooksPath=/dev/null", "checkout", "--quiet", "--detach", commit]) === null) {
-      throw new Error(`Could not check out ${commit} for the dependency map.`)
-    }
-    return extract(path.join(temp, path.relative(root, dir)), diff)
-  } finally {
-    rmSync(temp, { recursive: true, force: true })
-  }
-}
+import { checkout } from "./snapshot.ts"
 
 export function extractRange(dir: string, range: { base?: string; head?: string }) {
   const resolve = (ref: string) => {
     const sha = resolveCommit(dir, ref)
-    if (!sha) throw new Error(`Cannot resolve commit "${ref}" in ${dir}.`)
+    if (!sha) throw new UsageError(`Cannot resolve commit "${ref}" in ${dir}.`)
     return sha
   }
   const baseSha = range.base === undefined ? undefined : resolve(range.base)
@@ -78,7 +62,7 @@ function compare(baseSha: string, base: Extraction, head: Extraction): MapDiff {
     return { path, status, symbols }
   })
   const closest = new Map<string, Dependent>()
-  const changed = files.filter((file) => file.status !== "unchanged" && !base.tests.has(file.path) && !head.tests.has(file.path))
+  const changed = files.filter((file) => file.status !== "unchanged")
   trace(head, "head", changed, closest)
   trace(base, "base", changed, closest)
   const affected = [...closest.values()].sort((a, b) => a.hop - b.hop || (a.file < b.file ? -1 : 1))
@@ -112,7 +96,7 @@ function trace({ index, tests }: Extraction, side: Dependent["side"], changed: M
     visited.add(key)
     for (const { file, site } of reverse.get(path) ?? []) {
       const read = site.reads?.find((item) => name === "*" || item.symbol === name)
-      if (site.reads && !read && !site.symbols.includes(name === "*" ? "default" : name)) continue
+      if (site.passThrough?.includes(name)) continue
       if (name !== "*" && site.symbols.length && !site.symbols.includes("*") && !site.symbols.includes(name)) continue
       // Only a star which actually forwards this binding can propagate its change.
       if (site.exported === "*" && name !== "*") {

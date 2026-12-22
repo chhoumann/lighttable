@@ -182,10 +182,10 @@ function entryFiles(root: string, all: readonly string[], sources: ReadonlySet<s
 }
 
 /** Reads the folder: its source files, each resolved import between them, its workspaces, source root and entry files. */
-export function extract(dir: string, diff = false): Extraction {
+export function extract(dir: string, diff = false, tracked?: string[]): Extraction {
   const root = realpathSync(dir)
   if (!statSync(root).isDirectory()) throw new Error(`${dir} is not a folder.`)
-  const all = discoverFiles(root)
+  const all = tracked ?? discoverFiles(root)
   const adapters = ADAPTERS.map((adapter) => ({ adapter, files: all.filter((file) => adapter.extensions.some((extension) => file.endsWith(extension))) }))
   const candidates = adapters.flatMap(({ files }) => files)
   const workspaces = findWorkspaces(root, all)

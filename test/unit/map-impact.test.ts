@@ -1,10 +1,12 @@
 import assert from "node:assert/strict"
-import { readdirSync, rmSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
+import { mkdirSync, readdirSync, rmSync, watch, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { buildRepoMap } from "../../src/map/build.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
-import { lighttable, run, tempDir, writeRepo } from "../helpers.ts"
+import { CLI, lighttable, ROOT, run, tempDir, writeRepo } from "../helpers.ts"
 
 const leaf = "export const a = 1, same = 2\nexport type Shape = string\nexport default 0\n"
 
@@ -186,7 +188,7 @@ test("editing a star barrel affects only the names whose definitions changed", (
   assert.deepEqual(diff.dependents.map((item) => item.file), ["src/new.ts"])
 })
 
-test("namespace reads retain use lines and a computed-only read cannot prove symbol impact", (t) => {
+test("namespace reads retain use lines and computed reads stay possible dependents", (t) => {
   const repo = writeRepo({
     "src/leaf.ts": leaf,
     "src/known.ts": 'import * as ns from "./leaf"\nconst { value } = obj\nuse(ns.a)',
@@ -197,7 +199,7 @@ test("namespace reads retain use lines and a computed-only read cannot prove sym
   writeFileSync(path.join(repo, "src/leaf.ts"), leaf.replace("a = 1", "a = 9"))
   const result = lighttable(["map", repo, "--base", "HEAD", "--json"])
   const map = parseRepoMap(JSON.parse(result.stdout), assert.fail)!
-  assert.deepEqual(map.diff!.dependents.map(({ file, line }) => [file, line]), [["src/known.ts", 3]])
+  assert.deepEqual(map.diff!.dependents.map(({ file, line }) => [file, line]), [["src/known.ts", 3], ["src/unknown.ts", 1]])
   assert.equal(map.dynamicBoundaries?.[0]?.file, "src/unknown.ts")
 })
 
@@ -219,4 +221,180 @@ test("a local import exported later preserves the re-export line and the origina
     "app.ts": 'import {value} from "./hub"',
   })
   assert.deepEqual(map.forwardedEdges?.[0]?.sites, [{ line: 1, symbols: ["a"], via: [{ file: "hub.ts", line: 3 }] }])
+})
+
+function compareFiles(files: Record<string, string>, changed: string, text: string) {
+  const repo = writeRepo(files)
+  writeFileSync(path.join(repo, changed), text)
+  const result = lighttable(["map", repo, "--base", "HEAD", "--json"])
+  assert.equal(result.code, 0, result.stderr)
+  return parseRepoMap(JSON.parse(result.stdout), assert.fail)!
+}
+
+test("a changed binding reaches exports that read it, without crossing a shadowing parameter", () => {
+  const code = "export const rate = 1, price = () => rate, same = (rate: number) => rate"
+  const { diff } = compareFiles({
+    "leaf.ts": code,
+    "user.ts": 'import {price} from "./leaf"',
+    "other.ts": 'import {same} from "./leaf"',
+  }, "leaf.ts", code.replace("1", "2"))
+  assert.deepEqual(diff!.files[0]!.symbols, ["price", "rate"])
+  assert.deepEqual(diff!.dependents.map((item) => item.file), ["user.ts"])
+})
+
+test("private helpers propagate alongside a changed sibling through chained and cyclic bindings", () => {
+  const code = "function helper() { return flag ? 1 : a() }\nconst nested = () => helper()\nexport const a = () => nested(), b = 1, c = 0"
+  const { diff } = compareFiles({ "leaf.ts": code }, "leaf.ts", code.replaceAll("1", "2"))
+  assert.deepEqual(diff!.files[0]!.symbols, ["a", "b"])
+})
+
+test("unscoped top-level effects keep all consumers even when another export changed", () => {
+  const code = "export const a = {}, b = 1\nsetup(a, 1)"
+  const { diff } = compareFiles({ "leaf.ts": code, "user.ts": 'import {a} from "./leaf"' }, "leaf.ts", code.replaceAll("1", "2"))
+  assert.equal(diff!.dependents[0]?.file, "user.ts")
+})
+
+test("destructured and string namespace keys keep precise reads and escapes stay possible", () => {
+  const use = (body: string) => 'import * as ns from "./leaf"\n' + body
+  const map = compareFiles({
+    "leaf.ts": leaf,
+    "destructure.ts": use("const {a: local, same} = ns"),
+    "key.ts": use('ns["a"]'),
+    "other.ts": use('ns["same"]'),
+    "escape.ts": use("reg(ns); ns.same"),
+    "export.ts": use("export default ns"),
+    "spy.test.ts": use('spy(ns, "a")'),
+  }, "leaf.ts", leaf.replace("a = 1", "a = 3"))
+  assert.deepEqual(map.diff!.dependents.map((item) => item.file), ["destructure.ts", "escape.ts", "export.ts", "key.ts"])
+  assert.deepEqual(map.diff!.affectedTests.map((item) => item.file), ["spy.test.ts"])
+  assert.deepEqual(map.dynamicBoundaries?.map((item) => item.file), ["escape.ts", "export.ts", "spy.test.ts"])
+  assert.deepEqual(map.fileEdges.find((edge) => edge.sourceFile === "destructure.ts")?.sites?.[0]?.reads, [{ line: 2, symbol: "a" }, { line: 2, symbol: "same" }])
+  assert.deepEqual(map.fileEdges.find((edge) => edge.sourceFile === "escape.ts")?.symbols, ["*", "same"])
+})
+
+test("changed test helpers reach tests without introducing production dependencies", () => {
+  const map = compareFiles({
+    "test/helpers.ts": leaf,
+    "test/x.test.ts": 'import {a} from "./helpers"',
+    "prod.ts": 'import {a} from "./test/helpers"',
+  }, "test/helpers.ts", leaf.replace("a = 1", "a = 3"))
+  assert.deepEqual(map.diff!.affectedTests.map(({ file, hop }) => [file, hop]), [["test/x.test.ts", 1]])
+  assert.deepEqual(map.diff!.dependents, [])
+  assert.deepEqual(map.fileEdges, [])
+})
+
+test("import then export preserves siblings but a local use still reaches the rest of the module", () => {
+  const forwarding = 'import {a as local, same} from "./leaf"\nexport {local as renamed, same}'
+  const { diff } = compareFiles({
+    "leaf.ts": leaf,
+    "hub.ts": forwarding,
+    "mixed.ts": forwarding + "\nexport const derived = local",
+    "unused.ts": 'import {same} from "./hub"',
+    "used.ts": 'import {renamed} from "./hub"',
+    "consumer.ts": 'import {derived} from "./mixed"',
+  }, "leaf.ts", leaf.replace("a = 1", "a = 3"))
+  assert.deepEqual(diff!.dependents.map(({ file, hop }) => [file, hop]), [["hub.ts", 1], ["mixed.ts", 1], ["consumer.ts", 2], ["used.ts", 2]])
+})
+
+test("external namespace escapes and computed members are outside the repository graph", () => {
+  const repo = writeRepo({ "app.ts": 'import * as React from "react"\nimport * as path from "node:path"\nwrap(React); mock(path); path[key]' })
+  const result = lighttable(["map", repo, "--json"])
+  assert.equal(result.code, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout).dynamicBoundaries, [])
+})
+
+for (const example of [
+  "switch (x) { case 1: const ns = local; ns.same; break }",
+  "namespace Inner { const ns = local; ns.same }",
+  "function f() { enum ns { same }; return ns.same }",
+  "function f() { type ns = unknown; type T = ns.same }",
+  "function f() { interface ns {}; type T = ns.same }",
+  "function f<ns>() { type T = ns.same }",
+  "type F = (ns: number) => void",
+  "type Tuple = [ns: string]",
+]) {
+  test("namespace scoping ignores local names in " + example, () => {
+    const repo = writeRepo({ "leaf.ts": leaf, "app.ts": 'import * as ns from "./leaf"\n' + example + "\nns.a" })
+    const result = lighttable(["map", repo, "--json"])
+    assert.equal(result.code, 0, result.stderr)
+    const map = JSON.parse(result.stdout)
+    assert.deepEqual([map.fileEdges[0].symbols, map.dynamicBoundaries], [["a"], []])
+  })
+}
+
+test("a require after 3000 concatenated terms is found without overflowing the call stack", () => {
+  const repo = writeRepo({ "leaf.ts": leaf, "app.ts": 'const message = ' + '"s" + '.repeat(3000) + 'require("./leaf")' })
+  const result = lighttable(["map", repo, "--json"])
+  assert.equal(result.code, 0, result.stderr)
+  assert.equal(JSON.parse(result.stdout).fileEdges[0].targetFile, "leaf.ts")
+})
+
+test("a mapped folder absent at base is all added", () => {
+  const repo = writeRepo({ "existing.ts": leaf })
+  mkdirSync(path.join(repo, "pkg"))
+  writeFileSync(path.join(repo, "pkg/new.ts"), leaf)
+  const result = lighttable(["map", path.join(repo, "pkg"), "--base", "HEAD", "--json"])
+  assert.equal(result.code, 0, result.stderr)
+  assert.equal(JSON.parse(result.stdout).diff.files[0].status, "added")
+})
+
+test("snapshot reads raw tracked files despite required smudge filters and archive attributes", () => {
+  const repo = writeRepo({ ".gitattributes": "*.ts filter=broken export-ignore", "dist/leaf.ts": leaf })
+  const result = lighttable(["map", repo, "--head", "HEAD", "--json"], { env: {
+    ...process.env, GIT_CONFIG_COUNT: "2", GIT_CONFIG_KEY_0: "filter.broken.smudge", GIT_CONFIG_VALUE_0: "false",
+    GIT_CONFIG_KEY_1: "filter.broken.required", GIT_CONFIG_VALUE_1: "true",
+  } })
+  assert.equal(result.code, 0, result.stderr)
+  assert.deepEqual(JSON.parse(result.stdout).files.map((file: { path: string }) => file.path), ["dist/leaf.ts"])
+})
+
+test("a gitignored extended config resolves aliases identically at a clean base", () => {
+  const repo = writeRepo({
+    ".gitignore": ".generated/",
+    "tsconfig.json": '{"extends":"./.generated/tsconfig.json"}',
+    "src/leaf.ts": leaf,
+    "src/app.ts": 'import {a} from "@alias/leaf"',
+  })
+  mkdirSync(path.join(repo, ".generated"))
+  writeFileSync(path.join(repo, ".generated/tsconfig.json"), '{"compilerOptions":{"paths":{"@alias/*":["../src/*"]}}}')
+  const result = lighttable(["map", repo, "--base", "HEAD", "--json"])
+  assert.equal(result.code, 0, result.stderr)
+  const map = JSON.parse(result.stdout)
+  assert.equal(map.fileEdges[0]?.targetFile, "src/leaf.ts")
+  assert.deepEqual(map.diff.addedEdges, [])
+})
+
+test("unknown revisions are CLI usage errors without an internal stack", () => {
+  const result = lighttable(["map", "--base", "missing-revision", "--json"])
+  assert.equal(result.code, 2, result.stderr)
+  assert.match(result.stderr, /missing-revision.*\nRun lighttable map --help/)
+  assert.doesNotMatch(result.stderr, /\n\s+at /)
+})
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  test("snapshot cleanup on " + signal, { skip: process.platform === "win32" }, async () => {
+    const temp = tempDir("signals")
+    const child = spawn(process.execPath, [CLI, "map", ROOT, "--base", "HEAD", "--head", "HEAD", "--json"], {
+      env: { ...process.env, TMPDIR: temp }, stdio: "ignore",
+    })
+    let sent = false
+    const watcher = watch(temp, (_, file) => {
+      if (!sent && file?.startsWith("lighttable-map-")) sent = child.kill(signal)
+    })
+    try {
+      const [code, reason] = await once(child, "exit")
+      assert.ok(sent, "the signal must interrupt a live checkout")
+      assert.deepEqual(readdirSync(temp).filter((file) => file.startsWith("lighttable-map-")), [], "the interrupted checkout must be removed")
+      assert.ok(reason === signal || code === (signal === "SIGINT" ? 130 : 143), String(code))
+    } finally {
+      watcher.close()
+    }
+  })
+}
+
+test("changing a declaration kind reaches readers without including unrelated siblings", () => {
+  const code = "export const rate = 1; export const price = rate, same = 0"
+  const { diff } = compareFiles({ "leaf.ts": code, "user.ts": 'import {same} from "./leaf"' }, "leaf.ts", code.replace("const", "let"))
+  assert.deepEqual(diff!.files[0]!.symbols, ["price", "rate"])
+  assert.deepEqual(diff!.dependents, [])
 })

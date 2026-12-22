@@ -42,7 +42,7 @@ const projection = {
 }
 
 const positive: Schema<number> = (v, p, issue) => typeof v === "number" && Number.isInteger(v) && v > 0 ? v : invalid(issue, p + " must be a positive integer")
-const site = object({ line: positive, symbols: strings, exported: optional(text), reads: optional(array(object({ line: positive, symbol: text }))), via: optional(array(object({ file: text, line: positive }))) })
+const site = object({ line: positive, symbols: strings, localDefault: optional(text), exported: optional(text), reads: optional(array(object({ line: positive, symbol: text }))), via: optional(array(object({ file: text, line: positive }))) })
 const edges = array(object({ sourceFile: text, targetFile: text, kind, symbols: strings, line: optional(positive), sites: optional(array(site)) }))
 const dependents = array(object({ file: text, line: positive, hop: positive, target: text, side: oneOf(["base", "head"] as const) }))
 const diff = object({

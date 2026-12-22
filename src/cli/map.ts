@@ -22,7 +22,7 @@ import { checkOutDir, MAP_PAGE, mapConfig, serveUntilInterrupted } from "./app"
  * the matrix frame shows about 20 of its 30px rows: 24 modules is six rows of cards
  * and one short scroll of matrix, past which neither reads at a glance.
  */
-export const MAX_MODULES = 24
+const MAX_MODULES = 24
 
 export const MAP_FLAGS: FlagSpec[] = [
   { name: "base", value: "<ref>", help: "Compare this commit with the head and report changed exports, dependencies and affected tests." },

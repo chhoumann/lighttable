@@ -9,8 +9,8 @@ import { envelope, failed, readDiff, readLines, type Line } from "./kit/code/lin
 */
 
 /** git's stdout, or null when it exits non-zero. Never takes the repo's optional locks, so it cannot race the user's own git. */
-export function git(repo: string, args: string[]): string | null {
-  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
+export function git(repo: string, args: string[], env?: NodeJS.ProcessEnv): string | null {
+  const result = spawnSync("git", ["-C", repo, "--no-optional-locks", ...args], { env, maxBuffer: 256 * 1024 * 1024, encoding: "utf8" })
   return result.status === 0 ? result.stdout : null
 }
 

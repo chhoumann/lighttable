@@ -47,7 +47,7 @@ export function collectEdges(index: ReadonlyMap<string, ExtractedFile>, sources:
   const direct = new Map<string, FileEdge>()
   const forwarded = new Map<string, FileEdge>()
   for (const sourceFile of sources) {
-    for (const { target, kind, ...site } of index.get(sourceFile)!.imports) {
+    for (const { target, kind, passThrough: _, ...site } of index.get(sourceFile)!.imports) {
       if (!sources.has(target) || target === sourceFile) continue
       const add = (edges: Map<string, FileEdge>, targetFile: string, item: ImportSite, edgeKind = kind) => {
         const key = JSON.stringify([sourceFile, targetFile, edgeKind])

@@ -21,6 +21,8 @@ export interface RepoContext {
 }
 
 export interface ExtractedImport extends ImportSite {
+  /** Imports used exclusively by a corresponding re-export site. */
+  passThrough?: string[]
   /** The imported file, relative to the root: any file, which the caller keeps only when it is a mapped source file. */
   target: string
   kind: ImportKind

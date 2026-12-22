@@ -583,7 +583,7 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     }
   }
 
-  checkDependencies(r, review, index, repo, base)
+  checkDependencies(r, review, repo, base)
   const after = snapshotRepoState(repo)
   r.require(sameRepoState(before, after), `the target repo's HEAD or git status changed during the check`)
   r.pass(`target repo HEAD and git status --short unchanged (${after.head}, ${countOf((after.status ?? "").split("\n").filter(Boolean).length, "status row")})`)
@@ -716,7 +716,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
   r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
 
   if (targetRepo) await checkProvenance(r, targetRepo, review, index, pack, runSemJiff, base)
-  else checkDependencies(r, review, index, process.cwd(), base)
+  else checkDependencies(r, review, process.cwd(), base)
   if (r.failures.length === 0) {
     assembleReview(data)
     r.pass("the app loads data/ as lighttable dev, build and qa will")
