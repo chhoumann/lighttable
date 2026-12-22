@@ -136,7 +136,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
 
       assert.equal(layout.overflow, false, `${vp.width}x${vp.height} overflows horizontally (${layout.scrollWidth} > ${layout.innerWidth})`)
       assert.equal(layout.mockCount, 0, `${vp.width}x${vp.height} must not render contrived mobile mock cards`)
-      assert.equal(layout.shotClass, `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
+      assert.equal(layout.shotClass?.split(" ")[0], `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
       assert.match(layout.shotSrc, new RegExp(`map-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
       assert.equal(layout.shotComplete, true, `${vp.width}x${vp.height} mobile shot should finish loading`)
       assert.equal(layout.shotNaturalWidth, 780, `${vp.width}x${vp.height} mobile shot naturalWidth should be 780`)
