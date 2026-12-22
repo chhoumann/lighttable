@@ -159,7 +159,6 @@ const WEBSITE_SHOTS = [
     prepare: drawn,
     clip: (tab) =>
       tab.evaluate(() => {
-        window.scrollTo(0, 0)
         const box = document.querySelector("[data-diagram] .nd-host").getBoundingClientRect()
         return { x: box.left + 10, y: box.top + scrollY + 10, width: box.width - 20, height: box.height - 20, scale: 1 }
       }),
@@ -177,7 +176,6 @@ const WEBSITE_SHOTS = [
     clip: (tab) =>
       tab.evaluate(() => {
         document.querySelector("[data-feedback-dock]")?.remove()
-        window.scrollTo(0, 0)
         const card = document.querySelector('[data-decision="fold-threshold"]').getBoundingClientRect()
         const options = document.querySelector('[data-decision-options="fold-threshold"]').getBoundingClientRect()
         return { x: card.left, y: card.top + scrollY, width: options.width, height: options.bottom - card.top, scale: 1 }
@@ -191,7 +189,6 @@ const WEBSITE_SHOTS = [
     viewports: { desktop: { width: 640, height: 900 }, mobile: { width: 358, height: 900 } },
     clip: (tab, mobile) =>
       tab.evaluate((narrow) => {
-        window.scrollTo(0, 0)
         const box = document.querySelector(".dsm-table").getBoundingClientRect()
         return { x: box.left - 16, y: box.top + scrollY - 12, width: narrow ? 358 : 548, height: narrow ? 668 : 360, scale: 1 }
       }, mobile),
@@ -206,8 +203,6 @@ const WEBSITE_SHOTS = [
     clip: (tab, mobile) =>
       tab.evaluate(
         (sel, w, h, above) => {
-          // The bar sticks to wherever the page is scrolled: at the top it is over nothing.
-          window.scrollTo(0, 0)
           const main = document.querySelector(".lt-main").getBoundingClientRect()
           const k = main.width / w
           return { x: main.left, y: Math.round(document.querySelector(sel).getBoundingClientRect().top + scrollY - above), width: main.width, height: h * k, scale: 1 / k }
@@ -398,7 +393,12 @@ for (const shot of WEBSITE_SHOTS.filter((shot) => wanted(shot.name))) {
         const viewport = shot.viewports?.[mobile ? "mobile" : "desktop"] ?? (mobile ? MOBILE_VIEWPORT : DESKTOP_VIEWPORT)
         await open(tab, `${site}${shot.page}${shot.route ?? ""}`, shot.name, scheme, viewport, mobile, shot.prepare)
         const clip = await shot.clip?.(tab, mobile)
-        await save(tab, path.join(SRC, "shots", `${shot.name}${mobile ? "-mobile" : ""}-${scheme}.webp`), { format: "webp", quality: 88, ...(clip && { clip, captureBeyondViewport: true }) })
+        if (clip) {
+          // In the window, under the sticky bar: a capture beyond the window resizes the page and moves what was measured.
+          await tab.evaluate((y) => window.scrollTo({ top: y, behavior: "instant" }), clip.y - BELOW_BAR)
+          await tab.settle()
+        }
+        await save(tab, path.join(SRC, "shots", `${shot.name}${mobile ? "-mobile" : ""}-${scheme}.webp`), { format: "webp", quality: 88, ...(clip && { clip }) })
       })
     }
   }
