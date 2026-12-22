@@ -13,13 +13,13 @@
   "brief": {
     "touches": "Lighttable turns a set of code changes into a page a reviewer can judge from, and one of its pages draws the system as a map of modules. This change decides which lines that map draws.",
     "before": "The map drew every dependency it was given. On a system with shared modules the lines crossed, overlapped and ran behind boxes, and no single one was easy to follow.",
-    "after": "The map draws only the lines that say something new. Shared modules move to a bar underneath, and pointing at one module steps the rest of the map back.",
+    "after": "The map draws only the lines that say something new. Shared modules move to a bar underneath, and pointing at any module dims the rest.",
     "example": {
       "kind": "screens",
       "beforeScreenId": "close-before",
       "afterScreenId": "close-after"
     },
-    "judgment": "Decide whether the map is right to leave lines out by default, and whether a third of the system is the right cutoff for a shared module."
+    "judgment": "Decide whether the map is right to leave lines out by default, and whether a third of the system is the right sharing cutoff."
   },
   "unchecked": [
     "This review did not time the map on a large system.",

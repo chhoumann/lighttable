@@ -207,6 +207,8 @@
   grid-area: 1 / 1;
   width: 100%;
   min-width: 0;
+  overflow-x: auto;
+  border-radius: var(--radius-lg);
 }
 
 .cdp[data-compare] .cdp-picture[inert] {
@@ -219,7 +221,10 @@
   max-height: none;
 }
 
+/* Shrunk to a phone or beside a docked drawer a desktop picture is a thumbnail: past the size its labels read at, it scrolls sideways instead. */
 .cdp[data-compare] .cdp-stage .jc-shot-zoom img {
+  min-width: 800px;
+  max-width: none;
   border-radius: var(--radius-lg);
 }
 
@@ -268,17 +273,6 @@
 }
 
 @media (max-width: 640px) {
-  /* A desktop picture shrunk to a phone is a thumbnail: it keeps a size its labels read at, and scrolls sideways. */
-  .cdp[data-compare] .cdp-picture {
-    overflow-x: auto;
-    border-radius: var(--radius-lg);
-  }
-
-  .cdp[data-compare] .cdp-stage .jc-shot-zoom img {
-    width: 800px;
-    max-width: none;
-  }
-
   .cdp {
     --cdp-stage: 27dvh;
     --cdp-code: 38dvh;

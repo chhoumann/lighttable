@@ -246,6 +246,38 @@
   background-color: var(--code-del-active);
 }
 
+/* Code scrolled sideways slips under the gutter's edge rather than being cut by it. */
+.cv-gutter::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 100%;
+  width: 10px;
+  background: linear-gradient(to right, var(--row, var(--code-bg)), transparent);
+  pointer-events: none;
+}
+
+.cv-row[data-kind="add"] {
+  --row: var(--code-add-bg);
+}
+
+.cv-row[data-kind="del"] {
+  --row: var(--code-del-bg);
+}
+
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-row-active);
+}
+
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-add-active);
+}
+
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
+  --row: var(--code-del-active);
+}
+
 .cv-num {
   width: 46px;
   padding-right: 8px;
