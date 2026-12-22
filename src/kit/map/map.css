@@ -420,6 +420,7 @@
   --rm-inline: 24px;
   /* The bar of foundations under the map, one line of pills. */
   --rm-foot: 52px;
+  --rm-comparison-bar: 52px;
 }
 
 .rm-panel {

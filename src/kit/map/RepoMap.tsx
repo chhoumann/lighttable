@@ -46,6 +46,8 @@ export type MapTab = (typeof TABS)[number]["id"]
 const NARROW = "(max-width: 900px)"
 /** The top bar over the map and the one-line bar of foundations under it, which with the map fill the window. */
 const MAP_CHROME = 56 + 52
+/** The row of switches and legend a comparison has above its canvas. */
+const COMPARISON_BAR = 52
 
 const tabOf = (hash: string): MapTab => TABS.find((tab) => hash.replace(/^#\/?/, "").split("/")[0] === tab.id)?.id ?? "map"
 
@@ -167,7 +169,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   }, [locked])
 
   const narrow = useMediaQuery(NARROW)
-  const windowHeight = useWindowHeight()
+  const mapHeight = useWindowHeight() - MAP_CHROME - (data.diff ? COMPARISON_BAR : 0)
   const [menu, setMenu] = useState(false)
   const toggleGroup = (group: string) => {
     setMenu(false)
@@ -281,7 +283,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
                 explain={explain}
                 trace={trace}
                 panel={!narrow && walked && <FlowPanel flows={flows} label={label} value={flow} onChange={pickFlow} />}
-                {...(!narrow && { height: windowHeight - MAP_CHROME, minHeight: Math.max(420, windowHeight - MAP_CHROME) })}
+                {...(!narrow && { height: mapHeight, minHeight: Math.max(420, mapHeight) })}
               />
             </>
           )}

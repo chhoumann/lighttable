@@ -754,6 +754,15 @@
   left: 14px;
 }
 
+/* A comparison's switches and legend need a row of their own above the canvas. */
+.rm:not([data-narrow]) .am[data-variant="comparison"] .am-bar {
+  position: static;
+  box-sizing: border-box;
+  min-height: var(--rm-comparison-bar);
+  padding: 8px 24px 8px 14px;
+  border-bottom: 1px solid var(--line);
+}
+
 .rm:not([data-narrow]) .lt-canvas {
   border-radius: 0;
 }

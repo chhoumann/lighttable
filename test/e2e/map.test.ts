@@ -355,6 +355,20 @@ test("the built diff marks changed modules and shows dynamic boundaries in Check
       assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="before"]')?.textContent), "Base")
       assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="after"]')?.textContent), "Head")
       assert.equal(await overflow(page), 0)
+      // The inspector takes its width from the canvas, which leaves the least room beside the zoom controls.
+      await page.click(changed)
+      await page.settle()
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const tools = document.querySelector(".lt-canvas-tools")?.getBoundingClientRect()
+          return [...document.querySelectorAll(".am-controls > *, .am-key > *")].filter((item) => {
+            const box = item.getBoundingClientRect()
+            return tools && box.left < tools.right && tools.left < box.right && box.top < tools.bottom && tools.top < box.bottom
+          }).map((item) => item.textContent)
+        }),
+        [],
+        `${viewport.id}: the switches and legend stay clear of the zoom controls`,
+      )
       await page.load(`${base}#/checks`)
       const row = await page.evaluate(() => document.querySelector('[data-check-section="dynamic"] li')?.textContent)
       assert.match(row ?? "", /src\/plugins\/load.ts:1.*import\(key\)/)
