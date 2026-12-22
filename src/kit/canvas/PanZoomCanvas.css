@@ -117,25 +117,30 @@ button.lt-edge-label {
   }
 }
 
-/* A canvas with a floating inspector. The inspector shows only while something is selected; narrow containers put it under the canvas. */
+/* A canvas and its inspector. The inspector opens beside the canvas, which gives up the width, so nothing drawn is ever under it; narrow containers put it under the canvas. */
 
 .lt-canvas-stage {
   position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
   min-width: 0;
   container-type: inline-size;
 }
 
+.lt-canvas-stage > .lt-canvas {
+  flex: 1 1 400px;
+}
+
+/* As tall as the canvas whatever it holds, which scrolls inside it. */
 .lt-canvas-inspector {
-  position: absolute;
-  z-index: 2;
-  top: 56px;
-  right: 10px;
-  width: 320px;
-  max-height: calc(100% - 66px);
+  position: relative;
+  flex: 0 0 320px;
+  contain: size;
   overflow: auto;
+  border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   background: var(--surface);
-  box-shadow: var(--shadow-pop);
 }
 
 .lt-canvas-inspector-close {
@@ -144,23 +149,32 @@ button.lt-edge-label {
   right: 10px;
 }
 
-/* With no canvas to float over, as when every node folds into the Foundation Bar, the inspector takes its place in the flow. */
-.lt-canvas-stage[data-empty] .lt-canvas-inspector {
-  position: relative;
-  top: auto;
-  right: auto;
-  max-height: none;
-  box-shadow: none;
+/* A list is part of the page: no frame, and nothing to drag. */
+.lt-canvas[data-flush] {
+  border-radius: 0;
+  background: none;
+  cursor: default;
 }
 
 @container (max-width: 820px) {
+  .lt-canvas-stage > .lt-canvas {
+    flex-basis: 100%;
+  }
+
   .lt-canvas-inspector {
-    position: relative;
-    top: auto;
-    right: auto;
-    width: auto;
-    max-height: none;
-    margin-top: 12px;
-    box-shadow: none;
+    flex-basis: 100%;
+    contain: none;
+  }
+}
+
+/* With no canvas beside it, as when every node folds into the Foundation Bar, the inspector is as tall as what it says. */
+.lt-canvas-stage[data-empty] .lt-canvas-inspector {
+  contain: none;
+}
+
+@media (pointer: coarse) {
+  .lt-canvas-tool {
+    width: 44px;
+    height: 44px;
   }
 }

@@ -151,7 +151,27 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
       assert.deepEqual(await dimmed(page), [])
       // A selection outranks a filter on the map, so locking a filter lets go of the selection and the map lights the group, as the matrix does.
       await page.click('.am-node[data-node-id="src/store"]')
-      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] [data-inspector]"))), true)
+      // The inspector opens beside the map, which gives up the width: every module still shows whole.
+      assert.deepEqual(
+        await page.evaluate(() => {
+          const canvas = document.querySelector("[data-architecture-map] .lt-canvas")!.getBoundingClientRect()
+          const inspector = document.querySelector("[data-architecture-map] [data-inspector]")!.getBoundingClientRect()
+          const hidden = [...document.querySelectorAll<HTMLElement>(".am-node")].filter((node) => {
+            const box = node.getBoundingClientRect()
+            return box.left < canvas.left || box.right > canvas.right || box.right > inspector.left
+          })
+          return [canvas.right <= inspector.left, hidden.map((node) => node.dataset.nodeId)]
+        }),
+        [true, []],
+      )
+      // Each group's bar is its share of the repo's lines, the number beside it.
+      for (const [share, width] of await page.evaluate(() =>
+        [...document.querySelectorAll("[data-group]")].map((group) => {
+          const bar = group.querySelector(".rm-group-bar")!
+          return [parseFloat(group.querySelector(".rm-group-share")!.textContent!), (100 * bar.firstElementChild!.getBoundingClientRect().width) / bar.getBoundingClientRect().width]
+        }),
+      ))
+        assert.ok(Math.abs(share! - width!) <= 1, `a ${share}% group fills ${width}% of its bar`)
       await page.click('[data-group="src/app"]')
       await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 880 })
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] [data-inspector]"))), false, "the selection outlives the filter")
@@ -258,6 +278,8 @@ test("browser e2e: on a phone, 24 groups and a 64-character folder stay inside t
 
     // Highlight on Map scrolls to the cycle's first lit module, far down the phone's map, and puts the keyboard in the map.
     await page.click('[data-check-section="runtime-cycles"] [data-jump="map"]')
+    // A phone has no pointer left hovering whatever module lands under the button.
+    await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 4, y: 4 })
     const landed = () =>
       page.evaluate(() => {
         const bar = document.querySelector(".rm-top")!.getBoundingClientRect().bottom

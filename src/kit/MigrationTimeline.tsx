@@ -180,7 +180,7 @@ function MigrationIndex({ migrations, onPick }: { migrations: SchemaMigrationSte
   )
 }
 
-/** The PR's migrations in the order they run: pick one to see what it does, how it locks, and how it rolls back. */
+/** The change's migrations in the order they run: pick one to see what it does, how it locks, and how it rolls back. */
 export function MigrationTimeline({ schema, activeId, onActiveChange, onSelectTable }: MigrationTimelineProps) {
   const migrations = [...schema.migrations].sort((a, b) => a.order - b.order)
   const index = migrations.findIndex((migration) => migration.id === activeId)

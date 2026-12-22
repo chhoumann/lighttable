@@ -13,7 +13,7 @@ import { NodeDiff } from "../NodeDiff"
 import { PeleDiagram } from "../PeleDiagram"
 import { usePacket, useNav } from "../ReviewContext"
 import type { Route } from "../router"
-import { mediaKindOf, ScreenMedia, screenSrc, screenSrcSet, UserJourneyCanvas } from "../UserJourneyCanvas"
+import { mediaKindOf, ScreenMedia, UserJourneyCanvas } from "../UserJourneyCanvas"
 import { BRIEF_ANCHORS, sectionAnchor } from "../viewRefs"
 import { RichText } from "./RichText"
 import "./walkthrough.css"
@@ -168,17 +168,15 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
     }
     case "media": {
       const screen = block.screenId ? index.screens.get(block.screenId) : undefined
-      const graph = review.journeys
-      const src = screen && graph ? screenSrc(graph, screen.assetFile) : block.src ? review.screenFiles[block.src] : undefined
-      if (!src) return null
-      const file = screen?.assetFile ?? block.src!
+      const file = screen?.assetFile ?? block.src
+      if (!file) return null
       const kind = mediaKindOf(file, block.mediaKind ?? screen?.mediaKind)
       return (
         <figure className="wt-figure" data-block="media" data-media={kind} data-lt-anchor={anchor}>
           {block.title && <p className="wt-figure-title">{block.title}</p>}
           <div className="wt-media-frame">
             <MediaAnnotator name={ltAnchor.media(screen?.id ?? file)} path={`screens/${file}`} video={kind === "video"}>
-              <ScreenMedia src={src} srcSet={screen && graph ? screenSrcSet(graph, screen) : undefined} file={file} kind={block.mediaKind ?? screen?.mediaKind} alt={block.alt} controls />
+              <ScreenMedia files={review.screenFiles} file={file} file2x={screen?.asset2xFile} kind={block.mediaKind ?? screen?.mediaKind} alt={block.alt} controls />
             </MediaAnnotator>
           </div>
           <Caption text={block.caption} />

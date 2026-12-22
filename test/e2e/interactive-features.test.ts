@@ -81,7 +81,7 @@ test("browser e2e: the reading flow, model checks, trace and routine drawers, de
     // The top bar holds search, the evidence drawer and the theme: no quiz and no feedback button. The badge counts 4 code hunks, 6 runs and 1 trace excerpt.
     assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-quiz-button], [data-feedback-button]").length), 0)
     assert.equal(await tab.evaluate(() => document.querySelector("[data-evidence-count]")?.textContent?.trim()), "11")
-    assert.equal(await tab.evaluate(() => document.querySelector("[data-pr-link]")?.getAttribute("href")), "https://github.com/acme/ledger/pull/57")
+    assert.equal(await tab.evaluate(() => document.querySelector("[data-change-link]")?.getAttribute("href")), "https://github.com/acme/ledger/pull/57")
     assert.equal(await tab.evaluate(() => document.querySelector("[data-counts]")?.getAttribute("data-counts")), "3/1", "a visual reads decisions and traces through the public hooks")
 
     // The change brief and its judgment, then the example, primers, walkthrough, decisions and open questions, top to bottom.

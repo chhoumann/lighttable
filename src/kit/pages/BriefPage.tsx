@@ -14,7 +14,7 @@ import { Primers } from "../Primers"
 import { ProofView } from "../proof"
 import { usePacket, useNav } from "../ReviewContext"
 import { formatNumber } from "../Typography"
-import { mediaKindOf, ScreenLightbox, ScreenMedia, screenSrc, screenSrcSet } from "../UserJourneyCanvas"
+import { mediaKindOf, ScreenLightbox, ScreenMedia } from "../UserJourneyCanvas"
 import { BRIEF_ANCHORS, citedPages, decisionAnchor } from "../viewRefs"
 import { shortSha } from "../code/anchors"
 import "./brief.css"
@@ -44,7 +44,7 @@ function Head({ review }: { review: LoadedReview }) {
         <span>
           {meta.repository}{" "}
           {meta.pullRequestUrl ? (
-            <a className="br-pr-link" href={meta.pullRequestUrl} target="_blank" rel="noreferrer" data-pr-link="">
+            <a className="br-change-link" href={meta.pullRequestUrl} target="_blank" rel="noreferrer" data-change-link="">
               {number}
             </a>
           ) : (
@@ -71,17 +71,16 @@ function Screen({ screen, label }: { screen: JourneyScreen; label: string }) {
   const { review } = usePacket()
   const [zoomed, setZoomed] = useState(false)
   const graph = review.journeys!
-  const src = screenSrc(graph, screen.assetFile)
   const video = mediaKindOf(screen.assetFile, screen.mediaKind) === "video"
   return (
     <figure className="br-shot" data-media={video ? "video" : "image"}>
       <div className="br-shot-frame">
         <MediaAnnotator name={ltAnchor.media(screen.id)} path={`screens/${screen.assetFile}`} video={video}>
           {video ? (
-            <ScreenMedia src={src} file={screen.assetFile} kind="video" alt={screen.caption} controls />
+            <ScreenMedia files={graph.assets} file={screen.assetFile} kind="video" alt={screen.caption} controls />
           ) : (
             <button type="button" className="br-shot-zoom" onClick={() => setZoomed(true)} aria-label={`${label}: ${screen.title}, at actual size`}>
-              <img src={src} srcSet={screenSrcSet(graph, screen)} alt={screen.caption} />
+              <ScreenMedia files={graph.assets} file={screen.assetFile} file2x={screen.asset2xFile} kind="image" alt={screen.caption} />
             </button>
           )}
         </MediaAnnotator>
@@ -121,7 +120,7 @@ function Example() {
   const { review, index } = usePacket()
   const example = review.brief.example
   let body: ReactNode = null
-  let wide = false
+  let wide = example.kind === "screens"
   if (example.kind === "story") body = <Story story={example} />
   else if (example.kind === "specimen") {
     const specimen = index.specimens.get(example.specimenId)

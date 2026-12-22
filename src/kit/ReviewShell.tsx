@@ -326,12 +326,18 @@ function TopBar({ narrow, reviews, onJump, evidenceOpen, onEvidence }: { narrow:
   const { review } = usePacket()
   // Code, runs, data examples and trace excerpts: what the drawer's index lists.
   const evidence = evidenceCount(review)
-  const atTitle = useTitleInView(useNav().route.page === "brief")
+  const { page } = useNav().route
+  const atTitle = useTitleInView(page === "brief")
   return (
-    <header className="lt-topbar" data-at-title={atTitle ? "" : undefined}>
-      {narrow && <MobileNav reviews={reviews} onJump={onJump} />}
+    <header className="lt-topbar" data-over={narrow ? undefined : page} data-at-title={atTitle ? "" : undefined}>
+      {narrow && (
+        <>
+          <MobileNav reviews={reviews} onJump={onJump} />
+          <Mark />
+        </>
+      )}
       <div className="lt-topbar-title">
-        <span className="lt-topbar-pr" title={review.meta.title}>
+        <span className="lt-topbar-change" title={review.meta.title}>
           {review.meta.title}
         </span>
         {narrow && (

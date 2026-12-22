@@ -31,7 +31,7 @@ export interface DatabaseSchemaDiffProps {
 }
 
 /**
- * The database side of a PR: the diagram before and after, and the
+ * The database side of a change: the diagram before and after, and the
  * migrations between them. Picking a migration narrows the diagram to the
  * tables and foreign keys it touches. Works full width on the Architecture
  * page or inside a lab.

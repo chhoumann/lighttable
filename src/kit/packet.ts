@@ -18,7 +18,7 @@ export interface PacketOptions {
   visuals?: VisualSlot[]
   /** Interactive states lighttable qa reaches and captures. */
   qaStates?: QaState[]
-  /** Names and colors for this PR's own file tree `kind` strings, over the kit's defaults. */
+  /** Names and colors for this change's own file tree `kind` strings, over the kit's defaults. */
   kinds?: Record<string, KindStyle>
   /** Where reviewer feedback goes when no host injects window.__LIGHTTABLE_TRANSPORT__. It must hold no credential: the build is static. */
   feedbackTransport?: FeedbackTransport

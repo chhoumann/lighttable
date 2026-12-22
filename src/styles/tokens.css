@@ -25,6 +25,8 @@
   --ink: oklch(0.21 0.018 248);
   --ink-2: oklch(0.4 0.022 248);
   --ink-3: oklch(0.505 0.024 248);
+  /* Words that step back while others are lit: 2.8:1 on the sheet, legible and clearly behind. */
+  --ink-ghost: oklch(0.67 0.016 248);
   --ink-inverse: oklch(1 0 0);
 
   --line: oklch(0.922 0.006 248);
@@ -50,10 +52,12 @@
   --code-bg: oklch(0.978 0.003 248);
   --code-gutter: oklch(0.52 0.022 248);
   --code-row-active: oklch(0.93 0.035 248);
-  --code-add-bg: oklch(0.962 0.028 158);
-  --code-add-active: oklch(0.932 0.044 158);
-  --code-del-bg: oklch(0.958 0.02 27);
-  --code-del-active: oklch(0.925 0.036 27);
+  --code-add-bg: oklch(0.982 0.013 158);
+  --code-add-gutter: oklch(0.945 0.042 158);
+  --code-add-active: oklch(0.955 0.034 158);
+  --code-del-bg: oklch(0.98 0.01 27);
+  --code-del-gutter: oklch(0.943 0.03 27);
+  --code-del-active: oklch(0.95 0.026 27);
   --code-keyword: oklch(0.48 0.17 305);
   --code-string: oklch(0.47 0.1 158);
   --code-number: oklch(0.5 0.13 50);
@@ -122,6 +126,7 @@
     --ink: oklch(0.955 0.004 248);
     --ink-2: oklch(0.81 0.011 248);
     --ink-3: oklch(0.69 0.016 248);
+    --ink-ghost: oklch(0.505 0.014 248);
     --ink-inverse: oklch(0.168 0.008 248);
 
     --line: oklch(0.268 0.011 248);
@@ -147,9 +152,11 @@
     --code-bg: oklch(0.192 0.009 248);
     --code-gutter: oklch(0.66 0.016 248);
     --code-row-active: oklch(0.29 0.045 248);
-    --code-add-bg: oklch(0.222 0.022 158);
+    --code-add-bg: oklch(0.21 0.014 158);
+    --code-add-gutter: oklch(0.255 0.034 158);
     --code-add-active: oklch(0.272 0.038 158);
-    --code-del-bg: oklch(0.222 0.026 25);
+    --code-del-bg: oklch(0.21 0.017 25);
+    --code-del-gutter: oklch(0.26 0.042 25);
     --code-del-active: oklch(0.275 0.048 25);
     --code-keyword: oklch(0.77 0.115 305);
     --code-string: oklch(0.81 0.105 158);
@@ -179,6 +186,7 @@
   --ink: oklch(0.955 0.004 248);
   --ink-2: oklch(0.81 0.011 248);
   --ink-3: oklch(0.69 0.016 248);
+  --ink-ghost: oklch(0.505 0.014 248);
   --ink-inverse: oklch(0.168 0.008 248);
 
   --line: oklch(0.268 0.011 248);
@@ -204,9 +212,11 @@
   --code-bg: oklch(0.192 0.009 248);
   --code-gutter: oklch(0.66 0.016 248);
   --code-row-active: oklch(0.29 0.045 248);
-  --code-add-bg: oklch(0.222 0.022 158);
+  --code-add-bg: oklch(0.21 0.014 158);
+  --code-add-gutter: oklch(0.255 0.034 158);
   --code-add-active: oklch(0.272 0.038 158);
-  --code-del-bg: oklch(0.222 0.026 25);
+  --code-del-bg: oklch(0.21 0.017 25);
+  --code-del-gutter: oklch(0.26 0.042 25);
   --code-del-active: oklch(0.275 0.048 25);
   --code-keyword: oklch(0.77 0.115 305);
   --code-string: oklch(0.81 0.105 158);

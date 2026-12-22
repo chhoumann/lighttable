@@ -3,7 +3,7 @@ import { countOf } from "../Typography"
 
 /**
  * Each top-level group by its share of the repo's lines, largest first, with
- * the share drawn under its name. Hovering one lights its modules on the map
+ * the share drawn under its name, the rail's width being the whole repo. Hovering one lights its modules on the map
  * and matrix; a click keeps it lit, and a second click or Escape lets go.
  */
 export function GroupBreakdownBar({
@@ -26,8 +26,6 @@ export function GroupBreakdownBar({
     .map((group) => ({ ...group, loc: data.files.filter((file) => file.group === group.id).reduce((sum, file) => sum + file.loc, 0) }))
     .filter((group) => group.loc > 0)
     .sort((a, b) => b.loc - a.loc || (a.id < b.id ? -1 : 1))
-  // Shares read against the largest group, so the bars use the rail's whole width.
-  const largest = groups[0]?.loc ?? 1
   return (
     <section className="rm-section" data-group-bar="" aria-labelledby="rm-groups-label">
       <h2 className="lt-nav-heading" id="rm-groups-label">
@@ -55,7 +53,7 @@ export function GroupBreakdownBar({
                 <span className="rm-group-name">{group.label}</span>
                 <span className="rm-group-share">{share}</span>
                 <span className="rm-group-bar" aria-hidden="true">
-                  <span style={{ width: `${(group.loc / largest) * 100}%` }} />
+                  <span style={{ width: `${(group.loc / total) * 100}%` }} />
                 </span>
               </button>
             </li>

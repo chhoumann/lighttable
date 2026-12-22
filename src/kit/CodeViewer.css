@@ -91,12 +91,59 @@
   padding-right: 14px;
 }
 
-/* Rows: one fixed height, never wrapped. Wide lines scroll sideways inside the block. */
+/* Rows: one fixed height, never wrapped. Wide lines scroll sideways inside the block, and an edge with more code past it fades until the reader has scrolled to its end. */
+
+.cv-body {
+  position: relative;
+  min-width: 0;
+  timeline-scope: --cv-x, --cv-y;
+}
+
+.cv-body::before,
+.cv-body::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  animation: cv-more linear both;
+}
+
+/* Clear of the scrollbar under it. */
+.cv-body::after {
+  top: 0;
+  right: 0;
+  bottom: 12px;
+  width: 56px;
+  background: linear-gradient(to right, transparent, var(--code-bg));
+  animation-timeline: --cv-x;
+}
+
+.cv-body::before {
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 44px;
+  background: linear-gradient(to bottom, transparent, var(--code-bg));
+  animation-timeline: --cv-y;
+}
+
+@keyframes cv-more {
+  0%,
+  96% {
+    opacity: 1;
+  }
+
+  100% {
+    opacity: 0;
+  }
+}
 
 .cv-scroll {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 6px 0;
+  scroll-timeline: --cv-x x, --cv-y y;
 }
 
 .cv-scroll:focus-visible {
@@ -149,16 +196,16 @@
   --note-fill: var(--modified);
 }
 
-/* The lines a step names, or an open or hovered note covers, take a deeper tint of what they already are, so an added line still reads as added. No line is dimmed. */
-.cv-row:is([data-focus], [data-in-note], [data-active]) {
+/* The lines a step names, or an open or hovered note covers, take a deeper tint of what they already are, so an added line still reads as added. No line is dimmed, and a step that names every line tints none. */
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
   background: var(--code-row-active);
 }
 
-.cv-row[data-kind="add"]:is([data-focus], [data-in-note], [data-active]) {
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
   background: var(--code-add-active);
 }
 
-.cv-row[data-kind="del"]:is([data-focus], [data-in-note], [data-active]) {
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) {
   background: var(--code-del-active);
 }
 
@@ -173,28 +220,29 @@
   color: var(--code-gutter);
 }
 
+/* The change is told in the gutter; the code beside it keeps only a trace of its color. */
 .cv-row[data-kind="add"] .cv-gutter {
-  background-color: var(--code-add-bg);
+  background-color: var(--code-add-gutter);
 }
 
 .cv-row[data-kind="del"] .cv-gutter {
-  background-color: var(--code-del-bg);
+  background-color: var(--code-del-gutter);
 }
 
 .cv-row[data-kind="header"] .cv-gutter {
   background-color: var(--surface-2);
 }
 
-.cv-row:is([data-focus], [data-in-note], [data-active]) .cv-gutter {
+.cv-row:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
   background-color: var(--code-row-active);
   color: var(--ink);
 }
 
-.cv-row[data-kind="add"]:is([data-focus], [data-in-note], [data-active]) .cv-gutter {
+.cv-row[data-kind="add"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
   background-color: var(--code-add-active);
 }
 
-.cv-row[data-kind="del"]:is([data-focus], [data-in-note], [data-active]) .cv-gutter {
+.cv-row[data-kind="del"]:is([data-in-note], [data-active], .cv:not([data-focus-all]) [data-focus]) .cv-gutter {
   background-color: var(--code-del-active);
 }
 
@@ -241,12 +289,16 @@
   user-select: none;
 }
 
-.cv-row[data-kind="add"] .cv-sign {
+.cv-row[data-kind="add"] :is(.cv-sign, .cv-num) {
   color: var(--added);
 }
 
-.cv-row[data-kind="del"] .cv-sign {
+.cv-row[data-kind="del"] :is(.cv-sign, .cv-num) {
   color: var(--removed);
+}
+
+.cv-row:is([data-kind="add"], [data-kind="del"]) .cv-sign {
+  font-weight: 600;
 }
 
 .cv-code {

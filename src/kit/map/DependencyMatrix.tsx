@@ -1,5 +1,5 @@
 import { Map as MapIcon, X } from "lucide-react"
-import { useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react"
 import type { MapProjection } from "../../types/map"
 import type { ArchitectureEdge } from "../../types/review"
 import { EdgeFacts, EdgeTip, type Rect } from "../architecture/EdgeTip"
@@ -118,7 +118,7 @@ export function DependencyMatrix({
       </div>
       <div className="dsm-body">
         <div className="dsm-scroll" onPointerLeave={leave} tabIndex={0} role="region" aria-label="Dependency matrix">
-          <table className="dsm-table" aria-label="Dependency matrix: each row depends on the columns it has a count in">
+          <table className="dsm-table" style={{ "--modules": order.length } as CSSProperties} aria-label="Dependency matrix: each row depends on the columns it has a count in">
             <thead>
               <tr>
                 <th className="dsm-corner" scope="col">

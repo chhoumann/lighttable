@@ -182,9 +182,9 @@
 }
 
 /*
-  Options. Side by side under the card, stacked on a phone. A pick changes
-  only an inset ring and a faint wash, so nothing around it moves; no thick
-  edge marks it. Trade-offs wait behind a disclosure, and a note field opens
+  Options. One bordered sheet under the card, a hairline between each two,
+  side by side or stacked on a phone. A pick changes only an inset ring and
+  a faint wash, so nothing around it moves; no thick edge marks it. Trade-offs wait behind a disclosure, and a note field opens
   only on the picked option.
 */
 
@@ -194,7 +194,11 @@
   grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   align-items: stretch;
   min-width: 0;
-  gap: 8px;
+  gap: 1px;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
 }
 
 .dco {
@@ -204,27 +208,21 @@
   gap: 12px;
   min-width: 0;
   padding: 16px;
-  border-radius: var(--radius-lg);
   transition:
     box-shadow 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1),
-    transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
-  background: var(--bg-subtle);
+    background-color 150ms cubic-bezier(0.23, 1, 0.32, 1);
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--line-strong);
 }
 
 .dco[data-picked] {
   background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
-/* A press scales the card a touch under a pointer; a key press picks with no motion. */
-.dco:has(> .dco-pick:active:not(:focus-visible)) {
-  transform: scale(0.98);
+  box-shadow: 0 0 0 1px var(--line-strong), inset 0 0 0 1.5px var(--accent);
 }
 
 .dco:has(> .dco-pick:focus-visible) {
   outline: 2px solid var(--focus);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .dco-pick {
@@ -261,9 +259,11 @@
 .dco-pill {
   color: var(--accent);
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
   white-space: nowrap;
   font-size: var(--text-sm);
-  line-height: 28px;
 }
 
 .dco-summary {
@@ -454,6 +454,7 @@
   }
 
   .dco-tradeoffs summary,
+  .dco-pill,
   .dco-add-note {
     min-height: 44px;
   }
@@ -470,9 +471,5 @@
   .dco-indicator,
   .dco-chevron {
     transition: none;
-  }
-
-  .dco:has(> .dco-pick:active:not(:focus-visible)) {
-    transform: none;
   }
 }

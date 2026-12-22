@@ -134,8 +134,6 @@ h1,
 h2,
 p,
 ol,
-dl,
-dd,
 figure,
 pre {
   margin: 0;
@@ -143,15 +141,14 @@ pre {
 
 h1,
 h2,
-dt,
+h3,
 strong {
   color: var(--ink);
   font-weight: 600;
 }
 
 p,
-li,
-dd {
+li {
   color: var(--ink-2);
 }
 
@@ -197,7 +194,7 @@ pre {
   font-variant-ligatures: none;
 }
 
-:where(p, li, dd) code {
+:where(p, li) code {
   padding: 0.1em 0.32em;
   border-radius: 4px;
   background: var(--fill);
@@ -317,7 +314,7 @@ pre {
 /* Hero */
 
 .hero {
-  padding-top: 52px;
+  padding-top: 40px;
 }
 
 .hero h1 {
@@ -329,7 +326,7 @@ pre {
 
 .lede {
   max-width: 41rem;
-  margin-top: 24px;
+  margin-top: 20px;
   font-size: 19px;
   line-height: 1.55;
   letter-spacing: -0.015em;
@@ -340,7 +337,7 @@ pre {
   flex-wrap: wrap;
   align-items: center;
   gap: 12px;
-  margin-top: 32px;
+  margin-top: 28px;
 }
 
 .button {
@@ -433,8 +430,13 @@ pre {
 /* The light table: the page brightens a step under the product, edge to edge, and returns to itself. */
 
 .table {
-  margin-top: 60px;
+  margin-top: 36px;
   background: linear-gradient(to bottom, var(--bg), var(--table) 22%, var(--table) 70%, var(--bg));
+}
+
+/* The views' names stand over the picture they switch, and what it shows under it. */
+.tabs-wrap {
+  margin-bottom: 12px;
 }
 
 .frame-stage {
@@ -503,11 +505,7 @@ pre {
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 2px 24px;
-  padding-block: 20px 56px;
-}
-
-.tabs-wrap {
-  min-width: 0;
+  padding-block: 8px 48px;
 }
 
 .tabs {
@@ -621,6 +619,10 @@ pre {
 }
 
 /* Beside a long answer, the question stays in view. */
+.section.stacked > h2 {
+  max-width: none;
+}
+
 .section:not(.stacked) > h2 {
   position: sticky;
   top: 32px;
@@ -631,68 +633,133 @@ pre {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 20px;
-  max-width: var(--measure);
   padding-top: 5px;
 }
 
-/* Questions and their answers: tight within a pair, well apart between them. */
-.answers {
+/* Words keep a measure; a command runs to the page's right line, like every picture. */
+.prose > p {
+  max-width: var(--measure);
+}
+
+/* Real pieces of a review, at the size a reader sees them, over the question each one answers. The two rows trade widths, so no edge runs down the middle. */
+.asks {
   display: grid;
-  gap: 40px;
-  max-width: var(--measure);
-  padding-top: 5px;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 56px 24px;
 }
 
-.answers dt {
+.ask {
+  display: grid;
+  align-content: start;
+  gap: 18px;
+  min-width: 0;
+}
+
+.asks > :is(:nth-child(1), :nth-child(4)) {
+  grid-column: span 7;
+}
+
+.asks > :is(:nth-child(2), :nth-child(3)) {
+  grid-column: span 5;
+}
+
+.crop {
+  overflow: hidden;
+  height: calc(var(--h) * 1px);
+  border-radius: 12px;
+  background: var(--bg);
+  box-shadow: var(--frame-shadow);
+}
+
+/* A piece of a page that goes on fades where it is cut. */
+.crop[data-more] {
+  position: relative;
+}
+
+.crop[data-more]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 56px;
+  background: linear-gradient(to bottom, transparent, var(--bg));
+}
+
+.crop img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 0 0;
+}
+
+.crop picture {
+  height: 100%;
+}
+
+.ask h3 {
+  margin: 0;
   font-size: 19px;
+  font-weight: 600;
   letter-spacing: -0.018em;
   line-height: 1.4;
 }
 
-.answers dd {
-  margin-top: 4px;
-}
-
-.trio {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px 48px;
-}
-
-.trio dd {
+.ask p {
+  max-width: 30em;
   margin-top: 2px;
   font-size: 16px;
 }
 
+.pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 40px 24px;
+}
+
+/* Four passes, in order, under one rule. */
 .passes {
   display: grid;
-  gap: 16px;
-  margin-top: 8px;
-  padding-left: 1.5em;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  margin: 0;
+  padding: 24px 0 0;
+  border-top: 1px solid var(--line-strong);
+  counter-reset: pass;
+  list-style: none;
 }
 
 .passes li {
-  padding-left: 0.25em;
+  font-size: 16px;
+  line-height: 1.55;
+  counter-increment: pass;
 }
 
-.passes li::marker {
+.passes li::before {
+  content: counter(pass);
   color: var(--ink-3);
   font-variant-numeric: tabular-nums;
+}
+
+.passes strong {
+  display: block;
+  margin: 4px 0 6px;
+  font-size: 17px;
 }
 
 /*
   The loupe. Two captures of one map lie on top of each other and differ only
   in the references the map folds; the lens clips the upper one to a circle,
-  so what sits under it is the real thing in the same place.
+  so what sits under it is the real thing in the same place, at the same size,
+  and no name breaks at its edge. It rests where one folded reference leaves
+  one named module and enters another.
 */
 
 .loupe-stage {
-  --at-x: 79%;
-  --at-y: 48%;
-  --r: 132px;
+  --at-x: 29%;
+  --at-y: 33%;
+  --r: 184px;
   position: relative;
   overflow: hidden;
-  aspect-ratio: 1120 / 740;
+  aspect-ratio: 1120 / 800;
   border-radius: 12px;
   box-shadow: var(--frame-shadow);
   cursor: none;
@@ -714,12 +781,6 @@ pre {
   position: absolute;
   inset: 0;
   clip-path: circle(var(--r) at var(--at-x) var(--at-y));
-}
-
-/* What the lens shows is also nearer: it grows from the point the lens is over, so that point stays put. */
-.loupe-under {
-  transform: scale(1.35);
-  transform-origin: var(--at-x) var(--at-y);
 }
 
 .loupe-ring {
@@ -764,7 +825,16 @@ figcaption {
   font-size: 13.5px;
   letter-spacing: 0;
   line-height: 1.75;
-  tab-size: 2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Each line of a run, a long one hanging under its start where the page is too narrow for it. */
+.line {
+  display: block;
+  min-height: 1.75em;
+  padding-left: 2ch;
+  text-indent: -2ch;
 }
 
 .prompt,
@@ -833,7 +903,7 @@ figcaption {
 .footer-field {
   display: block;
   width: 100%;
-  height: 360px;
+  height: 420px;
   margin-top: 24px;
   color: var(--field);
 }
@@ -900,10 +970,18 @@ figcaption {
     position: static;
   }
 
-  .trio {
+  .asks,
+  .pair {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
-    max-width: var(--measure);
+    gap: 40px;
+  }
+
+  .asks > .ask {
+    grid-column: auto;
+  }
+
+  .passes {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
@@ -975,28 +1053,18 @@ figcaption {
     margin: 2px;
   }
 
-  /* The views: tabs over the frame, the caption and stepper under it. */
+  /* The views: their names scroll over the frame, the caption and stepper sit under it. */
 
   .table {
     margin-top: 28px;
   }
 
-  .sheet {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .sheet-bar {
-    display: contents;
-  }
-
-  .sheet > *,
-  .sheet-bar > * {
-    grid-area: auto;
+    grid-template-columns: minmax(0, 1fr);
+    padding-block: 0;
   }
 
   .tabs-wrap {
-    order: -1;
     margin-bottom: 10px;
     -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 28px)), transparent);
     mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 28px)), transparent);
@@ -1035,6 +1103,7 @@ figcaption {
   }
 
   .sheet-foot {
+    grid-area: auto;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -1089,14 +1158,20 @@ figcaption {
     gap: 36px;
   }
 
-  .answers {
-    gap: 28px;
+  .crop {
+    height: auto;
+    aspect-ratio: 358 / var(--mh);
+  }
+
+  .passes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 24px;
   }
 
   .loupe-stage {
-    --at-x: 74%;
-    --at-y: 62%;
-    --r: 78px;
+    --at-x: 62%;
+    --at-y: 33%;
+    --r: 118px;
     aspect-ratio: 390 / 620;
   }
 
@@ -1109,6 +1184,10 @@ figcaption {
     padding: 20px var(--gutter);
     border-radius: 0;
     font-size: 12.5px;
+  }
+
+  .wide-only {
+    display: none;
   }
 
   .footer {

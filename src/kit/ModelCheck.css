@@ -1,5 +1,5 @@
 /*
-  Model checks: a question on the page with full-width answers under it. A
+  Model checks: a question on the page, its answers one ruled row each. A
   revealed answer follows the choices: a status, the pick's feedback, then
   what the code does.
 */
@@ -18,16 +18,8 @@
 }
 
 .mc-kicker {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
   color: var(--ink-3);
-  gap: 6px;
   font-size: var(--text-sm);
-}
-
-.mc-tag {
-  color: var(--ink-2);
 }
 
 .mc-title {
@@ -49,7 +41,10 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   margin-top: 4px;
-  gap: 4px;
+}
+
+.mc-choice + .mc-choice:not([aria-pressed="true"], [data-mark]) {
+  border-top-color: var(--line);
 }
 
 .mc-choice {
@@ -64,10 +59,10 @@
   text-align: left;
   cursor: pointer;
   transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
-  padding: 9px 12px;
+  padding: 10px 12px 10px 0;
   border: 0;
-  border-radius: var(--radius);
-  background: var(--bg-subtle);
+  border-top: 1px solid transparent;
+  background: none;
 }
 
 .mc-choice-key {
@@ -95,8 +90,9 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .mc-choice:hover {
-    background: var(--surface-2);
+  .mc-choice:not([aria-pressed="true"], [data-mark]):hover .mc-choice-key {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
 }
 
@@ -105,17 +101,12 @@
   outline-offset: 2px;
 }
 
-.mc-choice[aria-pressed="true"] {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1.5px var(--accent);
-}
-
 .mc-choice[aria-pressed="true"] .mc-choice-key {
   background: var(--accent);
   color: var(--ink-inverse);
 }
 
-/* Revealed: the answer in soft green, a wrong pick in soft red, the rest stepped back. */
+/* Revealed: the answer's key in green, a wrong pick's in red, the rest stepped back. */
 .mc[data-check-revealed] .mc-choice {
   color: var(--ink-2);
 }
@@ -124,19 +115,16 @@
   color: var(--ink);
 }
 
+.mc-choice[data-mark][aria-pressed="true"] {
+  font-weight: 500;
+}
+
 .mc-choice[data-mark="correct"] {
   --mark: var(--added-mark);
-  background: var(--added-soft);
 }
 
 .mc-choice[data-mark="wrong"] {
   --mark: var(--removed-mark);
-  background: var(--removed-soft);
-}
-
-/* The reader's own pick keeps an edge in its mark. */
-.mc-choice[data-mark][aria-pressed="true"] {
-  box-shadow: inset 0 0 0 1.5px var(--mark);
 }
 
 .mc-choice[data-mark] .mc-choice-key {

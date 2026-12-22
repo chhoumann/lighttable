@@ -6,7 +6,7 @@ import { DataSpecimen } from "./DataSpecimen"
 import { useFeedback } from "./feedback"
 import { plainText } from "./narrative/inline"
 import { usePacket } from "./ReviewContext"
-import { mediaKindOf } from "./UserJourneyCanvas"
+import { mediaKindOf, ScreenMedia } from "./UserJourneyCanvas"
 
 /*
   A judgment call's options side by side, for the reviewer to pick one. A
@@ -40,7 +40,7 @@ function OptionMedia({ media }: { media: NonNullable<DecisionOption["media"]> })
   if (!src) return null
   return (
     <div className="dco-media" data-lt-anchor={ltAnchor.media(media.src)}>
-      {mediaKindOf(media.src, media.mediaKind) === "video" ? <OptionVideo src={src} alt={media.alt} /> : <img src={src} alt={media.alt} draggable={false} />}
+      {mediaKindOf(media.src, media.mediaKind) === "video" ? <OptionVideo src={src} alt={media.alt} /> : <ScreenMedia files={review.screenFiles} file={media.src} kind="image" alt={media.alt} />}
     </div>
   )
 }

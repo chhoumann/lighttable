@@ -119,12 +119,12 @@
   color: var(--ink);
 }
 
-/* A page with contents under it hands the fill to the section in view; any other current page carries it itself. */
-.lt-nav-link[aria-current="page"]:not(:has(+ .lt-toc)) {
+/* The current page carries the fill until a section under it is in view and takes it. */
+.lt-nav-link[aria-current="page"]:not(:has(+ .lt-toc [aria-current])) {
   background: var(--surface-2);
 }
 
-/* The brief's contents, on the same line as every other name. A section of the walkthrough is told by its lighter ink, not by a further step in. */
+/* The brief's contents, on the same line as every other name. The walkthrough's sections sit close under it in smaller type, one group with its name. */
 
 .lt-toc {
   display: grid;
@@ -144,8 +144,18 @@
   text-decoration: none;
 }
 
+.lt-toc li[data-depth] {
+  margin-top: -1px;
+}
+
 .lt-toc li[data-depth] .lt-toc-link {
-  color: var(--ink-3);
+  padding-block: 3px;
+  font-size: var(--text-xs);
+  line-height: 16px;
+}
+
+.lt-toc li[data-depth] + li:not([data-depth]) {
+  margin-top: 6px;
 }
 
 .lt-toc-link[aria-current],
@@ -176,6 +186,15 @@
   transition: border-color 160ms ease;
 }
 
+/* The bar's title stands on the left edge of the page under it: the page's gutter, or the brief's own column. */
+.lt-topbar[data-over] {
+  padding-left: 48px;
+}
+
+.lt-topbar[data-over="brief"] {
+  padding-left: max(48px, calc((100% - var(--column-wide)) / 2));
+}
+
 /* While the page still shows its own title, the bar is blank paper above it. */
 .lt-topbar[data-at-title] {
   border-bottom-color: transparent;
@@ -193,17 +212,17 @@
   transition: opacity 160ms ease, transform 200ms cubic-bezier(0.2, 0, 0, 1);
 }
 
-.lt-topbar[data-at-title] .lt-topbar-pr,
+.lt-topbar[data-at-title] .lt-topbar-change,
 .lt-topbar:not([data-at-title]) .lt-topbar-name {
   opacity: 0;
   visibility: hidden;
 }
 
-.lt-topbar[data-at-title] .lt-topbar-pr {
+.lt-topbar[data-at-title] .lt-topbar-change {
   transform: translateY(6px);
 }
 
-.lt-topbar-pr {
+.lt-topbar-change {
   overflow: hidden;
   color: var(--ink);
   font-size: var(--text-ui);
@@ -301,6 +320,12 @@
   justify-content: space-between;
   padding-right: 8px;
   align-items: flex-start;
+}
+
+@media (max-width: 1100px) {
+  .lt-topbar[data-over] {
+    padding-left: 28px;
+  }
 }
 
 @media (max-width: 900px) {

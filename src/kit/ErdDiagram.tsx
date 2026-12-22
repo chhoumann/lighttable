@@ -14,9 +14,9 @@ import "./ErdDiagram.css"
 export type { ErdMode } from "./erd/layout"
 
 const MODES: { value: ErdMode; label: string }[] = [
-  { value: "diff", label: "Before → After" },
-  { value: "after", label: "After PR" },
-  { value: "before", label: "Before PR" },
+  { value: "before", label: "Before" },
+  { value: "after", label: "After" },
+  { value: "diff", label: "Compare" },
 ]
 
 const MARK: Record<ChangeStatus, string> = { added: "+", modified: "~", removed: "−", unchanged: "" }
@@ -353,7 +353,7 @@ function RelationInspector({ schema, relation, mode, onPickMigration }: { schema
 }
 
 /**
- * An entity-relationship diagram of the tables a PR touches, before and
+ * An entity-relationship diagram of the tables a change touches, before and
  * after, with each foreign key's cardinality and ON DELETE rule on its edge.
  */
 export function ErdDiagram({ schema, selectedId, onSelect, activeMigrationId, onActiveMigrationChange, defaultMode = "diff", maxHeight = 820, focus }: ErdDiagramProps) {

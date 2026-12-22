@@ -66,14 +66,8 @@ function StepWords({ step }: { step: AnnotatedFlow["steps"][number] }) {
   )
 }
 
-/**
- * The flows an enrichment file walks through the map, in the rail. With
- * `steps`, a picked flow opens its steps under its name, the current one with
- * its words, so walking it moves nothing on the map beside it.
- */
-export function FlowList({ steps, ...props }: FlowProps & { steps: boolean }) {
-  const { flows, label, value, onChange } = props
-  const { flow, index, step, go } = useFlow(steps ? props : { ...props, value: undefined })
+/** The flows an enrichment file walks through the map, by name, the running one marked. */
+export function FlowList({ flows, value, onChange }: Omit<FlowProps, "label">) {
   return (
     <section className="rm-section" data-trace-flows="" aria-labelledby="tf-label">
       <h2 className="lt-nav-heading" id="tf-label">
@@ -86,39 +80,62 @@ export function FlowList({ steps, ...props }: FlowProps & { steps: boolean }) {
               <Route aria-hidden="true" />
               <span className="lt-nav-label">{item.title}</span>
             </button>
-            {flow?.id === item.id && step && (
-              <div className="tf-walk" data-trace-player="">
-                <ol className="tf-stops" aria-label="Steps">
-                  {flow.steps.map((stop, i) => (
-                    <li key={i}>
-                      <button type="button" className="tf-stop" data-flow-step={i + 1} data-done={i < index ? "" : undefined} aria-current={i === index ? "step" : undefined} onClick={() => go(i)}>
-                        <span className="tf-number">{i + 1}</span>
-                        {label(stop.nodeId)}
-                      </button>
-                      {i === index && (
-                        <div className="tf-words" aria-live="polite" data-flow-caption="">
-                          <StepWords step={stop} />
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-                <div className="tf-walk-controls">
-                  <button type="button" className="lt-button" data-icon-only="" onClick={() => go(index - 1)} disabled={index === 0} aria-label="Previous step" data-step-previous="">
-                    <ArrowLeft aria-hidden="true" />
-                  </button>
-                  <button type="button" className="lt-button" data-icon-only="" onClick={() => go(index + 1)} disabled={index === flow.steps.length - 1} aria-label="Next step" data-step-next="">
-                    <ArrowRight aria-hidden="true" />
-                  </button>
-                  <button type="button" className="lt-button tf-exit" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={() => onChange(undefined)}>
-                    Exit
-                  </button>
-                </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/**
+ * A running flow docked beside the map: its steps in order, the current one
+ * with its words. The steps scroll; the controls under them never leave the
+ * window.
+ */
+export function FlowPanel(props: FlowProps) {
+  const { label, onChange } = props
+  const { flow, index, go } = useFlow(props)
+  const list = useRef<HTMLOListElement>(null)
+  useEffect(() => {
+    list.current?.querySelector("[aria-current]")?.closest("li")?.scrollIntoView({ block: "nearest" })
+  }, [flow?.id, index])
+  if (!flow) return null
+  return (
+    <section className="lt-canvas-inspector tf-panel" data-trace-player="" aria-label={flow.title}>
+      <header className="tf-panel-head">
+        <h2>{flow.title}</h2>
+        <button type="button" className="lt-button" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={() => onChange(undefined)}>
+          Exit
+        </button>
+      </header>
+      <ol ref={list} className="tf-stops" aria-label="Steps">
+        {flow.steps.map((stop, i) => (
+          <li key={i} data-current={i === index ? "" : undefined}>
+            <button type="button" className="tf-stop" data-flow-step={i + 1} data-done={i < index ? "" : undefined} aria-current={i === index ? "step" : undefined} onClick={() => go(i)}>
+              <span className="tf-number">{i + 1}</span>
+              {label(stop.nodeId)}
+            </button>
+            {i === index && (
+              <div className="tf-words" aria-live="polite" data-flow-caption="">
+                <StepWords step={stop} />
               </div>
             )}
           </li>
         ))}
-      </ul>
+      </ol>
+      <footer className="tf-panel-foot">
+        <span className="tf-position">
+          {index + 1} of {flow.steps.length}
+        </span>
+        <button type="button" className="lt-button" onClick={() => go(index - 1)} disabled={index === 0} data-step-previous="">
+          <ArrowLeft aria-hidden="true" />
+          Previous
+        </button>
+        <button type="button" className="lt-button" data-variant="solid" onClick={() => go(index + 1)} disabled={index === flow.steps.length - 1} data-step-next="">
+          Next
+          <ArrowRight aria-hidden="true" />
+        </button>
+      </footer>
     </section>
   )
 }

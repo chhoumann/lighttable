@@ -63,16 +63,38 @@
       "kind": "judgment",
       "summary": "The cutoff decides which modules lose their place on the map without anyone asking for it.",
       "choice": "A module folds once three others, and a third of the rest, depend on it.",
-      "alternatives": [
-        "Fold only modules an author marks by hand."
-      ],
-      "recommendation": "Keep the rule, since an author can overrule it either way for a single module.",
       "why": "Two lines into a box never tangle, and past a third they arrive from across the whole drawing.",
       "impact": "Adding one caller can move a module off the map between two reviews.",
       "evidence": [
         {
           "kind": "hunk",
           "id": "fold"
+        }
+      ],
+      "options": [
+        {
+          "id": "third",
+          "label": "Fold at a third",
+          "summary": "Three callers at the least, and a third of the other modules on a larger map.",
+          "recommended": true,
+          "pros": [
+            "No setup for an author",
+            "An author can overrule it for one module"
+          ],
+          "cons": [
+            "One new caller can move a module between two reviews"
+          ]
+        },
+        {
+          "id": "marked",
+          "label": "Fold only marked modules",
+          "summary": "A module leaves the map only when an author says so.",
+          "pros": [
+            "Nothing moves by itself"
+          ],
+          "cons": [
+            "Every map starts tangled until someone marks it"
+          ]
         }
       ]
     },

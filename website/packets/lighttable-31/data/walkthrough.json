@@ -72,19 +72,19 @@
             {
               "id": "tangled",
               "kind": "screen",
-              "label": "All 25 lines drawn, many stacked down one side",
+              "label": "Before: all 25 lines",
               "screenId": "own-before",
               "hunkId": "view",
               "lineRange": {
                 "start": 517,
-                "end": 530
+                "end": 536
               },
               "receiptId": "lines-head"
             },
             {
               "id": "sorted",
               "kind": "screen",
-              "label": "Eleven lines left, each clear of every box",
+              "label": "After: the 11 that say something new",
               "screenId": "own-after",
               "hunkId": "route",
               "lineRange": {

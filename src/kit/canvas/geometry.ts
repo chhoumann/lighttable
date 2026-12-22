@@ -29,12 +29,13 @@ export interface EdgeInput {
 }
 
 /** A cubic Bezier: start, two control points, end. */
-export type Curve = [Point, Point, Point, Point]
+type Curve = [Point, Point, Point, Point]
 
 export interface RoutedEdge {
   id: string
   path: string
-  curve: Curve
+  /** Points along the line, a few canvas units apart. */
+  points: Point[]
   /** Everything the curve and its label cover, for fitting the view. */
   extent: Box
   /** Label box, centered on `label.x`/`label.y`, with its text already broken into lines. */
@@ -101,7 +102,7 @@ function bezierAt(p: Curve, t: number): Point {
 }
 
 /** Points along a curve, CURVE_STEP canvas units apart or closer, ends left out. */
-export function pointsOn(curve: Curve): Point[] {
+function pointsOn(curve: Curve): Point[] {
   // The control polygon is never shorter than the curve, so its length gives enough steps.
   const length = curve.slice(1).reduce((sum, point, i) => sum + Math.hypot(point.x - curve[i]!.x, point.y - curve[i]!.y), 0)
   const steps = Math.max(2, Math.ceil(length / CURVE_STEP))
@@ -309,7 +310,7 @@ export function routeEdges(
     const path = `M${start.x},${start.y} C${c1.x},${c1.y} ${c2.x},${c2.y} ${finish.x},${finish.y}`
     // What the curve covers as drawn: its ends and its sampled points. Its control points can swing far past it, and a frame fit to them would leave a margin no line reaches.
     const hull = [start, ...lines[at]!, finish].map((point) => ({ x: point.x, y: point.y, w: 0, h: 0 }))
-    if (!edge.label) return { id: edge.id, path, curve, extent: boxOf(hull) }
+    if (!edge.label) return { id: edge.id, path, points: lines[at]!, extent: boxOf(hull) }
 
     const text = wrapLabel(edge.label, maxLabelWidth - LABEL_PADDING_X, measure)
     const w = Math.ceil(Math.max(...text.map(measure))) + LABEL_PADDING_X
@@ -348,7 +349,7 @@ export function routeEdges(
     return {
       id: edge.id,
       path,
-      curve,
+      points: lines[at]!,
       extent: boxOf([...hull, finalBox]),
       label: { x: finalBox.x + w / 2, y: finalBox.y + h / 2, w, h, lines: text },
     }
@@ -360,8 +361,7 @@ export function crossedBoxes(boxes: ReadonlyMap<string, Box>, edges: readonly Ed
   const ends = new Map(edges.map((edge) => [edge.id, edge]))
   return routes.reduce((sum, route) => {
     const { source, target } = ends.get(route.id)!
-    const points = pointsOn(route.curve)
-    return sum + [...boxes].filter(([id, box]) => id !== source && id !== target && points.some((point) => inside(point, box))).length
+    return sum + [...boxes].filter(([id, box]) => id !== source && id !== target && route.points.some((point) => inside(point, box))).length
   }, 0)
 }
 
@@ -387,10 +387,13 @@ export function boundsOf(boxes: Iterable<Box>, padding = 0): { left: number; top
 
 let measureContext: CanvasRenderingContext2D | null | undefined
 
-/** Text width in px for edge labels, measured with the label font. */
-export function measureLabel(text: string): number {
+/** Text width in px in the page's sans, at a weight and size such as "600 14.5px". */
+export function measureText(text: string, face: string): number {
   if (measureContext === undefined) measureContext = document.createElement("canvas").getContext("2d")
   if (!measureContext) return text.length * 6.6
-  measureContext.font = `500 12px ${getComputedStyle(document.documentElement).getPropertyValue("--font-sans")}`
+  measureContext.font = `${face} ${getComputedStyle(document.documentElement).getPropertyValue("--font-sans")}`
   return measureContext.measureText(text).width
 }
+
+/** Text width in px for edge labels, measured with the label font. */
+export const measureLabel = (text: string): number => measureText(text, "500 12px")

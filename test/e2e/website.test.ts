@@ -137,7 +137,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
       assert.equal(layout.overflow, false, `${vp.width}x${vp.height} overflows horizontally (${layout.scrollWidth} > ${layout.innerWidth})`)
       assert.equal(layout.mockCount, 0, `${vp.width}x${vp.height} must not render contrived mobile mock cards`)
       assert.equal(layout.shotClass, `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
-      assert.match(layout.shotSrc, new RegExp(`brief-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
+      assert.match(layout.shotSrc, new RegExp(`map-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
       assert.equal(layout.shotComplete, true, `${vp.width}x${vp.height} mobile shot should finish loading`)
       assert.equal(layout.shotNaturalWidth, 780, `${vp.width}x${vp.height} mobile shot naturalWidth should be 780`)
       assert.equal(layout.shotNaturalHeight, 1200, `${vp.width}x${vp.height} mobile shot naturalHeight should be 1200`)
@@ -166,13 +166,13 @@ test("landing page hero showcase renders real mobile demo captures across themes
           return { theme: document.documentElement.dataset.theme, src: img?.currentSrc ?? "", naturalWidth: img?.naturalWidth ?? 0 }
         })
         assert.equal(toggled.theme, toggledScheme, "theme toggle should update data-theme")
-        assert.match(toggled.src, new RegExp(`brief-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
+        assert.match(toggled.src, new RegExp(`map-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
         assert.equal(toggled.naturalWidth, 780, "toggled mobile shot should be loaded")
         await tab.click("[data-theme-toggle]")
       }
 
       // Step through all 6 mobile showcase views via the stepper and verify real mobile shots load with zero height jump.
-      const expectedTabs = ["brief", "codepath", "nodediff", "decisions", "proof", "map"]
+      const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
       const heights = new Set<number>()
       for (let i = 0; i < expectedTabs.length; i++) {
         const expected = expectedTabs[i]!
@@ -236,7 +236,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
       const stepper = document.querySelector<HTMLElement>(".sheet-stepper")!
       return {
         overflow,
-        stageAboveTabs: stageRect.bottom <= tabsRect.top,
+        tabsAboveStage: tabsRect.bottom <= stageRect.top && tabsRect.bottom <= innerHeight,
         stageWidth: Math.round(stageRect.width),
         desktopImgVisible: getComputedStyle(desktopImg.closest("picture")!).display !== "none" && desktopImg.naturalWidth === 2720,
         desktopSrc: desktopImg.currentSrc,
@@ -244,17 +244,17 @@ test("landing page hero showcase renders real mobile demo captures across themes
       }
     })
     assert.equal(desktop.overflow, false, "desktop 1440x900 overflows horizontally")
-    assert.equal(desktop.stageAboveTabs, true, "desktop contact sheet frame should sit above tabs")
+    assert.equal(desktop.tabsAboveStage, true, "the desktop tabs should sit over the frame, on the first screen")
     assert.ok(desktop.stageWidth >= 960, `desktop contact sheet width shrank (${desktop.stageWidth}px)`)
     assert.equal(desktop.desktopImgVisible, true, "desktop 1440x900 should render full 2720px lighttable screenshot")
-    assert.match(desktop.desktopSrc, /brief-light\.webp$/, "desktop 1440x900 should load desktop screenshot")
+    assert.match(desktop.desktopSrc, /map-light\.webp$/, "desktop 1440x900 should load desktop screenshot")
     assert.equal(desktop.stepperDisplay, "none", "desktop 1440x900 should hide mobile stepper")
-    await tab.click('[data-tab="map"]')
+    await tab.click('[data-tab="brief"]')
     await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
     assert.equal(
       await tab.evaluate(() => document.querySelector<HTMLElement>("[data-panel][data-active]")?.dataset.panel),
-      "map",
-      "desktop tab click should activate map panel",
+      "brief",
+      "desktop tab click should activate the brief's panel",
     )
     assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
   } finally {

@@ -8,13 +8,16 @@
   flex: 1;
 }
 
-/* Under the repo's name, on the rail's name line. */
+/* Under the repo's name, on the rail's name line: the commit, then its day. */
 .rm-provenance {
-  gap: 0 10px;
   margin: -10px 20px 8px 46px;
   color: var(--ink-3);
   font-size: var(--text-xs);
   line-height: 18px;
+}
+
+.rm-provenance p {
+  gap: 0 10px;
 }
 
 .rm-branch {
@@ -191,23 +194,61 @@
   margin-top: 2px;
 }
 
-.tf-pick[aria-pressed="true"] {
-  color: var(--ink);
-  font-weight: 500;
-}
-
+.tf-pick[aria-pressed="true"],
 .tf-pick[aria-pressed="true"] svg {
-  color: var(--accent);
+  color: var(--ink);
 }
 
-.tf-walk {
-  padding: 2px 0 8px;
+.tf-pick[aria-pressed="true"] {
+  background: var(--surface-2);
+}
+
+/* A running flow beside the map: its name, its steps, its controls. Only the steps scroll. */
+.tf-panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.tf-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 10px 8px 20px;
+}
+
+.tf-panel-head h2 {
+  font-size: var(--text-ui);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.tf-panel-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.tf-panel-foot .tf-position {
+  margin-right: auto;
 }
 
 .tf-stops {
+  overflow-y: auto;
   margin: 0;
-  padding: 0;
+  padding: 4px 10px 16px;
   list-style: none;
+}
+
+.tf-stops > li {
+  border-radius: var(--radius);
+}
+
+.tf-stops > li[data-current] {
+  margin-block: 4px;
+  background: var(--surface-2);
 }
 
 .tf-stop {
@@ -236,7 +277,7 @@
 
 @media (hover: hover) and (pointer: fine) {
   .rm-group:hover,
-  .tf-stop:hover {
+  .tf-stop:not([aria-current]):hover {
     background: var(--surface-2);
     color: var(--ink);
   }
@@ -262,25 +303,8 @@
 
 .tf-words {
   display: grid;
-  gap: 4px;
-  padding: 2px 10px 10px 36px;
-}
-
-.tf-walk .tf-step-label {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  font-weight: 400;
-}
-
-.tf-walk-controls {
-  display: flex;
-  gap: 4px;
-  padding: 6px 10px 0 36px;
-}
-
-.tf-walk-controls .tf-exit {
-  margin-left: auto;
-  margin-right: -10px;
+  gap: 6px;
+  padding: 0 14px 12px 36px;
 }
 
 /* A running flow on a narrow screen sticks under the top bar, opaque over the map that scrolls under it. */
@@ -394,6 +418,8 @@
 
 .rm {
   --rm-inline: 24px;
+  /* The bar of foundations under the map, one line of pills. */
+  --rm-foot: 52px;
 }
 
 .rm-panel {
@@ -524,7 +550,7 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   min-width: 0;
-  --cell: 34px;
+  container-type: inline-size;
 }
 
 .dsm-bar {
@@ -548,6 +574,11 @@
   align-items: flex-start;
   gap: 16px;
   min-width: 0;
+}
+
+/* A small matrix grows into the room it has; a large one keeps cells a count still fits in, and scrolls. */
+.dsm-table {
+  --cell: clamp(34px, (100cqi - 300px) / var(--modules), 56px);
 }
 
 /* The matrix scrolls inside its frame, never the page: row names stay at the left and numbers at the top. */

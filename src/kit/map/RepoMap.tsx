@@ -15,7 +15,7 @@ import { DependencyMatrix } from "./DependencyMatrix"
 import { EdgeNote, NodeNotes } from "./Annotations"
 import { GroupBreakdownBar } from "./GroupBreakdownBar"
 import { afterLayout, reveal } from "./reveal"
-import { FlowList, TraceFlowBar, type FlowPosition } from "./TraceFlowBar"
+import { FlowList, FlowPanel, TraceFlowBar, type FlowPosition } from "./TraceFlowBar"
 import "./map.css"
 
 /*
@@ -193,7 +193,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   const lists = tab !== "checks" && (
     <>
       <GroupBreakdownBar data={projection} active={highlight?.group} locked={locked?.group} onHover={setHoverGroup} onToggle={toggleGroup} />
-      {tab === "map" && flows.length > 0 && <FlowList flows={flows} label={label} value={walked && flow} onChange={pickFlow} steps={!narrow} />}
+      {tab === "map" && flows.length > 0 && <FlowList flows={flows} value={walked && flow} onChange={pickFlow} />}
     </>
   )
   const lockedLabel = locked?.group && projection.groups.find((group) => group.id === locked.group)?.label
@@ -233,6 +233,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
                   </DrawerContent>
                 </Drawer>
               )}
+              <Mark />
               <span className="lt-rail-repo rm-title">{data.meta.name}</span>
             </>
           )}
@@ -279,6 +280,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
                 focus={highlight?.ids}
                 explain={explain}
                 trace={trace}
+                panel={!narrow && walked && <FlowPanel flows={flows} label={label} value={flow} onChange={pickFlow} />}
                 {...(!narrow && { height: windowHeight - MAP_CHROME, minHeight: Math.max(420, windowHeight - MAP_CHROME) })}
               />
             </>
@@ -329,25 +331,29 @@ function Origin({ data }: { data: RepoMapData }) {
           {meta.name}
         </span>
       </div>
-      <p className="rm-provenance lt-parts">
-        {meta.branch && <span className="rm-branch">{meta.branch}</span>}
-        {meta.head && (
-          <span className="lt-mono" title={meta.head}>
-            {shortSha(meta.head)}
-          </span>
-        )}
-        {date && <time dateTime={meta.date!}>{date.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" })}</time>}
-        {meta.dirty && (
-          <span className="rm-dirty" title="The worktree has changes HEAD does not, and the map shows them">
-            dirty
-          </span>
-        )}
-        {(data.conceptual || data.annotations) && (
-          <span data-annotated-badge="" title="Concepts, explainers and flows come from an enrichment file; every count, edge and check comes from the imports">
-            Annotated
-          </span>
-        )}
-      </p>
+      <div className="rm-provenance">
+        <p className="lt-parts">
+          {meta.branch && <span className="rm-branch">{meta.branch}</span>}
+          {meta.head && (
+            <span className="lt-mono" title={meta.head}>
+              {shortSha(meta.head)}
+            </span>
+          )}
+          {meta.dirty && (
+            <span className="rm-dirty" title="The worktree has changes HEAD does not, and the map shows them">
+              dirty
+            </span>
+          )}
+        </p>
+        <p className="lt-parts">
+          {date && <time dateTime={meta.date!}>{date.toLocaleDateString("en", { year: "numeric", month: "short", day: "numeric" })}</time>}
+          {(data.conceptual || data.annotations) && (
+            <span data-annotated-badge="" title="Concepts, explainers and flows come from an enrichment file; every count, edge and check comes from the imports">
+              Annotated
+            </span>
+          )}
+        </p>
+      </div>
     </div>
   )
 }

@@ -4,12 +4,11 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   min-width: 0;
-  gap: 96px;
+  gap: 28px;
 }
 
-/* The group heading sits close over the first section, not a section's distance away. */
-.wt > .lt-block-title {
-  margin-bottom: -72px;
+.wt-section + .wt-section {
+  margin-top: 60px;
 }
 
 .wt-section {
@@ -197,8 +196,8 @@
 }
 
 @media (max-width: 640px) {
-  .wt {
-    gap: 72px;
+  .wt-section + .wt-section {
+    margin-top: 40px;
   }
 
   .wt-visual-frame {

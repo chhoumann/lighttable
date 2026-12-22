@@ -178,15 +178,16 @@ function setupLoupe() {
 }
 
 /**
- * The mark in halftone at the foot of the page. Dots sit on one grid; each
- * grows with its depth, and inside the mark it grows further. The first rows
- * are too small to see, so the field has no top edge.
+ * The mark in halftone at the foot of the page, whole. Dots sit on one grid
+ * and grow with their depth. Inside the mark they are large enough to close
+ * its edges from the top down, and smaller again where the loupe lies over the
+ * sheet and lets the light through.
  */
 function setupField() {
   const canvas = document.querySelector("[data-field]")
   if (!canvas) return
   const context = canvas.getContext("2d")
-  const GRID = 11
+  const GRID = 9
   const draw = () => {
     const { clientWidth: width, clientHeight: height } = canvas
     const scale = window.devicePixelRatio || 1
@@ -194,21 +195,22 @@ function setupField() {
     canvas.height = Math.round(height * scale)
     context.scale(scale, scale)
     context.fillStyle = getComputedStyle(canvas).color
-    // The mark stands on the page's left line, its circle running off the bottom edge.
-    const unit = height / 13
+    // The mark's 16 units stand on the page's left line with a unit of room at the foot.
+    const unit = height / 16
     const left = document.querySelector(".footer-row").getBoundingClientRect().left - unit
     const inMark = (x, y) => {
       const u = (x - left) / unit
       const v = y / unit
-      const sheet = u >= 1 && u <= 10 && v >= 1 && v <= 10
+      const sheet = u >= 1 && u <= 9 && v >= 1 && v <= 13
       const loupe = (u - 10) ** 2 + (v - 10) ** 2 <= 25
-      return sheet !== loupe
+      return sheet && loupe ? 0.52 : sheet || loupe ? 1 : 0
     }
     context.beginPath()
     for (let y = GRID / 2; y < height; y += GRID) {
       const depth = y / height
       for (let x = (width / 2) % GRID; x < width; x += GRID) {
-        const radius = inMark(x, y) ? 0.35 + 3.65 * depth ** 0.8 : 1.5 * depth ** 1.6
+        const mark = inMark(x, y)
+        const radius = mark ? mark * (1.5 + 2.7 * depth ** 0.7) : 1.2 * depth ** 1.8
         if (radius < 0.12) continue
         context.moveTo(x + radius, y)
         context.arc(x, y, radius, 0, 2 * Math.PI)

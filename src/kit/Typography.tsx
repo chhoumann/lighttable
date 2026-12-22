@@ -10,7 +10,8 @@ import type { ChangeStatus, KindStyle, ToneName } from "../types/review"
 export function Mark() {
   return (
     <svg className="lt-mark" viewBox="0 0 16 16" aria-hidden="true" data-lighttable-mark="">
-      <path fill="currentColor" fillRule="evenodd" d="M1 1h9v9H1zM10 5a5 5 0 1 0 0 10a5 5 0 0 0 0-10z" />
+      <path fill="currentColor" fillRule="evenodd" d="M1 1h8v12H1zM10 5a5 5 0 1 0 0 10a5 5 0 0 0 0-10z" />
+      <path fill="currentColor" opacity={0.38} d="M9 5.1A5 5 0 0 0 6 13h3z" />
     </svg>
   )
 }

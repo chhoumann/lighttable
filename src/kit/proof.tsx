@@ -1,7 +1,7 @@
 import { ExternalLink, FileCode2, Layers, ScrollText } from "lucide-react"
 import type { Proof, Receipt } from "../types/review"
 import { matchesCommit, shortSha } from "./code/anchors"
-import { ExitBadge } from "./narrative/RichText"
+import { CiteText, ExitBadge } from "./narrative/RichText"
 import { commandHead, proofText } from "./proofText"
 import { usePacket, useNav } from "./ReviewContext"
 import "./proof.css"
@@ -36,38 +36,32 @@ export function ProofChip({ proof, title }: { proof: Proof; title: string }) {
       const receipt = index.receipts.get(proof.receiptId)
       return (
         <button type="button" className="lt-cite" data-proof-chip="executed" onClick={(event) => openEvidence({ kind: "receipt", id: proof.receiptId }, event.currentTarget)}>
-          {text}
-          <ExitBadge receipt={receipt} />
-          <ScrollText aria-hidden="true" />
+          <CiteText end={<><ExitBadge receipt={receipt} /><ScrollText aria-hidden="true" /></>}>{text}</CiteText>
         </button>
       )
     }
     case "static-witness":
       return (
         <button type="button" className="lt-cite" data-proof-chip="static-witness" onClick={(event) => openEvidence({ kind: "anchors", title, anchors: [proof.anchor] }, event.currentTarget)}>
-          {text}
-          <FileCode2 aria-hidden="true" />
+          <CiteText end={<FileCode2 aria-hidden="true" />}>{text}</CiteText>
         </button>
       )
     case "ci-check":
       return (
         <a className="lt-cite" data-proof-chip="ci-check" href={proof.url} target="_blank" rel="noreferrer">
-          {text}
-          <ExternalLink aria-hidden="true" />
+          <CiteText end={<ExternalLink aria-hidden="true" />}>{text}</CiteText>
         </a>
       )
     case "doc-citation":
       return (
         <a className="lt-cite" data-proof-chip="doc-citation" href={proof.url} target="_blank" rel="noreferrer" title={proof.quote}>
-          {text}
-          <ExternalLink aria-hidden="true" />
+          <CiteText end={<ExternalLink aria-hidden="true" />}>{text}</CiteText>
         </a>
       )
     case "projection":
       return (
         <button type="button" className="lt-cite" data-proof-chip="projection" onClick={(event) => openEvidence({ kind: "projection", id: proof.id }, event.currentTarget)}>
-          {text}
-          <Layers aria-hidden="true" />
+          <CiteText end={<Layers aria-hidden="true" />}>{text}</CiteText>
         </button>
       )
     default:

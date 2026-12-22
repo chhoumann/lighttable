@@ -1,34 +1,26 @@
 /*
-  The brief: one centered reading column. Every block, from the change brief
-  to the last open question, shares the column's two edges, so nothing jumps
-  wider or narrower down the page. The exceptions are a split diff and an
-  inline map, which need room: their figure breaks out symmetrically to
-  --column-wide, never nearer the panel's edge than the page's own gutter,
-  and narrows to the column when the panel has no room. Space, not boxes,
-  separates the groups: tight inside a group, generous between groups,
-  widest between sections.
+  The brief: one left edge and two widths. Prose, headings, facts and
+  decisions keep the reading column; a split diff, an inline map and other
+  figures that need room start on the same edge and run on to
+  --column-wide, or to the page's gutter when a docked drawer leaves less.
+  The two together sit centered in the panel, and the top bar's title stands
+  on the same edge (ReviewShell.css). Space, not boxes, separates the groups:
+  tight inside a group, generous between groups, widest between sections.
 */
 
+/* 100cqi is the content panel's width (.lt-content), so a docked evidence drawer narrows both. */
 .lt-page.br {
+  --wide: min(var(--column-wide), 100cqi - 2 * var(--page-inline));
   gap: 0;
-  width: 100%;
-  max-width: calc(var(--column) + 2 * var(--page-inline));
-  margin-inline: auto;
+  width: calc(min(var(--column), var(--wide)) + (100cqi - var(--wide)) / 2);
+  padding-inline: calc((100cqi - var(--wide)) / 2) 0;
   --br-group: 48px;
-  --br-break: 120px;
+  --br-break: 112px;
   padding-top: 40px;
 }
 
-/* 100cqi is the content panel's width (.lt-content), so a docked evidence drawer narrows the breakout too. */
 .lt-page.br [data-wide] {
-  --wide: min(var(--column-wide), 100cqi - 2 * var(--page-inline));
   width: var(--wide);
-  margin-inline: calc((100% - var(--wide)) / 2);
-}
-
-/* A caption or heading over a wide figure keeps the reading measure, aligned to the figure's left edge. */
-.lt-page.br [data-wide] > .wt-caption {
-  max-width: var(--column);
 }
 
 .lt-page.br > * + * {
@@ -56,7 +48,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-.br-pr-link {
+.br-change-link {
   color: inherit;
   text-decoration: underline;
   text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
@@ -64,7 +56,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .br-pr-link:hover {
+  .br-change-link:hover {
     color: var(--accent);
     text-decoration-color: currentColor;
   }

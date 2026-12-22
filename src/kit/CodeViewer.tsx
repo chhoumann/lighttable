@@ -195,6 +195,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       data-diff={isDiff ? "" : undefined}
       data-hunk={hunk.id}
       data-focus-side={focus?.side}
+      data-focus-all={rows.every((row, i) => focused.has(i) || row.kind === "header" || (row.kind === "del") !== (focus?.side === "old")) ? "" : undefined}
       data-lt-anchor={ltAnchor.hunk(hunk.id)}
     >
       <header className="cv-head">
@@ -233,6 +234,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
       </header>
 
       {failed(built) && <p className="cv-error">This code does not read: {built.error}</p>}
+      <div className="cv-body">
       <div ref={scroller} className="cv-scroll" tabIndex={0} role="region" aria-label={`${anchor.path}, lines ${firstLine} to ${lastLine}`}>
         <div className="cv-rows">
           {rows.map((row, index) => {
@@ -304,6 +306,7 @@ export function CodeViewer({ hunk, focusRange, scrollToFocus = false, revealKey,
             )
           })}
         </div>
+      </div>
       </div>
 
       {notes.length > 0 && (

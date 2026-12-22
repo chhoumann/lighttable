@@ -145,14 +145,11 @@ test("a hover keeps a node's direct callers and callees lit, with the edges betw
   assert.deepEqual([...lit.edges].sort(), ["ab", "bc", "eb"])
 })
 
-test("sparkbars scale lines of code to the largest module, or lines changed when no node gives its size", () => {
-  const loc = massOf([{ id: "a", loc: 200 }, { id: "b", loc: 50, additions: 900 }, { id: "c" }])!
-  assert.equal(loc.metric, "loc")
-  assert.deepEqual(Object.fromEntries(loc.of), { a: { value: 200, share: 1 }, b: { value: 50, share: 0.25 } })
-  const churn = massOf([{ id: "a", additions: 30, deletions: 10 }, { id: "b", additions: 10 }, { id: "c" }])!
-  assert.equal(churn.metric, "churn")
-  assert.deepEqual(Object.fromEntries(churn.of), { a: { value: 40, share: 1 }, b: { value: 10, share: 0.25 } })
-  assert.equal(massOf([{ id: "a" }, { id: "b", loc: 0 }]), undefined)
+test("a map's bars scale lines of code, or the lines a change touches, to the largest module that has any", () => {
+  const nodes = [{ id: "a", loc: 200, additions: 30, deletions: 10 }, { id: "b", loc: 50, additions: 10 }, { id: "c" }]
+  assert.deepEqual(Object.fromEntries(massOf(nodes, "loc")), { a: { value: 200, share: 1 }, b: { value: 50, share: 0.25 } })
+  assert.deepEqual(Object.fromEntries(massOf(nodes, "churn")), { a: { value: 40, share: 1 }, b: { value: 10, share: 0.25 } })
+  assert.equal(massOf([{ id: "a" }, { id: "b", loc: 0 }], "loc").size, 0)
 })
 
 test("the PR #57 demo folds its shared errors module, hides implied references and measures base and head from the fixture's own imports", () => {

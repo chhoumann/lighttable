@@ -673,6 +673,10 @@ p {
   vertical-align: -0.05em;
 }
 
+.lt-cite-end {
+  white-space: nowrap;
+}
+
 /* A run that failed, in a calm amber tag inside its citation: an inline-block, so the link's underline skips it. */
 .lt-cite-exit {
   display: inline-block;

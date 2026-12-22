@@ -10,7 +10,7 @@ import { stop } from "./map-browser.ts"
 
 /*
   Data specimens on the built acme-ledger-pr42 brief, in Google Chrome: a
-  split diff breaks out of the reading column, centered on it, while an
+  split diff runs on past the reading column from its left edge, while an
   HTTP exchange stacks its request over its response at the column's full
   width; on a phone both fit the column with nothing past the screen.
 */
@@ -54,7 +54,7 @@ function layout() {
   }
 }
 
-test("a split diff breaks out of the brief's column, centered, and an HTTP exchange stacks its request over its response", async () => {
+test("a split diff runs on past the brief's column from its left edge, and an HTTP exchange stacks its request over its response", async () => {
   const out = tempDir("specimens")
   const built = lighttable(["build", "--dir", DEMO, "--review", "acme-ledger-pr42", "--out", out])
   assert.equal(built.code, 0, built.output)
@@ -78,7 +78,7 @@ test("a split diff breaks out of the brief's column, centered, and an HTTP excha
     assert.equal(wide.overflow, 0, "nothing runs past the screen")
     assert.equal(wide.diffLayout, "split")
     assert.ok(wide.diff.right - wide.diff.left > wide.column.right - wide.column.left + 200, `the diff (${JSON.stringify(wide.diff)}) is wider than the column (${JSON.stringify(wide.column)})`)
-    assert.ok(Math.abs(wide.column.left - wide.diff.left - (wide.diff.right - wide.column.right)) <= 1, "the diff overhangs the column equally on both sides")
+    assert.ok(Math.abs(wide.column.left - wide.diff.left) <= 1, "the diff starts on the column's left edge")
     sameEdges(wide.diffHead, wide.diff, "the diff's title and tools span its edges")
     assert.deepEqual(
       wide.messages.map((message) => message.role),

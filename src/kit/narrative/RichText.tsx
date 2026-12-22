@@ -19,6 +19,28 @@ export function ExitBadge({ receipt }: { receipt: Receipt | undefined }) {
   )
 }
 
+/** A citation's words with its icon held to the last of them, so a line never starts with the icon alone. */
+export function CiteText({ children, end }: { children: ReactNode; end: ReactNode }) {
+  const [, head, last] = typeof children === "string" ? (/^(.*\s)?(\S+)$/s.exec(children) ?? []) : []
+  // A path or another long word still has to break somewhere.
+  if (!last || last.length > 24)
+    return (
+      <>
+        {children}
+        {end}
+      </>
+    )
+  return (
+    <>
+      {head}
+      <span className="lt-cite-end">
+        {last}
+        {end}
+      </span>
+    </>
+  )
+}
+
 /** One citation: a run, code, data, an extraction or a trace opens the evidence drawer, a page is a link, a card scrolls into view. */
 export function RefChip({ label, refTo }: { label?: ReactNode; refTo: ViewRef }) {
   const { href, go, resolve } = useNav()
@@ -29,17 +51,23 @@ export function RefChip({ label, refTo }: { label?: ReactNode; refTo: ViewRef })
   if ("route" in target) {
     return (
       <a className="lt-cite" href={href(target.route)} data-ref={refKey(refTo)}>
-        {text}
-        <ArrowUpRight aria-hidden="true" />
+        <CiteText end={<ArrowUpRight aria-hidden="true" />}>{text}</CiteText>
       </a>
     )
   }
   const Icon = "anchor" in target ? ArrowDown : (EVIDENCE_ICON[target.evidence.kind] ?? FileCode2)
   return (
     <button type="button" className="lt-cite" onClick={(event) => go(refTo, event.currentTarget)} data-ref={refKey(refTo)}>
-      {text}
-      {refTo.kind === "receipt" && <ExitBadge receipt={index.receipts.get(refTo.id)} />}
-      <Icon aria-hidden="true" />
+      <CiteText
+        end={
+          <>
+            {refTo.kind === "receipt" && <ExitBadge receipt={index.receipts.get(refTo.id)} />}
+            <Icon aria-hidden="true" />
+          </>
+        }
+      >
+        {text}
+      </CiteText>
     </button>
   )
 }

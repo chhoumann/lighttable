@@ -27,26 +27,6 @@
   --edge-color: var(--accent);
 }
 
-/* Foundation hub keys: blue, magenta and green pass the all-pairs color-vision checks together in both themes; any further hub shares the neutral key, and every pill names its hub. */
-.am {
-  --hub-1: oklch(0.58 0.125 248);
-  --hub-2: #e24d8b;
-  --hub-3: oklch(0.6 0.13 158);
-  --hub-other: var(--ink-3);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .am {
-    --hub-1: oklch(0.76 0.115 248);
-    --hub-3: oklch(0.72 0.13 158);
-  }
-}
-
-:root[data-theme="dark"] .am {
-  --hub-1: oklch(0.76 0.115 248);
-  --hub-3: oklch(0.72 0.13 158);
-}
-
 .am-bar {
   display: flex;
   flex-wrap: wrap;
@@ -160,23 +140,14 @@
   background: var(--surface);
   color: var(--ink);
   text-align: left;
-  transition: opacity 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+  transition: background-color 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
   padding: 13px 16px 12px;
   border: 1px solid transparent;
   border-radius: 10px;
   box-shadow: var(--shadow-sheet);
 }
 
-.am-node[data-status="added"] {
-  --node-mark: var(--added-mark);
-}
-
-.am-node[data-status="modified"] {
-  --node-mark: var(--modified-mark);
-}
-
 .am-node[data-status="removed"] {
-  --node-mark: var(--removed-mark);
   border-style: dashed;
   border-color: var(--removed-mark);
 }
@@ -189,10 +160,6 @@
 .am-node[data-status="unchanged"] .am-node-label {
   color: var(--ink-2);
   font-weight: 500;
-}
-
-.am-node[data-status="unchanged"] .am-node-foot {
-  border-top-color: transparent;
 }
 
 @media (hover: hover) and (pointer: fine) {
@@ -254,18 +221,34 @@
   stroke: color-mix(in srgb, var(--focus) 28%, transparent);
 }
 
-/* Hover or focus isolates a neighborhood: everything else steps back until the pointer or focus leaves. */
+/* Hover or focus isolates a neighborhood, and a walk its path: every other card stays whole and opaque, its words a shade that can still be read, until the pointer, focus or walk moves on. */
 .am-node[data-faded],
+.am-hub[data-faded],
 .am-edge-label[data-faded],
 .am-node-details[data-faded],
-.am-hub[data-faded],
-.am-hub-details[data-faded],
-.am-hub-key[data-faded] {
-  opacity: 0.1;
+.am-hub-details[data-faded] {
+  color: var(--ink-ghost);
+}
+
+.am-node[data-faded],
+.am-hub[data-faded] {
+  border-color: var(--line);
+  background: var(--bg-subtle);
+  box-shadow: none;
+}
+
+.am-node[data-faded] :is(.am-node-label, .am-node-subtitle, .am-node-stats, .lt-num-add, .lt-num-del, .lt-status),
+.am-hub[data-faded] .am-hub-count {
+  color: inherit;
+}
+
+.am-node[data-faded] :is(.am-node-mass, .lt-status)::before,
+.am-node[data-faded] .am-node-mass {
+  opacity: 0.4;
 }
 
 .lt-edge.am-edge[data-faded] {
-  opacity: 0.1;
+  opacity: 0.22;
 }
 
 /* A walk: the edges it took in the accent, each node it reached on a lit card numbered by its steps, the active one ringed. */
@@ -279,14 +262,14 @@
   background: var(--surface);
 }
 
-.am-node[data-trace-active],
-.am-hub[data-trace-active] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1.5px var(--accent);
-}
-
 .am-hub[data-traced] {
   border-color: color-mix(in srgb, var(--accent) 50%, var(--line-strong));
+}
+
+.am-node[data-trace-active],
+.am-hub[data-trace-active] {
+  border-color: transparent;
+  box-shadow: 0 0 0 1.5px var(--accent);
 }
 
 .am-trace-badges {
@@ -324,6 +307,46 @@
   color: var(--ink-inverse);
 }
 
+/* Where a walk steps off the drawing into the Foundation Bar: a tag on the foot of the card it leaves, pointing down at the bar. */
+.am-trace-exit {
+  position: absolute;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--accent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-100%, -28%);
+}
+
+.am-trace-exit[data-active] {
+  background: var(--accent);
+  color: var(--ink-inverse);
+}
+
+.am-trace-exit-name {
+  overflow: hidden;
+  font-weight: 500;
+  line-height: 16px;
+  text-overflow: ellipsis;
+}
+
+.am-trace-exit svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
 .am-node-label {
   font-weight: 600;
   letter-spacing: -0.012em;
@@ -349,22 +372,13 @@
   -webkit-line-clamp: 2;
 }
 
-/* A snapshot's card: its name, its mass as the rule under it, then its counts from the same left line, with its foundations at the end of theirs. */
+/* A snapshot's card: its name, its mass as the rule under it, then its counts from the same left line. */
 .am:is([data-variant="snapshot"], [data-variant="comparison"]) .am-node {
   padding: 12px 16px 10px;
 }
 
 .am:is([data-variant="snapshot"], [data-variant="comparison"]) .am-node-foot {
   padding-top: 9px;
-}
-
-.am:is([data-variant="snapshot"], [data-variant="comparison"]) .am-node-hubs {
-  top: auto;
-  bottom: 16px;
-}
-
-.am:is([data-variant="snapshot"], [data-variant="comparison"]) .am-node[data-hubs] .am-node-label {
-  padding-right: 0;
 }
 
 .am-node-foot {
@@ -378,73 +392,25 @@
   border-top: 1px solid var(--line);
 }
 
-/* Module mass: the footer's divider fills to the node's share of the largest module, so weight reads at a glance and costs no height. */
+/* A module's size on the footer's divider, which is its scale: the longest bar belongs to the largest module. In Compare it is the lines the change adds, then the lines it removes. */
 .am-node-mass {
   position: absolute;
   top: -2px;
   left: 0;
+  display: flex;
+  overflow: hidden;
   min-width: 3px;
   height: 3px;
   border-radius: 2px;
-  background: var(--node-mark, var(--ink-3));
-}
-
-/* The divider is the sparkbar's scale, so a quiet unchanged node keeps it once it has a mass to show. */
-.am-node[data-status="unchanged"] .am-node-foot:has(.am-node-mass) {
-  border-top-color: var(--line);
-}
-
-.am-node[data-status="unchanged"] .am-node-mass {
   background: var(--unchanged-mark);
 }
 
-/* The foundation hubs a node depends on, keyed to their pills under the map. */
-.am-node-hubs {
-  position: absolute;
-  top: 18px;
-  right: 16px;
-  display: flex;
-  gap: 4px;
+.am-node-mass > [data-side="added"] {
+  background: var(--added-mark);
 }
 
-.am-node[data-hubs] .am-node-label {
-  padding-right: calc(var(--hub-room, 12px) + 4px);
-}
-
-.am-node[data-hubs="2"] {
-  --hub-room: 23px;
-}
-
-.am-node[data-hubs="3"] {
-  --hub-room: 34px;
-}
-
-.am-hub-key {
-  --key: var(--hub-other);
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--key);
-  transition: opacity 160ms ease;
-}
-
-.am-hub-key[data-key="1"] {
-  --key: var(--hub-1);
-}
-
-.am-hub-key[data-key="2"] {
-  --key: var(--hub-2);
-}
-
-.am-hub-key[data-key="3"] {
-  --key: var(--hub-3);
-}
-
-/* A dependency the PR removes: the key's ring, hollow. */
-.am-hub-key[data-removed] {
-  border: 1.5px solid var(--key);
-  background: transparent;
+.am-node-mass > [data-side="removed"] {
+  background: var(--removed-mark);
 }
 
 .am-node-stats {
@@ -516,34 +482,24 @@
   padding-top: 4px;
 }
 
-/* A node that opens its changes keeps its details one press away, on a button in its footer, never inside it. */
-.am-node[data-mapped] .am-node-foot {
-  padding-right: 84px;
+/* A node that opens its changes keeps its details one press away, on a button in its corner. */
+.am-node[data-mapped] .am-node-label {
+  padding-right: 26px;
 }
 
 .am-node-details {
   position: absolute;
   z-index: 1;
-  transition: opacity 160ms ease, background-color 120ms ease;
-  gap: 4px;
-  padding: 0 8px;
-  font-size: var(--text-xs);
-}
-
-/* Sits over its node card as a sibling button, so match the card's opaque surface rather than inheriting the dotted canvas. */
-.lt-button.am-node-details[data-variant="ghost"] {
-  background: var(--surface);
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .lt-button.am-node-details[data-variant="ghost"]:hover {
-    background: var(--surface-2);
-  }
+  color: var(--ink-3);
 }
 
 .am-node-details svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
+}
+
+.am-node-details[aria-pressed="true"] {
+  color: var(--accent);
 }
 
 /* Under the map: the Foundation Bar to the left, the structure checks to the right. */
@@ -607,7 +563,6 @@
   overflow-wrap: anywhere;
 }
 
-.am-hub-key,
 .am-hub-count {
   flex: none;
 }
@@ -803,17 +758,55 @@
   border-radius: 0;
 }
 
+.rm:not([data-narrow]) .lt-canvas-stage {
+  gap: 0;
+}
+
+/* Beside a map taller than the window the inspector stays in it, under the top bar. */
+.rm:not([data-narrow]) .lt-canvas-inspector {
+  position: sticky;
+  top: var(--topbar-height);
+  height: calc(100dvh - var(--topbar-height) - var(--rm-foot));
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  background: var(--bg);
+}
+
 .rm:not([data-narrow]) .am-foot {
-  min-height: 52px;
+  min-height: var(--rm-foot);
   padding: 8px 24px;
 }
 
-@container (max-width: 540px) {
-  .am-node {
-    padding: 11px 13px 10px;
-  }
+/* As a list the cards are one line of text shorter, and so is what they say of their path. */
+.am[data-lines="list"] .am-node {
+  gap: 2px;
+  padding: 11px 14px 10px;
+}
 
-  .am-node-foot {
-    padding-top: 6px;
+.am[data-lines="list"] .am-node-subtitle {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.am[data-lines="list"] .am-node-label {
+  display: -webkit-box;
+  overflow: hidden;
+  flex: none;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.am[data-lines="list"] .am-band-label {
+  padding-left: 1px;
+  background: var(--bg);
+}
+
+/* A finger's reach around a button drawn small. */
+@media (pointer: coarse) {
+  .am-node-details::after {
+    content: "";
+    position: absolute;
+    inset: -8px;
   }
 }

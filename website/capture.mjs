@@ -17,6 +17,8 @@ import { Cdp, Tab, waitFor } from "../src/cli/cdp.ts"
   390x600 for a phone, all at 2x (website/src/shots/<name>[-mobile]-<scheme>.webp).
   loupe-drawn and loupe-all are one map canvas twice, with the references it
   folds put away and shown; nothing else differs, which the loupe relies on.
+  The ask-*, matrix and checks shots are pieces of a page at the size the
+  landing page shows them, 1 CSS px for 1 (CROPS).
   The README's come from /demo/ at 1360x900 (docs/media/<name>-<scheme>.png).
   CHROME_PATH overrides the Chrome binary.
 */
@@ -36,7 +38,7 @@ const OG = { width: 1200, height: 630 }
 const scrollTo = (tab, selector, offset) =>
   tab.evaluate((sel, px) => window.scrollBy(0, document.querySelector(sel).getBoundingClientRect().top - px), selector, offset)
 
-/** Wait for async Pele diagrams in PR #42 to finish laying out before scrolling below them. */
+/** Wait for async Pele diagrams in change #42 to finish laying out before scrolling below them. */
 const waitForDiagrams = async (tab) => {
   await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram node tx" })
   await tab.settle()
@@ -74,6 +76,45 @@ const prepareProofReadme = async (tab) => {
 const settled = (tab, selector, what) => waitFor(() => tab.evaluate((sel) => Boolean(document.querySelector(sel)), selector), { what })
 /** Under the sticky bar with a little of the page's own room above it. */
 const BELOW_BAR = 84
+
+/** An element's box as a capture clip; on a narrow screen, where a map runs for screens, its top at the loupe's 390:620. */
+const loupeClip = (tab, mobile) =>
+  tab.evaluate((narrow) => {
+    const box = document.querySelector(".lt-canvas").getBoundingClientRect()
+    return { x: narrow ? 0 : box.left, y: box.top + scrollY, width: narrow ? innerWidth : box.width, height: narrow ? Math.round((innerWidth * 620) / 390) : box.height, scale: 1 }
+  }, mobile)
+
+const drawn = async (tab) => {
+  await settled(tab, "[data-diagram] .pele-node", "the diagram")
+  await tab.settle()
+}
+
+/** The narrowest window that still shows the rail beside the page. */
+const RAIL_PAGE = 940
+
+/** Pieces of a page the landing page shows at their own size: the element each starts at, `top` px above it, and its box on a desktop. */
+const CROPS = [
+  { name: "ask-changed", page: "review/", selector: ".br-example", width: 640, height: 372, mobileHeight: 396, top: 24 },
+  { name: "ask-learn", page: "review/", selector: "[data-primer]", width: 456, height: 372, mobileHeight: 384, top: 20 },
+  { name: "ask-how", page: "review/", selector: "[data-diagram]", width: 456, height: 476, mobileHeight: 384, top: 16, prepare: drawn },
+  {
+    name: "ask-call",
+    page: "review/",
+    selector: '[data-decision="fold-threshold"]',
+    width: 640,
+    height: 476,
+    mobileHeight: 440,
+    top: 24,
+    prepare: async (tab) => {
+      await drawn(tab)
+      await tab.click('[data-option-pick="third"]')
+      await settled(tab, '[data-option="third"][data-picked]', "the picked option")
+      await tab.evaluate(() => document.querySelector("[data-feedback-dock]")?.remove())
+    },
+  },
+  { name: "matrix", page: "map/", route: "#/matrix", selector: ".dsm-table", width: 548, height: 360, top: 12 },
+  { name: "checks", page: "map/", route: "#/checks", selector: '[data-check-section="runtime-cycles"]', width: 548, height: 360, top: 20 },
+]
 
 /** Each website shot opens a page of the site, then `prepare` sets up its state and framing for a desktop or a phone. */
 const WEBSITE_SHOTS = [
@@ -128,16 +169,41 @@ const WEBSITE_SHOTS = [
   ...["drawn", "all"].map((state) => ({
     name: `loupe-${state}`,
     page: "map/",
-    clip: ".lt-canvas",
+    clip: loupeClip,
     // The canvas alone, at the frame the page gives it.
-    viewports: { desktop: { width: 1368, height: 740 + 56 + 52 }, mobile: { width: 390, height: 844 } },
+    viewports: { desktop: { width: 1368, height: 800 + 56 + 52 }, mobile: { width: 390, height: 844 } },
     prepare: async (tab) => {
-      if (state === "all") await tab.click("[data-implied-toggle]")
-      await tab.evaluate(() => {
-        for (const control of document.querySelectorAll(".lt-canvas-tools, .rm:not([data-narrow]) .am-bar")) control.style.visibility = "hidden"
+      // Every line has its own lane once the folded ones are in, so both captures lay them out and one leaves them unseen.
+      await tab.click("[data-implied-toggle]")
+      await tab.evaluate((hide) => {
+        const style = document.createElement("style")
+        style.textContent = `.lt-canvas-tools, .rm:not([data-narrow]) .am-bar${hide ? ", path[data-implied]" : ""} { visibility: hidden }`
+        document.head.append(style)
         window.scrollTo(0, 0)
-      })
+      }, state === "drawn")
     },
+  })),
+  ...CROPS.map(({ name, page, route, selector, width, height, mobileHeight = height, top = 0, prepare }) => ({
+    name,
+    page,
+    route,
+    // A wide piece is the page beside its rail, at the least width that has one; a narrow one, and every phone's, is a narrow page.
+    viewports: { desktop: { width: width > 600 ? RAIL_PAGE : width, height: 900 }, mobile: { width: 358, height: 900 } },
+    prepare,
+    clip: (tab, mobile) =>
+      tab.evaluate(
+        (sel, w, h, above) => {
+          // The bar sticks to wherever the page is scrolled: at the top it is over nothing.
+          window.scrollTo(0, 0)
+          const main = document.querySelector(".lt-main").getBoundingClientRect()
+          const k = main.width / w
+          return { x: main.left, y: Math.round(document.querySelector(sel).getBoundingClientRect().top + scrollY - above), width: main.width, height: h * k, scale: 1 / k }
+        },
+        selector,
+        mobile ? 358 : width,
+        mobile ? mobileHeight : height,
+        top,
+      ),
   })),
 ]
 
@@ -236,17 +302,6 @@ async function save(tab, file, options) {
   console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
 }
 
-/** An element's box as a capture clip; on a narrow screen, where a map runs for screens, its top at the loupe's 390:620. */
-const clipOf = (tab, selector, mobile) =>
-  tab.evaluate(
-    (sel, narrow) => {
-      const box = document.querySelector(sel).getBoundingClientRect()
-      return { x: box.left, y: box.top + scrollY, width: box.width, height: narrow ? Math.round((box.width * 620) / 390) : box.height, scale: 1 }
-    },
-    selector,
-    mobile,
-  )
-
 /** The card for links to the site: its mark, wordmark and headline, read from index.html, over the whole-repo map. */
 async function ogCard(preview) {
   const html = await readFile(path.join(SRC, "index.html"), "utf8")
@@ -257,11 +312,11 @@ async function ogCard(preview) {
 <link rel="stylesheet" href="/styles.css" />
 <style>
   html, body { width: ${OG.width}px; height: ${OG.height}px; overflow: hidden; }
-  .og { position: relative; height: 100%; padding: 56px 64px 0; background: linear-gradient(to bottom, var(--bg) 40%, var(--table)); }
+  .og { position: relative; height: 100%; padding: 46px 64px 0; background: linear-gradient(to bottom, var(--bg) 40%, var(--table)); }
   .og-brand { display: flex; align-items: center; gap: 14px; font-size: 28px; font-weight: 600; letter-spacing: -0.024em; }
   .og-brand svg { width: 30px; height: 30px; }
-  .og h1 { margin: 30px 0 0; max-width: 1040px; font-size: 66px; line-height: 1.04; letter-spacing: -0.044em; }
-  .og img { display: block; width: ${OG.width - 128}px; margin-top: 48px; border-radius: 12px 12px 0 0; box-shadow: var(--frame-shadow); }
+  .og h1 { margin: 24px 0 0; max-width: 1040px; font-size: 66px; line-height: 1.04; letter-spacing: -0.044em; }
+  .og img { display: block; width: ${OG.width - 128}px; margin-top: 40px; border-radius: 12px 12px 0 0; box-shadow: var(--frame-shadow); }
 </style>
 <div class="og">
   <div class="og-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
@@ -270,10 +325,16 @@ async function ogCard(preview) {
 </div>`
 }
 
-/** og.png, rendered at exactly 1200x630: the dark map running off the card's bottom edge under the headline. */
+/** og.png, rendered at exactly 1200x630: four modules of the dark map, large enough to read in a feed, running off the card's bottom edge under the headline. */
 async function captureOg(tab, site) {
   await open(tab, `${site}map/`, "og", "dark", { width: 1360, height: 850 }, false)
-  const { data: preview } = await tab.send("Page.captureScreenshot", { format: "png" })
+  const clip = await tab.evaluate(() => {
+    const boxes = [...document.querySelectorAll(".am-node")].slice(0, 4).map((node) => node.getBoundingClientRect())
+    const left = Math.min(...boxes.map((box) => box.left))
+    const right = Math.max(...boxes.map((box) => box.right))
+    return { x: left - 24, y: Math.min(...boxes.map((box) => box.top)) - 22, width: right - left + 48, height: 300, scale: 1 }
+  })
+  const { data: preview } = await tab.send("Page.captureScreenshot", { format: "png", clip })
   await tab.send("Emulation.setDeviceMetricsOverride", { width: OG.width, height: OG.height, deviceScaleFactor: 1, mobile: false })
   tab.loaded = false
   await tab.send("Page.navigate", { url: `${site}404.html` })
@@ -298,8 +359,8 @@ for (const shot of WEBSITE_SHOTS.filter((shot) => wanted(shot.name))) {
       jobs.push(async (tab, site) => {
         const viewport = shot.viewports?.[mobile ? "mobile" : "desktop"] ?? (mobile ? MOBILE_VIEWPORT : DESKTOP_VIEWPORT)
         await open(tab, `${site}${shot.page}${shot.route ?? ""}`, shot.name, scheme, viewport, mobile, shot.prepare)
-        const clip = shot.clip && (await clipOf(tab, shot.clip, mobile))
-        await save(tab, path.join(SRC, "shots", `${shot.name}${mobile ? "-mobile" : ""}-${scheme}.webp`), { format: "webp", quality: 88, ...(clip && { clip, captureBeyondViewport: mobile }) })
+        const clip = await shot.clip?.(tab, mobile)
+        await save(tab, path.join(SRC, "shots", `${shot.name}${mobile ? "-mobile" : ""}-${scheme}.webp`), { format: "webp", quality: 88, ...(clip && { clip, captureBeyondViewport: true }) })
       })
     }
   }

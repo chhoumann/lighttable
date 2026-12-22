@@ -1,12 +1,11 @@
-import { Terminal } from "lucide-react"
+import { ArrowLeft, ArrowRight, RotateCcw, Terminal } from "lucide-react"
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
-import type { CodepathBlock, CodepathStep } from "../types/review"
+import type { CodepathBlock, CodepathStep, JourneyScreen } from "../types/review"
 import { ltAnchor } from "./anchors"
 import { MediaAnnotator } from "./AnchorPopover"
 import { parseAnchor } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
-import { StepControls } from "./InteractiveStepper"
 import { useNav, usePacket } from "./ReviewContext"
 import { mediaKindOf, ScreenLightbox, ScreenShot } from "./UserJourneyCanvas"
 import "./CodepathPlayer.css"
@@ -15,12 +14,14 @@ import "./CodepathPlayer.css"
   A UI journey or a backend sequence, one step at a time, with the code
   behind each step beside it. One index picks the step, its screen or
   payload, its run and its lines together, and stepping moves the code only
-  inside its own scrollport, never the page. A recording plays natively:
+  inside its own scrollport, never the page. Two screenshots
+  are a comparison: one switch over one full-width picture, with the code
+  under it. A recording plays natively:
   only a step command seeks it, and while it plays or the reader seeks it,
   the step follows the last marker the playhead has passed.
 */
 
-/** Keys a focused player answers; the slider keeps its own, and fields, recordings, dialogs and open popovers keep theirs. */
+/** Keys a focused player answers, its slider among them; and fields, recordings, dialogs and open popovers keep theirs. */
 const STEP_KEYS: Record<string, (current: number, count: number) => number> = {
   ArrowRight: (current) => current + 1,
   j: (current) => current + 1,
@@ -29,7 +30,15 @@ const STEP_KEYS: Record<string, (current: number, count: number) => number> = {
   Home: () => 0,
   End: (_, count) => count - 1,
 }
-const OWN_KEYS = "input, textarea, select, [contenteditable], video, [role=dialog], [data-open], .cv-scroll"
+const OWN_KEYS = "input:not([data-step-range]), textarea, select, [contenteditable], video, [role=dialog], [data-open], .cv-scroll"
+
+type ScreenStep = Extract<CodepathStep, { kind: "screen" }>
+
+/** Whether a codepath is two different screenshots, which a switch compares better than a walk. */
+function isCompare(block: CodepathBlock, screens: ReadonlyMap<string, JourneyScreen>): boolean {
+  const shots = block.steps.map((step) => (step.kind === "screen" ? screens.get(step.screenId) : undefined))
+  return shots.length === 2 && shots.every((shot) => shot && mediaKindOf(shot.assetFile, shot.mediaKind) === "image") && shots[0] !== shots[1]
+}
 
 /** The steps of one recording that mark a moment, in order. */
 function markers(steps: readonly CodepathStep[], screenId: string) {
@@ -121,16 +130,23 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
 
   const graph = review.journeys
   const path = hunk ? parseAnchor(hunk.anchor).path : ""
+  const compare = isCompare(block, index.screens)
+
+  const shot = (item: JourneyScreen, shown: boolean) => (
+    <MediaAnnotator key={item.id} name={ltAnchor.media(item.id)} path={`screens/${item.assetFile}`} video={item === recording}>
+      <ScreenShot graph={graph!} screen={item} markers activePin={activePin} onActivePin={setActivePin} onZoom={() => setZoomed(true)} anchor={false} videoRef={shown ? video : undefined} />
+    </MediaAnnotator>
+  )
   let stage = null
-  if (step.kind === "screen" && screen && graph) {
-    stage = (
-      <>
-        <MediaAnnotator key={screen.id} name={ltAnchor.media(screen.id)} path={`screens/${screen.assetFile}`} video={Boolean(recording)}>
-          <ScreenShot graph={graph} screen={screen} markers activePin={activePin} onActivePin={setActivePin} onZoom={() => setZoomed(true)} anchor={false} videoRef={video} />
-        </MediaAnnotator>
-        {!recording && <ScreenLightbox graph={graph} screen={screen} open={zoomed} onOpenChange={setZoomed} />}
-      </>
-    )
+  if (compare && graph) {
+    // Both pictures are in place from the start, so the switch changes the picture and nothing else.
+    stage = block.steps.map((item, i) => (
+      <div key={item.id} className="cdp-picture" inert={i !== current}>
+        {shot(index.screens.get((item as ScreenStep).screenId)!, i === current)}
+      </div>
+    ))
+  } else if (screen && graph) {
+    stage = shot(screen, true)
   } else if (step.kind === "payload") {
     const specimen = index.specimens.get(step.specimenId)
     const scenario = specimen?.scenarios.find((item) => item.id === step.scenarioId)
@@ -143,42 +159,80 @@ export function CodepathPlayer({ block }: { block: CodepathBlock }) {
     }
   }
 
+  // The one keyboard stop for the steps; the buttons beside it are the pointer's.
+  const slider = count > 1 && (
+    <input
+      type="range"
+      className="cdp-range lt-visually-hidden"
+      min={1}
+      max={count}
+      step={1}
+      value={current + 1}
+      onChange={(event) => select(Number(event.currentTarget.value) - 1)}
+      aria-label="Step"
+      aria-valuetext={`${current + 1} of ${count}: ${step.label}`}
+      data-step-range=""
+    />
+  )
+
   return (
-    <div ref={root} className="cdp" data-codepath="" data-step-index={current} role="group" aria-label={block.title} tabIndex={0} onKeyDown={onKeyDown}>
-      <header className="cdp-head">
-        <p className="cdp-title">{block.title}</p>
-        <p className="cdp-count lt-mono" data-step-count="">
-          {current + 1}/{count}
-        </p>
-      </header>
-      {count > 1 && (
-        <StepControls atStart={current === 0} atEnd={current === count - 1} onReset={() => select(0)} onPrevious={() => select(current - 1)} onNext={() => select(current + 1)}>
-          <input
-            type="range"
-            className="cdp-range"
-            min={1}
-            max={count}
-            step={1}
-            value={current + 1}
-            onChange={(event) => select(Number(event.currentTarget.value) - 1)}
-            aria-label="Step"
-            aria-valuetext={`${current + 1} of ${count}: ${step.label}`}
-            data-step-range=""
-          />
-        </StepControls>
-      )}
+    <div ref={root} className="cdp" data-codepath="" data-compare={compare ? "" : undefined} data-step-index={current} role="group" aria-label={block.title} tabIndex={0} onKeyDown={onKeyDown}>
       <div className="cdp-step" data-step={step.id} data-lt-anchor={ltAnchor.step(step.id)}>
-        <div className="cdp-step-head">
-          <p className="cdp-label">{step.label}</p>
-          {step.receiptId && <RunButton id={step.receiptId} />}
-        </div>
+        <header className="cdp-head">
+          <p className="cdp-title">{block.title}</p>
+          <p className={compare ? "lt-visually-hidden" : "cdp-count"} data-step-count="">
+            {current + 1}/{count}
+          </p>
+          {count > 1 && !compare && (
+            <div className="cdp-transport">
+              <button type="button" className="lt-button" data-variant="ghost" data-icon-only="" onClick={() => select(0)} disabled={current === 0} aria-label="First step" data-step-reset="">
+                <RotateCcw aria-hidden="true" />
+              </button>
+              <button type="button" className="lt-button" data-icon-only="" onClick={() => select(current - 1)} disabled={current === 0} aria-label="Previous step" data-step-previous="">
+                <ArrowLeft aria-hidden="true" />
+              </button>
+              <button type="button" className="lt-button" data-variant="solid" data-icon-only="" onClick={() => select(current + 1)} disabled={current === count - 1} aria-label="Next step" data-step-next="">
+                <ArrowRight aria-hidden="true" />
+              </button>
+            </div>
+          )}
+        </header>
+        {compare ? (
+          <div className="cdp-switch">
+            {slider}
+            {block.steps.map((item, i) => (
+              <button key={item.id} type="button" className="cdp-side" tabIndex={-1} aria-pressed={i === current} onClick={() => select(i)} {...(i === 0 ? { "data-step-previous": "", "data-step-reset": "" } : { "data-step-next": "" })}>
+                <span className={i === current ? "cdp-label" : undefined}>{item.label}</span>
+              </button>
+            ))}
+          </div>
+        ) : (
+          <>
+            {count > 1 && (
+              <div className="cdp-track">
+                {slider}
+                {block.steps.map((item, i) => (
+                  <button key={item.id} type="button" tabIndex={-1} aria-label={`Step ${i + 1}: ${item.label}`} title={item.label} data-done={i <= current ? "" : undefined} aria-current={i === current ? "step" : undefined} onClick={() => select(i)} />
+                ))}
+              </div>
+            )}
+            <div className="cdp-step-head">
+              <p className="cdp-label">{step.label}</p>
+              {step.receiptId && <RunButton id={step.receiptId} />}
+            </div>
+          </>
+        )}
         <div className="cdp-split">
           <div className="cdp-stage" data-stage={step.kind}>
             {stage}
           </div>
-          <div className="cdp-code">{hunk && <CodeViewer key={hunk.id} hunk={hunk} focusRange={step.lineRange} revealKey={`${step.id}:${command}`} />}</div>
+          <div className="cdp-code">
+            {hunk && <CodeViewer key={hunk.id} hunk={hunk} focusRange={step.lineRange} revealKey={`${step.id}:${command}`} />}
+            {compare && step.receiptId && <RunButton id={step.receiptId} />}
+          </div>
         </div>
       </div>
+      {screen && graph && !recording && <ScreenLightbox graph={graph} screen={screen} open={zoomed} onOpenChange={setZoomed} />}
       <p className="lt-visually-hidden" aria-live="polite">
         Step {current + 1} of {count}: {step.label}. {path}
       </p>
