@@ -1,4 +1,4 @@
-import { UsageError } from "../cli/args.ts"
+import { UsageError } from "../usageError.ts"
 import { resolveCommit } from "../git.ts"
 import type { Dependent, FileEdge, MapDiff, MapProjection } from "../types/map.ts"
 import type { ExtractedFile, ExtractedImport } from "./adapter.ts"

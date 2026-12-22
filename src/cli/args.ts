@@ -1,3 +1,7 @@
+import { UsageError } from "../usageError.ts"
+
+export { UsageError }
+
 /*
   One argument parser for every command. A command declares its positionals
   and flags; the parser rejects anything else, so a typo fails instead of
@@ -37,9 +41,6 @@ export interface Command {
   rest?: { name: string; help: string }
   run(args: ParsedArgs): Promise<number>
 }
-
-/** A mistake in how the command was called. The CLI prints it with a pointer to --help and exits 2. */
-export class UsageError extends Error {}
 
 export function parseArgs(command: Command, argv: string[]): ParsedArgs {
   const values = new Map<string, (string | true)[]>()
