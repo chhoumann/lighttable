@@ -6,7 +6,8 @@
   each. The gaps are strips, so whether two edges cross in one is known from
   the order of their ends around it: each edge takes the way that costs the
   least distance, turns and crossings, and is asked again once all the others
-  are down.
+  are down. Edges drawn only on request are asked after every other, so each
+  has a lane waiting for it and showing them moves nothing.
 */
 
 import { boundsOf, inside, intersects, type Box, type EdgeInput, type Point, type RoutedEdge } from "./geometry.ts"
@@ -101,7 +102,7 @@ function chordsOf(way: Way, center: (id: string) => number): { gap: number; chor
   return Array.from({ length: stops.length / 2 }, (_, i) => ({ gap: way.gap + i, chord: { way, a: stops[2 * i]!, b: stops[2 * i + 1]! } }))
 }
 
-function plan(rows: readonly Row[], edges: readonly EdgeInput[]): Way[] {
+function plan(rows: readonly Row[], edges: readonly EdgeInput[], waiting: readonly EdgeInput[]): Way[] {
   const at = new Map(rows.flatMap((row, index) => row.boxes.map(([id, box]) => [id, { row: index, box }] as const)))
   const center = (id: string) => middle(at.get(id)!.box)
   const lanes = [...new Set(rows.flatMap((row) => row.boxes.flatMap(([, box]) => Array.from({ length: LANES }, (_, i) => [box.x - MARGIN - i * TRACK, box.x + box.w + MARGIN + i * TRACK]).flat())))].sort((a, b) => a - b)
@@ -182,28 +183,28 @@ function plan(rows: readonly Row[], edges: readonly EdgeInput[]): Way[] {
   }
 
   const span = (edge: EdgeInput) => Math.abs(at.get(edge.source)!.row - at.get(edge.target)!.row) * 1e4 + Math.abs(center(edge.source) - center(edge.target))
-  const ways = new Map<string, Way>()
-  const order = edges.filter((edge) => at.has(edge.source) && at.has(edge.target) && edge.source !== edge.target).sort((a, b) => span(a) - span(b))
-  for (const edge of order) {
-    const way = best(edge)
-    if (way.level) {
-      const [a, b] = [at.get(way.upper)!, at.get(way.lower)!].sort((x, y) => x.box.x - y.box.x) as [{ row: number; box: Box }, { row: number; box: Box }]
-      levels.push({ row: a.row, left: a.box.x + a.box.w, right: b.box.x, way })
-    }
-    ways.set(edge.id, way)
-    place(way)
-  }
-  for (let pass = 0; pass < 2; pass++) {
-    for (const edge of order) {
-      const old = ways.get(edge.id)!
-      if (old.level) continue
-      lift(old)
+  const ways: Way[] = []
+  for (const group of [edges, waiting]) {
+    const order = group.filter((edge) => at.has(edge.source) && at.has(edge.target) && edge.source !== edge.target).sort((a, b) => span(a) - span(b))
+    const mine = order.map((edge) => {
       const way = best(edge)
-      ways.set(edge.id, way)
+      if (way.level) {
+        const [a, b] = [at.get(way.upper)!, at.get(way.lower)!].sort((x, y) => x.box.x - y.box.x) as [{ row: number; box: Box }, { row: number; box: Box }]
+        levels.push({ row: a.row, left: a.box.x + a.box.w, right: b.box.x, way })
+      }
       place(way)
+      return way
+    })
+    for (let pass = 0; pass < 2; pass++) {
+      mine.forEach((old, i) => {
+        if (old.level) return
+        lift(old)
+        place((mine[i] = best(old.edge)))
+      })
     }
+    ways.push(...mine)
   }
-  return order.map((edge) => ways.get(edge.id)!)
+  return ways
 }
 
 /** One line's run along a gap once its ends are set: which way it leaves at each end, and the track it takes. */
@@ -302,10 +303,10 @@ function runsOf(rows: readonly Row[], ways: readonly Way[], boxes: ReadonlyMap<s
 }
 
 /** The room each gap needs for its tracks, over the first row, between rows and under the last. */
-export function laneGaps(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeInput[]): number[] {
+export function laneGaps(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeInput[], waiting: readonly EdgeInput[] = []): number[] {
   const rows = rowsOf(boxes)
   const pitch = edges.some((edge) => edge.label) ? LABEL_TRACK : TRACK
-  return runsOf(rows, plan(rows, edges), boxes).tracks.map((count) => (count ? GAP_TOP + (count - 1) * pitch + GAP_BOTTOM : 0))
+  return runsOf(rows, plan(rows, edges, waiting), boxes).tracks.map((count) => (count ? GAP_TOP + (count - 1) * pitch + GAP_BOTTOM : 0))
 }
 
 /** A path through the corners with each one rounded. */
@@ -334,11 +335,11 @@ function sample(corners: readonly Point[]): Point[] {
   })
 }
 
-/** Routes every edge through the lanes and gaps between rows of boxes. `obstacles` are boxes no edge label covers, such as a band's label. */
-export function routeLanes(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeInput[], measure: (text: string) => number, obstacles: readonly Box[] = []): RoutedEdge[] {
+/** Routes every edge through the lanes and gaps between rows of boxes, `waiting` ones around the rest. `obstacles` are boxes no edge label covers, such as a band's label. */
+export function routeLanes(boxes: ReadonlyMap<string, Box>, edges: readonly EdgeInput[], measure: (text: string) => number, { obstacles = [], waiting = [] }: { obstacles?: readonly Box[]; waiting?: readonly EdgeInput[] } = {}): RoutedEdge[] {
   const rows = rowsOf(boxes)
   if (!rows.length) return []
-  const ways = plan(rows, edges)
+  const ways = plan(rows, edges, waiting)
   const { runs, tracks } = runsOf(rows, ways, boxes)
   const pitch = edges.some((edge) => edge.label) ? LABEL_TRACK : TRACK
   const trackY = (gap: number, track: number) => {

@@ -22,9 +22,9 @@
       "title": "Every import drawn",
       "caption": "Three of this repository's nine modules with every import between them drawn. The dotted lines repeat a route that is already there.",
       "assetFile": "own-map-close-before.png",
-      "assetSha256": "2c77022a2d1d35c3b12100e934890f5113c21875831219220a7f70356084c1e1",
+      "assetSha256": "5ec14aea0907fdb05e7c2e2abca769882b19493c9d56fdda4f1f57adfe8498b2",
       "asset2xFile": "own-map-close-before@2x.png",
-      "asset2xSha256": "facb7e617dddefe8f64f5d8fc507d751d7feb16a3bf2e823fce98acd6397c785",
+      "asset2xSha256": "6a265ca15c89291f94ac6e25fef9ba6e20085988498fec70d5f9e6c9ca858dbc",
       "pins": []
     },
     {
@@ -33,9 +33,9 @@
       "title": "Only the lines that add something",
       "caption": "The same three modules with the shared module folded and the implied lines hidden.",
       "assetFile": "own-map-close-after.png",
-      "assetSha256": "3e808442bdbb183cf709af3bf92f107edd682f780a72b2f5bbe7df0cf6916fb2",
+      "assetSha256": "c1ac6842672753427cbad83f560d94c18ad76cdfe92bc69d698ad95908ab8f48",
       "asset2xFile": "own-map-close-after@2x.png",
-      "asset2xSha256": "5e9d95a373b33a016830f4c014981668bcb40da9a1ab1165f91ce02e434e099f",
+      "asset2xSha256": "9638bcdbbe8b05a7e54d6c7b95bd3562f5015e55f92fb46d951622f729a53c8f",
       "pins": []
     },
     {
@@ -44,9 +44,9 @@
       "title": "The whole graph, every import drawn",
       "caption": "Nine modules of this repository with all 25 imports between them. The dotted lines repeat a route that is already there.",
       "assetFile": "own-map-before.png",
-      "assetSha256": "6eb7bc3dd2e8669c7cf8b9a18262943baa478b9bcee2f4f5dfbf28eeb9897fa7",
+      "assetSha256": "91f025d419c1e39988e356a8ca0c6bb4c12fff4a4d811024d19c1a281678b2e3",
       "asset2xFile": "own-map-before@2x.png",
-      "asset2xSha256": "a7eb166a1962994f14b6b4914b00f4b0db8e92f0395b2608fef1a9f5b81af2ff",
+      "asset2xSha256": "6c305a706f34187f2c7d74b22cdc3b231010b3e58f08441a4c5e381993a0ab6d",
       "pins": []
     },
     {
@@ -55,9 +55,9 @@
       "title": "The whole graph, sorted",
       "caption": "The same nine modules: one folded into the bar underneath, eleven lines left on the map.",
       "assetFile": "own-map-after.png",
-      "assetSha256": "ddfc14acbb32a762ed3a4844df4dfc9148534e42a6def6d6be6b0700660b69bf",
+      "assetSha256": "09f5b1932d1f13aa273e6c3f84fab055d5c9a89747bfe117889c39fe14eaa193",
       "asset2xFile": "own-map-after@2x.png",
-      "asset2xSha256": "47a8f66364753cf3a3663db3b18453c90caf6d20ca1585a7ff40743f10d927aa",
+      "asset2xSha256": "d9c79b357038772f69c84ead0e506acf2edc7cec0e1fdc409fb3d955e9d7dc33",
       "pins": []
     }
   ],

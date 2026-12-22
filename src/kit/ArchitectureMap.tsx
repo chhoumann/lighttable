@@ -195,7 +195,7 @@ function layoutGraph(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[
  * behind a box. A small snapshot stands on one axis; a dense one, in columns,
  * wherever fewer lines cross. Undefined when the map is a list.
  */
-function bestLayout(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], edges: readonly EdgeInput[], maxWidth: number, snapshot: boolean): Layout | undefined {
+function bestLayout(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[], { drawn: edges, waiting }: { drawn: readonly EdgeInput[]; waiting: readonly EdgeInput[] }, maxWidth: number, snapshot: boolean): Layout | undefined {
   // A line that swings around the outermost column needs its gap beside the map as much as between columns.
   const room = snapshot ? maxWidth - SNAPSHOT_COL_GAP : maxWidth
   const best = (options: [Layout | undefined, (boxes: Layout["boxes"]) => RoutedEdge[]][]) =>
@@ -210,7 +210,7 @@ function bestLayout(graph: ArchitectureGraph, nodes: readonly ArchitectureNode[]
   const curves = best((snapshot ? [true, false] : [false]).map((centered) => [layoutGraph(graph, nodes, room, snapshot, { centered }), curved]))
   if (!curves?.cost) return curves?.layout
   const columns = layoutGraph(graph, nodes, room, snapshot)!
-  return best([[curves.layout, curved], [layoutGraph(graph, nodes, room, snapshot, { gaps: laneGaps(columns.boxes, edges) }), (boxes) => routeLanes(boxes, edges, measureLabel)]])!.layout
+  return best([[curves.layout, curved], [layoutGraph(graph, nodes, room, snapshot, { gaps: laneGaps(columns.boxes, edges, waiting) }), (boxes) => routeLanes(boxes, edges, measureLabel, { waiting }).slice(0, edges.length)]])!.layout
 }
 
 /** What a hover, keyboard focus or tap isolates: one node with its neighbors, or one edge with its ends or the path that implies it. */
@@ -597,15 +597,19 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const labelled = useMemo(() => {
     const ids = new Set(mainNodes.map((node) => node.id))
     const implied = impliedEdges(snapshot ? "after" : "diff", mainNodes, graph.edges)
-    // A repository map's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them.
-    return graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target) && !implied.has(edge.id)).map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label }))
+    const inside = graph.edges.filter((edge) => ids.has(edge.source) && ids.has(edge.target))
+    // A repository map's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them. A line that waits for the reader never has a name.
+    return {
+      drawn: inside.filter((edge) => !implied.has(edge.id)).map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label })),
+      waiting: inside.filter((edge) => implied.has(edge.id)).map(({ id, source, target }) => ({ id, source, target })),
+    }
   }, [graph, mainNodes, snapshot, repository])
   const layout = useMemo((): Layout => {
     const placed = bestLayout(graph, mainNodes, labelled, frame.width, repository)
     if (placed) return placed
     const height = (node: ArchitectureNode) => (repository ? LIST_SNAPSHOT_CARD : LIST_CARD + LIST_NAME_LINE * Math.min(2, Math.ceil(measureText(node.label, "600 14.5px") / (frame.full * 0.7 - 72))))
     const layers = graph.layers.map((layer) => ({ ...layer, nodes: mainNodes.filter((node) => node.layer === layer.id).map((node) => ({ id: node.id, height: height(node) })) }))
-    return { ...layoutList(layers, labelled, frame.full, !repository), width: frame.full, lines: "list" }
+    return { ...layoutList(layers, [...labelled.drawn, ...labelled.waiting], frame.full, !repository), width: frame.full, lines: "list" }
   }, [graph, mainNodes, labelled, frame.width, frame.full, repository, fontsReady])
 
   const view = useMemo(() => {
@@ -627,22 +631,24 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   // Bands keep their labels clear of every line and edge label, so a stroke is never cut where it meets one.
   const bands = repository ? [] : layout.bands.filter((band) => view.nodes.some((node) => node.layer === band.id))
   const bandLabels = useMemo(() => bands.map((band) => ({ x: Math.min(...[...layout.boxes.values()].map((box) => box.x)) - (layout.lines === "list" ? 0 : 4), y: band.y + (layout.lines === "list" ? 4 : 12), w: measureBandLabel(band.label), h: BAND_LABEL_HEIGHT })), [layout, view, fontsReady])
-  const routeAll = (edges: readonly EdgeInput[]) => {
-    const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
-    if (layout.lines === "list") return routeList(boxes, edges, layout.width)
-    return layout.lines === "lanes" ? routeLanes(boxes, edges, measureLabel, bandLabels) : routeEdges(boxes, edges, measureLabel, 148, bandLabels)
-  }
   const routes = useMemo(() => {
-    const named = (edges: readonly ArchitectureEdge[]) => edges.map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label }))
-    // Lanes are told apart by what runs in them, so with the implied lines on, every line is given its lane together.
-    const together = showImplied && layout.lines !== "curves" ? view.indirect.map(({ id, source, target }) => ({ id, source, target })) : []
-    return new Map(routeAll([...named(view.direct), ...together]).map((route) => [route.id, route]))
-  }, [layout, view, bandLabels, repository, showImplied])
-  // Implied curves take ports beside the drawn ones, never instead of them, so showing them moves no drawn line or label.
+    const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
+    const drawn = view.direct.map(({ id, source, target, label }) => ({ id, source, target, label: repository ? undefined : label }))
+    const waiting = view.indirect.map(({ id, source, target }) => ({ id, source, target }))
+    const routed =
+      layout.lines === "curves"
+        ? routeEdges(boxes, drawn, measureLabel, 148, bandLabels)
+        : layout.lines === "lanes"
+          ? routeLanes(boxes, drawn, measureLabel, { obstacles: bandLabels, waiting })
+          : routeList(boxes, [...drawn, ...waiting], layout.width)
+    return new Map(routed.map((route) => [route.id, route]))
+  }, [layout, view, bandLabels, repository])
+  // Lanes and lists have a place waiting for each implied line. Implied curves take ports beside the drawn ones, never instead of them, so showing them moves no drawn line or label.
   const impliedRoutes = useMemo(() => {
-    if (!view.indirect.length) return new Map<string, RoutedEdge>()
+    if (!view.indirect.length || layout.lines !== "curves") return new Map<string, RoutedEdge>()
+    const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
     const plain = [...view.direct, ...view.indirect].map(({ id, source, target }) => ({ id, source, target }))
-    return new Map(routeAll(plain).filter((route) => view.implied.has(route.id)).map((route) => [route.id, route]))
+    return new Map(routeEdges(boxes, plain, measureLabel, Infinity, bandLabels).map((route) => [route.id, route]))
   }, [layout, view, bandLabels])
   const impliedRoute = (id: string) => routes.get(id) ?? impliedRoutes.get(id)
 

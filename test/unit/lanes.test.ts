@@ -66,6 +66,14 @@ test("each line in a lane starts on its source, ends on its target, and never li
   assert.deepEqual(shared, [])
 })
 
+test("lines that wait for the reader are routed with the drawn ones, as clear of every box", () => {
+  const [drawn, waiting] = [edges.slice(0, 18), edges.slice(18)]
+  const boxes = place(laneGaps(place(), drawn, waiting))
+  const routes = routeLanes(boxes, drawn, measure, { waiting })
+  assert.deepEqual(routes.map((route) => route.id).sort(), edges.map((edge) => edge.id).sort())
+  assert.deepEqual(behind(boxes, routes), [])
+})
+
 test("more lines past a row than its gaps have lanes for still find their way, around the outside", () => {
   const boxes = new Map<string, Box>([["wall", { x: 40, y: 200, w: 600, h: 78 }]])
   const pairs = Array.from({ length: 30 }, (_, i) => ({ id: `s${i} t${i}`, source: `s${i}`, target: `t${i}` }))

@@ -135,6 +135,12 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
         ["src/cli src/report drawn runtime", "src/format src/report drawn type"],
       )
       assert.equal(await text("[data-implied-toggle]"), "Implied refs1")
+      // The implied reference has a place kept for it: showing it moves nothing already drawn.
+      const drawn = () => page.evaluate(() => [...document.querySelectorAll("path.am-edge:not([data-implied])")].map((path) => path.getAttribute("d")))
+      const before = await drawn()
+      await page.click("[data-implied-toggle]")
+      assert.deepEqual([await drawn(), await page.evaluate(() => document.querySelectorAll("path.am-edge[data-implied]").length)], [before, 1])
+      await page.click("[data-implied-toggle]")
       assert.equal(await page.evaluate(() => document.querySelectorAll("path.am-edge[data-type-only]").length > 0), true, "type-only references draw in their own dash")
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll("[data-check-strip] [data-check]")].map((item) => item.textContent)), ["11 of 15 refs drawn"])
 

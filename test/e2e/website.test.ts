@@ -284,7 +284,7 @@ test("the loupe follows the pointer and the arrow keys over two captures of one 
       document.querySelector("[data-loupe-stage]")!.scrollIntoView({ block: "center" })
       return images.map((image) => [image.currentSrc.split("/").pop(), image.naturalWidth, image.naturalHeight])
     })
-    assert.deepEqual(shots.map(([name]) => name), ["loupe-drawn-dark.webp", "loupe-all-dark.webp"])
+    assert.deepEqual(shots.map(([name]) => name), ["map-dark.webp", "map-all-dark.webp"])
     assert.deepEqual(shots[0]!.slice(1), shots[1]!.slice(1), "the two captures differ in size, so the lens would show the wrong place")
     // The ring's center and the lens's hole, in px from the stage's corner.
     const lens = () =>

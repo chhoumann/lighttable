@@ -12,11 +12,12 @@ import { Cdp, Tab, waitFor } from "../src/cli/cdp.ts"
 
     pnpm build:website && node website/capture.mjs [name ...]
 
-  Names limit the run to those website shots, "og" or "readme".
+  Names limit the run to those website shots, "og" (the site's card and
+  GitHub's social preview), "readme-hero-light", "readme-hero-dark" or "readme".
   The website's come from /review/ and /map/: 1360x850 for a desktop and
   390x600 for a phone, all at 2x (website/src/shots/<name>[-mobile]-<scheme>.webp).
-  loupe-drawn and loupe-all are one map canvas twice, with the references it
-  folds put away and shown; nothing else differs, which the loupe relies on.
+  map and map-all are one map twice, as it opens and with the references it
+  folds shown. Showing them moves no other line, which the loupe relies on.
   The ask-*, matrix and checks shots are pieces of a page at the size the
   landing page shows them, 1 CSS px for 1 (CROPS).
   The README's come from /demo/ at 1360x900 (docs/media/<name>-<scheme>.png).
@@ -31,8 +32,6 @@ const DOCS_MEDIA = path.join(ROOT, "docs", "media")
 const DESKTOP_VIEWPORT = { width: 1360, height: 850 }
 const README_VIEWPORT = { width: 1360, height: 900 }
 const MOBILE_VIEWPORT = { width: 390, height: 600 }
-/** The Open Graph image size every network renders a large link card at. */
-const OG = { width: 1200, height: 630 }
 
 /** Scrolls the page so `selector` sits `offset` CSS px below the top of the viewport. */
 const scrollTo = (tab, selector, offset) =>
@@ -76,13 +75,6 @@ const prepareProofReadme = async (tab) => {
 const settled = (tab, selector, what) => waitFor(() => tab.evaluate((sel) => Boolean(document.querySelector(sel)), selector), { what })
 /** Under the sticky bar with a little of the page's own room above it. */
 const BELOW_BAR = 84
-
-/** An element's box as a capture clip; on a narrow screen, where a map runs for screens, its top at the loupe's 390:620. */
-const loupeClip = (tab, mobile) =>
-  tab.evaluate((narrow) => {
-    const box = document.querySelector(".lt-canvas").getBoundingClientRect()
-    return { x: narrow ? 0 : box.left, y: box.top + scrollY, width: narrow ? innerWidth : box.width, height: narrow ? Math.round((innerWidth * 620) / 390) : box.height, scale: 1 }
-  }, mobile)
 
 const drawn = async (tab) => {
   await settled(tab, "[data-diagram] .pele-node", "the diagram")
@@ -166,23 +158,17 @@ const WEBSITE_SHOTS = [
     },
   },
   { name: "map", page: "map/" },
-  ...["drawn", "all"].map((state) => ({
-    name: `loupe-${state}`,
+  { name: "map-all", page: "map/", prepare: (tab) => tab.click("[data-implied-toggle]") },
+  {
+    name: "flow",
     page: "map/",
-    clip: loupeClip,
-    // The canvas alone, at the frame the page gives it.
-    viewports: { desktop: { width: 1368, height: 800 + 56 + 52 }, mobile: { width: 390, height: 844 } },
-    prepare: async (tab) => {
-      // Every line has its own lane once the folded ones are in, so both captures lay them out and one leaves them unseen.
-      await tab.click("[data-implied-toggle]")
-      await tab.evaluate((hide) => {
-        const style = document.createElement("style")
-        style.textContent = `.lt-canvas-tools, .rm:not([data-narrow]) .am-bar${hide ? ", path[data-implied]" : ""} { visibility: hidden }`
-        document.head.append(style)
-        window.scrollTo(0, 0)
-      }, state === "drawn")
+    prepare: async (tab, mobile) => {
+      if (mobile) await tab.click("[data-map-menu]")
+      await tab.click("[data-flow]")
+      // A phone's frame is short: the step before keeps the module it lights in it.
+      for (let step = 1; step < (mobile ? 2 : 3); step++) await tab.click("[data-step-next]")
     },
-  })),
+  },
   ...CROPS.map(({ name, page, route, selector, width, height, mobileHeight = height, top = 0, prepare }) => ({
     name,
     page,
@@ -302,40 +288,64 @@ async function save(tab, file, options) {
   console.log(`${path.relative(process.cwd(), file)} ${(await stat(file)).size} bytes`)
 }
 
-/** The card for links to the site: its mark, wordmark and headline, read from index.html, over the whole-repo map. */
-async function ogCard(preview) {
+/** The social card, and the banner at the top of the README in each theme: one composition at two sizes. */
+const CARDS = {
+  og: { width: 1200, height: 630, scale: 1, scheme: "dark", inset: 64, top: 46, headline: 66, files: [path.join(SRC, "og.png"), path.join(DOCS_MEDIA, "social-preview.png")] },
+  "readme-hero-light": { width: 1280, height: 640, scale: 2, scheme: "light", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-light.png")] },
+  "readme-hero-dark": { width: 1280, height: 640, scale: 2, scheme: "dark", inset: 64, top: 48, headline: 68, radius: 20, files: [path.join(DOCS_MEDIA, "readme-hero-dark.png")] },
+}
+
+/** The landing page's mark, wordmark and headline, read from index.html, over the live map with the loupe on the references it folds. */
+async function cardHtml({ width, height, scheme, inset, top, headline: size, radius = 0 }, { map, all, lens }) {
   const html = await readFile(path.join(SRC, "index.html"), "utf8")
   const mark = html.match(/<symbol id="mark" viewBox="0 0 16 16">([\s\S]*?)<\/symbol>/)[1]
   const headline = html.match(/<h1>([\s\S]*?)<\/h1>/)[1].trim()
+  const image = (data, name) => `<img class="${name}" src="data:image/png;base64,${data}" alt="" />`
   return `<!doctype html>
-<html data-theme="dark">
+<html data-theme="${scheme}">
 <link rel="stylesheet" href="/styles.css" />
 <style>
-  html, body { width: ${OG.width}px; height: ${OG.height}px; overflow: hidden; }
-  .og { position: relative; height: 100%; padding: 46px 64px 0; background: linear-gradient(to bottom, var(--bg) 40%, var(--table)); }
-  .og-brand { display: flex; align-items: center; gap: 14px; font-size: 28px; font-weight: 600; letter-spacing: -0.024em; }
-  .og-brand svg { width: 30px; height: 30px; }
-  .og h1 { margin: 24px 0 0; max-width: 1040px; font-size: 66px; line-height: 1.04; letter-spacing: -0.044em; }
-  .og img { display: block; width: ${OG.width - 128}px; margin-top: 40px; border-radius: 12px 12px 0 0; box-shadow: var(--frame-shadow); }
+  html, body { width: ${width}px; height: ${height}px; overflow: hidden; background: transparent; }
+  .card { height: 100%; box-sizing: border-box; padding: ${top}px ${inset}px 0; overflow: hidden; border-radius: ${radius}px; background: ${radius ? "var(--table)" : "linear-gradient(to bottom, var(--bg) 38%, var(--table))"}; }
+  .card-brand { display: flex; align-items: center; gap: 14px; color: var(--ink); font-size: 28px; font-weight: 600; letter-spacing: -0.024em; }
+  .card-brand svg { width: 30px; height: 30px; }
+  .card h1 { margin: 20px 0 0; max-width: 1080px; font-size: ${size}px; line-height: 1.04; letter-spacing: -0.044em; }
+  .card-map { position: relative; margin-top: 32px; overflow: hidden; border-radius: 14px 14px 0 0; box-shadow: var(--frame-shadow); --at-x: ${lens.x}%; --at-y: ${lens.y}%; --r: ${lens.r}px; }
+  .card-map img { display: block; width: 100%; }
 </style>
-<div class="og">
-  <div class="og-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
+<div class="card">
+  <div class="card-brand"><svg viewBox="0 0 16 16" aria-hidden="true">${mark}</svg>lighttable</div>
   <h1>${headline}</h1>
-  <img src="data:image/png;base64,${preview}" alt="" />
+  <div class="card-map">${image(map, "")}<div class="loupe-lens">${image(all, scheme === "dark" ? "shot-dark loupe-under" : "")}</div><span class="loupe-ring"></span></div>
 </div>`
 }
 
-/** og.png, rendered at exactly 1200x630: four modules of the dark map, large enough to read in a feed, running off the card's bottom edge under the headline. */
-async function captureOg(tab, site) {
-  await open(tab, `${site}map/`, "og", "dark", { width: 1360, height: 850 }, false)
-  const clip = await tab.evaluate(() => {
-    const boxes = [...document.querySelectorAll(".am-node")].slice(0, 4).map((node) => node.getBoundingClientRect())
-    const left = Math.min(...boxes.map((box) => box.left))
-    const right = Math.max(...boxes.map((box) => box.right))
-    return { x: left - 24, y: Math.min(...boxes.map((box) => box.top)) - 22, width: right - left + 48, height: 300, scale: 1 }
-  })
-  const { data: preview } = await tab.send("Page.captureScreenshot", { format: "png", clip })
-  await tab.send("Emulation.setDeviceMetricsOverride", { width: OG.width, height: OG.height, deviceScaleFactor: 1, mobile: false })
+/** A card at its exact size: the map large enough to read in a feed, running off the bottom edge under the headline. */
+async function captureCard(tab, site, name) {
+  const card = CARDS[name]
+  await open(tab, `${site}map/`, name, card.scheme, { width: 1360, height: 850 }, false)
+  const wide = card.width - 2 * card.inset
+  const { clip, lens } = await tab.evaluate(
+    (width, height) => {
+      const boxes = [...document.querySelectorAll(".am-node")].map((node) => node.getBoundingClientRect())
+      const [from, , through] = boxes
+      const right = Math.max(...boxes.map((box) => box.right))
+      const clip = { x: from.left - 124, y: from.top - 62, width: right - from.left + 160, height: 0, scale: 2 }
+      clip.height = (clip.width * height) / width
+      // Over the gap under the first module, where the folded references leave it, and wide enough to hold both names beside it whole.
+      const center = { x: from.left + 66, y: (from.bottom + through.top) / 2 - 6 }
+      return { clip, lens: { x: ((center.x - clip.x) / clip.width) * 100, y: ((center.y - clip.y) / clip.height) * 100, r: (154 * width) / clip.width } }
+    },
+    wide,
+    card.height - card.top - 224,
+  )
+  const shoot = async () => (await tab.send("Page.captureScreenshot", { format: "png", clip })).data
+  const map = await shoot()
+  await tab.click("[data-implied-toggle]")
+  await tab.settle()
+  const all = await shoot()
+  await tab.send("Emulation.setDeviceMetricsOverride", { width: card.width, height: card.height, deviceScaleFactor: card.scale, mobile: false })
+  await tab.send("Emulation.setDefaultBackgroundColorOverride", { color: { r: 0, g: 0, b: 0, a: 0 } })
   tab.loaded = false
   await tab.send("Page.navigate", { url: `${site}404.html` })
   await waitFor(async () => tab.loaded, { what: "a page on the site's origin for the card" })
@@ -346,8 +356,8 @@ async function captureOg(tab, site) {
     await document.fonts.load('600 66px "Inter Variable"')
     await document.fonts.ready
     await Promise.all([...document.images].map((image) => image.decode()))
-  }, await ogCard(preview))
-  await save(tab, path.join(SRC, "og.png"), { format: "png" })
+  }, await cardHtml(card, { map, all, lens }))
+  for (const file of card.files) await save(tab, file, { format: "png" })
 }
 
 const only = process.argv.slice(2)
@@ -375,7 +385,7 @@ if (wanted("readme")) {
     }
   }
 }
-if (wanted("og")) jobs.push(captureOg)
+for (const name of Object.keys(CARDS)) if (wanted(name)) jobs.push((tab, site) => captureCard(tab, site, name))
 
 const server = await serve(SITE)
 const site = `http://127.0.0.1:${server.address().port}/`
