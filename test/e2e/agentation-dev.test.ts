@@ -1,6 +1,6 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { cpSync, mkdirSync, readFileSync } from "node:fs"
+import { cpSync, readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
@@ -49,8 +49,7 @@ test("lighttable dev mounts the Agentation toolbar without a console error", asy
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "the dev server", timeout: 30000 })
     assert.match(await (await fetch(base)).text(), /<script type="module" src="\.\/dev-annotations\.js"><\/script>/, "dev serves the page with the Agentation module")
 
-    const profile = path.join(reviews, "..", `chrome-${port}`)
-    mkdirSync(profile)
+    const profile = tempDir("dev-chrome")
     chrome = startChrome(profile)
     const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
     cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)

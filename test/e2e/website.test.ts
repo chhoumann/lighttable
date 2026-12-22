@@ -6,6 +6,7 @@ import { preview } from "vite"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { ROOT, tempDir } from "../helpers.ts"
+import { stop } from "./map-browser.ts"
 
 test("the built website shows the packaged version and opens the demo hub and PR 42", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
@@ -13,7 +14,7 @@ test("the built website shows the packaged version and opens the demo hub and PR
   const base = site.resolvedUrls!.local[0]!
   const profile = tempDir("website")
   const chrome = startChrome(profile)
-  t.after(() => { chrome.kill() })
+  t.after(() => stop(chrome))
   for (const flag of ["--use-mock-keychain", "--mute-audio", "--password-store=basic"]) {
     assert.ok(chrome.spawnargs.includes(flag), `disposable Chrome missing ${flag}`)
   }
@@ -63,7 +64,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
   const base = site.resolvedUrls!.local[0]!
   const profile = tempDir("website-hero")
   const chrome = startChrome(profile)
-  t.after(() => { chrome.kill() })
+  t.after(() => stop(chrome))
   const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
   const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
   t.after(() => cdp.close())
@@ -265,7 +266,7 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
   const demoBase = `${site.resolvedUrls!.local[0]!}demo/`
   const profile = tempDir("website-demo-mobile")
   const chrome = startChrome(profile)
-  t.after(() => { chrome.kill() })
+  t.after(() => stop(chrome))
   const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
   const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
   t.after(() => cdp.close())
