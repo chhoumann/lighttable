@@ -18,8 +18,7 @@ test("the built website shows the packaged version and opens the demo hub and PR
   for (const flag of ["--use-mock-keychain", "--mute-audio", "--password-store=basic"]) {
     assert.ok(chrome.spawnargs.includes(flag), `disposable Chrome missing ${flag}`)
   }
-  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
   // The tab disposes the browser context it made before the hooks above close CDP and Chrome.
@@ -65,8 +64,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
   const profile = tempDir("website-hero")
   const chrome = startChrome(profile)
   t.after(() => stop(chrome))
-  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
 
@@ -267,8 +265,7 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
   const profile = tempDir("website-demo-mobile")
   const chrome = startChrome(profile)
   t.after(() => stop(chrome))
-  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
 

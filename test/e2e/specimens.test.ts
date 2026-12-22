@@ -1,6 +1,5 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { readFileSync } from "node:fs"
 import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
@@ -68,8 +67,7 @@ test("a split diff breaks out of the brief's column, centered, and an HTTP excha
   const tabs: Tab[] = []
   try {
     await waitFor(async () => ((await fetch(base).catch(() => null))?.ok ? true : undefined), { what: "lighttable preview" })
-    const active = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome's DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${active[0]}${active[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const tab = await Tab.open(cdp)
     tabs.push(tab)
 

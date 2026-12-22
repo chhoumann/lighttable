@@ -64,8 +64,7 @@ test("browser e2e: anchors, option picks, pinned notes, the draft dock, the hone
     const baseUrl = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const tab = await Tab.open(cdp)
     tabs.push(tab)
     // The export is a download: let this run's land in the test's own folder, to compare with the receipt.
@@ -331,8 +330,7 @@ test("browser e2e: a code selection pins its side and lines, and a linked note's
     const baseUrl = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const tab = await Tab.open(cdp)
     tabs.push(tab)
     await tab.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })

@@ -43,8 +43,7 @@ test("browser e2e: the system map folds hubs, hides implied references, isolates
     const url = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/#/architecture`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const activePort = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${activePort[0]}${activePort[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const page = await Tab.open(cdp)
     tab = page
     await page.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
@@ -285,8 +284,7 @@ test("browser e2e: a folded hub opens its changes and every reference's data exa
     const url = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/#/architecture`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const activePort = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${activePort[0]}${activePort[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const page = await Tab.open(cdp)
     tab = page
     await page.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })

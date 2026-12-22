@@ -116,8 +116,7 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     const hub = `http://127.0.0.1:${(server.httpServer.address() as { port: number }).port}/#/r/${CODEPATH_SLUG}`
     const profile = path.join(work, "chrome")
     browser = startChrome(profile)
-    const port = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").trim().split("\n"), { what: "Chrome DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${port[0]}${port[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const desktop = await Tab.open(cdp)
     tabs.push(desktop)
     await desktop.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })

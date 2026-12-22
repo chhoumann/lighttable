@@ -1,6 +1,6 @@
 import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { createServer } from "node:net"
 import { availableParallelism, tmpdir } from "node:os"
 import path from "node:path"
@@ -997,8 +997,7 @@ async function openSession(dir: string, only: string | undefined): Promise<Sessi
     await waitFor(async () => (await fetch(base)).ok, { what: `the preview server on ${base}` })
     await mkdir(profile)
     browser = startChrome(profile, chrome)
-    const activePort = await waitFor(async () => (await readFile(path.join(profile, "DevToolsActivePort"), "utf8")).trim().split("\n"), { what: "Chrome's DevTools port" })
-    cdp = await Cdp.connect(`ws://127.0.0.1:${activePort[0]}${activePort[1]}`)
+    cdp = await Cdp.connectToProfile(profile)
     const version = (await cdp.send("Browser.getVersion")).product as string
     return { base, cdp, chrome: version, close }
   } catch (error) {
