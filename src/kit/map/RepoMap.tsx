@@ -203,7 +203,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
               <ArchitectureMap
                 key={view}
                 graph={projection.graph}
-                variant={data.diff ? "diff" : "snapshot"}
+                variant={data.diff ? "comparison" : "snapshot"}
                 showImplied={showImplied}
                 onShowImpliedChange={setShowImplied}
                 typeOnly={typeOnly}

@@ -278,7 +278,11 @@ test("the built diff marks changed modules and shows dynamic boundaries in Check
     for (const viewport of VIEWPORTS) {
       await page.configure(viewport)
       await page.load(`${base}#/map`)
-      assert.equal(await page.evaluate(() => document.querySelector('.am-node[data-node-id="src/plugins"]')?.getAttribute("data-status")), "modified")
+      const changed = '.am-node[data-node-id="src/plugins"]'
+      assert.equal(await page.evaluate((selector: string) => document.querySelector(selector)?.getAttribute("data-status"), changed), "modified")
+      assert.equal(await page.evaluate((selector: string) => document.querySelector(selector + " .am-node-stats")?.textContent, changed), "1 file", "a map has no line churn counts to show")
+      assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="before"]')?.textContent), "Base")
+      assert.equal(await page.evaluate(() => document.querySelector('[data-mode-option="after"]')?.textContent), "Head")
       assert.equal(await overflow(page), 0)
       await page.load(`${base}#/checks`)
       const row = await page.evaluate(() => document.querySelector('[data-check-section="dynamic"] li')?.textContent)

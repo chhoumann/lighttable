@@ -16,10 +16,10 @@ import "./ArchitectureMap.css"
 
 export type ArchitectureMode = "diff" | "after" | "before"
 
-const MODES: { value: ArchitectureMode; label: string }[] = [
-  { value: "diff", label: "Before → After" },
-  { value: "after", label: "After PR" },
-  { value: "before", label: "Before PR" },
+const MODES: { value: ArchitectureMode; label: string; revision: string }[] = [
+  { value: "diff", label: "Before → After", revision: "Diff" },
+  { value: "after", label: "After PR", revision: "Head" },
+  { value: "before", label: "Before PR", revision: "Base" },
 ]
 
 export type ArchitectureScope = "context" | "changed"
@@ -68,9 +68,10 @@ export interface ArchitectureMapProps {
    * `"snapshot"` draws one picture of a system rather than a change: no
    * Before/After switch, no status marks or diff counts, no edge labels on
    * the canvas (a tip and the inspector still show them), and each module's
-   * files and lines in its footer.
+   * files and lines in its footer. "comparison" keeps the repository layout
+   * and adds revision controls and status marks.
    */
-  variant?: "diff" | "snapshot"
+  variant?: "diff" | "snapshot" | "comparison"
   /** Whether implied references draw. Pass it with onShowImpliedChange to control the switch, e.g. to share it with another view. */
   showImplied?: boolean
   onShowImpliedChange?: (show: boolean) => void
@@ -229,7 +230,7 @@ function NodeCard({
   node,
   box,
   mode,
-  snapshot,
+  repository,
   selected,
   dimmed,
   faded,
@@ -246,7 +247,7 @@ function NodeCard({
   node: ArchitectureNode
   box: Box
   mode: ArchitectureMode
-  snapshot: boolean
+  repository: boolean
   selected: boolean
   dimmed: boolean
   /** Outside the neighborhood a hover or focus isolates. */
@@ -292,7 +293,7 @@ function NodeCard({
       aria-pressed={mapped ? undefined : selected}
       aria-label={mapped ? `${node.label}: open what changed` : undefined}
     >
-      <span className="am-node-label" title={snapshot ? node.label : undefined}>
+      <span className="am-node-label" title={repository ? node.label : undefined}>
         {node.label}
       </span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
@@ -312,10 +313,10 @@ function NodeCard({
           </>
         )}
         {mode === "diff" ? <StatusMark status={node.status} /> : <span />}
-        {snapshot ? (
+        {repository ? (
           <span className="am-node-stats lt-parts">
             {node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>}
-            {node.loc !== undefined && <span>{formatCount(node.loc)} lines</span>}
+            {mode !== "diff" && node.loc !== undefined && <span>{formatCount(node.loc)} lines</span>}
           </span>
         ) : (
           (node.fileCount ?? 0) > 0 && (
@@ -413,7 +414,7 @@ function Inspector({
         <h3 className="am-inspector-title">{node.label}</h3>
         <div className="lt-meta">
           {!snapshot && <StatusMark status={node.status} />}
-          {snapshot
+          {snapshot || (node.additions === undefined && node.deletions === undefined)
             ? node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>
             : (node.fileCount ?? 0) > 0 && (
                 <span>
@@ -551,6 +552,7 @@ function CheckStrip({ graph, mode, typeOnly, drawn, total }: { graph: Architectu
 
 export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedShown, onShowImpliedChange, typeOnly, selectedId, onSelect, defaultMode = "diff", inline = false, focus, height, explain, trace }: ArchitectureMapProps) {
   const snapshot = variant === "snapshot"
+  const repository = variant !== "diff"
   const [chosenMode, setMode] = useState<ArchitectureMode>(defaultMode)
   // A snapshot is one picture of the system, its head.
   const mode: ArchitectureMode = snapshot ? "after" : chosenMode
@@ -576,7 +578,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const folded = useMemo(() => foundationIds(graph.nodes, graph.edges), [graph])
   const mainNodes = useMemo(() => graph.nodes.filter((node) => !folded.has(node.id)), [graph, folded])
   const [fitWidth, setFitWidth] = useState(Infinity)
-  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth, snapshot ? SNAPSHOT_COL_GAP : MIN_COL_GAP), [graph, mainNodes, fitWidth, snapshot])
+  const layout = useMemo(() => layoutGraph(graph, mainNodes, fitWidth, repository ? SNAPSHOT_COL_GAP : MIN_COL_GAP), [graph, mainNodes, fitWidth, repository])
 
   const view = useMemo(() => {
     const nodes = mainNodes.filter((node) => shown(node.status))
@@ -599,9 +601,9 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const routes = useMemo(() => {
     const boxes = new Map([...layout.boxes].filter(([id]) => view.ids.has(id)))
     // A snapshot's edges carry what they are, not a story, so the canvas draws lines alone and a tip names them.
-    const direct = snapshot ? view.direct.map(({ id, source, target }) => ({ id, source, target })) : view.direct
+    const direct = repository ? view.direct.map(({ id, source, target }) => ({ id, source, target })) : view.direct
     return new Map(routeEdges(boxes, direct, measureLabel, 148, bandLabels).map((route) => [route.id, route]))
-  }, [layout, view, bandLabels, snapshot])
+  }, [layout, view, bandLabels, repository])
   // Implied edges take ports beside the drawn ones, never instead of them, so showing them moves no drawn line or label.
   const impliedRoutes = useMemo(() => {
     if (!view.indirect.length) return new Map<string, ReturnType<typeof routeEdges>[number]>()
@@ -822,7 +824,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
 
   const callers = (hub: string) => new Set(view.edges.filter((edge) => edge.target === hub && edge.source !== hub).map((edge) => edge.source)).size
   const drawnCount = view.direct.length + drawnImplied.length
-  const listed = view.hubs.find((hub) => hub.id === selected) ?? (snapshot ? view.nodes.find((node) => node.id === selected) : undefined)
+  const listed = view.hubs.find((hub) => hub.id === selected) ?? (repository ? view.nodes.find((node) => node.id === selected) : undefined)
   /** A step's numbers on what it reached, the active step's standing out. Past two visits the earlier ones fold into a count, so the badges never crowd out a hub's name. */
   const badges = (id: string) => {
     const numbers = traced?.numbers.get(id)
@@ -873,7 +875,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               <SegmentedControlIndicator />
               {MODES.map((item) => (
                 <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
-                  {item.label}
+                  {repository ? item.revision : item.label}
                 </SegmentedControlItem>
               ))}
             </SegmentedControl>
@@ -932,7 +934,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
       <div className="lt-canvas-stage" inert={Boolean(zoom)} onClick={onStageClick} data-empty={view.nodes.length ? undefined : ""}>
         {/* A map whose every node folds into the Foundation Bar draws no canvas: the bar under it holds them all. */}
         {view.nodes.length > 0 && (
-          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={snapshot ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
+          <PanZoomCanvas ref={canvas} label="Architecture map" bounds={bounds} fitKey={`${mode} ${scope}`} fitMinZoom={repository ? SNAPSHOT_MIN_ZOOM : undefined} className="am-canvas" autoHeight={{ min: inline ? 280 : 420, max: height ?? (inline ? 560 : 900) }} onFitWidth={setFitWidth}>
             {bands.map((band) => (
               <div key={band.id} className="am-band" data-canvas-pan="" style={{ top: band.y, width: layout.width, height: band.h }} />
             ))}
@@ -1045,7 +1047,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                   node={node}
                   box={box}
                   mode={mode}
-                  snapshot={snapshot}
+                  repository={repository}
                   selected={selected === node.id}
                   mapped={mapped}
                   dimmed={nodeDimmed(node.id)}
