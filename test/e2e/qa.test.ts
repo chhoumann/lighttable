@@ -61,6 +61,7 @@ test("qa passes every gate in all four viewports over the full and the sparse pa
   const report = JSON.parse(readFileSync(path.join(OUT, "report.json"), "utf8"))
   const summary = report.summary
   assert.equal(report.pass, true)
+  assert.equal(report.peakCaptures, 8, "two tabs in each of the four viewports capture at once")
   for (const key of GATES) assert.equal(summary[key], 0, `${key} is ${summary[key]}`)
   assert.ok(summary.contrastChecked > 0)
   assert.ok(summary.touchChecked > 0)

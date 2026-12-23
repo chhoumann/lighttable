@@ -65,10 +65,9 @@ jobs:
           cache: ${{ !inputs.release && 'pnpm' || '' }}
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: npm run check:clean
       - run: npm run check:dead
       - run: npm run typecheck
-      - run: npm run build
+      # npm test starts with npm run build and npm run check:clean.
       - run: npm test | tee "$RUNNER_TEMP/unit.log"
       - name: Unit results
         if: always()
@@ -87,14 +86,14 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser and consumer QA ${{ matrix.shard }}/4
+    name: Browser and consumer QA ${{ matrix.shard }}/2
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2]
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
@@ -114,15 +113,14 @@ jobs:
         run: |
           "$CHROME_PATH" --version
           "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
-      # Also rebuilds dist.
-      - run: npm run build:website
-      # Node deals the test files out to the shards, so a new file always runs in one of them.
+      - run: npm run build
+      # As npm run test:e2e, half the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
       - name: Viewer, website and installed consumers
         env:
           SHARD: ${{ matrix.shard }}
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: node --test --test-concurrency=1 --test-shard="$SHARD/4" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/2" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}

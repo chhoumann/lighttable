@@ -17,10 +17,10 @@ let tarball = ""
 
 before(() => {
   const dest = tempDir("pack")
-  const pack = run("npm", ["pack", "--json", "--pack-destination", dest])
+  // test:e2e has just built dist/, and prepack would delete it under the test files running beside this one. check:pack runs prepack.
+  const pack = run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", dest])
   assert.equal(pack.code, 0, pack.output)
-  // npm prints prepack's build output before the JSON report.
-  const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
+  const report = JSON.parse(pack.stdout)[0]
   const { version } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }
   assert.equal(report.filename, `chhoumann-lighttable-${version}.tgz`)
   tarball = path.join(dest, report.filename)
@@ -130,6 +130,8 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   const states = report.interactions.map((item: { id: string }) => item.id)
   assert.ok(!states.some((state: string) => /database|journey|file-tree|architecture/.test(state)), "the backend-only packet shows a map it has no data for")
   for (const state of ["walkthrough-visuals", "walkthrough-diagrams", "trace-excerpt", "decisions"]) assert.ok(states.includes(state), `the billing packet lacks state ${state}`)
+  // Its one diagram and its brief are measured in all four viewports.
+  assert.deepEqual([report.summary.diagramsChecked, report.summary.briefsChecked], [4, 4])
   console.log(`${manager}: qa ${report.summary.passed}/${report.summary.screenshots} captures pass`)
 }
 

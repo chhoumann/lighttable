@@ -1,12 +1,17 @@
 import assert from "node:assert/strict"
 import { mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { test } from "node:test"
+import { before, test } from "node:test"
 import { preview } from "vite"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
-import { ROOT, tempDir } from "../helpers.ts"
+import { ROOT, run, tempDir } from "../helpers.ts"
 import { stop } from "./map-browser.ts"
+
+before(() => {
+  const built = run(process.execPath, [path.join(ROOT, "website", "build.mjs")])
+  assert.equal(built.code, 0, built.output)
+})
 
 test("the built website shows the packaged version and opens its live review, its map and the demo", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
@@ -88,6 +93,60 @@ test("landing page hero showcase renders real mobile demo captures across themes
     })
   }
 
+  /** Steps through all six mobile views in one theme: each shows its own real capture, and the stage never changes height. */
+  const stepThrough = async (vp: { width: number; height: number; scheme: "light" | "dark" }) => {
+    const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
+    const heights = new Set<number>()
+    for (let i = 0; i < expectedTabs.length; i++) {
+      const expected = expectedTabs[i]!
+      const state = await tab.evaluate(async (tabId) => {
+        const activePanel = document.querySelector<HTMLElement>("[data-panel][data-active]")
+        const activeCaption = document.querySelector<HTMLElement>("[data-caption][data-active]")
+        const activeTab = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        const stepCount = document.querySelector("[data-step-count]")?.textContent?.trim()
+        const demoLink = document.querySelector<HTMLAnchorElement>("[data-tab-link]")?.getAttribute("href")
+        const stageH = Math.round(document.querySelector(".frame-stage")!.getBoundingClientRect().height)
+        const visiblePic = [...(activePanel?.querySelectorAll("picture") ?? [])].find((pic) => getComputedStyle(pic).display !== "none")
+        const img = visiblePic?.querySelector<HTMLImageElement>("img")
+        if (img) {
+          img.loading = "eager"
+          await img.decode().catch(() => {})
+        }
+        return {
+          panel: activePanel?.dataset.panel,
+          caption: activeCaption?.dataset.caption,
+          tab: activeTab?.dataset.tab,
+          stepCount,
+          demoLink,
+          stageH,
+          shotSrc: img?.currentSrc ?? "",
+          shotComplete: Boolean(img?.complete),
+          shotNaturalWidth: img?.naturalWidth ?? 0,
+          expectedId: tabId,
+        }
+      }, expected)
+
+      assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
+      assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
+      assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
+      assert.equal(state.stepCount, `${i + 1} of 6`)
+      assert.equal(
+        state.demoLink,
+        expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
+      )
+      assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
+      assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
+      assert.equal(state.shotNaturalWidth, 780, `${vp.width}x${vp.height} tab ${expected} shot should be 780px wide`)
+      heights.add(state.stageH)
+
+      if (i < expectedTabs.length - 1) {
+        await tab.click("[data-step-next]")
+        await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+      }
+    }
+    assert.equal(heights.size, 1, `${vp.width}x${vp.height} showcase stage height jumped across tabs: ${[...heights].join(", ")}`)
+  }
+
   try {
     // The narrowest phone is where a row overflows or a control shrinks first.
     const vp = { width: 375, height: 812, scheme: "light" as const }
@@ -164,57 +223,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
     assert.equal(toggled.naturalWidth, 780, "toggled mobile shot should be loaded")
     await tab.click("[data-theme-toggle]")
 
-    // Step through all 6 mobile showcase views via the stepper and verify real mobile shots load with zero height jump.
-    const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
-    const heights = new Set<number>()
-    for (let i = 0; i < expectedTabs.length; i++) {
-      const expected = expectedTabs[i]!
-      const state = await tab.evaluate(async (tabId) => {
-        const activePanel = document.querySelector<HTMLElement>("[data-panel][data-active]")
-        const activeCaption = document.querySelector<HTMLElement>("[data-caption][data-active]")
-        const activeTab = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-        const stepCount = document.querySelector("[data-step-count]")?.textContent?.trim()
-        const demoLink = document.querySelector<HTMLAnchorElement>("[data-tab-link]")?.getAttribute("href")
-        const stageH = Math.round(document.querySelector(".frame-stage")!.getBoundingClientRect().height)
-        const visiblePic = [...(activePanel?.querySelectorAll("picture") ?? [])].find((pic) => getComputedStyle(pic).display !== "none")
-        const img = visiblePic?.querySelector<HTMLImageElement>("img")
-        if (img) {
-          img.loading = "eager"
-          await img.decode().catch(() => {})
-        }
-        return {
-          panel: activePanel?.dataset.panel,
-          caption: activeCaption?.dataset.caption,
-          tab: activeTab?.dataset.tab,
-          stepCount,
-          demoLink,
-          stageH,
-          shotSrc: img?.currentSrc ?? "",
-          shotComplete: Boolean(img?.complete),
-          shotNaturalWidth: img?.naturalWidth ?? 0,
-          expectedId: tabId,
-        }
-      }, expected)
-
-      assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
-      assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
-      assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
-      assert.equal(state.stepCount, `${i + 1} of 6`)
-      assert.equal(
-        state.demoLink,
-        expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
-      )
-      assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
-      assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
-      assert.equal(state.shotNaturalWidth, 780, `${vp.width}x${vp.height} tab ${expected} shot should be 780px wide`)
-      heights.add(state.stageH)
-
-      if (i < expectedTabs.length - 1) {
-        await tab.click("[data-step-next]")
-        await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-      }
-    }
-    assert.equal(heights.size, 1, `${vp.width}x${vp.height} showcase stage height jumped across tabs: ${[...heights].join(", ")}`)
+    await stepThrough(vp)
     assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
 
     // On a phone the before and the after are both there, whole and one over the other.
@@ -227,6 +236,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
       }),
       [["before.dark", "after.dark"], true, true],
     )
+    await stepThrough({ width: 390, height: 844, scheme: "dark" })
 
     // Desktop 1440x900 baseline regression check: desktop screenshot contact sheet remains intact.
     await load(1440, 900, false, "light")
@@ -311,6 +321,21 @@ test("the loupe follows the pointer and the arrow keys over two captures of one 
   }
 })
 
+/** The structural rules listed beside the demo's schema extraction, once its sheet has stopped moving. */
+async function extractionRules(tab: Tab) {
+  let last: number | null = null
+  await waitFor(
+    async () => {
+      const top = await tab.evaluate(() => document.querySelector('[data-evidence-drawer] [data-projection-evidence="ledger-schema"] [data-projection-toggle]')?.getBoundingClientRect().top ?? null)
+      const still = top !== null && top === last
+      last = top
+      return still
+    },
+    { what: "the schema extraction at rest" },
+  )
+  return tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-rule-status]").length)
+}
+
 test("real /demo/ app renders mobile-polished views without overflow and keeps real System Map SVG arrows", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
   t.after(() => site.close())
@@ -336,6 +361,18 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
       assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${vp.id} PR #42 brief overflows`)
 
       if (vp.width === 390) {
+        // The schema citation opens the extraction with its rule, and its changes capped at the preview's 50 rows.
+        await tab.click('[data-ref="projection:ledger-schema"]')
+        assert.equal(await extractionRules(tab), 1)
+        await tab.click("[data-evidence-drawer] [data-projection-toggle]")
+        await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-change-status]"))), { what: "the extracted change rows" })
+        assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length), 50)
+        // So does the drawn schema's own source.
+        await tab.load(`${demoBase}#/r/acme-ledger-pr42/architecture/database`)
+        await tab.click('[data-source-projection="ledger-schema"]')
+        assert.equal(await extractionRules(tab), 1)
+
+        await tab.load(`${demoBase}#/r/acme-ledger-pr42`)
         await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram tx" })
         // Open NodeDiff
         await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')

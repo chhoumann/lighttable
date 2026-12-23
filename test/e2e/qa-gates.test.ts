@@ -1,12 +1,15 @@
 import assert from "node:assert/strict"
-import { readFileSync, writeFileSync } from "node:fs"
+import { spawn } from "node:child_process"
+import { readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
-import { CLI, ROOT, qaFailure, runAsync, tempDir, type Run } from "../helpers.ts"
+import { waitFor } from "../../src/cli/cdp.ts"
+import { CLI, ROOT, qaFailure, run, runAsync, tempDir, type Run } from "../helpers.ts"
 
 /*
   Packets that each trip one lighttable qa gate, beside a full brief and an
-  extracted system map that must pass, all in one qa run in Google Chrome.
+  extracted system map that must pass, all in one qa run in Google Chrome. Then
+  the verdict of a run where pages alone fail, and a run interrupted.
 */
 
 const BROKEN_DIAGRAM = { sections: [{ id: "flow", title: "Flow", blocks: [{ kind: "diagram", source: "flowchart LR\n  A[Client] -->", caption: "A broken diagram." }] }] }
@@ -46,15 +49,16 @@ interface Capture {
   id?: string
   problems: string[]
   pass: boolean
+  overflow: { pass: boolean; scrollWidth: number; innerWidth: number }
 }
-type Page = Capture & { overflow: { pass: boolean; scrollWidth: number; innerWidth: number } }
+type Page = Capture
 type Fold = { briefLine: number; briefLimit: number; judgmentLine: number; judgmentLimit: number | null; exampleTop: number; exampleLimit: number }
 const CONFIGS = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]
 
 /** One build and one Chrome for every packet below: each trips its own gate or passes, and no capture depends on another. */
 const reviews = tempDir("qa-gates")
 let qa: Run
-let report: { pages: Page[]; interactions: Capture[]; summary: Record<string, number> }
+let report: { pages: Page[]; interactions: Capture[]; summary: Record<string, number> & { failed: string[] } }
 const pages = (slug: string) => report.pages.filter((page) => page.review === slug)
 const captures = (slug: string) => [...pages(slug), ...report.interactions.filter((item) => item.review === slug)]
 
@@ -103,6 +107,25 @@ before(async () => {
   qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--all", "--out", out])
   assert.equal(qa.code, 1, qaFailure(qa))
   report = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8"))
+})
+
+test("the verdict lists every failed page and state, and nothing that passed", () => {
+  const wide = /^mobile-(?:light|dark) acme-wide-pr1 state:/
+  assert.deepEqual(report.summary.failed.filter((name) => !wide.test(name)).sort(), [
+    ...CONFIGS.flatMap((config) => [`${config} #/r/acme-fold-pr2`, `${config} acme-flow-pr1 state:walkthrough-diagrams`]),
+    "mobile-dark #/r/acme-wide-pr1",
+    "mobile-light #/r/acme-wide-pr1",
+  ].sort())
+})
+
+// A broken state fails the shared run by itself, so this one holds the walled brief alone: only its pages break a gate.
+test("qa exits 1 when pages fail and every state passes", async () => {
+  const out = tempDir("qa-pages-out")
+  const alone = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-fold-pr2", "--out", out])
+  const { interactions, pass, summary } = JSON.parse(readFileSync(path.join(out, "report.json"), "utf8")) as typeof report & { pass: boolean }
+  assert.ok(interactions.length > 0 && interactions.every((item) => item.pass), qaFailure(alone))
+  assert.deepEqual(summary.failed, CONFIGS.map((config) => `${config} #/`))
+  assert.deepEqual([pass, alone.code], [false, 1])
 })
 
 test("a diagram pele cannot draw fails verify with its line, and with verify skipped, fails qa with its render error", async () => {
@@ -156,6 +179,11 @@ test("qa fails a phone page that Chrome widens its viewport to fit", () => {
   // An unbreakable line makes a phone's layout viewport grow to fit it, so the page is no wider than innerWidth and only the configured 390 px shows the overflow.
   for (const page of failed) assert.ok(page.overflow.scrollWidth > 390 && page.overflow.innerWidth === page.overflow.scrollWidth, JSON.stringify(page.overflow))
   assert.match(qa.stdout, /FAIL\s+mobile-light\s+#\/r\/acme-wide-pr1\s+overflow: page \d+px wide in a 390px viewport, which Chrome widened to \d+px/)
+  // The states captured on that brief overflow with it, and only on a phone.
+  const overflowed = [...report.pages, ...report.interactions].filter((capture) => !capture.overflow.pass)
+  assert.ok(overflowed.length > failed.length, "the brief's states overflow too")
+  assert.equal(report.summary.overflowFailures, overflowed.length)
+  for (const { review, config } of overflowed) assert.ok(review === "acme-wide-pr1" && config.startsWith("mobile-"), `${config} ${review} overflows`)
 })
 
 test("qa over a system map written by extract --write-map: its source opens the comparison and its rules in all four viewports", () => {
@@ -164,3 +192,22 @@ test("qa over a system map written by extract --write-map: its source opens the 
   assert.deepEqual(source.map((item) => item.config), CONFIGS)
   for (const item of source) assert.equal(item.result?.rules, 1, `${item.config} lists the failing rule`)
 })
+
+for (const [moment, reached] of [
+  ["while it builds", (temp: string) => readdirSync(temp).some((name) => name.startsWith("lighttable-qa-"))],
+  ["while it captures", (_: string, out: string) => readdirSync(out).length > 0],
+] as const) {
+  test(`qa interrupted ${moment} closes its Chrome and removes its build`, async () => {
+    const out = tempDir("qa-interrupted-out")
+    const temp = tempDir("qa-interrupted-tmp")
+    const interrupted = spawn(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-fold-pr1", "--out", out], { env: { ...process.env, TMPDIR: temp }, stdio: "ignore" })
+    const exited = new Promise<number | null>((resolve) => interrupted.once("exit", resolve))
+    await waitFor(async () => reached(temp, out), { what: `qa ${moment}`, timeout: 60000, interval: 10 })
+    interrupted.kill("SIGTERM")
+    assert.equal(await exited, 143)
+    // Chrome's helper processes end a moment after the browser process qa waits for.
+    const chromes = () => run("ps", ["-eo", "args"]).stdout.split("\n").filter((args) => args.includes(`--user-data-dir=${temp}`)).length
+    await waitFor(async () => chromes() === 0, { what: "every Chrome process qa started to end" })
+    assert.deepEqual(readdirSync(temp).filter((name) => name.startsWith("lighttable-qa-")), [])
+  })
+}

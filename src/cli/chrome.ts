@@ -16,6 +16,8 @@ export function startChrome(profile: string, binary = chromePath()) {
     // Concurrent viewport windows overlap. Keep their compositors painting
     // even when a sibling window completely covers them.
     "--disable-backgrounding-occluded-windows",
+    // Nothing here goes back in history, and the cache keeps a renderer process alive for each page a tab has left.
+    "--disable-back-forward-cache",
     "--mute-audio",
     "--use-mock-keychain",
     "--password-store=basic",

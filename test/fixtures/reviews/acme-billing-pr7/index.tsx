@@ -13,13 +13,17 @@ import { useState } from "react"
 const DELAYS = [0, 1, 2, 4, 8]
 
 // The card exists even before the click. Check that the citation actually scrolled it into view.
+// The scroll that brought the citation itself on screen can still end after the click, so the first scrollend may not be the citation's.
 function markArrival() {
-  document.addEventListener("scrollend", () => {
+  const check = () => {
     const card = document.querySelector('[data-decision="bounded-retries"]')
     if (!card) return
     const { top, bottom } = card.getBoundingClientRect()
-    if (top >= 0 && bottom <= innerHeight) card.setAttribute("data-arrived", "")
-  }, { once: true })
+    if (top < 0 || bottom > innerHeight) return
+    card.setAttribute("data-arrived", "")
+    document.removeEventListener("scrollend", check)
+  }
+  document.addEventListener("scrollend", check)
 }
 
 function BackoffPlayground() {
