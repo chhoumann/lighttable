@@ -98,7 +98,8 @@ jobs:
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
-    timeout-minutes: 15
+    # Three times the slowest shard, which took 3m 18s when this was set.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
