@@ -17,5 +17,7 @@ test("no script or workflow runs the test files one at a time", () => {
   ]
   const serial = sources.filter(([, text]) => /--(?:experimental-)?test-(?:concurrency[=\s]+["']?[01]\b|isolation[=\s]+["']?none)/.test(text)).map(([name]) => name)
   assert.deepEqual(serial, [], "these run the test files one at a time")
-  for (const name of ["test", "test:e2e"]) assert.match(scripts[name]!, /node --test .*\*\.test\.ts$/, `${name} hands every file to one node --test, which runs them side by side`)
+  for (const [name, files] of [["test", /&& node --test (?:--\S+ )*test\/unit\/\*\.test\.ts$/], ["test:e2e", /&& node --test (?:--\S+ )*test\/e2e\/\*\.test\.ts$/]] as const) {
+    assert.match(scripts[name]!, files, `${name} hands every file in its folder to one node --test, which runs them side by side`)
+  }
 })

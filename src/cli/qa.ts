@@ -64,11 +64,15 @@ declare const __QA_PAGE__: string
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
 async function stop(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
+  // A child that never spawned has no pid, and one a signal ended has no exit code.
+  const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
+  if (!child || !running()) return
   const exited = new Promise((resolve) => child.once("exit", resolve))
   child.kill("SIGTERM")
   await Promise.race([exited, sleep(3000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
+  if (!running()) return
+  child.kill("SIGKILL")
+  await exited
 }
 
 type ContrastResult = ReturnType<QaPage["checkContrast"]>
@@ -971,8 +975,8 @@ interface Session {
   close: () => Promise<void>
 }
 
-/** Builds the reviews into a temp dir, serves it and launches Chrome. close() undoes all three, even after a failure. */
-async function openSession(dir: string, only: string | undefined): Promise<Session> {
+/** Builds the reviews into a temp dir, serves it and launches Chrome, unless `signal` aborts first. close() undoes all three, even after a failure. */
+async function openSession(dir: string, only: string | undefined, signal: AbortSignal): Promise<Session> {
   const chrome = chromePath()
   if (!existsSync(chrome)) throw new UsageError(`Google Chrome not found at ${chrome}. Install Google Chrome, or set CHROME_PATH to the Chrome or Chromium executable.`)
   const work = await mkdtemp(path.join(tmpdir(), "lighttable-qa-"))
@@ -990,15 +994,21 @@ async function openSession(dir: string, only: string | undefined): Promise<Sessi
   try {
     console.log(`Building ${only ? `${only} alone` : "the hub"} ...`)
     await build(appConfig({ dir, only, outDir }))
+    signal.throwIfAborted()
     const handlers = process.listeners("SIGTERM")
     server = await preview({ ...appConfig({ dir, only, outDir }), preview: { host: "127.0.0.1", port: 0, open: false } })
     // On SIGTERM Vite ends the process once its server alone has closed. qa closes Chrome and removes the build too.
     for (const added of process.listeners("SIGTERM")) if (!handlers.includes(added)) process.off("SIGTERM", added)
     const base = `http://127.0.0.1:${(server.httpServer.address() as AddressInfo).port}/`
-    await waitFor(async () => (await fetch(base)).ok, { what: `the preview server on ${base}` })
+    await waitFor(async () => (await fetch(base)).ok, { what: `the preview server on ${base}`, signal })
     await mkdir(profile)
+    signal.throwIfAborted()
     browser = startChrome(profile, chrome)
-    cdp = await Cdp.connectToProfile(profile)
+    // Chrome that ends before it writes its port never will.
+    const gone = new AbortController()
+    browser.once("error", (error) => gone.abort(error))
+    browser.once("exit", (code, killed) => gone.abort(new Error(`Google Chrome ended with ${killed ?? `exit code ${code}`} before qa could connect to it.`)))
+    cdp = await Cdp.connectToProfile(profile, AbortSignal.any([signal, gone.signal]))
     const version = (await cdp.send("Browser.getVersion")).product as string
     return { base, cdp, chrome: version, close }
   } catch (error) {
@@ -1265,20 +1275,30 @@ export async function qa(args: ParsedArgs): Promise<number> {
   requirePackets(dir, only)
   const out = path.resolve(args.get("out") ?? DEFAULT_QA_OUT)
   await mkdir(out, { recursive: true })
-  // Chrome outlives a killed parent, so an interrupted run closes it too, even one still starting up.
-  const interrupted = new Promise<number>((resolve) => {
-    process.once("SIGINT", () => resolve(130))
-    process.once("SIGTERM", () => resolve(143))
-  })
-  const session = await openSession(dir, only)
-  const finished = runLoop(session, out).then((pass) => (pass ? 0 : 1))
-  let code: number
+  // Chrome outlives a killed parent, so an interrupted run closes it in whichever phase the signal lands. The first signal's
+  // exit code is the abort reason. The handlers stay until cleanup ends, or a second signal would end the process before it.
+  const cancel = new AbortController()
+  const interrupted = new Promise<void>((resolve) => cancel.signal.addEventListener("abort", () => resolve()))
+  const onSigint = () => cancel.abort(130)
+  const onSigterm = () => cancel.abort(143)
+  process.on("SIGINT", onSigint)
+  process.on("SIGTERM", onSigterm)
+  let pass: boolean | void = false
   try {
-    code = await Promise.race([finished, interrupted])
+    const session = await openSession(dir, only, cancel.signal)
+    try {
+      pass = await Promise.race([runLoop(session, out), interrupted])
+    } finally {
+      await session.close()
+    }
+  } catch (error) {
+    // Startup and captures fail in many ways once the signal has reached Chrome; the interrupt is the cause.
+    if (!cancel.signal.aborted) throw error
   } finally {
-    await session.close()
+    process.off("SIGINT", onSigint)
+    process.off("SIGTERM", onSigterm)
   }
   // A capture cut off while its page loads would hold the process until that wait's deadline.
-  if (code > 1) process.exit(code)
-  return code
+  if (cancel.signal.aborted) process.exit(cancel.signal.reason)
+  return pass ? 0 : 1
 }

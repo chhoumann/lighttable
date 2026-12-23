@@ -36,7 +36,7 @@ try {
     "./skill": "./skills/lighttable/SKILL.md",
     "./package.json": "./package.json",
   })
-  for (const file of [pkg.bin.lighttable, pkg.types, pkg.exports["."].import, pkg.exports["./styles.css"], pkg.exports["./skill"], "dist/app/dev-annotations.js", "dist/fonts/inter-LICENSE.txt", "LICENSE", "README.md"]) {
+  for (const file of [pkg.bin.lighttable, pkg.types, pkg.exports["."].import, pkg.exports["./styles.css"], pkg.exports["./skill"], "dist/app/index.html", "dist/app/main.js", "dist/app/map.html", "dist/app/map.js", "dist/app/dev-annotations.js", "dist/fonts/inter-LICENSE.txt", "LICENSE", "README.md"]) {
     const stat = statSync(join(root, file))
     assert.ok(stat.isFile() && stat.size > 0, `Missing or empty entry: ${file}`)
   }

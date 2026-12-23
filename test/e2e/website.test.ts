@@ -43,8 +43,10 @@ test("the built website shows the packaged version and opens its live review, it
         }))
       })
       if (process.env.LIGHTTABLE_QA_OUT) {
-        mkdirSync(process.env.LIGHTTABLE_QA_OUT, { recursive: true })
-        await tab.screenshot(path.join(process.env.LIGHTTABLE_QA_OUT, `website-${id}.png`), { fullPage: true })
+        // Beside the fixture sweep's folder, which qa.test.ts empties and may be filling right now.
+        const out = `${process.env.LIGHTTABLE_QA_OUT}-website`
+        mkdirSync(out, { recursive: true })
+        await tab.screenshot(path.join(out, `${id}.png`), { fullPage: true })
       }
       assert.equal(await tab.evaluate(() => document.querySelector(".version")?.textContent), `v${version}`)
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} landing page overflows`)
