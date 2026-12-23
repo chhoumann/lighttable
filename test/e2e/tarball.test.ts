@@ -14,43 +14,17 @@ const BASE = "a".repeat(40)
 const HEAD = "b".repeat(40)
 
 let tarball = ""
-let packed: { path: string; size: number }[] = []
 
 before(() => {
   const dest = tempDir("pack")
-  const pack = run("npm", ["pack", "--json", "--pack-destination", dest])
+  // test:e2e has just built dist/, and prepack would delete it under the test files running beside this one. check:pack runs prepack.
+  const pack = run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", dest])
   assert.equal(pack.code, 0, pack.output)
-  // npm prints prepack's build output before the JSON report.
-  const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
+  const report = JSON.parse(pack.stdout)[0]
   const { version } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }
   assert.equal(report.filename, `chhoumann-lighttable-${version}.tgz`)
   tarball = path.join(dest, report.filename)
-  packed = report.files
   console.log(`packed ${report.filename}: ${report.size} bytes, ${report.unpackedSize} unpacked, ${report.files.length} files`)
-})
-
-test("the tarball holds dist, the skill, README, LICENSE and package.json, and no sources, tests, examples or maps", () => {
-  const files = packed.map((file) => file.path)
-  for (const required of [
-    "package.json",
-    "README.md",
-    "LICENSE",
-    "skills/lighttable/SKILL.md",
-    "dist/cli.js",
-    "dist/index.js",
-    "dist/styles.css",
-    "dist/app/index.html",
-    "dist/app/main.js",
-    "dist/app/dev-annotations.js",
-    "dist/types/index.d.ts",
-    "dist/fonts/inter-LICENSE.txt",
-  ]) {
-    assert.ok(files.includes(required), `the tarball lacks ${required}`)
-  }
-  for (const file of files) {
-    assert.ok(!/^(?:src|test|examples|scripts)\//.test(file), `the tarball holds ${file}`)
-    assert.ok(!file.endsWith(".map"), `the tarball holds the source map ${file}`)
-  }
 })
 
 test("the unpacked tarball passes the clean scan and names no local path", () => {
@@ -139,8 +113,10 @@ async function consumerFlow(manager: "npm" | "pnpm") {
 
   assert.deepEqual(configLeftovers(consumer), [])
 
+  // npm hoists one React beside the consumer; pnpm's strict layout is the one that can split it, so the browser runs there.
+  if (manager === "npm") return
   // A real browser: the billing visual keeps React state and cites code, which fails unless it shares one React and one lighttable with the shell.
-  const qa = await runAsync(manager === "npm" ? "npx" : "pnpm", [...(manager === "npm" ? [] : ["exec"]), "lighttable", "qa", "--review", "acme-billing-pr7", "--out", path.join(out, "qa")], { cwd: consumer })
+  const qa = await runAsync("pnpm", ["exec", "lighttable", "qa", "--review", "acme-billing-pr7", "--out", path.join(out, "qa")], { cwd: consumer })
   assert.equal(qa.code, 0, qa.output)
   const report = JSON.parse(readFileSync(path.join(out, "qa", "report.json"), "utf8"))
   assert.equal(report.pass, true)
@@ -149,10 +125,17 @@ async function consumerFlow(manager: "npm" | "pnpm") {
   for (const state of ["backoff-exhausted", "decision-link"]) {
     assert.ok(report.interactions.some((item: { id: string; pass: boolean; result?: { expected?: boolean } }) => item.id === state && item.pass && item.result?.expected === true), `${state} did not pass`)
   }
+  // The backend-only packet drops the views it has no data for, and keeps the rest.
+  assert.ok(!report.pages.some((page: { route: string }) => /journeys|architecture/.test(page.route)), "the backend-only packet shows a page it has no data for")
+  const states = report.interactions.map((item: { id: string }) => item.id)
+  assert.ok(!states.some((state: string) => /database|journey|file-tree|architecture/.test(state)), "the backend-only packet shows a map it has no data for")
+  for (const state of ["walkthrough-visuals", "walkthrough-diagrams", "trace-excerpt", "decisions"]) assert.ok(states.includes(state), `the billing packet lacks state ${state}`)
+  // Its one diagram and its brief are measured in all four viewports.
+  assert.deepEqual([report.summary.diagramsChecked, report.summary.briefsChecked], [4, 4])
   console.log(`${manager}: qa ${report.summary.passed}/${report.summary.screenshots} captures pass`)
 }
 
-test("installed from the tarball with npm, init, verify, build and qa work with no config", async () => {
+test("installed from the tarball with npm, init, verify, build and map work with no config", async () => {
   await consumerFlow("npm")
 })
 

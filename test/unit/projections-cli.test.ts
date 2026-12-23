@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { cpSync, existsSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
-import { lighttable, ROOT, tempDir } from "../helpers.ts"
+import { CLI, inParallel, lighttable, ROOT, runAsync, tempDir } from "../helpers.ts"
 
 /*
   `lighttable extract` and the verify gates for projection proofs, run as a
@@ -158,7 +158,8 @@ function copyDemo(slug: string, { proof = slug === "acme-ledger-pr42" } = {}): C
   return { reviews, dir, core: () => readJson(coreFile), setCore: (core) => writeJson(coreFile, core), stored: path.join(dir, "projections/ledger-schema.json") }
 }
 
-const verifyCopy = (copy: Copy, slug = "acme-ledger-pr42") => lighttable(["verify", "--dir", copy.reviews, "--review", slug])
+const verifyArgs = (copy: Copy, slug = "acme-ledger-pr42") => ["verify", "--dir", copy.reviews, "--review", slug]
+const verifyCopy = (copy: Copy, slug?: string) => lighttable(verifyArgs(copy, slug))
 const proofOf = (core: any) => core.openQuestions.find((question: { id: string }) => question.id === "schema-extracted").proof
 
 /** Rewrites the stored comparison and the digest its proof pins, so only the edit itself is wrong. */
@@ -339,16 +340,16 @@ test("a stored comparison that only a walkthrough citation or a drawing names co
   assert.match(result.stdout, /^PASS database-schema\.json agrees with the tables projection extra extracted$/m)
 })
 
-test("each projection mutant fails verify with exactly the failures that name its defect", () => {
-  for (const mutant of MUTANTS) {
+test("each projection mutant fails verify with exactly the failures that name its defect", async () => {
+  await inParallel(MUTANTS, async (mutant) => {
     const copy = copyDemo("acme-ledger-pr42")
     mutant.mutate(copy)
-    const result = verifyCopy(copy)
+    const result = await runAsync(process.execPath, [CLI, ...verifyArgs(copy)])
     assert.equal(result.code, 1, `${mutant.defect}: expected exit 1\n${result.output}`)
     for (const expected of mutant.expect) assert.match(result.stdout, expected, `${mutant.defect}: the failure does not name the defect\n${result.output}`)
     const failures = mutant.expect.length
     assert.match(result.stdout, new RegExp(`verify acme-ledger-pr42: ${failures} failures?$`, "m"), `${mutant.defect}: expected exactly ${failures}\n${result.output}`)
-  }
+  })
 })
 
 test("failing structural rules must reach the reader as a judgment call or an open question", () => {

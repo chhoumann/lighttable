@@ -6,12 +6,10 @@ import { fileURLToPath } from "node:url"
 
 /*
   Builds the public website into website/dist/:
-    1. Builds the package dist/ (cli.js + bundled woff2 fonts) from the current
-       source, so the demo never runs on a stale cli.js.
-    2. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
-    3. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
+    1. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
+    2. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
        and their licenses into website/dist/fonts/.
-    4. Builds, with that dist/cli.js so each is in sync with the package:
+    3. Builds, with dist/cli.js, which npm run build:website has just rebuilt:
        /review/  the review of lighttable's own change #31 (website/packets/)
        /map/     lighttable's map of this repository at HEAD
        /demo/    the bundled examples/demo/ hub
@@ -38,8 +36,6 @@ function runNode(script, args = []) {
   const result = spawnSync(process.execPath, [script, ...args], { cwd: ROOT, stdio: "inherit" })
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
-
-runNode(path.join(ROOT, "scripts", "build.ts"))
 
 const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"))
 

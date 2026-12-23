@@ -1,8 +1,8 @@
 import type { ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
-import { createServer } from "node:net"
-import { availableParallelism, tmpdir } from "node:os"
+import type { AddressInfo } from "node:net"
+import { tmpdir } from "node:os"
 import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
 import type { QaPage } from "./qa-page"
@@ -49,6 +49,12 @@ const VIEWPORTS: Viewport[] = [
   { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
 ]
 
+/**
+ * A capture mostly waits for frames and transitions, so two tabs a viewport overlap those waits: measured, eight tabs use
+ * the CPU four did. Past that, Chrome's one browser thread and a tab's 200 MB cost more than the overlap returns.
+ */
+const TABS_PER_VIEWPORT = 2
+
 /** Row tops are fractional CSS pixels; half a pixel is below what a 2x capture can show moving. */
 const SHIFT_TOLERANCE = 0.5
 
@@ -57,24 +63,16 @@ declare const __QA_PAGE__: string
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
 
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.unref()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
-
 async function stop(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
+  // A child that never spawned has no pid, and one a signal ended has no exit code.
+  const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
+  if (!child || !running()) return
   const exited = new Promise((resolve) => child.once("exit", resolve))
   child.kill("SIGTERM")
   await Promise.race([exited, sleep(3000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
+  if (!running()) return
+  child.kill("SIGKILL")
+  await exited
 }
 
 type ContrastResult = ReturnType<QaPage["checkContrast"]>
@@ -425,6 +423,8 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click(`[data-diagram="${first.id}"] .pele-node[data-id="${first.linked}"]`)
         const opened = await tab.evaluate((before: string) => Boolean(document.querySelector("[data-evidence-drawer]")) || location.hash !== before, hash)
         nodeLink = { diagram: first.id, node: first.linked!, opened }
+        // On a phone the sheet slides in under the pointer, which would light whichever note lands there.
+        await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
       } else {
         await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-diagram="${review.diagrams[0]!.id}"]`)
         await tab.settle()
@@ -933,7 +933,10 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       }
       // A citation can leave the page scrolling after the last click.
       if (state.steps?.length) await atRest(tab, "html", "the page scroll")
-      return state.expect ? flags({ expected: await tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), state.expect) }) : { problems: [] }
+      if (!state.expect) return { problems: [] }
+      // The page can answer a frame or more after the last step, as a scrollend listener does.
+      const expected = await waitFor(() => tab.evaluate((sel: string) => Boolean(document.querySelector(sel)), state.expect!), { what: state.expect }).catch(() => false)
+      return flags({ expected })
     })
   }
   return states
@@ -972,8 +975,8 @@ interface Session {
   close: () => Promise<void>
 }
 
-/** Builds the reviews into a temp dir, serves it and launches Chrome. close() undoes all three, even after a failure. */
-async function openSession(dir: string, only: string | undefined): Promise<Session> {
+/** Builds the reviews into a temp dir, serves it and launches Chrome, unless `signal` aborts first. close() undoes all three, even after a failure. */
+async function openSession(dir: string, only: string | undefined, signal: AbortSignal): Promise<Session> {
   const chrome = chromePath()
   if (!existsSync(chrome)) throw new UsageError(`Google Chrome not found at ${chrome}. Install Google Chrome, or set CHROME_PATH to the Chrome or Chromium executable.`)
   const work = await mkdtemp(path.join(tmpdir(), "lighttable-qa-"))
@@ -991,13 +994,21 @@ async function openSession(dir: string, only: string | undefined): Promise<Sessi
   try {
     console.log(`Building ${only ? `${only} alone` : "the hub"} ...`)
     await build(appConfig({ dir, only, outDir }))
-    const port = await freePort()
-    server = await preview({ ...appConfig({ dir, only, outDir }), preview: { host: "127.0.0.1", port, strictPort: true, open: false } })
-    const base = `http://127.0.0.1:${port}/`
-    await waitFor(async () => (await fetch(base)).ok, { what: `the preview server on ${base}` })
+    signal.throwIfAborted()
+    const handlers = process.listeners("SIGTERM")
+    server = await preview({ ...appConfig({ dir, only, outDir }), preview: { host: "127.0.0.1", port: 0, open: false } })
+    // On SIGTERM Vite ends the process once its server alone has closed. qa closes Chrome and removes the build too.
+    for (const added of process.listeners("SIGTERM")) if (!handlers.includes(added)) process.off("SIGTERM", added)
+    const base = `http://127.0.0.1:${(server.httpServer.address() as AddressInfo).port}/`
+    await waitFor(async () => (await fetch(base)).ok, { what: `the preview server on ${base}`, signal })
     await mkdir(profile)
+    signal.throwIfAborted()
     browser = startChrome(profile, chrome)
-    cdp = await Cdp.connectToProfile(profile)
+    // Chrome that ends before it writes its port never will.
+    const gone = new AbortController()
+    browser.once("error", (error) => gone.abort(error))
+    browser.once("exit", (code, killed) => gone.abort(new Error(`Google Chrome ended with ${killed ?? `exit code ${code}`} before qa could connect to it.`)))
+    cdp = await Cdp.connectToProfile(profile, AbortSignal.any([signal, gone.signal]))
     const version = (await cdp.send("Browser.getVersion")).product as string
     return { base, cdp, chrome: version, close }
   } catch (error) {
@@ -1045,6 +1056,8 @@ interface Visit {
   hash: string
   name: string
   interaction?: Interaction
+  /** The visit that also checks touch, which depends only on the URL. */
+  firstOfUrl: boolean
 }
 
 /** Read the desktop rail once, before the phone layouts fold it into a drawer. */
@@ -1053,82 +1066,122 @@ async function plan(tab: Tab, base: string) {
   const manifest = await tab.evaluate(() => (window as unknown as { lighttable?: Manifest }).lighttable ?? null)
   if (!manifest) throw new Error("The app published no window.lighttable manifest.")
   const visits: Visit[] = []
-  if (!manifest.standalone) visits.push({ review: null, hash: "#/", name: "hub" })
+  const add = (visit: Omit<Visit, "firstOfUrl">) => visits.push({ ...visit, firstOfUrl: !visits.some(({ hash }) => hash === visit.hash) })
+  if (!manifest.standalone) add({ review: null, hash: "#/", name: "hub" })
   for (const review of manifest.reviews) {
     const brief = hashFor(review, "")
     await tab.load(base + brief)
     const links = await tab.evaluate(() => [...document.querySelectorAll("a.lt-nav-link")].map((link) => link.getAttribute("href") ?? ""))
     for (const hash of links.length ? links : [brief]) {
       const id = hash.replace(/^#\/?/, "").replace(/^r\/[^/]+\/?/, "").replace(/\//g, "-") || "brief"
-      visits.push({ review: review.id, hash, name: `${review.id}--${id}` })
+      add({ review: review.id, hash, name: `${review.id}--${id}` })
     }
     for (const interaction of interactionsFor(review, manifest)) {
-      visits.push({ review: review.id, hash: hashFor(review, interaction.route), name: `${review.id}--state-${interaction.id}`, interaction })
+      add({ review: review.id, hash: hashFor(review, interaction.route), name: `${review.id}--state-${interaction.id}`, interaction })
     }
   }
   return { standalone: manifest.standalone, reviews: manifest.reviews.map((review) => review.id), visits }
 }
 
-async function runViewport(session: Session, out: string, visits: Visit[], viewport: Viewport) {
-  const { cdp, base } = session
-  return cdp.withBrowserContext((context) => withTab(cdp, context, viewport, async (tab) => {
-    const touched = new Set<string>()
-    const captures: Capture[] = []
-    for (const { review, hash, name, interaction } of visits) {
-      const url = base + hash
-      await tab.load(url)
-      let result: StateResult | undefined
-      let error: string | undefined
-      if (interaction) {
-        try {
-          result = await interaction.run(tab, viewport)
-          await waitFor(() => tab.evaluate(() => window.__ltqa.dialogsAtRest()), { what: "the dialog to finish moving" })
-        } catch (cause) {
-          error = String((cause as Error).message ?? cause)
-        }
-      }
-      const screenshot = path.join(out, `${viewport.id}--${name}.png`)
-      const shot = await tab.screenshot(screenshot, { fullPage: !interaction || Boolean(interaction.fullPage) })
-      const after = await tab.evaluate(() => window.__ltqa.checkContrast())
-      const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
-      const page = interaction ? undefined : await tab.evaluate((v: Viewport) => window.__ltqa.checkPage(v), viewport)
-      const { hasCanvas, problems: common, ...checks } = await tab.evaluate((v: Viewport) => window.__ltqa.checkCommon(v), viewport)
-      const diagnostics = tab.takeProblems()
-      let touch: Capture["touch"]
-      if (hasCanvas && !touched.has(url)) {
-        touched.add(url)
-        // Chrome 158 sometimes dropped touch input after a previous navigation.
-        // Keep the viewport's storage, but give each gesture test a fresh target.
-        touch = await withTab(cdp, context, viewport, async (fresh) => {
-          await fresh.load(url)
-          const measured = await checkTouch(fresh)
-          const extra = fresh.takeProblems()
-          diagnostics.consoleErrors.push(...extra.consoleErrors)
-          diagnostics.exceptions.push(...extra.exceptions)
-          diagnostics.failedRequests.push(...extra.failedRequests)
-          return measured
-        })
-        // Closing the touch target can leave Chrome waiting to paint its sibling.
-        await tab.send("Page.bringToFront")
-      }
-      const problems = [
-        ...(error === undefined ? [] : [`error: ${error}`]),
-        ...diagnostics.exceptions.map((text) => `exception: ${text}`),
-        ...diagnostics.consoleErrors.map((text) => `console error: ${text}`),
-        ...diagnostics.failedRequests.map((text) => `failed request: ${text}`),
-        ...(page?.problems ?? result?.problems ?? []),
-        ...contrast.problems,
-        ...common,
-        ...(touch?.problems ?? []),
-      ]
-      captures.push({
-        config: viewport.id, review, screenshot, contrast, diagnostics, ...checks, touch,
-        ...(interaction ? { id: interaction.id, result, error } : { route: hash, truncated: shot.truncated, ...page }),
-        problems, pass: problems.length === 0,
-      })
+async function capture(tab: Tab, base: string, out: string, viewport: Viewport, inTurn: InTurn, { review, hash, name, interaction, firstOfUrl }: Visit): Promise<Capture> {
+  const url = base + hash
+  await tab.load(url)
+  let result: StateResult | undefined
+  let error: string | undefined
+  if (interaction) {
+    try {
+      result = await interaction.run(tab, viewport)
+      await waitFor(() => tab.evaluate(() => window.__ltqa.dialogsAtRest()), { what: "the dialog to finish moving" })
+    } catch (cause) {
+      error = String((cause as Error).message ?? cause)
     }
-    return captures
-  }))
+  }
+  const screenshot = path.join(out, `${viewport.id}--${name}.png`)
+  const shot = !interaction || interaction.fullPage ? await inTurn(() => tab.screenshot(screenshot, { fullPage: true })) : await tab.screenshot(screenshot, { fullPage: false })
+  const after = await tab.evaluate(() => window.__ltqa.checkContrast())
+  const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
+  const page = interaction ? undefined : await tab.evaluate((v: Viewport) => window.__ltqa.checkPage(v), viewport)
+  const { hasCanvas, problems: common, ...checks } = await tab.evaluate((v: Viewport) => window.__ltqa.checkCommon(v), viewport)
+  // A draft or theme left here would reach whichever capture this tab takes next.
+  await tab.evaluate(() => {
+    sessionStorage.clear()
+    localStorage.clear()
+  })
+  const diagnostics = tab.takeProblems()
+  let touch: Capture["touch"]
+  if (hasCanvas && firstOfUrl) {
+    // Chrome 158 sometimes dropped touch input after a previous navigation.
+    // Keep the lane's context, but give each gesture test a fresh target.
+    touch = await withTab(tab.cdp, tab.browserContextId, viewport, async (fresh) => {
+      await fresh.load(url)
+      const measured = await checkTouch(fresh)
+      const extra = fresh.takeProblems()
+      diagnostics.consoleErrors.push(...extra.consoleErrors)
+      diagnostics.exceptions.push(...extra.exceptions)
+      diagnostics.failedRequests.push(...extra.failedRequests)
+      return measured
+    })
+    // Closing the touch target can leave Chrome waiting to paint its sibling.
+    await tab.send("Page.bringToFront")
+  }
+  const problems = [
+    ...(error === undefined ? [] : [`error: ${error}`]),
+    ...diagnostics.exceptions.map((text) => `exception: ${text}`),
+    ...diagnostics.consoleErrors.map((text) => `console error: ${text}`),
+    ...diagnostics.failedRequests.map((text) => `failed request: ${text}`),
+    ...(page?.problems ?? result?.problems ?? []),
+    ...contrast.problems,
+    ...common,
+    ...(touch?.problems ?? []),
+  ]
+  return {
+    config: viewport.id, review, screenshot, contrast, diagnostics, ...checks, touch,
+    ...(interaction ? { id: interaction.id, result, error } : { route: hash, truncated: shot.truncated, ...page }),
+    problems, pass: problems.length === 0,
+  }
+}
+
+type InTurn = <T>(run: () => Promise<T>) => Promise<T>
+
+/** Runs one call at a time, in the order they come. */
+function turns(): InTurn {
+  let last: Promise<unknown> = Promise.resolve()
+  return (run) => {
+    const next = last.then(run)
+    last = next.catch(() => {})
+    return next
+  }
+}
+
+/** Every visit in every viewport, in that order. Each viewport's lanes, a tab each, take its next visit until none is left. */
+async function captureAll({ base, cdp }: Session, out: string, visits: Visit[]) {
+  const captures: Capture[] = []
+  let running = 0
+  let peakCaptures = 0
+  let failed = false
+  // A full page is a 16384 px tall texture. Chrome leaves parts of it blank when several tabs rasterize one at once.
+  const inTurn = turns()
+  const lanes = VIEWPORTS.flatMap((viewport, v) => {
+    let next = 0
+    return Array.from({ length: TABS_PER_VIEWPORT }, async () => {
+      try {
+        await cdp.withBrowserContext((context) => withTab(cdp, context, viewport, async (tab) => {
+          while (!failed && next < visits.length) {
+            const index = next++
+            peakCaptures = Math.max(peakCaptures, ++running)
+            captures[v * visits.length + index] = await capture(tab, base, out, viewport, inTurn, visits[index]!)
+            running--
+          }
+        }))
+      } catch (error) {
+        failed = true
+        throw error
+      }
+    })
+  })
+  // Let every context finish disposal before session teardown, even on failure.
+  for (const lane of await Promise.allSettled(lanes)) if (lane.status === "rejected") throw lane.reason
+  return { captures, peakCaptures }
 }
 
 function logCapture(capture: Capture) {
@@ -1154,26 +1207,10 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
   const startedAt = new Date().toISOString()
   const { base, cdp, chrome } = session
   const { standalone, reviews, visits } = await cdp.withBrowserContext((context) => withTab(cdp, context, VIEWPORTS[0]!, (tab) => plan(tab, base)))
-  const pages: Capture[] = []
-  const interactions: Capture[] = []
-  // Each viewport needs a renderer plus compositor/PNG work. On two-vCPU CI
-  // and hosts with at most two such pairs, overlap two while Chrome waits for
-  // input and paint. Larger hosts can run the entire viewport matrix at once.
-  const concurrency = process.env.CI || availableParallelism() <= 4 ? 2 : VIEWPORTS.length
-  for (let i = 0; i < VIEWPORTS.length; i += concurrency) {
-    const batch = VIEWPORTS.slice(i, i + concurrency)
-    // Let every context finish disposal before session teardown, even on failure.
-    const results = await Promise.allSettled(batch.map((viewport) => runViewport(session, out, visits, viewport)))
-    for (const result of results) {
-      if (result.status === "rejected") throw result.reason
-      for (const capture of result.value) {
-        if (capture.id === undefined) pages.push(capture)
-        else interactions.push(capture)
-        logCapture(capture)
-      }
-    }
-  }
-
+  const { captures, peakCaptures } = await captureAll(session, out, visits)
+  captures.forEach(logCapture)
+  const pages = captures.filter((item) => item.id === undefined)
+  const interactions = captures.filter((item) => item.id !== undefined)
   const all = [...pages, ...interactions]
   const codeNotes = interactions.filter((item) => item.id === "code-note")
   const canvasOf = (item: Capture) => item.canvas ?? item.result?.canvas
@@ -1223,7 +1260,7 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     zoomStates: all.filter((item) => item.id === "system-zoom" || item.id === "system-zoom-changed" || item.id === "diagram-zoom" || item.id === "zoom-back").length,
     feedbackStates: all.filter((item) => item.id === "step-feedback" || item.id === "line-feedback" || item.id === "node-feedback").length,
   }
-  const report = { startedAt, base, out, chrome, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }
+  const report = { startedAt, base, out, chrome, peakCaptures, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }
   await writeFile(path.join(out, "report.json"), JSON.stringify(report, null, 2))
   console.log(`\n${report.pass ? "QA PASS" : "QA FAIL"}: ${summary.passed}/${summary.screenshots} captures pass`)
   console.log(JSON.stringify({ ...summary, failed: summary.failed.slice(0, 20) }, null, 2))
@@ -1238,10 +1275,30 @@ export async function qa(args: ParsedArgs): Promise<number> {
   requirePackets(dir, only)
   const out = path.resolve(args.get("out") ?? DEFAULT_QA_OUT)
   await mkdir(out, { recursive: true })
-  const session = await openSession(dir, only)
+  // Chrome outlives a killed parent, so an interrupted run closes it in whichever phase the signal lands. The first signal's
+  // exit code is the abort reason. The handlers stay until cleanup ends, or a second signal would end the process before it.
+  const cancel = new AbortController()
+  const interrupted = new Promise<void>((resolve) => cancel.signal.addEventListener("abort", () => resolve()))
+  const onSigint = () => cancel.abort(130)
+  const onSigterm = () => cancel.abort(143)
+  process.on("SIGINT", onSigint)
+  process.on("SIGTERM", onSigterm)
+  let pass: boolean | void = false
   try {
-    return (await runLoop(session, out)) ? 0 : 1
+    const session = await openSession(dir, only, cancel.signal)
+    try {
+      pass = await Promise.race([runLoop(session, out), interrupted])
+    } finally {
+      await session.close()
+    }
+  } catch (error) {
+    // Startup and captures fail in many ways once the signal has reached Chrome; the interrupt is the cause.
+    if (!cancel.signal.aborted) throw error
   } finally {
-    await session.close()
+    process.off("SIGINT", onSigint)
+    process.off("SIGTERM", onSigterm)
   }
+  // A capture cut off while its page loads would hold the process until that wait's deadline.
+  if (cancel.signal.aborted) process.exit(cancel.signal.reason)
+  return pass ? 0 : 1
 }

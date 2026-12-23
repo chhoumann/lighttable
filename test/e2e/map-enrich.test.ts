@@ -6,13 +6,12 @@ import { test } from "node:test"
 import { waitFor, type Tab } from "../../src/cli/cdp.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
 import { lighttable, ROOT, tempDir, writeRepo } from "../helpers.ts"
-import { freePort, inChrome, overflow, serve, stop, VIEWPORTS, withChrome } from "./map-browser.ts"
+import { DESKTOP, freePort, inChrome, overflow, PHONE, serve, stop, VIEWPORTS, withChrome } from "./map-browser.ts"
 
 /*
   lighttable map --enrich as a user runs it: this repo's own enrichment
   file through --json, and a small app's map built with --out, served with
-  lighttable preview and driven in Google Chrome on desktop and phone sizes
-  in both themes. The app's folders hold a runtime cycle (app and store call
+  lighttable preview and driven in Google Chrome on desktop and phone sizes. The app's folders hold a runtime cycle (app and store call
   each other through app/audit.ts) and a shared log module. Its concepts move
   audit.ts in with the store, which dissolves the cycle, and the log module
   folds into the Foundation Bar. Every count below is worked out by hand from
@@ -122,7 +121,7 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
   await inChrome(
     repo,
     async (page, base) => {
-      // Every view of both projections, in every size and theme: no error and nothing wider than the screen.
+      // Every view of both projections, in every size: no error and nothing wider than the screen.
       for (const viewport of VIEWPORTS) {
         await page.configure(viewport)
         for (const view of ["map", "matrix", "checks"]) {
@@ -136,7 +135,7 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
         assert.deepEqual([...problems.consoleErrors, ...problems.exceptions, ...problems.failedRequests], [], viewport.id)
       }
 
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       // Concepts are the first view, with their own counts; the header says the words come from an enrichment file.
       assert.equal(await page.evaluate(() => document.querySelector("[data-repo-map]")?.getAttribute("data-view")), "conceptual")
@@ -225,26 +224,24 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
       assert.equal(await page.evaluate(() => document.querySelector('[data-check-section="unmapped"] .ck-count')?.textContent), "All 9 files mapped")
 
       // On a phone a running flow sticks under the top bar, and each step's node scrolls into view under it.
-      for (const scheme of ["light", "dark"] as const) {
-        await page.configure({ ...VIEWPORTS[2]!, scheme })
-        await page.load(`${base}#/map`)
-        await page.click("[data-map-menu]")
-        await page.click('[data-flow="a-run"]')
-        assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption]")?.textContent), "Step 1 of 4EntryThe CLI starts a run.")
-        await page.click("[data-step-next]")
-        await page.click("[data-step-next]")
-        await waitFor(
-          () =>
-            page.evaluate(() => {
-              const player = document.querySelector("[data-trace-player]")!.getBoundingClientRect()
-              const node = document.querySelector('.am-node[data-node-id="storage"]')!.getBoundingClientRect()
-              return node.top >= player.bottom && node.bottom <= innerHeight ? true : undefined
-            }),
-          { what: `${scheme}: step 3's node in view under the flow's controls` },
-        )
-        assert.equal(await overflow(page), 0, `${scheme}: a running flow scrolls sideways`)
-        assert.equal(await page.evaluate(() => [...document.querySelectorAll("[data-trace-player] button")].every((button) => button.getBoundingClientRect().right <= innerWidth)), true, `${scheme}: a flow control sits off screen`)
-      }
+      await page.configure(PHONE)
+      await page.load(`${base}#/map`)
+      await page.click("[data-map-menu]")
+      await page.click('[data-flow="a-run"]')
+      assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption]")?.textContent), "Step 1 of 4EntryThe CLI starts a run.")
+      await page.click("[data-step-next]")
+      await page.click("[data-step-next]")
+      await waitFor(
+        () =>
+          page.evaluate(() => {
+            const player = document.querySelector("[data-trace-player]")!.getBoundingClientRect()
+            const node = document.querySelector('.am-node[data-node-id="storage"]')!.getBoundingClientRect()
+            return node.top >= player.bottom && node.bottom <= innerHeight ? true : undefined
+          }),
+        { what: "step 3's node in view under the flow's controls" },
+      )
+      assert.equal(await overflow(page), 0, "a running flow scrolls sideways")
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll("[data-trace-player] button")].every((button) => button.getBoundingClientRect().right <= innerWidth)), true, "a flow control sits off screen")
     },
     {
       flags: ["--enrich", file],
@@ -262,7 +259,7 @@ test("browser e2e: files no concept claims show in the header and in Checks, wit
   await inChrome(
     writeRepo(APP),
     async (page, base) => {
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       assert.equal(await page.evaluate(() => document.querySelector('[data-kpi="files"]')?.textContent), "8 files + 1 unmapped")
       await page.click("[data-unmapped-link]")
@@ -274,7 +271,7 @@ test("browser e2e: files no concept claims show in the header and in Checks, wit
         }),
         ["finding", "1 found", ["src/legacy/old.ts 1 line src/legacy"]],
       )
-      await page.configure(VIEWPORTS[2]!)
+      await page.configure(PHONE)
       await page.load(`${base}#/checks`)
       assert.equal(await overflow(page), 0, "the unmapped list scrolls sideways on a phone")
     },
@@ -295,7 +292,7 @@ test("browser e2e: a jump to the map ends a running flow, the keyboard's node is
     writeRepo(APP),
     async (page, base) => {
       const running = () => page.evaluate(() => Boolean(document.querySelector("[data-trace-player], [data-trace-node]")))
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       // Highlight on Map from Checks shows the chain it asked for, not the flow left running.
       await page.click('[data-flow="a-run"]')
@@ -315,7 +312,7 @@ test("browser e2e: a jump to the map ends a running flow, the keyboard's node is
       assert.equal(await page.evaluate(() => Boolean(document.querySelector('[data-architecture-map] [data-inspector] [data-inspector-kind="edge"]'))), true)
 
       // Short enough that the page can scroll the second node under the controls.
-      await page.configure({ ...VIEWPORTS[2]!, height: 600 })
+      await page.configure({ ...PHONE, height: 600 })
       await page.load(`${base}#/map`)
       await page.click("[data-map-menu]")
       await page.click('[data-flow="a-run"]')
@@ -380,14 +377,14 @@ test("browser e2e: a map whose only concept folds into the Foundation Bar draws 
   await inChrome(
     repo,
     async (page, base) => {
-      for (const viewport of [VIEWPORTS[0]!, VIEWPORTS[2]!]) {
+      for (const viewport of VIEWPORTS) {
         await page.configure(viewport)
         for (const view of ["map", "matrix", "checks"]) {
           await page.load(`${base}#/${view}`)
           assert.equal(await overflow(page), 0, `${viewport.id} ${view} scrolls sideways`)
         }
       }
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       assert.deepEqual(await kpis(page), ["9 files", "24 lines", "0 concepts + 1 shared", "0 runtime cycles", "depth 1"])
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-architecture-map] .am-canvas"))), false, "an empty canvas draws")
@@ -407,7 +404,7 @@ test("browser e2e: a map whose only concept folds into the Foundation Bar draws 
   await inChrome(
     repo,
     async (page, base) => {
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       assert.equal(await page.evaluate(() => document.querySelector("[data-repo-map]")?.getAttribute("data-view")), "folders")
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-map-view]"))), false, "an empty concepts list draws a switch")
@@ -424,7 +421,7 @@ test("lighttable map --enrich serves live and reloads when the file changes, and
   const server = await serve(["map", repo, "--enrich", file], port)
   try {
     await withChrome(async (page) => {
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`http://localhost:${port}/`)
       const label = () => page.evaluate(() => document.querySelector('.am-node[data-node-id="storage"] .am-node-label')?.textContent ?? null)
       assert.equal(await label(), "Storage")

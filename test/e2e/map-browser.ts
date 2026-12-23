@@ -11,7 +11,7 @@ import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
 /*
   What the lighttable map browser tests share: a free port, a served
   command, a built map checked for Agentation and local paths and opened in
-  Google Chrome, and the four sizes and themes every view must fit.
+  Google Chrome, and the two sizes every view must fit.
 */
 
 export function freePort(): Promise<number> {
@@ -47,12 +47,10 @@ export async function serve(args: string[], port: number): Promise<{ child: Chil
 
 export const filesUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(path.join(dir, entry.name)) : [path.join(dir, entry.name)]))
 
-export const VIEWPORTS: Viewport[] = [
-  { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },
-  { id: "desktop-dark", width: 1440, height: 900, mobile: false, scheme: "dark" },
-  { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" },
-  { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
-]
+export const DESKTOP: Viewport = { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" }
+export const PHONE: Viewport = { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" }
+/** Every size a view must fit. A theme changes colors alone, so the tests that measure color set the dark one themselves. */
+export const VIEWPORTS = [DESKTOP, PHONE]
 
 export const overflow = (page: Tab) => page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
 

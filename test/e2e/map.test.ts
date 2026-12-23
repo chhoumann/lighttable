@@ -5,7 +5,7 @@ import { test } from "node:test"
 import { waitFor, type Tab } from "../../src/cli/cdp.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
 import { lighttable, ROOT, run, writeRepo } from "../helpers.ts"
-import { freePort, inChrome, overflow, serve, stop, VIEWPORTS } from "./map-browser.ts"
+import { DESKTOP, freePort, inChrome, overflow, PHONE, serve, stop, VIEWPORTS } from "./map-browser.ts"
 
 /*
   lighttable map as a user runs it: --json on this repo, --out built and
@@ -64,8 +64,6 @@ test("lighttable map serves live with Agentation and writes nothing into the rep
   assert.deepEqual(readdirSync(repo).sort(), [".git", "package.json", "src"])
 })
 
-const PHONE = VIEWPORTS[2]!
-
 /** A matrix cell by the module edge it shows: its id is the JSON pair of its ends. */
 const cell = (source: string, target: string) => `[data-matrix-edge='${JSON.stringify([source, target])}']`
 
@@ -112,7 +110,7 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
     async (page, base) => {
       const text = (selector: string) => page.evaluate((sel: string) => document.querySelector(sel)?.textContent?.replace(/\s+/g, " ").trim() ?? null, selector)
 
-      // Every view, in every size and theme: no error and nothing wider than the screen.
+      // Every view, in every size: no error and nothing wider than the screen.
       for (const viewport of VIEWPORTS) {
         await page.configure(viewport)
         for (const view of ["map", "matrix", "checks"]) {
@@ -123,7 +121,7 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
         }
       }
 
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.load(`${base}#/map`)
       // The header counts what the checks prove.
       assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll(".rm-kpis li")].map((item) => item.textContent)), ["11 files", "45 lines", "8 modules + 1 shared", "1 runtime cycle + 1 type-only", "depth 3"])
@@ -180,7 +178,7 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
           return scrollY > 0 && Math.abs(box.top - bar) <= 1 && Math.abs(box.bottom - innerHeight) <= 1
         })
       await waitFor(async () => (await inspector()) || undefined, { what: "the inspector filling the window under the top bar" })
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       // Each group's bar is its share of the repo's lines, the number beside it.
       for (const [share, width] of await page.evaluate(() =>
         [...document.querySelectorAll("[data-group]")].map((group) => {
@@ -198,14 +196,14 @@ test("browser e2e: the built map has no Agentation or local path, and its three 
       await page.click('[data-map-tab="matrix"]')
       assert.equal(await page.evaluate(() => location.hash), "#/matrix")
       for (const scheme of ["light", "dark"] as const) {
-        await page.configure({ ...VIEWPORTS[0]!, scheme })
+        await page.configure({ ...DESKTOP, scheme })
         const muted = await mutedMatrix(page)
         assert.ok(muted.headers > 0 && muted.cells > 0, JSON.stringify(muted))
         assert.equal(muted.opaque, true, `${scheme}: a muted sticky header lets the cells under it show through`)
         assert.equal(muted.opaqueCells, true, `${scheme}: a muted cell is translucent`)
         assert.ok(muted.worst >= 4.5, `${scheme}: muted matrix text is ${muted.worst.toFixed(2)}:1`)
       }
-      await page.configure(VIEWPORTS[0]!)
+      await page.configure(DESKTOP)
       await page.key("Escape", "Escape", 27)
 
       // The cycle's break edge sits below the diagonal; a hover shows its facts, Escape puts them away, and a click opens them with a way back to the map.
@@ -287,14 +285,11 @@ test("browser e2e: on a phone, 24 groups and a 64-character folder stay inside t
   })
   assert.equal(new Set(folders).size, 24)
   await inChrome(writeRepo(files), async (page, base) => {
-    for (const scheme of ["light", "dark"] as const) {
-      await page.configure({ ...PHONE, scheme })
-      for (const view of ["map", "matrix", "checks"]) {
-        await page.load(`${base}#/${view}`)
-        assert.equal(await overflow(page), 0, `${scheme} ${view} with 24 groups scrolls sideways`)
-      }
-    }
     await page.configure(PHONE)
+    for (const view of ["map", "matrix", "checks"]) {
+      await page.load(`${base}#/${view}`)
+      assert.equal(await overflow(page), 0, `${view} with 24 groups scrolls sideways`)
+    }
     await page.load(`${base}#/map`)
     // The groups wait in the menu, as a review's contents do, and picking one closes it.
     await page.click("[data-map-menu]")

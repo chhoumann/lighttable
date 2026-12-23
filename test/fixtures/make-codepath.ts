@@ -267,10 +267,11 @@ export function makeCodepathPacket(dir: string) {
       { id: "server", label: "Server" },
     ],
     nodes: [
+      // First and folded into the Foundation Bar, so qa zooms into, selects and returns to a hub.
+      { id: "ledger", label: "Ledger", layer: "server", status: "added", foundation: true, fileCount: 1, additions: 11, deletions: 0, hunkIds: ["ledger-post", "ledger-mirror"] },
       { id: "browser", label: "Browser", layer: "client", status: "unchanged" },
       { id: "button", label: "Refund button", layer: "client", status: "modified", fileCount: 1, additions: 3, deletions: 1, hunkIds: ["web-button"] },
       { id: "handler", label: "Refund handler", layer: "server", status: "modified", fileCount: 2, additions: 42, deletions: 1, hunkIds: ["refunds-handler", "limits-table"] },
-      { id: "ledger", label: "Ledger", layer: "server", status: "added", fileCount: 1, additions: 11, deletions: 0, hunkIds: ["ledger-post", "ledger-mirror"] },
     ],
     edges: [
       { id: "e-click", source: "browser", target: "button", label: "Click", status: "unchanged" },

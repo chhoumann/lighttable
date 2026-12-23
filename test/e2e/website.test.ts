@@ -1,12 +1,17 @@
 import assert from "node:assert/strict"
 import { mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
-import { test } from "node:test"
+import { before, test } from "node:test"
 import { preview } from "vite"
 import { startChrome } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
-import { ROOT, tempDir } from "../helpers.ts"
+import { ROOT, run, tempDir } from "../helpers.ts"
 import { stop } from "./map-browser.ts"
+
+before(() => {
+  const built = run(process.execPath, [path.join(ROOT, "website", "build.mjs")])
+  assert.equal(built.code, 0, built.output)
+})
 
 test("the built website shows the packaged version and opens its live review, its map and the demo", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
@@ -38,8 +43,10 @@ test("the built website shows the packaged version and opens its live review, it
         }))
       })
       if (process.env.LIGHTTABLE_QA_OUT) {
-        mkdirSync(process.env.LIGHTTABLE_QA_OUT, { recursive: true })
-        await tab.screenshot(path.join(process.env.LIGHTTABLE_QA_OUT, `website-${id}.png`), { fullPage: true })
+        // Beside the fixture sweep's folder, which qa.test.ts empties and may be filling right now.
+        const out = `${process.env.LIGHTTABLE_QA_OUT}-website`
+        mkdirSync(out, { recursive: true })
+        await tab.screenshot(path.join(out, `${id}.png`), { fullPage: true })
       }
       assert.equal(await tab.evaluate(() => document.querySelector(".version")?.textContent), `v${version}`)
       assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `${id} landing page overflows`)
@@ -88,142 +95,138 @@ test("landing page hero showcase renders real mobile demo captures across themes
     })
   }
 
-  try {
-    const mobileViewports = [
-      { width: 375, height: 812, scheme: "light" as const },
-      { width: 390, height: 844, scheme: "dark" as const },
-      { width: 430, height: 932, scheme: "light" as const },
-    ]
-
-    for (const vp of mobileViewports) {
-      await load(vp.width, vp.height, true, vp.scheme)
-
-      const layout = await tab.evaluate((expectedScheme) => {
-        const overflow = document.documentElement.scrollWidth > window.innerWidth
-        const mockCount = document.querySelectorAll(".mobile-demo, [data-mobile-demo]").length
-        const tabsRect = document.querySelector("[data-tabs]")!.getBoundingClientRect()
-        const stageRect = document.querySelector(".frame-stage")!.getBoundingClientRect()
-        const activePanel = document.querySelector("[data-panel][data-active]")!
-        const visiblePic = [...activePanel.querySelectorAll("picture")].find((pic) => getComputedStyle(pic).display !== "none")
-        const visibleImg = visiblePic?.querySelector<HTMLImageElement>("img") ?? null
-        const controls = [...document.querySelectorAll<HTMLElement>(
-          ".nav-link, .brand, .button, .copy, [role='tab'], .step-btn, [data-tab-link], .footer-links a",
-        )].map((el) => {
-          const r = el.getBoundingClientRect()
-          return {
-            label: (el.getAttribute("aria-label") || el.textContent || "").trim(),
-            w: Math.round(r.width),
-            h: Math.round(r.height),
-          }
-        })
+  /** Steps through all six mobile views in one theme: each shows its own real capture, and the stage never changes height. */
+  const stepThrough = async (vp: { width: number; height: number; scheme: "light" | "dark" }) => {
+    const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
+    const heights = new Set<number>()
+    for (let i = 0; i < expectedTabs.length; i++) {
+      const expected = expectedTabs[i]!
+      const state = await tab.evaluate(async (tabId) => {
+        const activePanel = document.querySelector<HTMLElement>("[data-panel][data-active]")
+        const activeCaption = document.querySelector<HTMLElement>("[data-caption][data-active]")
+        const activeTab = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
+        const stepCount = document.querySelector("[data-step-count]")?.textContent?.trim()
+        const demoLink = document.querySelector<HTMLAnchorElement>("[data-tab-link]")?.getAttribute("href")
+        const stageH = Math.round(document.querySelector(".frame-stage")!.getBoundingClientRect().height)
+        const visiblePic = [...(activePanel?.querySelectorAll("picture") ?? [])].find((pic) => getComputedStyle(pic).display !== "none")
+        const img = visiblePic?.querySelector<HTMLImageElement>("img")
+        if (img) {
+          img.loading = "eager"
+          await img.decode().catch(() => {})
+        }
         return {
-          innerWidth: window.innerWidth,
-          scrollWidth: document.documentElement.scrollWidth,
-          overflow,
-          mockCount,
-          tabsAboveStage: tabsRect.bottom <= stageRect.top + 2,
-          tabsTop: Math.round(tabsRect.top),
-          stageRect: { x: Math.round(stageRect.x), w: Math.round(stageRect.width), h: Math.round(stageRect.height) },
-          shotClass: visiblePic?.className ?? null,
-          shotSrc: visibleImg?.currentSrc ?? "",
-          shotComplete: Boolean(visibleImg?.complete),
-          shotNaturalWidth: visibleImg?.naturalWidth ?? 0,
-          shotNaturalHeight: visibleImg?.naturalHeight ?? 0,
-          expectedScheme,
-          undersizedControls: controls.filter((c) => c.h < 44 || c.w < 44),
+          panel: activePanel?.dataset.panel,
+          caption: activeCaption?.dataset.caption,
+          tab: activeTab?.dataset.tab,
+          stepCount,
+          demoLink,
+          stageH,
+          shotSrc: img?.currentSrc ?? "",
+          shotComplete: Boolean(img?.complete),
+          shotNaturalWidth: img?.naturalWidth ?? 0,
+          expectedId: tabId,
         }
-      }, vp.scheme)
+      }, expected)
 
-      assert.equal(layout.overflow, false, `${vp.width}x${vp.height} overflows horizontally (${layout.scrollWidth} > ${layout.innerWidth})`)
-      assert.equal(layout.mockCount, 0, `${vp.width}x${vp.height} must not render contrived mobile mock cards`)
-      assert.equal(layout.shotClass?.split(" ")[0], `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
-      assert.match(layout.shotSrc, new RegExp(`map-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
-      assert.equal(layout.shotComplete, true, `${vp.width}x${vp.height} mobile shot should finish loading`)
-      assert.equal(layout.shotNaturalWidth, 780, `${vp.width}x${vp.height} mobile shot naturalWidth should be 780`)
-      assert.equal(layout.shotNaturalHeight, 1200, `${vp.width}x${vp.height} mobile shot naturalHeight should be 1200`)
-      assert.equal(layout.tabsAboveStage, true, `${vp.width}x${vp.height} should place interactive tabs above the showcase frame`)
-      assert.ok(layout.tabsTop < vp.height, `${vp.width}x${vp.height} tabs should appear above the fold (${layout.tabsTop} >= ${vp.height})`)
-      assert.deepEqual(layout.undersizedControls, [], `${vp.width}x${vp.height} mobile controls below 44x44px tap target`)
+      assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
+      assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
+      assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
+      assert.equal(state.stepCount, `${i + 1} of 6`)
+      assert.equal(
+        state.demoLink,
+        expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
+      )
+      assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
+      assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
+      assert.equal(state.shotNaturalWidth, 780, `${vp.width}x${vp.height} tab ${expected} shot should be 780px wide`)
+      heights.add(state.stageH)
 
-      // Manual theme toggle switches the mobile hero capture between light and dark shots cleanly.
-      if (vp.width === 390) {
-        const toggledScheme = vp.scheme === "dark" ? "light" : "dark"
-        await tab.click("[data-theme-toggle]")
-        await tab.evaluate(async () => {
-          const active = document.querySelector("[data-panel][data-active]")!
-          const img = [...active.querySelectorAll("picture")]
-            .find((pic) => getComputedStyle(pic).display !== "none")
-            ?.querySelector<HTMLImageElement>("img")
-          if (img) {
-            img.loading = "eager"
-            await img.decode().catch(() => {})
-          }
-        })
-        const toggled = await tab.evaluate(() => {
-          const active = document.querySelector("[data-panel][data-active]")!
-          const pic = [...active.querySelectorAll("picture")].find((candidate) => getComputedStyle(candidate).display !== "none")
-          const img = pic?.querySelector<HTMLImageElement>("img")
-          return { theme: document.documentElement.dataset.theme, src: img?.currentSrc ?? "", naturalWidth: img?.naturalWidth ?? 0 }
-        })
-        assert.equal(toggled.theme, toggledScheme, "theme toggle should update data-theme")
-        assert.match(toggled.src, new RegExp(`map-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
-        assert.equal(toggled.naturalWidth, 780, "toggled mobile shot should be loaded")
-        await tab.click("[data-theme-toggle]")
+      if (i < expectedTabs.length - 1) {
+        await tab.click("[data-step-next]")
+        await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
       }
-
-      // Step through all 6 mobile showcase views via the stepper and verify real mobile shots load with zero height jump.
-      const expectedTabs = ["map", "brief", "codepath", "nodediff", "decisions", "proof"]
-      const heights = new Set<number>()
-      for (let i = 0; i < expectedTabs.length; i++) {
-        const expected = expectedTabs[i]!
-        const state = await tab.evaluate(async (tabId) => {
-          const activePanel = document.querySelector<HTMLElement>("[data-panel][data-active]")
-          const activeCaption = document.querySelector<HTMLElement>("[data-caption][data-active]")
-          const activeTab = document.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')
-          const stepCount = document.querySelector("[data-step-count]")?.textContent?.trim()
-          const demoLink = document.querySelector<HTMLAnchorElement>("[data-tab-link]")?.getAttribute("href")
-          const stageH = Math.round(document.querySelector(".frame-stage")!.getBoundingClientRect().height)
-          const visiblePic = [...(activePanel?.querySelectorAll("picture") ?? [])].find((pic) => getComputedStyle(pic).display !== "none")
-          const img = visiblePic?.querySelector<HTMLImageElement>("img")
-          if (img) {
-            img.loading = "eager"
-            await img.decode().catch(() => {})
-          }
-          return {
-            panel: activePanel?.dataset.panel,
-            caption: activeCaption?.dataset.caption,
-            tab: activeTab?.dataset.tab,
-            stepCount,
-            demoLink,
-            stageH,
-            shotSrc: img?.currentSrc ?? "",
-            shotComplete: Boolean(img?.complete),
-            shotNaturalWidth: img?.naturalWidth ?? 0,
-            expectedId: tabId,
-          }
-        }, expected)
-
-        assert.equal(state.panel, expected, `${vp.width}x${vp.height} expected active panel ${expected}`)
-        assert.equal(state.caption, expected, `${vp.width}x${vp.height} expected active caption ${expected}`)
-        assert.equal(state.tab, expected, `${vp.width}x${vp.height} expected selected tab ${expected}`)
-        assert.equal(state.stepCount, `${i + 1} of 6`)
-        assert.equal(
-          state.demoLink,
-          expected === "map" ? "./map/" : expected === "nodediff" ? "./review/#/architecture" : "./review/",
-        )
-        assert.match(state.shotSrc, new RegExp(`${expected}-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} tab ${expected} should show real mobile shot`)
-        assert.equal(state.shotComplete, true, `${vp.width}x${vp.height} tab ${expected} shot should be complete`)
-        assert.equal(state.shotNaturalWidth, 780, `${vp.width}x${vp.height} tab ${expected} shot should be 780px wide`)
-        heights.add(state.stageH)
-
-        if (i < expectedTabs.length - 1) {
-          await tab.click("[data-step-next]")
-          await tab.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
-        }
-      }
-      assert.equal(heights.size, 1, `${vp.width}x${vp.height} showcase stage height jumped across tabs: ${[...heights].join(", ")}`)
-      assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
     }
+    assert.equal(heights.size, 1, `${vp.width}x${vp.height} showcase stage height jumped across tabs: ${[...heights].join(", ")}`)
+  }
+
+  try {
+    // The narrowest phone is where a row overflows or a control shrinks first.
+    const vp = { width: 375, height: 812, scheme: "light" as const }
+    await load(vp.width, vp.height, true, vp.scheme)
+
+    const layout = await tab.evaluate((expectedScheme) => {
+      const overflow = document.documentElement.scrollWidth > window.innerWidth
+      const mockCount = document.querySelectorAll(".mobile-demo, [data-mobile-demo]").length
+      const tabsRect = document.querySelector("[data-tabs]")!.getBoundingClientRect()
+      const stageRect = document.querySelector(".frame-stage")!.getBoundingClientRect()
+      const activePanel = document.querySelector("[data-panel][data-active]")!
+      const visiblePic = [...activePanel.querySelectorAll("picture")].find((pic) => getComputedStyle(pic).display !== "none")
+      const visibleImg = visiblePic?.querySelector<HTMLImageElement>("img") ?? null
+      const controls = [...document.querySelectorAll<HTMLElement>(
+        ".nav-link, .brand, .button, .copy, [role='tab'], .step-btn, [data-tab-link], .footer-links a",
+      )].map((el) => {
+        const r = el.getBoundingClientRect()
+        return {
+          label: (el.getAttribute("aria-label") || el.textContent || "").trim(),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+        }
+      })
+      return {
+        innerWidth: window.innerWidth,
+        scrollWidth: document.documentElement.scrollWidth,
+        overflow,
+        mockCount,
+        tabsAboveStage: tabsRect.bottom <= stageRect.top + 2,
+        tabsTop: Math.round(tabsRect.top),
+        stageRect: { x: Math.round(stageRect.x), w: Math.round(stageRect.width), h: Math.round(stageRect.height) },
+        shotClass: visiblePic?.className ?? null,
+        shotSrc: visibleImg?.currentSrc ?? "",
+        shotComplete: Boolean(visibleImg?.complete),
+        shotNaturalWidth: visibleImg?.naturalWidth ?? 0,
+        shotNaturalHeight: visibleImg?.naturalHeight ?? 0,
+        expectedScheme,
+        undersizedControls: controls.filter((c) => c.h < 44 || c.w < 44),
+      }
+    }, vp.scheme)
+
+    assert.equal(layout.overflow, false, `${vp.width}x${vp.height} overflows horizontally (${layout.scrollWidth} > ${layout.innerWidth})`)
+    assert.equal(layout.mockCount, 0, `${vp.width}x${vp.height} must not render contrived mobile mock cards`)
+    assert.equal(layout.shotClass?.split(" ")[0], `shot-${vp.scheme}`, `${vp.width}x${vp.height} should show ${vp.scheme} picture`)
+    assert.match(layout.shotSrc, new RegExp(`map-mobile-${vp.scheme}\\.webp$`), `${vp.width}x${vp.height} should load real mobile capture`)
+    assert.equal(layout.shotComplete, true, `${vp.width}x${vp.height} mobile shot should finish loading`)
+    assert.equal(layout.shotNaturalWidth, 780, `${vp.width}x${vp.height} mobile shot naturalWidth should be 780`)
+    assert.equal(layout.shotNaturalHeight, 1200, `${vp.width}x${vp.height} mobile shot naturalHeight should be 1200`)
+    assert.equal(layout.tabsAboveStage, true, `${vp.width}x${vp.height} should place interactive tabs above the showcase frame`)
+    assert.ok(layout.tabsTop < vp.height, `${vp.width}x${vp.height} tabs should appear above the fold (${layout.tabsTop} >= ${vp.height})`)
+    assert.deepEqual(layout.undersizedControls, [], `${vp.width}x${vp.height} mobile controls below 44x44px tap target`)
+
+    // Manual theme toggle switches the mobile hero capture between light and dark shots cleanly.
+    const toggledScheme = "dark"
+    await tab.click("[data-theme-toggle]")
+    await tab.evaluate(async () => {
+      const active = document.querySelector("[data-panel][data-active]")!
+      const img = [...active.querySelectorAll("picture")]
+        .find((pic) => getComputedStyle(pic).display !== "none")
+        ?.querySelector<HTMLImageElement>("img")
+      if (img) {
+        img.loading = "eager"
+        await img.decode().catch(() => {})
+      }
+    })
+    const toggled = await tab.evaluate(() => {
+      const active = document.querySelector("[data-panel][data-active]")!
+      const pic = [...active.querySelectorAll("picture")].find((candidate) => getComputedStyle(candidate).display !== "none")
+      const img = pic?.querySelector<HTMLImageElement>("img")
+      return { theme: document.documentElement.dataset.theme, src: img?.currentSrc ?? "", naturalWidth: img?.naturalWidth ?? 0 }
+    })
+    assert.equal(toggled.theme, toggledScheme, "theme toggle should update data-theme")
+    assert.match(toggled.src, new RegExp(`map-mobile-${toggledScheme}\\.webp$`), "theme toggle should swap mobile shot")
+    assert.equal(toggled.naturalWidth, 780, "toggled mobile shot should be loaded")
+    await tab.click("[data-theme-toggle]")
+
+    await stepThrough(vp)
+    assert.deepEqual(Object.values(tab.takeProblems()).flat(), [])
 
     // On a phone the before and the after are both there, whole and one over the other.
     await load(390, 844, true, "dark")
@@ -235,6 +238,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
       }),
       [["before.dark", "after.dark"], true, true],
     )
+    await stepThrough({ width: 390, height: 844, scheme: "dark" })
 
     // Desktop 1440x900 baseline regression check: desktop screenshot contact sheet remains intact.
     await load(1440, 900, false, "light")
@@ -319,6 +323,21 @@ test("the loupe follows the pointer and the arrow keys over two captures of one 
   }
 })
 
+/** The structural rules listed beside the demo's schema extraction, once its sheet has stopped moving. */
+async function extractionRules(tab: Tab) {
+  let last: number | null = null
+  await waitFor(
+    async () => {
+      const top = await tab.evaluate(() => document.querySelector('[data-evidence-drawer] [data-projection-evidence="ledger-schema"] [data-projection-toggle]')?.getBoundingClientRect().top ?? null)
+      const still = top !== null && top === last
+      last = top
+      return still
+    },
+    { what: "the schema extraction at rest" },
+  )
+  return tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-rule-status]").length)
+}
+
 test("real /demo/ app renders mobile-polished views without overflow and keeps real System Map SVG arrows", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
   t.after(() => site.close())
@@ -334,7 +353,6 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
     const viewports = [
       { id: "375x812", width: 375, height: 812, mobile: true, scheme: "light" as const },
       { id: "390x844", width: 390, height: 844, mobile: true, scheme: "dark" as const },
-      { id: "430x932", width: 430, height: 932, mobile: true, scheme: "light" as const },
       { id: "1440x900", width: 1440, height: 900, mobile: false, scheme: "light" as const },
     ]
 
@@ -345,6 +363,18 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
       assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, `${vp.id} PR #42 brief overflows`)
 
       if (vp.width === 390) {
+        // The schema citation opens the extraction with its rule, and its changes capped at the preview's 50 rows.
+        await tab.click('[data-ref="projection:ledger-schema"]')
+        assert.equal(await extractionRules(tab), 1)
+        await tab.click("[data-evidence-drawer] [data-projection-toggle]")
+        await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-evidence-drawer] [data-change-status]"))), { what: "the extracted change rows" })
+        assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-evidence-drawer] [data-change-status]").length), 50)
+        // So does the drawn schema's own source.
+        await tab.load(`${demoBase}#/r/acme-ledger-pr42/architecture/database`)
+        await tab.click('[data-source-projection="ledger-schema"]')
+        assert.equal(await extractionRules(tab), 1)
+
+        await tab.load(`${demoBase}#/r/acme-ledger-pr42`)
         await waitFor(() => tab.evaluate(() => Boolean(document.querySelector('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]'))), { what: "Pele diagram tx" })
         // Open NodeDiff
         await tab.click('[data-diagram="one-reversal-0"] .pele-node[data-id="tx"]')

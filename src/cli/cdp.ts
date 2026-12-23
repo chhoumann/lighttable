@@ -10,9 +10,10 @@ export const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve
 
 class Disconnected extends Error {}
 
-export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 100, what }: { timeout?: number; interval?: number; what: string }): Promise<T> {
+export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 100, what, signal }: { timeout?: number; interval?: number; what: string; signal?: AbortSignal }): Promise<T> {
   const deadline = Date.now() + timeout
   for (;;) {
+    signal?.throwIfAborted()
     const value = await check().catch((error) => {
       // A navigation can replace an execution context. A lost socket never recovers.
       if (error instanceof Disconnected) throw error
@@ -47,14 +48,14 @@ export class Cdp {
     this.#listeners.clear()
   }
 
-  static async connectToProfile(profile: string): Promise<Cdp> {
+  static async connectToProfile(profile: string, signal?: AbortSignal): Promise<Cdp> {
     const file = path.join(profile, "DevToolsActivePort")
     const url = await waitFor(async () => {
       // Chrome can create the file before either line is readable.
       const [port, endpoint] = (await readFile(file, "utf8")).split(/\r?\n/)
       if (!port || !/^\d+$/.test(port) || !endpoint?.startsWith("/")) return undefined
       return `ws://127.0.0.1:${port}${endpoint}`
-    }, { what: "Chrome's DevTools port" })
+    }, { what: "Chrome's DevTools port", signal })
     return Cdp.connect(url!)
   }
 
@@ -235,7 +236,7 @@ export class Tab {
       this.loaded = false
       const { errorText } = await this.send("Page.navigate", { url: destination })
       if (errorText) throw new Error(`Navigation to ${destination} failed: ${errorText}`)
-      await waitFor(async () => this.loaded, { what: `load of ${destination}` })
+      await waitFor(async () => this.loaded, { interval: 10, what: `load of ${destination}` })
     }
     await this.settle()
   }
@@ -262,7 +263,7 @@ export class Tab {
               ![...document.querySelectorAll("[data-pele-diagram] .pd-host")].some((host) => !host.querySelector("svg") && !host.parentElement?.querySelector(".pd-error")),
           ),
         ),
-      { what: "the page to settle" },
+      { interval: 25, what: "the page to settle" },
     )
   }
 
