@@ -220,7 +220,9 @@ for (const [what, reached, signal, code, group] of [
     const out = tempDir("qa-interrupted-out")
     const temp = tempDir("qa-interrupted-tmp")
     // A process group of its own, so its signals never reach the tests and the teardown can end all of it.
-    const child = spawn(process.execPath, [CLI, "qa", "--dir", reviews, "--review", "acme-fold-pr1", "--out", out], { env: { ...process.env, TMPDIR: temp }, stdio: "ignore", detached: true })
+    // Deliver one last real signal during process.exit(), a window the polling loop can miss.
+    const lastSignal = `data:text/javascript,process.once('exit', () => process.kill(process.pid, '${signal}'))`
+    const child = spawn(process.execPath, ["--import", lastSignal, CLI, "qa", "--dir", reviews, "--review", "acme-fold-pr1", "--out", out], { env: { ...process.env, TMPDIR: temp }, stdio: "ignore", detached: true })
     const pid = child.pid!
     try {
       await waitFor(async () => reached(temp, out), { what: `qa ${what}`, timeout: 30000, interval: 5 })
