@@ -86,18 +86,18 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser and consumer QA ${{ matrix.shard }}/2
+    name: Browser and consumer QA ${{ matrix.shard }}/3
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3]
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
-    # Three times the slowest shard, which took 3m 18s when this was set.
+    # About three times the slowest shard.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,13 +114,13 @@ jobs:
           "$CHROME_PATH" --version
           "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
       - run: npm run build
-      # As npm run test:e2e, half the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
+      # As npm run test:e2e, a third of the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
       - name: Viewer, website and installed consumers
         env:
           SHARD: ${{ matrix.shard }}
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: node --test --test-concurrency=2 --test-shard="$SHARD/2" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/3" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}

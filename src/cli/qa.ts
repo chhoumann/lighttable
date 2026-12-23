@@ -419,6 +419,8 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click(`[data-diagram="${first.id}"] .pele-node[data-id="${first.linked}"]`)
         const opened = await tab.evaluate((before: string) => Boolean(document.querySelector("[data-evidence-drawer]")) || location.hash !== before, hash)
         nodeLink = { diagram: first.id, node: first.linked!, opened }
+        // On a phone the sheet slides in under the pointer, which would light whichever note lands there.
+        await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 })
       } else {
         await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), `[data-diagram="${review.diagrams[0]!.id}"]`)
         await tab.settle()
@@ -1071,7 +1073,7 @@ async function plan(tab: Tab, base: string) {
   return { standalone: manifest.standalone, reviews: manifest.reviews.map((review) => review.id), visits }
 }
 
-async function capture(tab: Tab, base: string, out: string, viewport: Viewport, { review, hash, name, interaction, firstOfUrl }: Visit): Promise<Capture> {
+async function capture(tab: Tab, base: string, out: string, viewport: Viewport, inTurn: InTurn, { review, hash, name, interaction, firstOfUrl }: Visit): Promise<Capture> {
   const url = base + hash
   await tab.load(url)
   let result: StateResult | undefined
@@ -1085,7 +1087,7 @@ async function capture(tab: Tab, base: string, out: string, viewport: Viewport, 
     }
   }
   const screenshot = path.join(out, `${viewport.id}--${name}.png`)
-  const shot = await tab.screenshot(screenshot, { fullPage: !interaction || Boolean(interaction.fullPage) })
+  const shot = !interaction || interaction.fullPage ? await inTurn(() => tab.screenshot(screenshot, { fullPage: true })) : await tab.screenshot(screenshot, { fullPage: false })
   const after = await tab.evaluate(() => window.__ltqa.checkContrast())
   const contrast = result?.contrast ? mergeContrast([after, result.contrast]) : after
   const page = interaction ? undefined : await tab.evaluate((v: Viewport) => window.__ltqa.checkPage(v), viewport)
@@ -1129,12 +1131,26 @@ async function capture(tab: Tab, base: string, out: string, viewport: Viewport, 
   }
 }
 
+type InTurn = <T>(run: () => Promise<T>) => Promise<T>
+
+/** Runs one call at a time, in the order they come. */
+function turns(): InTurn {
+  let last: Promise<unknown> = Promise.resolve()
+  return (run) => {
+    const next = last.then(run)
+    last = next.catch(() => {})
+    return next
+  }
+}
+
 /** Every visit in every viewport, in that order. Each viewport's lanes, a tab each, take its next visit until none is left. */
 async function captureAll({ base, cdp }: Session, out: string, visits: Visit[]) {
   const captures: Capture[] = []
   let running = 0
   let peakCaptures = 0
   let failed = false
+  // A full page is a 16384 px tall texture. Chrome leaves parts of it blank when several tabs rasterize one at once.
+  const inTurn = turns()
   const lanes = VIEWPORTS.flatMap((viewport, v) => {
     let next = 0
     return Array.from({ length: TABS_PER_VIEWPORT }, async () => {
@@ -1143,7 +1159,7 @@ async function captureAll({ base, cdp }: Session, out: string, visits: Visit[]) 
           while (!failed && next < visits.length) {
             const index = next++
             peakCaptures = Math.max(peakCaptures, ++running)
-            captures[v * visits.length + index] = await capture(tab, base, out, viewport, visits[index]!)
+            captures[v * visits.length + index] = await capture(tab, base, out, viewport, inTurn, visits[index]!)
             running--
           }
         }))
