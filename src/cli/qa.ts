@@ -1246,15 +1246,22 @@ export async function qa(args: ParsedArgs): Promise<number> {
   requirePackets(dir, only)
   const out = path.resolve(args.get("out") ?? DEFAULT_QA_OUT)
   await mkdir(out, { recursive: true })
-  // Chrome outlives a killed parent, so an interrupted run closes it too.
+  const session = await openSession(dir, only)
+  // Chrome outlives a killed parent, so an interrupted run closes it too. Vite's preview server ends the process on
+  // SIGTERM once the server alone has closed.
+  process.removeAllListeners("SIGTERM")
   const interrupted = new Promise<number>((resolve) => {
     process.once("SIGINT", () => resolve(130))
     process.once("SIGTERM", () => resolve(143))
   })
-  const session = await openSession(dir, only)
+  const finished = runLoop(session, out).then((pass) => (pass ? 0 : 1))
+  let code: number
   try {
-    return await Promise.race([runLoop(session, out).then((pass) => (pass ? 0 : 1)), interrupted])
+    code = await Promise.race([finished, interrupted])
   } finally {
     await session.close()
   }
+  // A capture cut off while its page loads would hold the process until that wait's deadline.
+  if (code > 1) process.exit(code)
+  return code
 }

@@ -117,10 +117,11 @@ jobs:
       - run: npm run build:website
       - name: Website, fixture, demo and installed consumers
         env:
+          SHARD: ${{ matrix.shard }}
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/qa/demo
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/2 test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/2" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}
