@@ -86,14 +86,14 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser and consumer QA ${{ matrix.shard }}/3
+    name: Browser and consumer QA ${{ matrix.shard }}/2
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2]
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
@@ -114,13 +114,13 @@ jobs:
           "$CHROME_PATH" --version
           "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
       - run: npm run build
-      # As npm run test:e2e, a third of the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
+      # As npm run test:e2e, half the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
       - name: Viewer, website and installed consumers
         env:
           SHARD: ${{ matrix.shard }}
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: node --test --test-concurrency=2 --test-shard="$SHARD/3" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/2" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}
