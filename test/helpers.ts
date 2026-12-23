@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { after } from "node:test"
-import { tmpdir } from "node:os"
+import { availableParallelism, tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -52,6 +52,14 @@ export function tempDir(prefix: string): string {
   const dir = realpathSync(mkdtempSync(path.join(tmpdir(), `lighttable-test-${prefix}-`)))
   temporary.add(dir)
   return dir
+}
+
+/** Runs `check` over every item, one per CPU at a time. For checks that each wait on a process of their own. */
+export async function inParallel<T>(items: readonly T[], check: (item: T) => Promise<void>): Promise<void> {
+  const queue = items.values()
+  await Promise.all(Array.from({ length: availableParallelism() }, async () => {
+    for (const item of queue) await check(item)
+  }))
 }
 
 export function qaFailure(qa: Run): string {

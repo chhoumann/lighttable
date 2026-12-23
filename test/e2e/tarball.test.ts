@@ -18,10 +18,10 @@ let packed: { path: string; size: number }[] = []
 
 before(() => {
   const dest = tempDir("pack")
-  const pack = run("npm", ["pack", "--json", "--pack-destination", dest])
+  // test:e2e has just built dist/, and prepack would delete it under the test files running beside this one. check:pack runs prepack.
+  const pack = run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", dest])
   assert.equal(pack.code, 0, pack.output)
-  // npm prints prepack's build output before the JSON report.
-  const report = JSON.parse(pack.stdout.slice(pack.stdout.indexOf("[\n")))[0]
+  const report = JSON.parse(pack.stdout)[0]
   const { version } = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { version: string }
   assert.equal(report.filename, `chhoumann-lighttable-${version}.tgz`)
   tarball = path.join(dest, report.filename)

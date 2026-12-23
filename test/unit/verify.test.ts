@@ -4,7 +4,7 @@ import { createHash } from "node:crypto"
 import { mkdirSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
-import { lighttable, run, tempDir, writeRepo } from "../helpers.ts"
+import { CLI, inParallel, lighttable, run, runAsync, tempDir, writeRepo } from "../helpers.ts"
 
 /*
   A small packet over a tiny git repo built here, then one mutant per
@@ -413,9 +413,11 @@ function writePacket(packet: Packet): string {
   return reviews
 }
 
+const verifyArgs = (reviews: string, targetRepo: boolean) => [CLI, "verify", "--dir", reviews, ...(targetRepo ? ["--target-repo", repo] : [])]
+
 function verify(packet: Packet, { targetRepo }: { targetRepo: boolean }) {
   const reviews = writePacket(packet)
-  const result = lighttable(["verify", "--dir", reviews, ...(targetRepo ? ["--target-repo", repo] : [])])
+  const result = run(process.execPath, verifyArgs(reviews, targetRepo))
   rmSync(reviews, { recursive: true, force: true })
   return result
 }
@@ -1031,20 +1033,22 @@ test("the clean packet passes verify against its git repo, which it leaves untou
   assert.equal(git(["status", "--short"]), status)
 })
 
-test("each single-defect mutant fails verify with one failure that names its defect", () => {
+test("each single-defect mutant fails verify with one failure that names its defect", async () => {
   let ran = 0
   const misses: string[] = []
-  for (const mutant of MUTANTS) {
+  await inParallel(MUTANTS, async (mutant) => {
     const packet = cleanPacket()
     mutant.mutate(packet)
-    const result = verify(packet, { targetRepo: mutant.targetRepo ?? false })
+    const reviews = writePacket(packet)
+    const result = await runAsync(process.execPath, verifyArgs(reviews, mutant.targetRepo ?? false))
+    rmSync(reviews, { recursive: true, force: true })
     const expected = typeof mutant.expect === "function" ? mutant.expect(packet) : mutant.expect
     const failures = mutant.failures ?? 1
     const named = result.code === 1 && expected.test(result.stdout)
     const counted = new RegExp(`verify acme-shop-pr9: ${failures} failures?$`, "m").test(result.stdout)
     if (!named || !counted) misses.push(`${mutant.defect}: ${named ? `expected exactly ${failures}` : "the failure does not name the defect"}\n${result.output}`)
     ran++
-  }
+  })
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
   assert.equal(ran, 181)

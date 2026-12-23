@@ -65,10 +65,9 @@ jobs:
           cache: ${{ !inputs.release && 'pnpm' || '' }}
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
-      - run: npm run check:clean
       - run: npm run check:dead
       - run: npm run typecheck
-      - run: npm run build
+      # npm test starts with npm run build and npm run check:clean.
       - run: npm test | tee "$RUNNER_TEMP/unit.log"
       - name: Unit results
         if: always()
@@ -87,15 +86,18 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser and consumer QA
+    name: Browser and consumer QA ${{ matrix.shard }}/2
     runs-on: ubuntu-24.04
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
-    # The original serial QA took 16 minutes locally and up to twice that on hosted runners.
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -110,13 +112,15 @@ jobs:
         run: |
           "$CHROME_PATH" --version
           "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
-      # test:e2e starts with npm run build:website, which also rebuilds dist.
+      # As npm run test:e2e, half the files on each runner. Node ignores --test-shard after the files, where npm would append it.
+      # build:website also rebuilds dist.
+      - run: npm run build:website
       - name: Website, fixture, demo and installed consumers
         env:
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_DEMO_OUT: ${{ runner.temp }}/qa/demo
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: npm run test:e2e | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/2 test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}
@@ -141,6 +145,6 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: qa-screenshots
+          name: qa-screenshots-${{ matrix.shard }}
           path: ${{ runner.temp }}/qa
           if-no-files-found: ignore
