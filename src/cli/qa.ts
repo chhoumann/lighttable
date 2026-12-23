@@ -1156,10 +1156,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
   const { standalone, reviews, visits } = await cdp.withBrowserContext((context) => withTab(cdp, context, VIEWPORTS[0]!, (tab) => plan(tab, base)))
   const pages: Capture[] = []
   const interactions: Capture[] = []
-  // Each viewport needs a renderer plus compositor/PNG work. On two-vCPU CI
-  // and hosts with at most two such pairs, overlap two while Chrome waits for
-  // input and paint. Larger hosts can run the entire viewport matrix at once.
-  const concurrency = process.env.CI || availableParallelism() <= 4 ? 2 : VIEWPORTS.length
+  // A viewport mostly waits for input, paint and transitions, so each needs about
+  // one core. A host with fewer cores than viewports overlaps two at a time.
+  const concurrency = availableParallelism() < VIEWPORTS.length ? 2 : VIEWPORTS.length
   for (let i = 0; i < VIEWPORTS.length; i += concurrency) {
     const batch = VIEWPORTS.slice(i, i + concurrency)
     // Let every context finish disposal before session teardown, even on failure.

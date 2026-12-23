@@ -235,7 +235,7 @@ export class Tab {
       this.loaded = false
       const { errorText } = await this.send("Page.navigate", { url: destination })
       if (errorText) throw new Error(`Navigation to ${destination} failed: ${errorText}`)
-      await waitFor(async () => this.loaded, { what: `load of ${destination}` })
+      await waitFor(async () => this.loaded, { what: `load of ${destination}`, interval: 10 })
     }
     await this.settle()
   }
@@ -262,7 +262,7 @@ export class Tab {
               ![...document.querySelectorAll("[data-pele-diagram] .pd-host")].some((host) => !host.querySelector("svg") && !host.parentElement?.querySelector(".pd-error")),
           ),
         ),
-      { what: "the page to settle" },
+      { what: "the page to settle", interval: 25 },
     )
   }
 

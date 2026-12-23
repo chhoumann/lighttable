@@ -101,6 +101,9 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
   for (const key of ["contrastViolations", "overflowFailures", "consoleErrors", "exceptions", "failedRequests", "brokenImages", "codeViewerMaxShiftPx", "selectionsPushOut", "touchTraps"]) {
     assert.equal(report.summary[key], 0, `${key} is ${report.summary[key]}`)
   }
+  for (const { config, result } of report.interactions.filter((capture: { id: string }) => capture.id === "architecture-node")) {
+    assert.equal(result.selection.selected, "ledger", `${config} selects the hub folded into the Foundation Bar`)
+  }
   assert.equal(report.summary.codepathStates, 24)
   assert.equal(report.summary.zoomStates, 16)
 
@@ -193,21 +196,21 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     for (const [node, expected] of [
       ["handler", { text: "Architecture→Refund handler(2 files, +42/−1)", files: ["server/refunds.js", "server/limits.js"] }],
       ["button", { text: "Architecture→Refund button(1 file, +3/−1)", files: ["web/refund.js"] }],
-      // The packet cites 10 of the module's 11 new lines.
+      // A hub in the Foundation Bar. The packet cites 10 of the module's 11 new lines.
       ["ledger", { text: "Architecture→Ledger(1 file, +10/−0 shown of +11/−0)", files: ["server/ledger.js"] }],
     ] as const) {
-      await desktop.click(`.am-node[data-node-id="${node}"]`)
+      await desktop.click(`[data-architecture-map] [data-node-id="${node}"]`)
       await waitFor(() => desktop.evaluate(() => Boolean(document.querySelector("[data-node-diff]"))), { what: `node ${node}'s changes` })
       assert.deepEqual(await crumb(), expected)
       await desktop.click("[data-node-diff-back]")
       await waitFor(() => desktop.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the map back" })
-      assert.equal(await desktop.evaluate((id: string) => document.activeElement === document.querySelector(`.am-node[data-node-id="${id}"]`), node), true, `focus back on node ${node}`)
+      assert.equal(await desktop.evaluate((id: string) => document.activeElement === document.querySelector(`[data-architecture-map] [data-node-id="${id}"]`), node), true, `focus back on node ${node}`)
     }
     // An unchanged node keeps ordinary selection; a mapped node's details sit on its Details button.
     await desktop.click('.am-node[data-node-id="browser"]')
     assert.equal(await desktop.evaluate(() => document.querySelector("[data-inspector-kind]")?.getAttribute("data-inspector-kind")), "node")
     await desktop.click('[data-node-details="ledger"]')
-    assert.equal(await desktop.evaluate(() => document.querySelector(".am-node[data-selected]")?.getAttribute("data-node-id")), "ledger")
+    assert.equal(await desktop.evaluate(() => document.querySelector("[data-foundation-hub][data-selected]")?.getAttribute("data-node-id")), "ledger")
 
     // 3. A diagram node in nodeHunks zooms; one in nodeLinks still opens its citation.
     await desktop.load(hub)
