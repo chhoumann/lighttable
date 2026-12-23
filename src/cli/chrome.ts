@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import path from "node:path"
+import { finished } from "node:stream/promises"
 
 export function chromePath(): string {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH
@@ -11,7 +12,7 @@ export function chromePath(): string {
 
 /** Test profiles must stay silent and independent of the host keychain, even with an empty HOME. */
 export function startChrome(profile: string, binary = chromePath()) {
-  return spawn(binary, [
+  const chrome = spawn(binary, [
     "--headless=new",
     // Concurrent viewport windows overlap. Keep their compositors painting
     // even when a sibling window completely covers them.
@@ -29,16 +30,23 @@ export function startChrome(profile: string, binary = chromePath()) {
     "--hide-scrollbars",
     "--force-color-profile=srgb",
     "about:blank",
-  ], { stdio: "ignore" })
+  ], { stdio: ["ignore", "ignore", "pipe"] })
+  // Chrome's startup helpers inherit stderr. Drain it and use EOF to know when they have gone.
+  chrome.stderr.resume()
+  return chrome
 }
 
 /** Wait for exit before removing the profile, even when Chrome needs a hard stop. */
 export async function stopProcess(child: ChildProcess | null) {
   // A failed spawn has no pid, and a process that died by signal has no exit code.
-  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  const force = setTimeout(() => child.kill("SIGKILL"), 3000)
-  await exited
-  clearTimeout(force)
+  if (!child?.pid) return
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((resolve) => child.once("exit", resolve))
+    child.kill("SIGTERM")
+    const force = setTimeout(() => child.kill("SIGKILL"), 3000)
+    await exited
+    clearTimeout(force)
+  }
+  // A zygote can still create the profile after the browser itself exits.
+  if (child.stderr) await finished(child.stderr)
 }
