@@ -36,7 +36,7 @@ const PATTERNS = forbiddenTerms().map((term) =>
   new RegExp(wholeWords.has(term) ? `(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])` : escape(term), "iu"),
 )
 
-export interface Finding {
+interface Finding {
   where: string
   line: number
   /** The term's position in `forbiddenTerms()`. */
@@ -53,7 +53,7 @@ function scanLine(text: string, where: string, line: number): Finding[] {
 }
 
 /** Every forbidden term and em dash in `text`, one finding per line and term. */
-export function scanText(text: string, where: string): Finding[] {
+function scanText(text: string, where: string): Finding[] {
   return text.split("\n").flatMap((line, index) => scanLine(line, where, index + 1))
 }
 

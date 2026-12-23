@@ -89,7 +89,7 @@ export interface ArchitectureMapProps {
 }
 
 /** The steps of a walk so far, the last one active: the node each reaches, and the edge it arrives along when it has one. */
-export interface TraceOverlay {
+interface TraceOverlay {
   steps: { nodeId: string; edge?: string }[]
 }
 

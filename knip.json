@@ -36,6 +36,5 @@
     "@fontsource-variable/inter",
     "@fontsource-variable/jetbrains-mono",
     "@githubnext/projections-sdk"
-  ],
-  "ignoreExportsUsedInFile": { "interface": true, "type": true }
+  ]
 }
