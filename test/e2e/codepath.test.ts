@@ -4,8 +4,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node
 import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
-import { startChrome } from "../../src/cli/chrome.ts"
-import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
+import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
 import { CLI, lighttable, qaFailure, runAsync, tempDir } from "../helpers.ts"
 
@@ -15,14 +15,6 @@ import { CLI, lighttable, qaFailure, runAsync, tempDir } from "../helpers.ts"
   round trips in a hub build, checked against values worked out by hand from
   the fixture's diffs rather than by the code under test.
 */
-
-async function stopProcess(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
-  const done = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([done, sleep(2000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
 
 /** The states qa drives from the packet's data, each captured in all four viewports. */
 const STATES = [

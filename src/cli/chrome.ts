@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process"
+import { spawn, type ChildProcess } from "node:child_process"
 import { existsSync } from "node:fs"
 import path from "node:path"
 
@@ -30,4 +30,15 @@ export function startChrome(profile: string, binary = chromePath()) {
     "--force-color-profile=srgb",
     "about:blank",
   ], { stdio: "ignore" })
+}
+
+/** Wait for exit before removing the profile, even when Chrome needs a hard stop. */
+export async function stopProcess(child: ChildProcess | null) {
+  // A failed spawn has no pid, and a process that died by signal has no exit code.
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return
+  const exited = new Promise((resolve) => child.once("exit", resolve))
+  child.kill("SIGTERM")
+  const force = setTimeout(() => child.kill("SIGKILL"), 3000)
+  await exited
+  clearTimeout(force)
 }

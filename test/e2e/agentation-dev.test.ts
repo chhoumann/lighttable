@@ -1,37 +1,17 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
 import { cpSync, writeFileSync } from "node:fs"
-import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
-import { startChrome } from "../../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
-import { CLI, FIXTURES, tempDir } from "../helpers.ts"
+import { CLI, FIXTURES, freePort, tempDir } from "../helpers.ts"
 
 /*
   lighttable dev mounts Agentation in Google Chrome: the toolbar renders and
   the page logs no error. The build side, that no build holds it, is in
   test/unit/build.test.ts.
 */
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
-
-async function stop(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([exited, sleep(3000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
 
 test("lighttable dev mounts the Agentation toolbar without a console error", async () => {
   const reviews = tempDir("dev-annotations")
@@ -81,8 +61,8 @@ test("lighttable dev mounts the Agentation toolbar without a console error", asy
       for (const tab of tabs) await tab.close()
     } finally {
       cdp?.close()
-      await stop(chrome)
-      await stop(dev)
+      await stopProcess(chrome)
+      await stopProcess(dev)
     }
   }
 })

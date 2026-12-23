@@ -1,12 +1,10 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
-import { startChrome } from "../../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, sleep, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
-import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
-import { stop } from "./map-browser.ts"
+import { CLI, freePort, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 /*
   The brief's contents in the rail, in Google Chrome over a built demo
@@ -18,17 +16,6 @@ import { stop } from "./map-browser.ts"
 
 const DEMO = path.join(ROOT, "examples", "demo")
 const SECTION = "notices"
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
 
 /** Where the element's top sits, and which contents link is marked current, once the page stops scrolling. */
 async function settledSection(tab: Tab, elementId = `wt-${SECTION}`) {
@@ -122,7 +109,7 @@ test("a contents link in the rail opens the brief at its section from another pa
       for (const tab of tabs) await tab.close()
     } finally {
       cdp?.close()
-      await Promise.all([stop(chrome), stop(server)])
+      await Promise.all([stopProcess(chrome), stopProcess(server)])
     }
   }
 })

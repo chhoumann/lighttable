@@ -1,37 +1,17 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, readdirSync, readFileSync, statSync } from "node:fs"
-import { createServer } from "node:net"
+import { mkdirSync, readFileSync, statSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
-import { startChrome } from "../../src/cli/chrome.ts"
-import { Cdp, sleep, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
-import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
+import { Cdp, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
+import { CLI, filesUnder, freePort, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 /*
-  What the lighttable map browser tests share: a free port, a served
+  What the lighttable map browser tests share: a served
   command, a built map checked for Agentation and local paths and opened in
   Google Chrome, and the two sizes every view must fit.
 */
-
-export function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
-
-export async function stop(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([exited, sleep(3000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
 
 /** Starts a lighttable command that serves, and resolves once its URL answers. */
 export async function serve(args: string[], port: number): Promise<{ child: ChildProcess; log: () => string }> {
@@ -44,8 +24,6 @@ export async function serve(args: string[], port: number): Promise<{ child: Chil
   })
   return { child, log: () => log }
 }
-
-export const filesUnder = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? filesUnder(path.join(dir, entry.name)) : [path.join(dir, entry.name)]))
 
 export const DESKTOP: Viewport = { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" }
 export const PHONE: Viewport = { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" }
@@ -86,7 +64,7 @@ export async function inChrome(
       assert.deepEqual([...problems.consoleErrors, ...problems.exceptions, ...problems.failedRequests], [])
     })
   } finally {
-    await stop(preview.child)
+    await stopProcess(preview.child)
   }
 }
 
@@ -106,7 +84,7 @@ export async function withChrome(use: (tab: Tab) => Promise<void>) {
       await tab?.close()
     } finally {
       cdp?.close()
-      await stop(chrome)
+      await stopProcess(chrome)
     }
   }
 }

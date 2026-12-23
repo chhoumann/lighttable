@@ -7,7 +7,7 @@ import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
 import type { QaPage } from "./qa-page"
 import type { QaManifest } from "../app/qa"
-import { chromePath, startChrome } from "./chrome"
+import { chromePath, startChrome, stopProcess } from "./chrome"
 import { UsageError, type ParsedArgs } from "./args"
 import { countOf } from "../kit/count"
 import { appConfig } from "./app"
@@ -62,18 +62,6 @@ const SHIFT_TOLERANCE = 0.5
 declare const __QA_PAGE__: string
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
-
-async function stop(child: ChildProcess | null) {
-  // A child that never spawned has no pid, and one a signal ended has no exit code.
-  const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
-  if (!child || !running()) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([exited, sleep(3000)])
-  if (!running()) return
-  child.kill("SIGKILL")
-  await exited
-}
 
 type ContrastResult = ReturnType<QaPage["checkContrast"]>
 type PageResult = ReturnType<QaPage["checkPage"]>
@@ -987,7 +975,7 @@ async function openSession(dir: string, only: string | undefined, signal: AbortS
   let cdp: Cdp | null = null
   const close = async () => {
     cdp?.close()
-    await stop(browser)
+    await stopProcess(browser)
     await server?.close()
     await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
