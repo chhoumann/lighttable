@@ -1,7 +1,9 @@
 import { spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { existsSync } from "node:fs"
 import path from "node:path"
-import { finished } from "node:stream/promises"
+
+const STOP_MS = 3000
 
 export function chromePath(): string {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH
@@ -43,10 +45,15 @@ export async function stopProcess(child: ChildProcess | null) {
   if (child.exitCode === null && child.signalCode === null) {
     const exited = new Promise((resolve) => child.once("exit", resolve))
     child.kill("SIGTERM")
-    const force = setTimeout(() => child.kill("SIGKILL"), 3000)
+    const force = setTimeout(() => child.kill("SIGKILL"), STOP_MS)
     await exited
     clearTimeout(force)
   }
-  // A zygote can still create the profile after the browser itself exits.
-  if (child.stderr) await finished(child.stderr)
+  // A zygote can still create the profile after Chrome exits. A stuck helper
+  // can also hold the pipe forever, so close our end after the same grace period.
+  const { stderr } = child
+  if (stderr && !stderr.closed) {
+    const force = setTimeout(() => stderr.destroy(), STOP_MS)
+    await once(stderr, "close").finally(() => clearTimeout(force))
+  }
 }
