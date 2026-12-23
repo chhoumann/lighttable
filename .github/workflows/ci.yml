@@ -112,7 +112,7 @@ jobs:
       - name: Verify sandboxed Chrome starts
         run: |
           "$CHROME_PATH" --version
-          "$CHROME_PATH" --headless=new --no-first-run --dump-dom about:blank
+          "$CHROME_PATH" --headless=new --mute-audio --no-first-run --dump-dom about:blank
       - run: npm run build
       # As npm run test:e2e, half the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
       - name: Viewer, website and installed consumers

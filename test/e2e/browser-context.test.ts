@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import { rmSync } from "node:fs"
 import { test } from "node:test"
-import { startChrome } from "../../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { tempDir } from "../helpers.ts"
 
@@ -56,8 +56,7 @@ test("a page in Chrome's default context neither hides a tab nor stalls its clic
       for (const tab of tabs) await tab.close()
     } finally {
       cdp?.close()
-      chrome.kill()
-      await new Promise((resolve) => (chrome.exitCode === null ? chrome.once("exit", resolve) : resolve(null)))
+      await stopProcess(chrome)
       // Chrome's helper processes can still write the profile just after the browser exits; Node retries the removal with backoff.
       rmSync(profile, { recursive: true, force: true, maxRetries: 5 })
     }

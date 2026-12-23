@@ -7,7 +7,7 @@ import path from "node:path"
 import { build, preview, type PreviewServer } from "vite"
 import type { QaPage } from "./qa-page"
 import type { QaManifest } from "../app/qa"
-import { chromePath, startChrome } from "./chrome"
+import { chromePath, startChrome, stopProcess } from "./chrome"
 import { UsageError, type ParsedArgs } from "./args"
 import { countOf } from "../kit/count"
 import { appConfig } from "./app"
@@ -62,18 +62,6 @@ const SHIFT_TOLERANCE = 0.5
 declare const __QA_PAGE__: string
 
 export const DEFAULT_QA_OUT = path.join(tmpdir(), "lighttable-qa")
-
-async function stop(child: ChildProcess | null) {
-  // A child that never spawned has no pid, and one a signal ended has no exit code.
-  const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
-  if (!child || !running()) return
-  const exited = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([exited, sleep(3000)])
-  if (!running()) return
-  child.kill("SIGKILL")
-  await exited
-}
 
 type ContrastResult = ReturnType<QaPage["checkContrast"]>
 type PageResult = ReturnType<QaPage["checkPage"]>
@@ -987,7 +975,7 @@ async function openSession(dir: string, only: string | undefined, signal: AbortS
   let cdp: Cdp | null = null
   const close = async () => {
     cdp?.close()
-    await stop(browser)
+    await stopProcess(browser)
     await server?.close()
     await rm(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
   }
@@ -1276,7 +1264,7 @@ export async function qa(args: ParsedArgs): Promise<number> {
   const out = path.resolve(args.get("out") ?? DEFAULT_QA_OUT)
   await mkdir(out, { recursive: true })
   // Chrome outlives a killed parent, so an interrupted run closes it in whichever phase the signal lands. The first signal's
-  // exit code is the abort reason. The handlers stay until cleanup ends, or a second signal would end the process before it.
+  // exit code is the abort reason.
   const cancel = new AbortController()
   const interrupted = new Promise<void>((resolve) => cancel.signal.addEventListener("abort", () => resolve()))
   const onSigint = () => cancel.abort(130)
@@ -1295,10 +1283,11 @@ export async function qa(args: ParsedArgs): Promise<number> {
     // Startup and captures fail in many ways once the signal has reached Chrome; the interrupt is the cause.
     if (!cancel.signal.aborted) throw error
   } finally {
+    // A cut-off capture can still be waiting on a page. Exit with both handlers installed so a repeat
+    // signal during Node's shutdown cannot replace the first signal's exit code.
+    if (cancel.signal.aborted) process.exit(cancel.signal.reason)
     process.off("SIGINT", onSigint)
     process.off("SIGTERM", onSigterm)
   }
-  // A capture cut off while its page loads would hold the process until that wait's deadline.
-  if (cancel.signal.aborted) process.exit(cancel.signal.reason)
   return pass ? 0 : 1
 }

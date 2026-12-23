@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { cpSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
-import { FIXTURES, ROOT, run, runAsync, tempDir, writeRepo } from "../helpers.ts"
+import { builtText, filesUnder, FIXTURES, ROOT, run, runAsync, tempDir, writeRepo } from "../helpers.ts"
 
 /*
   The package as a user gets it: packed, installed from the tarball alone
@@ -34,9 +34,7 @@ test("the unpacked tarball passes the clean scan and names no local path", () =>
   const scan = run(process.execPath, [path.join(ROOT, "scripts", "check-clean.ts"), "--dir", path.join(dir, "package")])
   assert.equal(scan.code, 0, scan.output)
   const home = path.dirname(path.dirname(ROOT))
-  const walk = (at: string): string[] =>
-    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
-  for (const file of walk(path.join(dir, "package")).filter((name) => /\.(?:js|ts|css|html|json|md)$/.test(name))) {
+  for (const file of filesUnder(path.join(dir, "package")).filter((name) => /\.(?:js|ts|css|html|json|md)$/.test(name))) {
     assert.ok(!readFileSync(file, "utf8").includes(home), `${path.relative(dir, file)} names ${home}`)
   }
 })
@@ -48,15 +46,6 @@ function configLeftovers(dir: string): string[] {
       entry.name === "node_modules" ? [] : entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.relative(dir, path.join(at, entry.name))],
     )
   return walk(dir).filter((file) => /(?:^|\/)(?:vite\.config\.[cm]?[jt]s|index\.html|main\.tsx)$/.test(file))
-}
-
-function builtText(dir: string): string {
-  const walk = (at: string): string[] =>
-    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
-  return walk(dir)
-    .filter((file) => /\.(?:html|js|css)$/.test(file))
-    .map((file) => readFileSync(file, "utf8"))
-    .join("\n")
 }
 
 async function consumerFlow(manager: "npm" | "pnpm") {

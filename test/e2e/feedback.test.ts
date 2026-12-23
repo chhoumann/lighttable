@@ -6,19 +6,11 @@ import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
 import { toStashFeedbackBatch } from "../../src/feedback.ts"
-import { startChrome } from "../../src/cli/chrome.ts"
-import { Cdp, sleep, Tab, waitFor } from "../../src/cli/cdp.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
+import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import type { FeedbackBundle } from "../../src/types/feedback.ts"
 import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
 import { FIXTURES, lighttable } from "../helpers.ts"
-
-async function stopProcess(child: ChildProcess | null) {
-  if (!child || child.exitCode !== null) return
-  const done = new Promise((resolve) => child.once("exit", resolve))
-  child.kill("SIGTERM")
-  await Promise.race([done, sleep(2000)])
-  if (child.exitCode === null) child.kill("SIGKILL")
-}
 
 const CTRL = 2
 

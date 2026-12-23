@@ -3,10 +3,11 @@ import { writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import path from "node:path"
 import { test } from "node:test"
+import { stopProcess } from "../../src/cli/chrome.ts"
 import { waitFor, type Tab } from "../../src/cli/cdp.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
-import { lighttable, ROOT, tempDir, writeRepo } from "../helpers.ts"
-import { DESKTOP, freePort, inChrome, overflow, PHONE, serve, stop, VIEWPORTS, withChrome } from "./map-browser.ts"
+import { freePort, lighttable, ROOT, tempDir, writeRepo } from "../helpers.ts"
+import { DESKTOP, inChrome, overflow, PHONE, serve, VIEWPORTS, withChrome } from "./map-browser.ts"
 
 /*
   lighttable map --enrich as a user runs it: this repo's own enrichment
@@ -436,7 +437,7 @@ test("lighttable map --enrich serves live and reloads when the file changes, and
       await waitFor(async () => ((await label()) === "Storage" ? true : undefined), { what: "the page to come back once the file holds up", timeout: 20000 })
     })
   } finally {
-    await stop(server.child)
+    await stopProcess(server.child)
   }
   assert.match(server.log(), /^Grounded 6 concepts in the imports: all 9 files mapped, /m)
 })

@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/knip@6.55.0/schema.json",
+  "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
   "entry": [
     "src/index.ts",
     "src/types.ts",
@@ -36,6 +36,5 @@
     "@fontsource-variable/inter",
     "@fontsource-variable/jetbrains-mono",
     "@githubnext/projections-sdk"
-  ],
-  "ignoreExportsUsedInFile": { "interface": true, "type": true }
+  ]
 }

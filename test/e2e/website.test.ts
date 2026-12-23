@@ -3,10 +3,9 @@ import { mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
 import { preview } from "vite"
-import { startChrome } from "../../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { ROOT, run, tempDir } from "../helpers.ts"
-import { stop } from "./map-browser.ts"
 
 before(() => {
   const built = run(process.execPath, [path.join(ROOT, "website", "build.mjs")])
@@ -19,7 +18,7 @@ test("the built website shows the packaged version and opens its live review, it
   const base = site.resolvedUrls!.local[0]!
   const profile = tempDir("website")
   const chrome = startChrome(profile)
-  t.after(() => stop(chrome))
+  t.after(() => stopProcess(chrome))
   for (const flag of ["--use-mock-keychain", "--mute-audio", "--password-store=basic"]) {
     assert.ok(chrome.spawnargs.includes(flag), `disposable Chrome missing ${flag}`)
   }
@@ -74,7 +73,7 @@ test("landing page hero showcase renders real mobile demo captures across themes
   const base = site.resolvedUrls!.local[0]!
   const profile = tempDir("website-hero")
   const chrome = startChrome(profile)
-  t.after(() => stop(chrome))
+  t.after(() => stopProcess(chrome))
   const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
@@ -282,9 +281,8 @@ test("the loupe follows the pointer and the arrow keys over two captures of one 
   t.after(() => site.close())
   const profile = tempDir("website-loupe")
   const chrome = startChrome(profile)
-  t.after(() => { chrome.kill() })
-  const [port, endpoint] = await waitFor(async () => readFileSync(path.join(profile, "DevToolsActivePort"), "utf8").split("\n"), { what: "Chrome DevTools" })
-  const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${endpoint}`)
+  t.after(() => stopProcess(chrome))
+  const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
   try {
@@ -344,7 +342,7 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
   const demoBase = `${site.resolvedUrls!.local[0]!}demo/`
   const profile = tempDir("website-demo-mobile")
   const chrome = startChrome(profile)
-  t.after(() => stop(chrome))
+  t.after(() => stopProcess(chrome))
   const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)

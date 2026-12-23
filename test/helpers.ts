@@ -1,5 +1,6 @@
 import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { createServer, type AddressInfo } from "node:net"
 import { after } from "node:test"
 import { availableParallelism, tmpdir } from "node:os"
 import path from "node:path"
@@ -8,6 +9,30 @@ import { fileURLToPath } from "node:url"
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 export const CLI = path.join(ROOT, "dist", "cli.js")
 export const FIXTURES = path.join(ROOT, "test", "fixtures", "reviews")
+
+export function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const server = createServer()
+    server.on("error", reject)
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address() as AddressInfo
+      server.close(() => resolve(port))
+    })
+  })
+}
+
+export function filesUnder(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+}
+
+export function builtText(dir: string): string {
+  return filesUnder(dir)
+    .filter((file) => /\.(?:html|js|css)$/.test(file))
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n")
+}
 
 export interface Run {
   code: number | null

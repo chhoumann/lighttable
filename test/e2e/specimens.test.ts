@@ -1,12 +1,10 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
-import { startChrome } from "../../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor, type Viewport } from "../../src/cli/cdp.ts"
-import { CLI, lighttable, ROOT, tempDir } from "../helpers.ts"
-import { stop } from "./map-browser.ts"
+import { CLI, freePort, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 /*
   Data specimens on the built acme-ledger-pr42 brief, in Google Chrome: a
@@ -20,17 +18,6 @@ const DEMO = path.join(ROOT, "examples", "demo")
 /** Two boxes share their left and right edges, to within the half pixel a centered layout rounds to. */
 function sameEdges(a: { left: number; right: number }, b: { left: number; right: number }, what: string) {
   assert.ok(Math.abs(a.left - b.left) <= 1 && Math.abs(a.right - b.right) <= 1, `${what}: ${JSON.stringify(a)} against ${JSON.stringify(b)}`)
-}
-
-function freePort(): Promise<number> {
-  return new Promise((resolve, reject) => {
-    const server = createServer()
-    server.on("error", reject)
-    server.listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
 }
 
 /** Edges, in CSS pixels, of the reading column, the split diff's figure and the HTTP exchange's parts. */
@@ -102,7 +89,7 @@ test("a split diff runs on past the brief's column from its left edge, and an HT
       for (const tab of tabs) await tab.close()
     } finally {
       cdp?.close()
-      await Promise.all([stop(chrome), stop(server)])
+      await Promise.all([stopProcess(chrome), stopProcess(server)])
     }
   }
 })

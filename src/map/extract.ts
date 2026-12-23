@@ -31,7 +31,7 @@ const SOURCE_ROOT_SHARE = 0.7
 const SPLIT_FILES = 2
 const SPLIT_LOC = 150
 
-export interface ExtractedSource {
+interface ExtractedSource {
   path: string
   loc: number
   exports: string[]

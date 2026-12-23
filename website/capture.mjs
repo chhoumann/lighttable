@@ -1,4 +1,4 @@
-import { startChrome } from "../src/cli/chrome.ts"
+import { startChrome, stopProcess } from "../src/cli/chrome.ts"
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { availableParallelism, tmpdir } from "node:os"
@@ -285,8 +285,7 @@ async function launchChrome() {
     cdp,
     close: async () => {
       cdp.close()
-      chrome.kill()
-      await new Promise((resolve) => chrome.once("exit", resolve))
+      await stopProcess(chrome)
       // Chrome can still be writing its profile as it exits.
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
     },

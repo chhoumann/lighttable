@@ -46,7 +46,6 @@
   --removed: oklch(0.505 0.18 27);
   --removed-mark: oklch(0.61 0.19 27);
   --removed-soft: oklch(0.957 0.02 27);
-  --unchanged: var(--ink-3);
   --unchanged-mark: oklch(0.72 0.016 248);
 
   --code-bg: oklch(0.978 0.003 248);
@@ -146,7 +145,6 @@
     --removed: oklch(0.755 0.125 25);
     --removed-mark: oklch(0.64 0.17 25);
     --removed-soft: oklch(0.255 0.045 25);
-    --unchanged: var(--ink-3);
     --unchanged-mark: oklch(0.52 0.016 248);
 
     --code-bg: oklch(0.192 0.009 248);
@@ -206,7 +204,6 @@
   --removed: oklch(0.755 0.125 25);
   --removed-mark: oklch(0.64 0.17 25);
   --removed-soft: oklch(0.255 0.045 25);
-  --unchanged: var(--ink-3);
   --unchanged-mark: oklch(0.52 0.016 248);
 
   --code-bg: oklch(0.192 0.009 248);

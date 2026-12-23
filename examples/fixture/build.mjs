@@ -87,7 +87,7 @@ function ensureCleanEmptyTarget(destDir) {
   }
 }
 
-export function buildRepo(destDir) {
+function buildRepo(destDir) {
   const resolvedDest = path.resolve(destDir);
   ensureCleanEmptyTarget(resolvedDest);
 
@@ -349,6 +349,4 @@ function main() {
   }
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  main();
-}
+main();

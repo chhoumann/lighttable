@@ -1,24 +1,14 @@
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
-import { createServer } from "node:net"
 import path from "node:path"
 import { test } from "node:test"
-import { CLI, FIXTURES, lighttable, ROOT, tempDir } from "../helpers.ts"
+import { builtText, CLI, filesUnder, FIXTURES, freePort, lighttable, ROOT, tempDir } from "../helpers.ts"
 
 /*
   The fixture packets, run from this checkout with the reviews dir inside
   the repo: the layout where "@chhoumann/lighttable" must resolve to this package.
 */
-
-function builtText(dir: string): string {
-  const walk = (at: string): string[] =>
-    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
-  return walk(dir)
-    .filter((file) => /\.(?:html|js|css)$/.test(file))
-    .map((file) => readFileSync(file, "utf8"))
-    .join("\n")
-}
 
 function assets(dir: string): string[] {
   return readdirSync(path.join(dir, "assets"))
@@ -114,9 +104,7 @@ test("no build holds Agentation, which only dev mounts", () => {
   const out = tempDir("build-dev-only")
   const result = lighttable(["build", "--dir", FIXTURES, "--out", out])
   assert.equal(result.code, 0, result.output)
-  const walk = (at: string): string[] =>
-    readdirSync(at, { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? walk(path.join(at, entry.name)) : [path.join(at, entry.name)]))
-  const files = walk(out)
+  const files = filesUnder(out)
   assert.ok(files.length > 10, `the build wrote ${files.length} files`)
   const leaks = files.filter((file) => /agentation|dev-annotations/i.test(path.relative(out, file)) || /agentation|dev-annotations/i.test(readFileSync(file, "latin1")))
   assert.deepEqual(leaks, [], "these built files mention Agentation")
@@ -143,15 +131,6 @@ test("a build preloads the Latin fonts its stylesheet loads, and no font swaps i
   assert.ok(displays.length > 0 && displays.every((display) => display === "optional"), `every font face must be font-display: optional, got ${displays.join(", ")}`)
   rmSync(out, { recursive: true, force: true })
 })
-
-function freePort(): Promise<number> {
-  return new Promise((resolve) => {
-    const server = createServer().listen(0, "127.0.0.1", () => {
-      const address = server.address()
-      server.close(() => resolve(typeof address === "object" && address ? address.port : 0))
-    })
-  })
-}
 
 async function waitFor<T>(what: string, check: () => Promise<T | undefined>): Promise<T> {
   const deadline = Date.now() + 30_000

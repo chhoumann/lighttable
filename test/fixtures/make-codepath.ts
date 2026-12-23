@@ -103,7 +103,7 @@ export function mirror(ledger, entry) {
 }
 
 /** The quote a line note links, after enough lines of the session that it opens past a phone's first screen. */
-export const TRACE_QUOTE = "Clamp the refund to what is left on the order, and answer 422 with the amount left, so a replay of the same request cannot refund twice."
+const TRACE_QUOTE = "Clamp the refund to what is left on the order, and answer 422 with the amount left, so a replay of the same request cannot refund twice."
 const TRACE =
   [
     ...Array.from({ length: 52 }, (_, i) => JSON.stringify({ line: i + 1, role: "tool", text: `Read server/refunds.js, part ${i + 1} of 52.` })),

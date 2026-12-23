@@ -2,10 +2,11 @@ import assert from "node:assert/strict"
 import { readdirSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { test } from "node:test"
+import { stopProcess } from "../../src/cli/chrome.ts"
 import { waitFor, type Tab } from "../../src/cli/cdp.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
-import { lighttable, ROOT, run, writeRepo } from "../helpers.ts"
-import { DESKTOP, freePort, inChrome, overflow, PHONE, serve, stop, VIEWPORTS } from "./map-browser.ts"
+import { freePort, lighttable, ROOT, run, writeRepo } from "../helpers.ts"
+import { DESKTOP, inChrome, overflow, PHONE, serve, VIEWPORTS } from "./map-browser.ts"
 
 /*
   lighttable map as a user runs it: --json on this repo, --out built and
@@ -58,7 +59,7 @@ test("lighttable map serves live with Agentation and writes nothing into the rep
     assert.match(html, /<script type="module" src="\.\/dev-annotations\.js"><\/script>/, "the live map mounts Agentation")
     assert.match(server.log(), /Mapped [^:]+: 11 files, \d+ lines, 9 modules, 1 runtime cycle in \d+ ms\./)
   } finally {
-    await stop(server.child)
+    await stopProcess(server.child)
   }
   assert.deepEqual(state(repo), before)
   assert.deepEqual(readdirSync(repo).sort(), [".git", "package.json", "src"])
