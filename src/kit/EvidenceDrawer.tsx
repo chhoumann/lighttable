@@ -84,7 +84,7 @@ function ProbeSource({ receipt, file }: { receipt: Receipt; file: string }) {
   )
 }
 
-/** A run's command, where and how it ended, and its whole log with the excerpt the finding quotes marked. */
+/** A run's command, where and how it ended, and its whole log with the excerpt the citation quotes marked. */
 function ReceiptEvidence({ receipt }: { receipt: Receipt }) {
   const { review, files } = usePacket()
   const { value: log, failed } = useEvidence(files.text(review.receiptLogs?.[receipt.id]))

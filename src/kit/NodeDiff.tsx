@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo, useRef, type KeyboardEvent } from "react"
 import { ltAnchor } from "./anchors"
+import { clearTop } from "./behaviors/reveal"
 import { scopeOf } from "./code/lines"
 import { CodeViewer } from "./CodeViewer"
 import { countOf, formatCount } from "./Typography"
@@ -53,8 +54,8 @@ export function NodeDiff({ parent, label, hunkIds, whole, host, nodeId, origin, 
     back.current?.focus({ preventScroll: true })
     const el = surface.current
     if (!el) return
-    // The breadcrumb leads: a detail that opens with its top off screen or low on it comes up under the top bar.
-    const bar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--topbar-height")) || 0
+    // The breadcrumb leads: a detail that opens with its top off screen or low on it comes up under the top bar, and a running flow's controls.
+    const bar = clearTop(el)
     const top = el.getBoundingClientRect().top
     if (top < bar || top > window.innerHeight / 2) window.scrollBy(0, top - bar - 12)
     if (!origin?.isConnected || reduced()) return

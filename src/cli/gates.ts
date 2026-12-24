@@ -3,12 +3,12 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
 import { BRIEF_WORDS, BUDGET_SECONDS, countWords, readingSeconds, TITLE_CHARS, wordBudget } from "../types/budgets"
 import type { PacketData } from "../schema/packet"
-import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
+import type { AuthoredCodeHunk, DataSpecimenItem, DecisionItem, JourneyScreen, OpenQuestion, PacketTraceFlow, Proof, Receipt, TraceExcerpt, ViewRef } from "../types/review"
 import { anchorOverlaps, matchesCommit, tryParseAnchor } from "../kit/code/anchors"
 import { failed, locate, readLines, scopeOf } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { PACKET_DATA_FILES } from "../kit/packet"
-import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, type Narrative, type NarrativeText } from "../kit/narrative/inline"
+import { narrativeJourneys, narrativeRefs, narrativeTexts, narrativeVisuals, plainText, proseOf, tokenize, type Narrative, type NarrativeText } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 
 /*
@@ -37,6 +37,7 @@ export interface Index {
   primers: Set<string>
   decisions: Map<string, DecisionItem>
   questions: Map<string, OpenQuestion>
+  flows: Map<string, PacketTraceFlow>
   /** The ids a view ref may focus, per architecture tab the packet has. */
   views: Map<string, Set<string>>
   /** The ids of the comparisons in projections/. */
@@ -111,6 +112,7 @@ export function buildIndex(r: Report, review: ReviewData): Index {
     primers: new Set(r.index(review.primers?.primers, "primers").keys()),
     decisions: r.index(review.decisions?.decisions, "decisions"),
     questions: r.index(core.openQuestions, "openQuestions"),
+    flows: r.index(architecture?.flows, "architecture.flows"),
     views,
     projections: new Set(storedProjections(review.packetDir)),
   }
@@ -267,6 +269,7 @@ export function checkAnchorIds(r: Report, review: ReviewData): void {
     ["open question", review.core.openQuestions],
     ["walkthrough section", review.walkthrough?.sections],
     ["screen", review.journeys?.screens],
+    ["architecture node", review.architecture?.nodes],
   ]
   for (const [kind, items] of ids) for (const { id } of list(items)) r.require(ID.test(id), `${kind} ${id}: an id is lowercase letters, digits and dashes`)
 }
@@ -319,9 +322,10 @@ function checkViewRef(r: Report, ref: ViewRef, index: Index, at: string): void {
   }
 }
 
-/** Every ref the reading flow and the open questions' proofs cite, each checked against what the packet holds. */
+/** Every ref the reading flow, the open questions' proofs and the system map's text cite, each checked against what the packet holds. */
 export function checkRefs(r: Report, review: ReviewData, index: Index): void {
   for (const { where, ref } of narrativeRefs(narrativeOf(review))) checkViewRef(r, ref, index, where)
+  for (const { where, text } of mapTexts(review.architecture)) for (const token of tokenize(text)) if (token.kind === "ref") checkViewRef(r, token.ref, index, where)
   for (const { where, journeyId } of narrativeJourneys(review.walkthrough?.sections)) {
     r.require(list(review.journeys?.journeys).some((journey) => journey.id === journeyId), `${where} draws journey "${journeyId}", which ${PACKET_DATA_FILES.journeys} does not have`)
   }
@@ -350,6 +354,30 @@ export function checkScope(r: Report, ids: readonly string[], where: string, hun
 }
 
 /* Prose */
+
+/**
+ * Every sentence the system map shows about a node, an edge or a flow, named as verify names it. A reader meets them
+ * in tips, the inspector and a running flow, so they answer to the reading flow's own prose and citation gates.
+ */
+export function mapTexts(map: PacketData["architecture"]): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = []
+  const add = (where: string, text: string | null | undefined) => typeof text === "string" && out.push({ where, text })
+  for (const node of list(map?.nodes)) {
+    const at = `architecture node ${node.id}`
+    add(`${at} beforeSummary`, node.beforeSummary)
+    add(`${at} afterSummary`, node.afterSummary)
+    add(`${at} owns`, node.owns)
+    for (const [i, text] of list(node.invariants).entries()) add(`${at} invariants[${i}]`, text)
+  }
+  for (const edge of list(map?.edges)) for (const key of ["why", "dataFlow", "beforeNote", "afterNote"] as const) add(`architecture edge ${edge.id} ${key}`, edge[key])
+  for (const flow of list(map?.flows)) {
+    const at = `architecture flow ${flow.id}`
+    add(`${at} title`, flow.title)
+    add(`${at} summary`, flow.summary)
+    for (const [i, step] of flow.steps.entries()) for (const key of ["label", "data"] as const) add(`${at} step ${i + 1} ${key}`, step[key])
+  }
+  return out
+}
 
 interface ProseField {
   /** How a failure names the field, e.g. `open question key-default summary`. */
@@ -414,6 +442,7 @@ function plainFields(review: ReviewData): ProseField[] {
       for (const step of block.steps) add(`${at} step ${step.id} label`, step.label, { hedge: true, symbols: "plain", narrative: true })
     }
   }
+  for (const { where, text } of mapTexts(review.architecture)) add(where, text, { hedge: true, narrative: true })
   // A note that links evidence states a reason the reader can check, so it reads as a claim.
   for (const hunk of list(review.core.hunks)) {
     for (const note of list(hunk.annotations)) {
@@ -473,7 +502,7 @@ const NOT_PROSE = new Set([
   "assetFile", "asset2xFile", "assetSha256", "asset2xSha256", "mediaKind", "type", "beforeType", "name", "columns", "view", "example", "beforeRow", "afterRow",
   "references", "fromTable", "fromColumn", "toTable", "toColumn", "journeyId", "structuralTags", "structuralSpans",
   "structuralBreakdown", "tag", "route", "lockLevel", "lockRisk", "cardinality", "door", "constraintName", "defaultValue", "onDeleteBefore",
-  "onDeleteAfter", "timing", "position", "layout", "directCounts", "provenance", "engine", "group",
+  "onDeleteAfter", "timing", "position", "layout", "directCounts", "provenance", "engine", "group", "keyTypes",
 ])
 
 function proseWords(value: unknown, key = ""): number {

@@ -88,6 +88,14 @@
       "loc": 142,
       "beforeSummary": "src/domain/ledger.js held the bookkeeping rules and LedgerError, and src/http/responseHelpers.js held the HTTP status for each error code.",
       "afterSummary": "Renamed to src/core/bookkeeping.js; LedgerError moved out to src/core/errors.js, which the rules now import.",
+      "owns": "The double-entry rules.",
+      "invariants": [
+        "An entry's debits equal its credits."
+      ],
+      "keyTypes": [
+        "validateBalancedLines",
+        "computeTrialBalance"
+      ],
       "anchors": [
         "53270279f:src/core/bookkeeping.js:1-20"
       ]
@@ -104,6 +112,11 @@
       "loc": 38,
       "beforeSummary": null,
       "afterSummary": "Holds LedgerError and the HTTP_STATUS_BY_CODE table behind httpStatusForError(), so transport, core and storage throw and map one error type.",
+      "owns": "Every error code and the HTTP status it gets.",
+      "keyTypes": [
+        "LedgerError",
+        "httpStatusForError"
+      ],
       "anchors": [
         "53270279f:src/core/errors.js:1-38"
       ]
@@ -120,6 +133,13 @@
       "loc": 27,
       "beforeSummary": "Exported createOutboxDispatcher from src/outbox/dispatcher.js.",
       "afterSummary": "Moved to src/events/outboxWorker.js, renamed to createOutboxWorker, and kept createOutboxDispatcher as a compatibility alias.",
+      "owns": "Publishing the events that wait in the outbox.",
+      "invariants": [
+        "A publish that throws marks its event failed and moves on."
+      ],
+      "keyTypes": [
+        "createOutboxWorker"
+      ],
       "anchors": [
         "53270279f:src/events/outboxWorker.js:1-27"
       ]
@@ -149,6 +169,15 @@
       "loc": 280,
       "beforeSummary": null,
       "afterSummary": "Separates client/account CRUD, journal posting/queries, and outbox/audit persistence into three modules reading live state through ctx.getState().",
+      "owns": "Reading and writing accounts, journal entries, and event rows.",
+      "invariants": [
+        "Every method reads live state through `ctx.getState()`, as [the rollback run](receipt:rollback-head) depends on."
+      ],
+      "keyTypes": [
+        "createAccountRepo",
+        "createJournalRepo",
+        "createEventLogRepo"
+      ],
       "anchors": [
         "53270279f:src/storage/repositories/accountRepo.js:4-74",
         "53270279f:src/storage/repositories/journalRepo.js:4-87",
@@ -171,6 +200,15 @@
       "loc": 52,
       "beforeSummary": "296-line monolithic src/storage/ledgerStore.js owned state, snapshot transactions, and all 16 store methods.",
       "afterSummary": "52-line unitOfWork.js owns shared state, seq, and snapshot rollback via ctx.getState(), exposing the same 16-method createLedgerStore() surface.",
+      "owns": "The ledger's state, its id sequence, and undoing a failed write.",
+      "invariants": [
+        "Callers see the same sixteen methods at base and head.",
+        "A transaction that throws puts back the snapshot it took."
+      ],
+      "keyTypes": [
+        "createLedgerStore",
+        "ctx.getState"
+      ],
       "anchors": [
         "53270279f:src/storage/unitOfWork.js:5-52"
       ],
@@ -187,7 +225,8 @@
       "target": "n-server",
       "label": "HTTP requests",
       "status": "unchanged",
-      "why": "Treasury clients post and read journal entries over HTTP, identified by X-Client-Id."
+      "why": "Treasury clients post and read journal entries over HTTP, identified by X-Client-Id.",
+      "dataFlow": "JSON requests in, JSON answers out."
     },
     {
       "id": "e57-server-app",
@@ -358,6 +397,7 @@
       "label": "Store methods",
       "status": "unchanged",
       "why": "Every handler reads and writes through the store object it is handed.",
+      "dataFlow": "The parsed entry and the client's id; the stored rows come back.",
       "symbols": [
         "store.listAccounts",
         "store.listAllLines",
@@ -404,6 +444,7 @@
       "label": "Validation & LedgerError",
       "status": "removed",
       "why": "ledgerStore.js validated each write and threw LedgerError itself.",
+      "dataFlow": "The entry's lines, straight from the store.",
       "symbols": [
         "LedgerError",
         "validateAccountInput",
@@ -419,6 +460,7 @@
       "label": "LedgerError",
       "status": "added",
       "why": "The validation rules throw LedgerError with a code the transport maps to a status.",
+      "dataFlow": "An error code, a message, and both totals.",
       "symbols": [
         "LedgerError"
       ],
@@ -431,6 +473,7 @@
       "label": "Validation",
       "status": "added",
       "why": "The account and journal repositories validate input before they write.",
+      "dataFlow": "The entry's lines; the checked lines and their total come back.",
       "symbols": [
         "validateAccountInput",
         "validateBalancedLines",
@@ -457,6 +500,7 @@
       "label": "Shared ctx.getState()",
       "status": "added",
       "why": "The unit of work builds each repository over one ctx, whose getState() always returns the live state.",
+      "dataFlow": "One shared `ctx`: the live state, the clock, and the next id.",
       "symbols": [
         "createAccountRepo",
         "createEventLogRepo",
@@ -464,6 +508,106 @@
       ],
       "fileCount": 1,
       "afterNote": "Repositories always fetch current state via ctx.getState() so snapshot rollback restores every repo cleanly."
+    }
+  ],
+  "flows": [
+    {
+      "id": "reject-after",
+      "title": "Rejecting an unbalanced entry, after",
+      "summary": "One posted entry whose sides do not match, as [the head run](receipt:surface-head) sent it.",
+      "steps": [
+        {
+          "nodeId": "n-clients",
+          "label": "A client posts an entry that is 10 cents out of balance.",
+          "data": "Debits of 100, credits of 90"
+        },
+        {
+          "nodeId": "n-server",
+          "fromNodeId": "n-clients",
+          "label": "The server hands the request to the app it built at startup."
+        },
+        {
+          "nodeId": "n-app",
+          "fromNodeId": "n-server",
+          "label": "The router matches the path to the entry handler."
+        },
+        {
+          "nodeId": "n-transport",
+          "fromNodeId": "n-app",
+          "label": "The handler checks who is asking and parses the body.",
+          "data": "The entry's lines and the client's id"
+        },
+        {
+          "nodeId": "n-uow",
+          "fromNodeId": "n-transport",
+          "label": "The facade passes the call to the journal repository."
+        },
+        {
+          "nodeId": "n-repos",
+          "fromNodeId": "n-uow",
+          "label": "The repository checks the reference, then asks the rules to add up both sides."
+        },
+        {
+          "nodeId": "n-core",
+          "fromNodeId": "n-repos",
+          "label": "The rules find two different totals and refuse the entry.",
+          "data": "`UNBALANCED_ENTRY` and both totals"
+        },
+        {
+          "nodeId": "n-errors",
+          "fromNodeId": "n-core",
+          "label": "The refusal is a `LedgerError`, now defined in a file every layer shares."
+        },
+        {
+          "nodeId": "n-transport",
+          "label": "The same file gives the code its status, and the client gets the answer.",
+          "data": "HTTP 422 with the code and both totals"
+        }
+      ]
+    },
+    {
+      "id": "reject-before",
+      "title": "The same rejection, before",
+      "summary": "[The base run](receipt:surface-base) got the same answer through one storage file.",
+      "steps": [
+        {
+          "nodeId": "n-clients",
+          "label": "The same entry arrives, 10 cents out of balance.",
+          "data": "Debits of 100, credits of 90"
+        },
+        {
+          "nodeId": "n-server",
+          "fromNodeId": "n-clients",
+          "label": "The server hands the request to the app."
+        },
+        {
+          "nodeId": "n-app",
+          "fromNodeId": "n-server",
+          "label": "The router matches the path to the entry handler."
+        },
+        {
+          "nodeId": "n-transport",
+          "fromNodeId": "n-app",
+          "label": "The handler checks who is asking and parses the body.",
+          "data": "The entry's lines and the client's id"
+        },
+        {
+          "nodeId": "n-uow",
+          "fromNodeId": "n-transport",
+          "label": "One 296-line store checks the reference and asks the rules itself."
+        },
+        {
+          "nodeId": "n-core",
+          "fromNodeId": "n-uow",
+          "label": "The rules refuse the entry with an error class of their own.",
+          "data": "`UNBALANCED_ENTRY` and both totals"
+        },
+        {
+          "nodeId": "n-transport",
+          "label": "A status table beside the handlers turns the code into the answer.",
+          "data": "HTTP 422, byte for byte what head sends"
+        }
+      ]
     }
   ]
 }

@@ -4,7 +4,7 @@ import type { MapProjection } from "../../types/map"
 import type { ArchitectureEdge } from "../../types/review"
 import { EdgeFacts, EdgeTip, type Rect } from "../architecture/EdgeTip"
 import { countOf, formatCount } from "../Typography"
-import { afterLayout, reveal } from "./reveal"
+import { afterLayout, reveal } from "../behaviors/reveal"
 import { cellTone } from "./tone"
 import type { Jump } from "./RepoMap"
 

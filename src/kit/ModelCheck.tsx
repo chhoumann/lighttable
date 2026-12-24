@@ -1,14 +1,9 @@
 import { Check, Eye, EyeOff, X } from "lucide-react"
 import { useId, useState } from "react"
-import type { ModelCheck as ModelCheckData, ModelCheckKind } from "../types/review"
+import type { ModelCheck as ModelCheckData } from "../types/review"
+import { CHECK_LABEL } from "./labels"
 import { RefLinks, RichText } from "./narrative/RichText"
 import "./ModelCheck.css"
-
-const CHECK_LABEL: Record<ModelCheckKind, string> = {
-  predict: "Predict",
-  "spot-flaw": "Spot the flaw",
-  "devils-advocate": "Devil's advocate",
-}
 
 /**
  * A skippable "check your model" card after a primer, a decision or a walkthrough section: pick an answer or reveal

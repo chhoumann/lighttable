@@ -167,10 +167,11 @@ function reduce(ids: readonly string[], edges: readonly GraphEdge[]): Map<string
 }
 
 /** Which statuses each picture of the system holds: the head (after) and the base (before). */
-const PICTURES = {
+export const PICTURES = {
   after: new Set<ChangeStatus>(["unchanged", "modified", "added"]),
   before: new Set<ChangeStatus>(["unchanged", "modified", "removed"]),
 }
+export type Picture = keyof typeof PICTURES
 
 /**
  * The edges the map hides as implied among the nodes it shows, with the path

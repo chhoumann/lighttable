@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from "react"
 import type { WalkthroughBlock, WalkthroughSection } from "../../types/review"
 import { domSelector, ltAnchor } from "../anchors"
 import { MediaAnnotator } from "../AnchorPopover"
-import { ArchitectureMap } from "../ArchitectureMap"
+import { PacketMap } from "../architecture/PacketMap"
 import { CodepathPlayer } from "../CodepathPlayer"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { DataSpecimen, isWideSpecimen } from "../DataSpecimen"
@@ -13,7 +13,8 @@ import { NodeDiff } from "../NodeDiff"
 import { PeleDiagram } from "../PeleDiagram"
 import { usePacket, useNav } from "../ReviewContext"
 import type { Route } from "../router"
-import { mediaKindOf, ScreenMedia, UserJourneyCanvas } from "../UserJourneyCanvas"
+import { mediaKindOf } from "../media"
+import { ScreenMedia, UserJourneyCanvas } from "../UserJourneyCanvas"
 import { BRIEF_ANCHORS, sectionAnchor } from "../viewRefs"
 import { RichText } from "./RichText"
 import "./walkthrough.css"
@@ -143,7 +144,7 @@ function Block({ block, at, anchor }: { block: WalkthroughBlock; at: string; anc
       return (
         <figure className="wt-figure wt-map" data-block="system-map" data-inline-map="system" data-inline-map-key={at} data-wide="" data-lt-anchor={anchor}>
           <FigureHead title={block.title} to={{ page: "architecture", tab: "system" }} label="Full map" />
-          <ArchitectureMap graph={review.architecture} inline focus={block.focus} height={block.height} />
+          <PacketMap graph={review.architecture} inline focus={block.focus} openFlow={block.flow} height={block.height} />
           <Caption text={block.caption} />
         </figure>
       )

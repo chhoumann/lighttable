@@ -475,6 +475,40 @@
   line-height: 1.6;
 }
 
+/* What a module owns and keeps true, and what crosses an edge. */
+.am-facts {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+}
+
+.am-facts dt,
+.am-data-label {
+  color: var(--ink-3);
+  font-size: var(--text-xs);
+}
+
+.am-facts dd {
+  margin: 2px 0 0;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.am-facts-list {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding-left: 16px;
+}
+
+.am-data {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
 .am-inspector-actions {
   display: flex;
   flex-wrap: wrap;

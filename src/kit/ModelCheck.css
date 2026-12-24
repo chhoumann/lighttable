@@ -43,10 +43,6 @@
   margin-top: 4px;
 }
 
-.mc-choice + .mc-choice:not([aria-pressed="true"], [data-mark]) {
-  border-top-color: var(--line);
-}
-
 .mc-choice {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr);
@@ -63,6 +59,11 @@
   border: 0;
   border-top: 1px solid transparent;
   background: none;
+}
+
+/* Every answer after the first is ruled off from the one above it, picked, marked or neither. */
+.mc-choice + .mc-choice {
+  border-top-color: var(--line);
 }
 
 .mc-choice-key {
@@ -139,7 +140,7 @@
   max-width: var(--measure);
 }
 
-/* The status: a small pill in the tone of the pick, then the pick's feedback and the reveal as sentences of their own. */
+/* The status: one bold line in the tone of the pick, then the pick's feedback and the reveal as sentences of their own. */
 .mc-status {
   color: var(--ink-2);
   font-size: var(--text-ui);

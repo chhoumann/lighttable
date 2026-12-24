@@ -41,7 +41,7 @@ Scaffold the packet first so every step pins the same merge base and commits:
 
 `<cli> init --target-repo` resolves refs to 40-hex SHAs, pins `meta.base` to the merge base, and records diff counts and top-level subsystems.
 
-- **Shared `--dir` outside disposable worktrees:** When handing work across worktrees, pass one absolute `--dir` outside every disposable worktree (shared across Observer, Teacher, and Cold-Reader) so deleting a worker worktree never deletes the packet (`<cli> init` warns when `--dir` sits inside a git worktree).
+- **Shared `--dir` outside disposable worktrees:** When handing work across worktrees, pass one absolute `--dir` outside every disposable worktree (shared by Agents 1 to 4) so deleting a worker worktree never deletes the packet (`<cli> init` warns when `--dir` sits inside a git worktree).
 - **Self-contained handoff:** Keep everything the Teacher and reviewer need inside the packet or shared dossier directory with no references to disposable worker worktrees or `/tmp` copies. Make helper and audit scripts take the target repo path as an argument, and verify handoff integrity by running `<cli> verify --dir <dir> --review <slug> --target-repo <clone>` against an independent checkout when handing off.
 
 ### Agent 1: Trace archaeologist
@@ -143,9 +143,14 @@ Write the brief always; add key concepts, a walkthrough, and decisions only wher
    - **Linked line annotations (`data/review-core.json`):** Diff hunks must match Git `-U0` edits verbatim on both old and new sides. Code `annotations` accept optional `endLine`, `side` (`"old"` or `"new"` on diffs), and `traceId`, `receiptId`, and `decisionId` links so clicking a gutter dot opens an inline provenance card (`View in agent session ->` centers the quote in the drawer and restores focus on return). Keep linked note text in plain words with no backticks, markup, or hedges, start at most one note per row, and ensure the linked trace's `excerpt` appears exactly once in its file.
    - **Sparse click-to-zoom node diffs:** Keep maps and flow diagrams to 4 or 5 short node names in one direction (include an unchanged caller when it clarifies the boundary). Map changed nodes to diff hunks via `hunkIds` on `ArchitectureNode` (`data/architecture-diff.json`) or `nodeHunks` on Pele `diagram` blocks (`data/walkthrough.json`) with diff hunks only, no duplicates, no overlapping edits, and no key shared with `nodeLinks`. Clicking a mapped node zooms in place into `NodeDiff` with scoped unique-line totals and one-click/Escape return; mapped system nodes keep their inspector behind a footer `Details` button.
    - **System map structure (`data/architecture-diff.json`):** Every edge points from caller to dependency (`source` depends on `target`). Add `why` (one plain sentence) plus the actual `symbols` and `fileCount` (calling files in `source`) from code, and `loc` on nodes to size each card's mass bar. The map derives the rest: edges implied by a longer path fold behind `Implied refs`, shared utilities fold into a Foundation Bar (override with `foundation: true` or `false`), and cycles and longest chain are computed automatically. `<cli> verify` rejects any folded module that depends on an unfolded one.
+   - **Bind nodes to source (`files`, `verify --base`):** Give a node `files` (exact repo-relative paths) so `<cli> verify --target-repo <path>` checks its edges against real imports, symbols included. An edge binds only when both ends have `files`; every other edge prints `UNVERIFIED`. Pass `--base <ref>` when `meta.base` is not available locally or another base should be compared.
+   - **Explain modules and edges:** Add `owns` (the one responsibility), `invariants` (what stays true), and `keyTypes` (exported names to know first) to the nodes a reader has to reason about, and `dataFlow` (what crosses from `source` to `target`) beside an edge's `why`. They show in the node's inspector and the edge's tip, so never repeat them in prose.
+   - **Trace flows (`architecture.flows`):** Walk one request or job through the map: `{ id, title, summary?, steps: [{ nodeId, fromNodeId?, label, data? }] }`, with a unique slug `id`, a plain title, and at least two steps. Set `fromNodeId` only where an edge `fromNodeId -> nodeId` exists; omit it for a step that arrives along no edge, such as a reply or a worker's later job. Every node and edge of one flow must exist together after the change or before it: the map opens a flow on `After` when head holds all of it, else on `Before`, so describe a replaced path as two flows.
+     Set `flow` on a `system-map` block to open that flow at its first step; its title, summary, and first step count on the page budget. Use a flow instead of narrating the same path in prose.
+   - `<cli> verify` holds map text (summaries, `owns`, `invariants`, `why`, `dataFlow`, notes, and flow text) to the same hedge, boilerplate, and citation gates as the walkthrough, and accepts `[label](<ref>)` citations in all of it but flow titles.
    - Valid ref targets for `nodeLinks` and inline `[label](<ref>)` citations: `hunk:<id>[#<line>]`, `receipt:<id>`, `specimen:<id>`, `screen:<id>`, `projection:<id>`, `trace:<id>`, `primer:<id>`, `decision:<id>`, `view:<tab>[/<id>]` (tabs: `system`, `file-tree`, `database`).
    - Add a `checks` item (`ModelCheck`: `predict`, `spot-flaw`, `devils-advocate`) only where a reader is likely to hold a wrong model (0 to 2 per packet), with realistic distractors and a `reveal` (at most 57 words) citing the proving run.
-     `ModelCheck` renders a separate `Correct` / `Not quite` pill above `choice.feedback`, so write `choice.feedback` as a clean explanation without leading `"Correct."`, `"Yes."`, or `"No."`.
+     `ModelCheck` renders a separate `Correct` / `Not quite` line above `choice.feedback`, so write `choice.feedback` as a clean explanation without leading `"Correct."`, `"Yes."`, or `"No."`.
    - Add a rollout section only when shipping requires care (migrations, flags, mixed versions).
    - Keep `data/file-tree.json` and `openQuestions` strictly optional and contextual (at most 57 words per question). Zero open questions is valid when nothing remains unsettled.
 4. **Implicit decisions and tradeoffs (`data/decisions.json`):**
@@ -163,6 +168,8 @@ Before publishing or sharing ANY Lighttable packet, export its reading flow in p
 <cli> reader-text --dir <dir> --review <slug>
 ```
 
+The export puts every view in words: diagram source, map modules, connections, explainers and flows, schema tables and migrations, journey screens, codepath steps with their data, and option media. Parts the page keeps closed print under `Folded until the reader ...`.
+
 Hand **ONLY** that Markdown output to a **fresh zero-context reader agent** with zero access to source code, git diff, or Agent 1 and Agent 2 dossiers.
 Agent 4 scores six pass/fail checks:
 
@@ -171,7 +178,7 @@ Agent 4 scores six pass/fail checks:
 3. **Key concepts red thread:** Does each entry in Key concepts work as a crisp TLDR before How it works (why -> how -> one concrete case, told once)?
 4. **Actionable decisions:** Are every judgment decision and its options concrete enough that I could choose right now without reading code?
 5. **Blocking stalls:** Quote any sentence where you misread a fact, hit a contradiction, or could not go on without rereading. Style preferences are notes, not stalls.
-6. **Signal-to-noise:** Quote every sentence that (a) repeats something the page already said (cite both places), (b) narrates what an adjacent table, diagram, payload, or codepath shows, (c) tells you how to use the page, or (d) you could cut without losing anything needed to judge, and name the section you would cut first. Any (a) or (b) fails; more than two (c) or (d) fails.
+6. **Signal-to-noise:** Quote every sentence that (a) repeats something the page already said (cite both places), (b) narrates what an adjacent table, diagram, map, flow, payload, or codepath shows, (c) tells you how to use the page, or (d) you could cut without losing anything needed to judge, and name the section you would cut first. Any (a) or (b) fails; more than two (c) or (d) fails.
 
 **Anti-inflation edit rule:** when fixing a gap, replace or tighten - never inflate net word count. Every fix Agent 4 suggests is a deletion or a replacement no longer than the original; fix an undefined term by replacing the sentence that uses it or citing the part that teaches it, never with a parenthetical definition.
 
@@ -192,7 +199,7 @@ When building one:
 Lighttable renders deterministic `data-lt-anchor` attributes on every reviewable surface (`brief:touches`, `brief:before`, `brief:after`, `brief:judgment`, `brief:example`, `primer:<id>`, `decision:<id>`, `decision:<id>:option:<optionId>`, `walkthrough:<sectionId>:block:<index>`, `step:<id>`, `specimen:<id>:scenario:<id>`, `hunk:<id>`, `hunk:<id>:<old|new|excerpt>:<line>`, `note:<hunk>:<side>:<line>`, `trace:<id>:excerpt`, `system:node:<id>`, `diff:<host>:<node>`, `diagram:<diagramId>:node:<nodeId>`, `media:<screenId>`, `question:<id>`).
 
 - **Option picks and draft-then-send dock:** Clicking an option (or pressing `1`-`9` / arrow keys, `N` to add a note) stages it in the bottom draft dock without interrupting reading. `Cmd/Ctrl+Enter` opens the review tray or sends the batch.
-- **Anchored Ask and Note popover:** Selecting text, clicking an unlinked diagram node (or `Alt`-clicking a linked node), marking an image point/region, or pausing a video at a timestamp opens the `Ask` / `Note` pill and popover.
+- **Anchored Ask and Note popover:** Selecting text, clicking an unlinked diagram node (or `Alt`-clicking a linked node), marking an image point/region, or pausing a video at a timestamp opens the `Ask` / `Note` toolbar and popover.
 - **Portable transport and Stash seam:** Hosts inject `window.__LIGHTTABLE_TRANSPORT__` (or pass `definePacket({ feedbackTransport })`) so static builds never embed endpoints or credentials. Without a host transport, sending downloads the `FeedbackBundle` JSON honestly as `Exported`. In Node, `@chhoumann/lighttable/feedback` exports `toStashFeedbackBatch(bundle, revisionId)` to map every anchor (region, point, video timestamp, line range, text quote, or DOM selector) onto a Stash feedback batch.
 
 ## Gates, visual eye-check, and build
@@ -200,12 +207,12 @@ Lighttable renders deterministic `data-lt-anchor` attributes on every reviewable
 Run verification, browser QA, and the cold-reader gate until all three pass cleanly:
 
 ```sh
-<cli> verify [--dir <dir>] --review <slug> --target-repo <path> [--sem-jiff]
+<cli> verify [--dir <dir>] --review <slug> --target-repo <path> [--base <ref>] [--sem-jiff]
 <cli> qa [--dir <dir>] --review <slug> --out /tmp/<slug>-qa
 <cli> reader-text --dir <dir> --review <slug>
 ```
 
-After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, key concepts, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
+After `<cli> qa` passes and Agent 4 returns a **CLEAR PASS**, open the captured desktop and phone PNGs in `/tmp/<slug>-qa` (light and dark: first screen and mobile fold, key concepts, judgment decisions and option cards, walkthrough, `codepath` screen/payload steps, linked diff notes and centered trace excerpts, click-to-zoom `NodeDiff` and return, inline maps, trace flows (first, middle, and last step, exit, and a `Before` flow), an opened node explainer, diagrams or visuals, revealed model checks, and draft/popover states) and inspect them visually before running:
 
 ```sh
 <cli> build [--dir <dir>] --review <slug> --out <distDir>

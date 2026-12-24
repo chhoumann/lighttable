@@ -77,6 +77,8 @@
         "src/kit/UserJourneyCanvas.tsx",
         "src/kit/anchors.ts",
         "src/kit/count.ts",
+        "src/kit/labels.ts",
+        "src/kit/media.ts",
         "src/kit/draftStore.ts",
         "src/kit/evidenceStore.ts",
         "src/kit/feedback.tsx",
@@ -108,7 +110,7 @@
       "id": "system-map",
       "label": "System Map Engine",
       "group": "Repo map",
-      "summary": "ArchitectureMap and the graph and canvas code under it: layers, edge routing, pan and zoom, cycles, implied refs and the Foundation Bar.",
+      "summary": "ArchitectureMap and the graph and canvas code under it: layers, edge routing, pan and zoom, cycles, implied refs, the Foundation Bar and trace flows.",
       "owns": "Drawing any module graph (a review's system map or a whole repo) and computing its structure from edges alone.",
       "invariants": [
         "Structure comes from nodes and edges, never from what an author writes about them.",
@@ -116,6 +118,8 @@
       ],
       "keyTypes": [
         "ArchitectureMap",
+        "PacketMap",
+        "FlowPanel",
         "EdgeTip",
         "transitiveReduction",
         "foundationIds",
@@ -143,7 +147,7 @@
         "DependencyMatrix",
         "ChecksView",
         "GroupBreakdownBar",
-        "TraceFlowBar"
+        "FlowList"
       ],
       "files": [
         "src/kit/map/**",
@@ -205,6 +209,7 @@
         "src/cli/prove.ts",
         "src/cli/trace.ts",
         "src/cli/readerText.ts",
+        "src/cli/readerViews.ts",
         "src/cli/verify.ts",
         "src/cli/dependencies.ts",
         "src/cli/qa.ts"
@@ -297,11 +302,11 @@
       "summary": "The map page's views: Map, Matrix, Checks, the group bar, annotations and trace flows.",
       "keyTypes": [
         "RepoMap",
-        "TraceFlowBar"
+        "FlowList"
       ]
     },
     "src/kit/architecture": {
-      "summary": "The graph rules the system map and the repo map share: cycles, chains, implied refs, foundations and edge tips.",
+      "summary": "The graph rules the system map and the repo map share: cycles, chains, implied refs, foundations, edge tips and trace flows.",
       "keyTypes": [
         "transitiveReduction",
         "foundationIds",

@@ -1,5 +1,6 @@
 import { useState } from "react"
 import type { AnnotatedEdge, AnnotatedNode, RepoFile } from "../../types/map"
+import { NodeFacts } from "../architecture/NodeFacts"
 import { countOf, formatCount } from "../Typography"
 
 /*
@@ -26,40 +27,7 @@ export function NodeNotes({ note, files }: { note: AnnotatedNode | undefined; fi
             <span className="rm-annotated">Annotated</span>
           </h4>
           <p>{note.summary}</p>
-          {(note.owns || note.invariants || note.keyTypes) && (
-            <dl className="rm-note-facts">
-              {note.owns && (
-                <div>
-                  <dt>Owns</dt>
-                  <dd>{note.owns}</dd>
-                </div>
-              )}
-              {note.invariants && (
-                <div>
-                  <dt>Invariants</dt>
-                  <dd>
-                    <ul className="rm-note-list">
-                      {note.invariants.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-              )}
-              {note.keyTypes && (
-                <div>
-                  <dt>Key types</dt>
-                  <dd>
-                    <ul className="am-tip-symbols" aria-label="Key types">
-                      {note.keyTypes.map((item) => (
-                        <li key={item}>{item}</li>
-                      ))}
-                    </ul>
-                  </dd>
-                </div>
-              )}
-            </dl>
-          )}
+          <NodeFacts facts={note} />
         </section>
       )}
       {files.length > 0 && (
@@ -93,8 +61,8 @@ export function EdgeNote({ note }: { note: AnnotatedEdge }) {
       </p>
       <p className="rm-edge-why">{note.why}</p>
       {note.dataFlow && (
-        <p className="rm-edge-flow">
-          <span className="rm-edge-flow-label">Data</span> {note.dataFlow}
+        <p className="am-data">
+          <span className="am-data-label">Data</span> {note.dataFlow}
         </p>
       )}
     </div>

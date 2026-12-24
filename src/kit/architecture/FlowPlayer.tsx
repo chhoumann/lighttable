@@ -1,34 +1,65 @@
-import { ArrowLeft, ArrowRight, Route, X } from "lucide-react"
-import { useEffect, useRef } from "react"
+import { ArrowLeft, ArrowRight, X } from "lucide-react"
+import { useEffect, useRef, type RefObject } from "react"
 import type { AnnotatedFlow } from "../../types/map"
+import { afterLayout, reveal } from "../behaviors/reveal"
 import { StepControls } from "../InteractiveStepper"
-import { afterLayout, reveal } from "./reveal"
+import { MapText } from "./NodeFacts"
+import "./flow.css"
+
+/*
+  A flow running on a map, in a review or over a whole repo: its steps, the
+  current one's words and the controls that move it, docked beside a map with
+  room for them (FlowPanel) or stuck above a narrow one (FlowBar). A page can
+  hold several maps, so each player answers only the keys that belong to its
+  own map, and scrolls only its own steps and nodes into view.
+*/
 
 /** Which flow is walked, and its step, from 0. */
 export interface FlowPosition {
   id: string
   step: number
+  /** The page opened it, not the reader: nothing scrolls, and no key belongs to it, until they act. */
+  auto?: true
 }
 
-interface FlowProps {
+export interface FlowProps {
   flows: readonly AnnotatedFlow[]
   label: (id: string) => string
   value: FlowPosition | undefined
   onChange: (next: FlowPosition | undefined) => void
+  /** The element around the map and all its controls, marked data-flow-scope. */
+  scope: RefObject<HTMLElement | null>
 }
 
-/** A running flow: the arrow keys step it and Escape puts it away, wherever the keyboard is but in a control with arrows of its own. */
-function useFlow({ flows, value, onChange }: Omit<FlowProps, "label">) {
+/** Controls whose own arrow keys a flow leaves alone. */
+const OWN_ARROWS = "input, textarea, select, [contenteditable], [role=tab], [role=radio], [role=slider]"
+
+/** A running flow: the arrow keys step it and Escape puts it away while the keyboard is on its map, or on nothing after the reader last used its map. */
+function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
   const flow = flows.find((item) => item.id === value?.id)
   const index = value?.step ?? 0
+  const auto = Boolean(value?.auto)
   const go = (next: number) => flow && onChange({ id: flow.id, step: Math.max(0, Math.min(flow.steps.length - 1, next)) })
+
+  const used = useRef(!auto)
+  useEffect(() => {
+    const onUse = (event: Event) => (used.current = Boolean(scope.current?.contains(event.target as Node)))
+    window.addEventListener("pointerdown", onUse, true)
+    window.addEventListener("focusin", onUse, true)
+    return () => {
+      window.removeEventListener("pointerdown", onUse, true)
+      window.removeEventListener("focusin", onUse, true)
+    }
+  }, [scope])
 
   useEffect(() => {
     if (!flow) return
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
-      // Tabs, segmented controls and fields keep their own arrow keys.
-      if ((event.target as Element | null)?.closest?.("input, textarea, select, [contenteditable], [role=tab], [role=radio], [role=slider]")) return
+      const target = event.target as Element
+      if (target === document.body ? !used.current : !scope.current?.contains(target)) return
+      // A node opened over the map has the keys until it closes, and then the flow is where it was.
+      if (target.closest(OWN_ARROWS) || scope.current?.querySelector("[data-node-diff]")) return
       if (event.key === "ArrowRight") go(index + 1)
       else if (event.key === "ArrowLeft") go(index - 1)
       else if (event.key === "Escape") onChange(undefined)
@@ -37,53 +68,45 @@ function useFlow({ flows, value, onChange }: Omit<FlowProps, "label">) {
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
-  }, [flow, index])
+  }, [flow, index, scope])
 
   // The page scrolls just far enough to show the step's node, when the map is taller than the screen.
   const at = flow?.steps[index]?.nodeId
   useEffect(() => {
-    if (!at) return
+    if (!at || auto) return
     return afterLayout(() => {
-      const node = document.querySelector(`[data-architecture-map] [data-node-id="${CSS.escape(at)}"]`)
+      const node = scope.current?.querySelector(`[data-architecture-map] [data-node-id="${CSS.escape(at)}"]`)
       if (node) reveal(node, undefined, { nearest: true })
     })
-  }, [flow?.id, index, at])
+  }, [flow?.id, index, at, auto, scope])
 
   return { flow, index, step: flow?.steps[index], go }
+}
+
+/** Scrolls a player's own list just far enough to show its current step, and never the page around it. */
+function showCurrent(list: HTMLElement | null) {
+  const current = list?.querySelector("[aria-current]")?.closest("li")?.getBoundingClientRect()
+  const frame = list?.getBoundingClientRect()
+  if (!list || !current || !frame) return
+  if (current.left < frame.left) list.scrollLeft -= frame.left - current.left
+  else if (current.right > frame.right) list.scrollLeft += current.right - frame.right
+  if (current.top < frame.top) list.scrollTop -= frame.top - current.top
+  else if (current.bottom > frame.bottom) list.scrollTop += current.bottom - frame.bottom
 }
 
 /** What a step does, and what it carries. */
 function StepWords({ step }: { step: AnnotatedFlow["steps"][number] }) {
   return (
     <>
-      <p className="tf-step-label">{step.label}</p>
+      <p className="tf-step-label">
+        <MapText text={step.label} />
+      </p>
       {step.data && (
-        <p className="tf-data">
-          <span className="tf-data-label">Data</span> {step.data}
+        <p className="am-data">
+          <span className="am-data-label">Data</span> <MapText text={step.data} />
         </p>
       )}
     </>
-  )
-}
-
-/** The flows an enrichment file walks through the map, by name, the running one marked. */
-export function FlowList({ flows, value, onChange }: Omit<FlowProps, "label">) {
-  return (
-    <section className="rm-section" data-trace-flows="" aria-labelledby="tf-label">
-      <h2 className="lt-nav-heading" id="tf-label">
-        Flows
-      </h2>
-      <ul>
-        {flows.map((item) => (
-          <li key={item.id}>
-            <button type="button" className="lt-nav-link tf-pick" data-flow={item.id} aria-pressed={item.id === value?.id} title={item.summary} onClick={() => onChange(item.id === value?.id ? undefined : { id: item.id, step: 0 })}>
-              <Route aria-hidden="true" />
-              <span className="lt-nav-label">{item.title}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
   )
 }
 
@@ -96,9 +119,7 @@ export function FlowPanel(props: FlowProps) {
   const { label, onChange } = props
   const { flow, index, go } = useFlow(props)
   const list = useRef<HTMLOListElement>(null)
-  useEffect(() => {
-    list.current?.querySelector("[aria-current]")?.closest("li")?.scrollIntoView({ block: "nearest" })
-  }, [flow?.id, index])
+  useEffect(() => afterLayout(() => showCurrent(list.current)), [flow?.id, index])
   if (!flow) return null
   return (
     <section className="lt-canvas-inspector" data-trace-player="" aria-label={flow.title}>
@@ -143,26 +164,15 @@ export function FlowPanel(props: FlowProps) {
 }
 
 /**
- * A running flow on a narrow screen, where the rail is put away: its steps
- * and words stuck under the top bar. The page scrolls just far enough to show
- * each step's node under them.
+ * A running flow on a narrow map: its steps and words stuck under the page's
+ * top bar while the map is on screen. The page scrolls just far enough to
+ * show each step's node under them.
  */
-export function TraceFlowBar(props: FlowProps) {
+export function FlowBar(props: FlowProps) {
   const { label, onChange } = props
   const { flow, index, step, go } = useFlow(props)
   const track = useRef<HTMLOListElement>(null)
-  // A flow with more steps than fit scrolls its strip sideways, only as far as brings the active step in, and never the page.
-  useEffect(() => {
-    if (!flow) return
-    return afterLayout(() => {
-      const list = track.current
-      const current = list?.querySelector("[aria-current]")?.getBoundingClientRect()
-      const frame = list?.getBoundingClientRect()
-      if (!list || !current || !frame) return
-      if (current.left < frame.left) list.scrollLeft -= frame.left - current.left
-      else if (current.right > frame.right) list.scrollLeft += current.right - frame.right
-    })
-  }, [flow?.id, index])
+  useEffect(() => afterLayout(() => showCurrent(track.current)), [flow?.id, index])
 
   if (!flow || !step) return null
   return (

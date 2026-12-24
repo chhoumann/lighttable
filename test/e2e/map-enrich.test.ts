@@ -170,7 +170,7 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
       assert.deepEqual(
         await page.evaluate(() => {
           const tip = document.querySelector("[data-edge-tip]")!
-          return [tip.querySelector("[data-annotated=edge] .rm-edge-why")?.textContent, tip.querySelector(".rm-edge-flow")?.textContent, [...tip.querySelectorAll(".am-tip-symbols li")].map((item) => item.textContent), tip.querySelector(".am-tip-counts")?.textContent]
+          return [tip.querySelector("[data-annotated=edge] .rm-edge-why")?.textContent, tip.querySelector(".am-data")?.textContent, [...tip.querySelectorAll(".am-tip-symbols li")].map((item) => item.textContent), tip.querySelector(".am-tip-counts")?.textContent]
         }),
         ["A run opens the store.", "Data the run number", ["open"], "1 symbol2 files"],
       )
@@ -202,7 +202,7 @@ test("browser e2e: a map built with --enrich opens on its concepts, explains the
       assert.deepEqual(await badges(page), ["entry 1", "flow 2", "shared 4", "storage 3"])
       assert.equal(await page.evaluate(() => document.querySelector('[data-foundation-hub="shared"]')?.hasAttribute("data-trace-active")), true)
       assert.equal(await page.evaluate(() => document.querySelector('[data-trace-exit="shared"]')?.textContent), "4Shared", "the card the walk leaves from says where it went")
-      assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption] .tf-data")?.textContent), "Data the audited number")
+      assert.equal(await page.evaluate(() => document.querySelector("[data-flow-caption] .am-data")?.textContent), "Data the audited number")
       await page.key("Escape", "Escape", 27)
       assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-trace-player], [data-trace-node]"))), false, "Escape puts the flow away")
 

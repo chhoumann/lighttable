@@ -38,7 +38,7 @@ import { requirePackets, reviewsDir } from "./reviews"
   phone, that a finger on a canvas scrolls the page while two fingers zoom
   the drawing. It writes <out>/report.json. It knows no review: the app
   publishes window.lighttable (src/app/qa.ts) with the reviews the build
-  holds, which findings, change maps and journeys each has, and each
+  holds, which open questions, change maps and journeys each has, and each
   packet's own qaStates.
 */
 
@@ -687,6 +687,118 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     })
   }
 
+  const { map } = review
+  if (map && tabs.includes("system")) {
+    const page = "[data-flow-scope]"
+    /** Waits until the flow in `scope` stands whole at `step`, its node on screen clear of the controls, or says how it differs. */
+    const atStep = async (tab: Tab, scope: string, flow: (typeof map.flows)[number], step: number): Promise<string[]> => {
+      const { node, edges } = flow.steps[step]!
+      const want = JSON.stringify({ step: step + 1, node, edges, mode: flow.picture, shown: true })
+      let state = ""
+      return waitFor(async () => (state = JSON.stringify(await tab.evaluate((sel: string) => window.__ltqa.flowState(sel), scope))) === want, { what: "the flow's step", timeout: 5000 }).then(
+        () => [],
+        () => [`flow ${flow.id} step ${step + 1}: the map shows ${state}, not ${want}`],
+      )
+    }
+    const pick = (flow: string, scope = page) => `${scope} [data-flow="${flow}"]`
+    const goTo = async (tab: Tab, scope: string, flow: (typeof map.flows)[number], step: number) => {
+      if (step > 0) await tab.click(`${scope} [data-flow-step="${step + 1}"]`)
+      const problems = await atStep(tab, scope, flow, step)
+      await atRest(tab, "html", "the page scroll")
+      return [...problems, ...(await tab.evaluate(() => window.__ltqa.checkCanvas())).problems]
+    }
+    const [first] = map.flows
+    if (first) {
+      for (const [name, step] of [["first", 0], ["middle", first.middle], ["last", first.steps.length - 1]] as const) {
+        add(`flow-${name}`, "architecture", async (tab) => {
+          await tab.click(pick(first.id))
+          return { problems: await goTo(tab, page, first, step) }
+        })
+      }
+      // Exit puts the flow away and gives back the picture the reader left.
+      add("flow-exit", "architecture", async (tab) => {
+        const before = await tab.evaluate((sel: string) => document.querySelector<HTMLElement>(`${sel} [data-architecture-map]`)!.dataset.mode, page)
+        await tab.click(pick(first.id))
+        const problems = await goTo(tab, page, first, 1)
+        await tab.click(`${page} [data-flow-exit]`)
+        const state = await tab.evaluate((sel: string) => window.__ltqa.flowState(sel), page)
+        const left = { step: null, node: null, edges: [], mode: before, shown: null }
+        if (JSON.stringify(state) !== JSON.stringify(left)) problems.push(`flow-exit: the map kept ${JSON.stringify(state)}`)
+        return { problems }
+      })
+    }
+    // A path the change removed runs on the Before map.
+    const old = map.flows.find((flow) => flow.picture === "before")
+    if (old) {
+      add("flow-before", "architecture", async (tab) => {
+        await tab.click(pick(old.id))
+        return { problems: await goTo(tab, page, old, old.steps.length - 1) }
+      })
+    }
+    const inline = map.inline && map.flows.find((flow) => flow.id === map.inline!.flow)
+    if (inline) {
+      // The flow a walkthrough block opens waits at its first step without moving the page, and steps from there.
+      add("flow-inline", "", async (tab) => {
+        const scope = `[data-inline-map-key="${map.inline!.map}"] [data-flow-scope]`
+        const { scrollY, step } = await tab.evaluate((sel: string) => ({ scrollY: window.scrollY, step: window.__ltqa.flowState(sel).step }), scope)
+        const problems = scrollY === 0 && step === 1 ? [] : [`flow-inline: the page opened at step ${step}, scrolled ${scrollY}px`]
+        await tab.evaluate((sel: string) => document.querySelector(sel)?.scrollIntoView({ block: "start" }), scope)
+        await tab.click(`${scope} [data-step-next]`)
+        problems.push(...(await atStep(tab, scope, inline, 1)))
+        await atRest(tab, "html", "the page scroll")
+        return { problems: [...problems, ...(await tab.evaluate(() => window.__ltqa.checkCanvas())).problems] }
+      })
+    }
+    const zoomed = map.flows.find((flow) => flow.zoom !== null)
+    if (zoomed) {
+      const open = async (tab: Tab) => {
+        await tab.click(pick(zoomed.id))
+        const problems = await goTo(tab, page, zoomed, zoomed.zoom!)
+        await tab.click(mapNode(zoomed.steps[zoomed.zoom!]!.node))
+        await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-node-diff] [data-node-diff-counts]"))), { what: "the step's changes" })
+        // The detail grows out of its node for a fifth of a second.
+        await sleep(260)
+        // The flow's controls stick over the page, and the way back must not sit under them.
+        const reachable = await tab.evaluate(() => {
+          const back = document.querySelector("[data-node-diff-back]")!
+          const box = back.getBoundingClientRect()
+          return back.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+        })
+        return reachable ? problems : [...problems, "flow-zoom: the breadcrumb's back button is covered"]
+      }
+      add("flow-zoom", "architecture", async (tab) => ({ problems: await open(tab) }))
+      // Escape closes the node and leaves the flow where it was.
+      add("flow-zoom-back", "architecture", async (tab) => {
+        const problems = await open(tab)
+        await tab.key("Escape", "Escape", 27)
+        await waitFor(() => tab.evaluate(() => !document.querySelector("[data-node-diff]")), { what: "the map back" })
+        return { problems: [...problems, ...(await atStep(tab, page, zoomed, zoomed.zoom!))] }
+      })
+    }
+    const { explained, dataEdge } = map
+    if (explained) {
+      add("node-explainer", "architecture", async (tab) => {
+        await tab.click(explained.mapped ? `[data-node-details="${explained.id}"]` : mapNode(explained.id))
+        await tab.evaluate(() => document.querySelector("[data-inspector] [data-node-facts]")?.scrollIntoView({ block: "center" }))
+        await tab.settle()
+        return flags({ facts: await tab.evaluate(() => Boolean(document.querySelector("[data-inspector] [data-node-facts]")?.checkVisibility())) })
+      })
+    }
+    if (dataEdge) {
+      add("edge-data", "architecture", async (tab) => {
+        // A key first, so the browser takes the focus that follows as the keyboard's, which opens the tip on a phone too.
+        await tab.key("Shift", "ShiftLeft", 16)
+        await tab.evaluate((id: string) => {
+          const edge = document.querySelector<HTMLElement>(`[data-edge-id=${JSON.stringify(id)}]`) ?? document.querySelector<HTMLElement>(`[data-edge-hit=${JSON.stringify(id)}]`)
+          edge?.scrollIntoView({ block: "center" })
+          edge?.focus({ preventScroll: true })
+        }, dataEdge)
+        const data = await waitFor(() => tab.evaluate(() => Boolean(document.querySelector("[data-edge-tip] .am-data"))), { what: "the edge's tip" }).catch(() => false)
+        return flags({ data })
+      })
+    }
+  }
+
   const note = review.linkedNote
   if (note) {
     // The note opens in the drawer's code, first by its dot; its link opens the agent session; Back comes back to the dot.
@@ -1246,6 +1358,7 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
     codepathStates: all.filter((item) => item.id?.startsWith("codepath-")).length,
     provenanceStates: all.filter((item) => item.id === "code-note-linked" || item.id === "note-session" || item.id === "note-return").length,
     zoomStates: all.filter((item) => item.id === "system-zoom" || item.id === "system-zoom-changed" || item.id === "diagram-zoom" || item.id === "zoom-back").length,
+    flowStates: all.filter((item) => item.id?.startsWith("flow-")).length,
     feedbackStates: all.filter((item) => item.id === "step-feedback" || item.id === "line-feedback" || item.id === "node-feedback").length,
   }
   const report = { startedAt, base, out, chrome, peakCaptures, standalone, reviews, pages, interactions, summary, pass: summary.failed.length === 0 }

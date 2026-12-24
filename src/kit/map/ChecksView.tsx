@@ -2,7 +2,7 @@ import { ArrowRight, Check, Grid3x3, Map as MapIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 import type { CycleFinding, DynamicBoundary, MapProjection, UnmappedFile } from "../../types/map"
 import { countOf, formatCount } from "../Typography"
-import { afterLayout, reveal } from "./reveal"
+import { afterLayout, reveal } from "../behaviors/reveal"
 import type { Jump } from "./RepoMap"
 
 /*

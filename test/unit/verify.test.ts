@@ -460,6 +460,22 @@ function withRecording(p: Packet, times: (number | undefined)[]) {
   block.steps.splice(1, 1, ...times.map((atMs, i) => ({ id: `rec-${i}`, label: "The dialog takes the refund", kind: "screen", screenId: "rec", hunkId: "refundable-fn", ...(atMs === undefined ? {} : { atMs }) })))
   return block
 }
+/** A flow over the clean packet's map, opened by the walkthrough's system-map block. */
+function withFlow(p: Packet) {
+  const flow = {
+    id: "one-refund",
+    title: "One refund on the map",
+    summary: "The order keeps its own running total.",
+    steps: [
+      { nodeId: "orders", label: "The service reads [the remainder](hunk:refundable-fn).", data: "Cents paid and cents returned" },
+      { nodeId: "db", fromNodeId: "orders", label: "The new total is stored on the row." },
+      { nodeId: "orders", label: "The answer comes back later, along no edge." },
+    ] as Record<string, any>[],
+  }
+  p.architecture.flows = [flow]
+  section(p).blocks[5].flow = "one-refund"
+  return flow
+}
 const note = (p: Packet) => (p.core.hunks[0]!.annotations as Record<string, any>[])[0]!
 const invalidTable = { kind: "table", table: "orders", columns: ["total"], rows: [{ change: "added", cells: { total: 5 } }] }
 
@@ -935,6 +951,53 @@ const MUTANTS: Mutant[] = [
   },
   { defect: "a system node opening a hunk that does not exist", mutate: (p) => (p.architecture.nodes[0].hunkIds = ["refunded-fields"]), expect: /FAIL architecture node orders hunkIds points at "refunded-fields", which does not exist$/m },
 
+  /* Flows and the system map's text */
+  { defect: "a flow id that is no slug", mutate: (p) => (section(p).blocks[5].flow = withFlow(p).id = "One Refund"), expect: /FAIL architecture flow One Refund: an id is lowercase letters, digits and dashes$/m },
+  { defect: "two flows with one id", mutate: (p) => void (p.architecture.flows = [withFlow(p), withFlow(p)]), expect: /FAIL architecture\.flows .*one-refund/ },
+  { defect: "a flow of one step", mutate: (p) => withFlow(p).steps.splice(1), expect: /FAIL architecture flow one-refund has 1 step; a flow walks at least two$/m },
+  { defect: "a flow title that holds a citation", mutate: (p) => (withFlow(p).title = "One [refund](hunk:refundable-fn)"), expect: /FAIL architecture flow one-refund needs a plain title$/m },
+  { defect: "a flow step over a node the map lacks", mutate: (p) => (withFlow(p).steps[2]!.nodeId = "ledger"), expect: /FAIL architecture flow one-refund step 3 nodeId "ledger" is no node of the system map$/m },
+  { defect: "a flow step from a node the map lacks", mutate: (p) => (withFlow(p).steps[1]!.fromNodeId = "ledger"), expect: /FAIL architecture flow one-refund step 2 fromNodeId "ledger" is no node of the system map$/m },
+  {
+    defect: "a flow step against the direction of its edge",
+    mutate: (p) => (withFlow(p).steps[2]!.fromNodeId = "db"),
+    expect: /FAIL architecture flow one-refund step 3 comes from db, but no edge runs db -> orders; orders depends on db, the other way\. Name a real edge, or drop fromNodeId$/m,
+  },
+  {
+    defect: "a flow over an added node and a removed one",
+    mutate: (p) => {
+      p.architecture.nodes.push({ id: "queue", label: "Queue", layer: "app", status: "added" }, { id: "cron", label: "Cron", layer: "app", status: "removed" })
+      withFlow(p).steps.push({ nodeId: "queue", label: "The new queue takes it." }, { nodeId: "cron", label: "The old job wakes up." })
+    },
+    expect: /FAIL architecture flow one-refund needs node queue, which the change adds, and node cron, which it removes, so neither Before nor After holds the whole walk; split it into a flow for each$/m,
+  },
+  {
+    defect: "a flow along an added edge and a removed one",
+    mutate: (p) => {
+      p.architecture.nodes.push({ id: "queue", label: "Queue", layer: "app", status: "modified" })
+      p.architecture.edges[0].status = "added"
+      p.architecture.edges.push({ id: "e2", source: "orders", target: "queue", label: "push", status: "removed" })
+      withFlow(p).steps.push({ nodeId: "queue", fromNodeId: "orders", label: "The old queue takes it." })
+    },
+    expect: /FAIL architecture flow one-refund needs edge orders -> db, which the change adds, and edge orders -> queue, which it removes, so neither/,
+  },
+  { defect: "a system-map block opening a flow that does not exist", mutate: (p) => void (withFlow(p), (section(p).blocks[5].flow = "two-refunds")), expect: /FAIL walkthrough section remainder blocks\[5\] opens flow "two-refunds", which architecture\.flows does not have; it has one-refund$/m },
+  { defect: "a flow step that hedges", mutate: (p) => (withFlow(p).steps[1]!.label = "The new total might be stored."), expect: /FAIL architecture flow one-refund step 2 label hedges \("might"\)/ },
+  { defect: "a flow step's data citing a dead ref", mutate: (p) => (withFlow(p).steps[1]!.data = "[the row](hunk:gone)"), expect: /FAIL architecture flow one-refund step 2 data points at hunk "gone", which does not exist$/m },
+  { defect: "an explainer citing what is no ref", mutate: (p) => (p.architecture.nodes[0].owns = "The order row, as [the docs](https://acme.example) say."), expect: /FAIL architecture node orders owns cites "https:\/\/acme\.example", which is not a ref; write / },
+  { defect: "an invariant that hedges", mutate: (p) => (p.architecture.nodes[0].invariants = ["The total is probably right."]), expect: /FAIL architecture node orders invariants\[0\] hedges \("probably"\)/ },
+  { defect: "an empty key type", mutate: (p) => (p.architecture.nodes[0].keyTypes = [""]), expect: /FAIL architecture node orders has an empty owns, invariant or key type$/m },
+  { defect: "an edge's reason that is boilerplate", mutate: (p) => (p.architecture.edges[0].why = "The two work seamlessly together."), expect: /FAIL architecture edge e1 why is boilerplate \("seamlessly"\)/ },
+  { defect: "an em dash in an edge's data", mutate: (p) => (p.architecture.edges[0].dataFlow = `The order ${EM_DASH} and its total`), expect: /FAIL data\/architecture-diff\.json:\d+ holds an em dash; use a plain dash/ },
+  { defect: "a retired boundary note on a node", mutate: (p) => (p.architecture.nodes[0].dataCrossing = "The order id"), expect: /FAIL architecture\.nodes\[0\]\.dataCrossing is not a field here; use / },
+  {
+    defect: "a node id no feedback anchor can hold",
+    mutate: (p) => {
+      p.architecture.nodes[1].id = p.architecture.edges[0].target = "Orders DB"
+    },
+    expect: /FAIL architecture node Orders DB: an id is lowercase letters, digits and dashes$/m,
+  },
+
   /* Against git */
   {
     defect: "witness quote not at its anchor",
@@ -979,6 +1042,21 @@ test("a codepath, linked line notes and node-to-hunk maps pass verify offline an
     const result = verify(packet, { targetRepo })
     assert.equal(result.code, 0, result.output)
   }
+})
+
+test("a flow a map opens passes verify with its explainers, and only its first step's words count on the page", () => {
+  const packet = cleanPacket()
+  withFlow(packet)
+  Object.assign(packet.architecture.nodes[0], { owns: "What is left to refund, as [the code](hunk:refundable-fn) counts it.", invariants: ["A refund never exceeds the remainder."], keyTypes: ["refundable"] })
+  packet.architecture.edges[0].dataFlow = "The order row and its running total"
+  const opened = verify(packet, { targetRepo: false })
+  assert.equal(opened.code, 0, opened.output)
+  // Five words of title, seven of summary, five in the first step and five in its data, over the clean packet's 122.
+  assert.match(opened.stdout, /^PASS page .*how it works 144 /m)
+  delete section(packet).blocks[5].flow
+  const closed = verify(packet, { targetRepo: false })
+  assert.equal(closed.code, 0, closed.output)
+  assert.match(closed.stdout, /^PASS page .*how it works 122 /m)
 })
 
 test("a line note's trace counts as read only on a hunk the reader reaches", () => {
@@ -1051,7 +1129,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   })
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 181)
+  assert.equal(ran, 200)
 })
 
 for (const [shape, text] of [
@@ -1508,10 +1586,10 @@ test("dependency verification skips snapshots for unbound edges even without a u
   assert.doesNotMatch(result.output, /dependency map:/)
 })
 
-test("dependency verification treats inferred file ids as context without explicit files", () => {
+test("dependency verification treats a file path in a node's label as context without explicit files", () => {
   const packet = cleanPacket()
-  for (const id of ["src/orders.ts", "src/summary.ts"]) packet.architecture.nodes.push({ id, label: "Source", layer: "app", status: "unchanged" })
-  packet.architecture.edges.push({ id: "fake", source: "src/orders.ts", target: "src/summary.ts", label: "Imports", status: "unchanged" })
+  for (const name of ["orders", "summary"]) packet.architecture.nodes.push({ id: `${name}-file`, label: `src/${name}.ts`, layer: "app", status: "unchanged" })
+  packet.architecture.edges.push({ id: "fake", source: "orders-file", target: "summary-file", label: "Imports", status: "unchanged" })
   const result = lighttable(["verify", "--dir", writePacket(packet)], { cwd: repo })
   assert.match(result.output, /UNVERIFIED architecture edge fake/)
   assert.equal(result.code, 0, result.output)

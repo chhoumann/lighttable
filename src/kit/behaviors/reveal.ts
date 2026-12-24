@@ -1,16 +1,22 @@
-/** The room a revealed element keeps below the map's sticky top bar. */
+/** The room a revealed element keeps below what sticks to the top of the page. */
 const ROOM = 16
+
+/** Where the page starts below what sticks to its top over `el`: the top bar, and the controls of a flow running on its own map. */
+export function clearTop(el: Element): number {
+  const bar = document.querySelector(".lt-topbar")?.getBoundingClientRect().bottom ?? 0
+  return Math.max(0, bar) + (el.closest("[data-flow-scope]")?.querySelector<HTMLElement>(".tf-player")?.offsetHeight ?? 0)
+}
 
 /**
  * Scrolls the page, smoothly unless the reader asks for less motion, so `el`
- * starts just under the map's top bar, and under a running flow's controls,
- * which stick beneath it, unless it is already in view; then moves keyboard
- * focus to `focus`, which may be `el`, without a second scroll. `nearest`
- * scrolls an element below the screen only until it is whole, so what sat
- * above it, such as a flow's earlier steps, stays in view.
+ * starts just under the top bar, and under the controls of a flow running on
+ * its own map, which stick beneath it, unless it is already in view; then
+ * moves keyboard focus to `focus`, which may be `el`, without a second
+ * scroll. `nearest` scrolls an element below the screen only until it is
+ * whole, so what sat above it, such as a flow's earlier steps, stays in view.
  */
 export function reveal(el: Element, focus?: HTMLElement, { nearest = false }: { nearest?: boolean } = {}): void {
-  const bar = Math.max(0, ...[...document.querySelectorAll(".rm-top, [data-trace-player]")].map((sticky) => sticky.getBoundingClientRect().bottom))
+  const bar = clearTop(el)
   const box = el.getBoundingClientRect()
   const above = box.top < bar + ROOM
   if (above || box.bottom > window.innerHeight) {

@@ -203,81 +203,8 @@
   background: var(--surface-2);
 }
 
-/* A running flow beside the map: its name, its steps, its controls. Only the steps scroll. */
-.tf-panel {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-}
-
-.tf-panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 10px 8px 20px;
-}
-
-.tf-panel-head h2 {
-  font-size: var(--text-ui);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.tf-panel-foot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--line);
-}
-
-.tf-panel-foot .tf-position {
-  margin-right: auto;
-}
-
-.tf-stops {
-  overflow-y: auto;
-  margin: 0;
-  padding: 4px 10px 16px;
-  list-style: none;
-}
-
-.tf-stops > li {
-  border-radius: var(--radius);
-}
-
-.tf-stops > li[data-current] {
-  margin-block: 4px;
-  background: var(--surface-2);
-}
-
-.tf-stop {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--ink-3);
-  font-size: var(--text-sm);
-  line-height: 18px;
-  text-align: left;
-}
-
-.tf-stop[data-done] {
-  color: var(--ink-2);
-}
-
-.tf-stop[aria-current] {
-  color: var(--ink);
-  font-weight: 500;
-}
-
 @media (hover: hover) and (pointer: fine) {
-  .rm-group:hover,
-  .tf-stop:not([aria-current]):hover {
+  .rm-group:hover {
     background: var(--surface-2);
     color: var(--ink);
   }
@@ -287,137 +214,11 @@
   }
 }
 
-.tf-number {
-  flex: none;
-  width: 16px;
-  color: inherit;
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.tf-stop[data-done] .tf-number,
-.tf-stop[aria-current] .tf-number {
-  color: var(--accent);
-}
-
-.tf-words {
-  display: grid;
-  gap: 6px;
-  padding: 0 14px 12px 36px;
-}
-
-/* A running flow on a narrow screen sticks under the top bar, opaque over the map that scrolls under it. */
-.tf-player {
-  position: sticky;
-  z-index: 15;
-  display: grid;
-  min-width: 0;
-  top: var(--rm-top-height, var(--topbar-height));
-  gap: 12px;
-  margin-inline: calc(-1 * var(--rm-inline));
-  padding: 12px var(--rm-inline) 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg);
-}
-
-.tf-controls {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.tf-controls .st-controls {
-  flex: 1;
-  min-width: 0;
-}
-
-.tf-steps {
-  gap: 6px;
-}
-
-.tf-step {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 13px;
-  color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  border: 0;
-  background: var(--surface-2);
-}
-
-.tf-step[data-done] {
-  color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.tf-step[aria-current] {
-  background: var(--accent);
-  color: var(--ink-inverse);
-}
-
-.tf-exit {
-  flex: none;
-}
-
-.tf-caption {
-  display: grid;
-  min-width: 0;
-  gap: 4px;
-}
-
-.tf-where {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
-.tf-position {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-  font-variant-numeric: tabular-nums;
-}
-
-.tf-node {
-  color: var(--ink);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-.tf-step-label {
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-}
-
-.tf-data {
-  color: var(--ink-2);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-
-.tf-data-label,
-.rm-edge-flow-label,
-.rm-note-facts dt {
-  color: var(--ink-3);
-  font-size: var(--text-xs);
-}
-
 /* The views */
 
 .rm {
   --rm-inline: 24px;
+  --tf-gutter: var(--rm-inline);
   /* The bar of foundations under the map, one line of pills. */
   --rm-foot: 52px;
   --rm-comparison-bar: 52px;
@@ -465,26 +266,6 @@
 
 /* Annotations: an enrichment file's words, apart from the files and counts that ground them */
 
-.rm-note-facts {
-  display: grid;
-  gap: 10px;
-  margin: 8px 0 0;
-}
-
-.rm-note-facts dd {
-  margin: 2px 0 0;
-  color: var(--ink);
-  font-size: var(--text-sm);
-  line-height: 1.6;
-}
-
-.rm-note-list {
-  display: grid;
-  gap: 3px;
-  margin: 0;
-  padding-left: 16px;
-}
-
 .rm-files {
   display: grid;
   margin: 2px 0 0;
@@ -521,6 +302,11 @@
   margin-left: -8px;
 }
 
+/* The facts follow the summary they belong to. */
+.rm-note .am-facts {
+  margin-top: 8px;
+}
+
 .rm-edge-note {
   display: grid;
   gap: 4px;
@@ -534,12 +320,6 @@
 
 .rm-edge-why {
   color: var(--ink);
-  font-size: var(--text-sm);
-  line-height: 1.55;
-}
-
-.rm-edge-flow {
-  color: var(--ink-2);
   font-size: var(--text-sm);
   line-height: 1.55;
 }
@@ -1110,42 +890,5 @@
 
   .rm-panel {
     padding: 16px var(--rm-inline) 48px;
-  }
-}
-
-/* A phone puts a flow's numbered steps and Exit on one row with its buttons under them. */
-@media (max-width: 640px) {
-  .tf-controls {
-    display: grid;
-    grid-template-areas:
-      "track track track exit"
-      "reset . previous next";
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
-    gap: 10px 8px;
-  }
-
-  .tf-controls .st-controls {
-    display: contents;
-  }
-
-  .tf-controls .st-track {
-    grid-area: track;
-    justify-content: flex-start;
-  }
-
-  .tf-exit {
-    grid-area: exit;
-  }
-
-  .tf-controls [data-step-reset] {
-    grid-area: reset;
-  }
-
-  .tf-controls [data-step-previous] {
-    grid-area: previous;
-  }
-
-  .tf-controls [data-step-next] {
-    grid-area: next;
   }
 }

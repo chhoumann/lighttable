@@ -1,33 +1,10 @@
 import { ArrowLeft, ArrowRight, FileCode2 } from "lucide-react"
-import type { DatabaseSchemaDiff, DataSpecimenItem, Json, MigrationOperationKind, RiskRating, RollbackDoor, SchemaMigrationStep, ToneName } from "../types/review"
+import type { DatabaseSchemaDiff, DataSpecimenItem, Json, SchemaMigrationStep } from "../types/review"
 import { DataSpecimen } from "./DataSpecimen"
+import { DOOR, OPERATION_LABEL, RISK } from "./labels"
 import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
 import { Tone } from "./Typography"
 import "./MigrationTimeline.css"
-
-const OPERATION_LABEL: Record<MigrationOperationKind, string> = {
-  "create-table": "Create table",
-  "alter-table": "Alter table",
-  "add-column": "Add column",
-  "drop-column": "Drop column",
-  "add-index": "Add index",
-  "alter-fk": "Alter foreign key",
-  "create-trigger": "Create trigger",
-  "backfill-data": "Backfill",
-  other: "Other",
-}
-
-const RISK: Record<RiskRating, { tone: ToneName; label: string }> = {
-  low: { tone: "good", label: "Low risk" },
-  medium: { tone: "warn", label: "Medium risk" },
-  high: { tone: "bad", label: "High risk" },
-}
-
-const DOOR: Record<RollbackDoor, { tone: ToneName; label: string }> = {
-  "two-way": { tone: "good", label: "Two-way" },
-  partial: { tone: "warn", label: "Partial" },
-  "one-way": { tone: "bad", label: "One-way" },
-}
 
 const fileName = (path: string) => path.slice(path.lastIndexOf("/") + 1)
 

@@ -410,6 +410,26 @@ function codepathState(scope: string) {
   }
 }
 
+/**
+ * A flow running on the map in `scope`, as the reader sees it: its step, the node and edges it lights, the picture it
+ * runs in, and whether that node shows on screen clear of the flow's own controls. All null once no flow runs.
+ */
+function flowState(scope: string) {
+  const root = document.querySelector(scope)
+  const map = root?.querySelector<HTMLElement>("[data-architecture-map]")
+  const player = root?.querySelector("[data-trace-player]")
+  const node = map?.querySelector<HTMLElement>("[data-trace-active]")
+  const [box, controls] = [node?.getBoundingClientRect(), player?.getBoundingClientRect()]
+  const clear = box && controls ? box.right <= controls.left + 1 || box.top >= controls.bottom - 1 || box.left >= controls.right - 1 || box.bottom <= controls.top + 1 : null
+  return {
+    step: Number(player?.querySelector<HTMLElement>("[aria-current]")?.dataset.flowStep) || null,
+    node: node?.dataset.nodeId ?? null,
+    edges: [...(map?.querySelectorAll<SVGElement>("path[data-traced]") ?? [])].map((path) => path.dataset.edgePath!).sort(),
+    mode: map?.dataset.mode ?? null,
+    shown: box ? Boolean(clear && box.top >= -0.5 && box.bottom <= innerHeight + 0.5) : null,
+  }
+}
+
 /** Whether a trace's marked quote shows inside the drawer's visible body and the viewport, or its first line when it is taller than both. */
 function markPlacement() {
   const mark = document.querySelector("[data-evidence-drawer] [data-trace-evidence] mark")
@@ -567,7 +587,7 @@ function dialogsAtRest() {
 const probes = {
   checkCommon, checkPage, checkContrast, checkCanvas, checkMap, checkImages, wholeOnCanvas, checkSelection,
   visualFrame, diagramFrame, codeRows, settleFrames, dialogsAtRest, touchStart, touchView, touchResult,
-  codepathState, markPlacement, anchorSelector,
+  codepathState, flowState, markPlacement, anchorSelector,
 }
 
 export type QaPage = typeof probes

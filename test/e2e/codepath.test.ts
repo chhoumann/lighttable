@@ -52,18 +52,12 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
   // A cold reader meets each codepath as its title and its steps in order, as the player labels them.
   const read = lighttable(["reader-text", "--dir", reviews, "--review", CODEPATH_SLUG])
   assert.equal(read.code, 0, read.output)
-  assert.ok(
-    read.stdout.includes(
-      "[Codepath: Refund from the order page]\n\n1. The order page names what is left\n2. The customer types an amount\n3. The handler records what is left\n4. The old button is gone\n",
-    ),
-    read.stdout,
-  )
-  assert.ok(
-    read.stdout.includes(
-      "[Codepath: One refund, then its replay]\n\n1. The first request leaves two thousand cents\n2. The amount stays under the currency limit\n3. The ledger posts the entry\n4. The replay is refused with what is left\n",
-    ),
-    read.stdout,
-  )
+  // Each codepath opens at its first step, and the others fold until the reader steps on.
+  const codepaths = [...read.stdout.matchAll(/^\[Codepath: ([^\]]+)\]\n([^]*?)(?=^(?:\[(?!Screen|Data|Code|Run)|#))/gm)].map(([, title, body]) => [title, body!.match(/^(?:\d+\. .+|Folded until .+)$/gm)])
+  assert.deepEqual(codepaths, [
+    ["Refund from the order page", ["1. The order page names what is left", "Folded until the reader steps on:", "2. The customer types an amount", "3. The handler records what is left", "4. The old button is gone"]],
+    ["One refund, then its replay", ["1. The first request leaves two thousand cents", "Folded until the reader steps on:", "2. The amount stays under the currency limit", "3. The ledger posts the entry", "4. The replay is refused with what is left"]],
+  ])
 
   const out = path.join(work, "qa")
   const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", CODEPATH_SLUG, "--out", out])

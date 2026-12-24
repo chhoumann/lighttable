@@ -5,6 +5,8 @@ import { Grid3x3, ListChecks, Menu, Network, X } from "lucide-react"
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEvent } from "react"
 import type { MapProjection, MapView, RepoMapData } from "../../types/map"
 import { ArchitectureMap } from "../ArchitectureMap"
+import { FlowBar, FlowPanel, type FlowPosition } from "../architecture/FlowPlayer"
+import { afterLayout, reveal } from "../behaviors/reveal"
 import { useMediaQuery } from "../behaviors/useTheme"
 import { shortSha } from "../code/anchors"
 import { goTo, useHash } from "../router"
@@ -13,9 +15,8 @@ import { countOf, formatCount, Mark } from "../Typography"
 import { ChecksView, type CheckId } from "./ChecksView"
 import { DependencyMatrix } from "./DependencyMatrix"
 import { EdgeNote, NodeNotes } from "./Annotations"
+import { FlowList } from "./FlowList"
 import { GroupBreakdownBar } from "./GroupBreakdownBar"
-import { afterLayout, reveal } from "./reveal"
-import { FlowList, FlowPanel, TraceFlowBar, type FlowPosition } from "./TraceFlowBar"
 import "./map.css"
 
 /*
@@ -88,7 +89,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   )
   const flows = projection.annotations?.flows ?? []
   const walked = flow && flows.find((item) => item.id === flow.id)
-  const trace = useMemo(() => walked && { steps: walked.steps.slice(0, flow!.step + 1) }, [walked, flow])
+  const trace = useMemo(() => walked && { id: walked.id, steps: walked.steps.slice(0, flow!.step + 1) }, [walked, flow])
   const label = (id: string) => projection.graph.nodes.find((node) => node.id === id)?.label ?? id
   const explainEdge = (id: string) => {
     const note = notes.edges.get(id)
@@ -115,10 +116,11 @@ export function RepoMap({ data }: { data: RepoMapData }) {
 
   // A running flow's controls stick under the top bar, which wraps to more lines on a phone.
   const shell = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     const top = shell.current?.querySelector<HTMLElement>(".rm-top")
     if (!top) return
-    const observer = new ResizeObserver(() => shell.current?.style.setProperty("--rm-top-height", `${top.offsetHeight}px`))
+    const observer = new ResizeObserver(() => shell.current?.style.setProperty("--tf-top", `${top.offsetHeight}px`))
     observer.observe(top)
     return () => observer.disconnect()
   }, [])
@@ -178,7 +180,11 @@ export function RepoMap({ data }: { data: RepoMapData }) {
     setLocked(locked?.group === group ? undefined : { ids: modulesOf(group), group })
   }
   const pickFlow = (next: FlowPosition | undefined) => {
-    if (next?.id !== flow?.id) setMenu(false)
+    if (next?.id !== flow?.id) {
+      setMenu(false)
+      // An open inspector stands where the flow's steps go.
+      setSelected(undefined)
+    }
     setFlow(next)
   }
   const views = (
@@ -201,7 +207,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   const lockedLabel = locked?.group && projection.groups.find((group) => group.id === locked.group)?.label
 
   return (
-    <Tabs value={tab} onValueChange={(value) => value && goTo(`#/${value}`, { replace: true })} orientation={narrow ? "horizontal" : "vertical"} className="rm lt-shell" data-narrow={narrow ? "" : undefined} data-repo-map="" data-view={view} onFocusCapture={revealFocus}>
+    <Tabs ref={root} value={tab} onValueChange={(value) => value && goTo(`#/${value}`, { replace: true })} orientation={narrow ? "horizontal" : "vertical"} className="rm lt-shell" data-narrow={narrow ? "" : undefined} data-repo-map="" data-flow-scope="" data-view={view} onFocusCapture={revealFocus}>
       {!narrow && (
         <aside className="lt-rail">
           <div className="lt-rail-inner">
@@ -269,7 +275,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
         <TabsPanel value="map" className="rm-panel" data-panel-view="map">
           {tab === "map" && (
             <>
-              {narrow && <TraceFlowBar flows={flows} label={label} value={walked && flow} onChange={setFlow} />}
+              {narrow && <FlowBar flows={flows} label={label} value={walked && flow} onChange={setFlow} scope={root} />}
               <ArchitectureMap
                 key={view}
                 graph={projection.graph}
@@ -282,7 +288,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
                 focus={highlight?.ids}
                 explain={explain}
                 trace={trace}
-                panel={!narrow && walked && <FlowPanel flows={flows} label={label} value={flow} onChange={pickFlow} />}
+                panel={!narrow && walked && <FlowPanel flows={flows} label={label} value={flow} onChange={pickFlow} scope={root} />}
                 {...(!narrow && { height: mapHeight, minHeight: Math.max(420, mapHeight) })}
               />
             </>
