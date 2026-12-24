@@ -129,7 +129,7 @@ export function ChecksView({ data, boundaries, unmapped, scrollTo, onJump }: { d
             {boundaries.map(({ file, line, kind, expression }, i) => (
               <li className="ck-row" key={i}>
                 <span className="ck-path">{file}:{line}</span>
-                <span className="ck-via">{kind === "escape" ? "Escaped namespace" : kind === "namespace" ? "Computed member" : "Computed load"}</span>
+                <span className="ck-via">{kind === "escape" ? "Escaped namespace" : kind === "namespace" ? "Computed member" : kind === "worker" ? "Unresolved worker" : "Computed load"}</span>
                 <code className="ck-path">{expression}</code>
               </li>
             ))}

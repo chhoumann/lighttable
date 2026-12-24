@@ -55,7 +55,7 @@ export interface ImportSite {
 export interface DynamicBoundary {
   file: string
   line: number
-  kind: "import" | "require" | "namespace" | "escape"
+  kind: "import" | "require" | "worker" | "namespace" | "escape"
   expression: string
 }
 
@@ -269,7 +269,7 @@ export interface ConceptDef extends ModuleExplainer {
   group?: string
   /** `true` folds the concept into the Foundation Bar, `false` keeps it on the map; unset, the usual rule decides. */
   foundation?: boolean
-  /** Repo-relative POSIX paths of source files, or globs over them, such as `src/cli/**` or `src/kit/map/*.tsx`. */
+  /** Repo-relative POSIX paths of source files, or globs over them, such as `src/cli/**` or `src/kit/map/*.tsx`. With a base, files only it has count too. */
   files?: string[]
   /** Folder module ids from `lighttable map --json`, each taking all its files. */
   modules?: string[]

@@ -3,17 +3,20 @@ import { homedir } from "node:os"
 import { textProblems } from "../privacy.ts"
 import { parseMapEnrichment } from "../schema/map.ts"
 import type { AnnotatedEdge, AnnotatedFlow, AnnotatedNode, ConceptDef, ConceptualProjection, MapEnrichment, MapProjection, MapView, ModuleExplainer, ProjectionAnnotations, RepoGroup } from "../types/map.ts"
+import type { Workspace } from "./adapter.ts"
 import { analyzeProjection, type Partition, type ProjectionInput } from "./analyze.ts"
+import { dirOf, within, type FolderPartition } from "./extract.ts"
 
 /*
   The concepts and notes an agent writes in an enrichment file, held against
   Layer 1. The file only names things; each name is checked against the
   code, and every one that does not hold fails at once. A concept claims real
   files, so no file sits in two concepts and every file none claims is
-  listed. The concepts go through analyzeProjection exactly as the folders
-  do, so every edge, count, cycle and check comes from the imports, and an
-  edge note or a flow step can only point at a module edge the imports
-  already make. The file's text rides beside the numbers and changes none.
+  listed. Against a base, a concept can also claim files only the base has.
+  The concepts go through analyzeProjection exactly as the folders do, so
+  every edge, count, cycle and check comes from the imports, and an edge note
+  or a flow step can only point at a module edge the imports already make.
+  The file's text rides beside the numbers and changes none.
 */
 
 /** Every way an enrichment file does not hold up, all at once, so one pass of edits can fix them. */
@@ -93,19 +96,62 @@ function patternProblem(pattern: string): string | undefined {
   return undefined
 }
 
-/** The concepts as a partition of the source files: which files each claims, every claim checked. */
-function conceptPartition(input: ProjectionInput, folders: Partition, concepts: readonly ConceptDef[], problems: string[]): Partition {
-  const paths = input.files.map((file) => file.path)
-  const known = new Set(paths)
+/** The commit a map compares with: its files and packages, and the folder modules the files sat in. */
+export interface Baseline {
+  files: readonly { path: string }[]
+  workspaces: readonly Workspace[]
+  partition: Partition
+}
+
+/** The files in each of a partition's modules. */
+function filesByModule(paths: readonly string[], { moduleOf }: Partition): Map<string, string[]> {
   const filesOf = new Map<string, string[]>()
   for (const path of paths) {
-    const id = folders.moduleOf.get(path)
+    const id = moduleOf.get(path)
     if (id !== undefined) filesOf.set(id, [...(filesOf.get(id) ?? []), path])
   }
+  return filesOf
+}
+
+/** Whether `path` sits in the deepest folder that holds all of `files`. */
+function spans(files: readonly string[], path: string): boolean {
+  let dir = dirOf(files[0]!)
+  while (!files.every((file) => within(file, dir))) dir = dirOf(dir)
+  return within(path, dir)
+}
+
+/**
+ * The head modules that took in a deleted file's old module: those its surviving files closest to the deleted one are
+ * in now, when they span its folder. None when no file of the old module survives, however close another module is.
+ */
+function foldedInto(deleted: string, survivors: readonly string[], folders: Partition, filesOf: ReadonlyMap<string, readonly string[]>): string[] {
+  let dir = dirOf(deleted)
+  while (dir !== "." && !survivors.some((path) => within(path, dir))) dir = dirOf(dir)
+  const homes = new Set(survivors.filter((path) => within(path, dir)).map((path) => folders.moduleOf.get(path)!))
+  return [...homes].filter((id) => spans(filesOf.get(id)!, deleted))
+}
+
+/**
+ * The concepts as a partition of the source files: which files each claims, every claim checked. `before` also has
+ * the concepts left with no file at head. Both place the files deleted since `base`.
+ */
+function conceptPartition(input: ProjectionInput, folders: FolderPartition, concepts: readonly ConceptDef[], problems: string[], base?: Baseline): { head: Partition; before: Partition } {
+  const paths = input.files.map((file) => file.path)
+  const known = new Set(paths)
+  const old = base?.files.map((file) => file.path) ?? []
+  const deleted = old.filter((path) => !known.has(path))
+  const gone = new Set(deleted)
+  const filesOf = filesByModule(paths, folders)
+  const oldFilesOf = base ? filesByModule(old, base.partition) : new Map<string, string[]>()
   const owner = new Map<string, string>()
   const shared = new Map<string, string[]>()
   const ids = new Map<string, number>()
   const labels = new Map<string, number>()
+  const claim = (path: string, concept: string) => {
+    const other = owner.get(path)
+    if (other === undefined) owner.set(path, concept)
+    else if (other !== concept) shared.set(pair(other, concept), [...(shared.get(pair(other, concept)) ?? []), gone.has(path) ? `${path} (deleted since the base)` : path])
+  }
   concepts.forEach((concept, i) => {
     const at = `concepts[${i}]`
     if (ids.has(concept.id)) problems.push(`${at}.id "${concept.id}" repeats concepts[${ids.get(concept.id)}]`)
@@ -116,40 +162,54 @@ function conceptPartition(input: ProjectionInput, folders: Partition, concepts: 
     const claimed = new Set<string>()
     concept.files?.forEach((pattern, j) => {
       const where = `${at}.files[${j}]`
-      if (known.has(pattern)) return claimed.add(pattern)
+      if (known.has(pattern) || gone.has(pattern)) return claimed.add(pattern)
       const form = patternProblem(pattern)
       if (form) return problems.push(`${where}: ${form}`)
       if (!pattern.includes("*")) return problems.push(`${where}: "${pattern}" is no source file lighttable maps (it reads TypeScript and JavaScript, and leaves out tests, declarations and stories)`)
       const glob = globRegExp(pattern)
-      const matched = paths.filter((path) => glob.test(path))
+      const matched = [...paths, ...deleted].filter((path) => glob.test(path))
       if (!matched.length) problems.push(`${where}: "${pattern}" matches no source file`)
       for (const path of matched) claimed.add(path)
     })
     concept.modules?.forEach((id, j) => {
-      const files = filesOf.get(id)
+      // A module only the base has still names the files it held, wherever head groups the ones left.
+      const files = filesOf.get(id) ?? oldFilesOf.get(id)
       if (files) for (const path of files) claimed.add(path)
-      else problems.push(`${at}.modules[${j}]: "${id}" is no folder module; use one of ${quoted(filesOf.keys())}`)
+      else problems.push(`${at}.modules[${j}]: "${id}" is no folder module; use one of ${quoted(new Set([...filesOf.keys(), ...oldFilesOf.keys()]))}`)
     })
-    for (const path of claimed) {
-      const other = owner.get(path)
-      if (other === undefined) owner.set(path, concept.id)
-      else if (other !== concept.id) shared.set(pair(other, concept.id), [...(shared.get(pair(other, concept.id)) ?? []), path])
-    }
+    for (const path of claimed) claim(path, concept.id)
   })
+  // A deleted file nothing claims yet goes to the module head's own grouping gives it. Where that could only be a `core`
+  // module, it stays with its old module, or with the one that took in what is left of it.
+  const groupOf = new Map(folders.modules.map((module) => [module.id, module.group]))
+  // A package deleted whole was still one of its own, not part of the package around it. One with files left is whatever head makes of it.
+  const goneWorkspaces = base?.workspaces.filter((item) => !paths.some((path) => within(path, item.dir))) ?? []
+  for (const path of deleted) {
+    if (owner.has(path)) continue
+    const id = base!.partition.moduleOf.get(path)!
+    const { group, module } = folders.place(path, goneWorkspaces)
+    const near = filesOf.has(id) ? [id] : foldedInto(path, oldFilesOf.get(id)!.filter((file) => known.has(file)), folders, filesOf)
+    const homes = module === undefined ? near.filter((home) => groupOf.get(home) === group) : [module]
+    for (const concept of concepts) if (homes.length && homes.every((home) => concept.modules?.includes(home))) claim(path, concept.id)
+  }
   for (const [key, files] of shared) {
     const [first, second] = JSON.parse(key) as [string, string]
     problems.push(`"${first}" and "${second}" both claim ${files.length === 1 ? "" : `${files.length} files: `}${files.join(", ")}; give each file to one concept`)
   }
-  const groups: RepoGroup[] = []
-  for (const concept of concepts) {
-    const group = concept.group ?? concept.label
-    if (!groups.some((item) => item.id === group)) groups.push({ id: group, label: group })
+  const partition = (defined: readonly ConceptDef[]): Partition => {
+    const groups: RepoGroup[] = []
+    for (const concept of defined) {
+      const group = concept.group ?? concept.label
+      if (!groups.some((item) => item.id === group)) groups.push({ id: group, label: group })
+    }
+    return {
+      groups,
+      modules: defined.map((concept) => ({ id: concept.id, label: concept.label, group: concept.group ?? concept.label, ...(concept.foundation === undefined ? {} : { foundation: concept.foundation }) })),
+      moduleOf: owner,
+    }
   }
-  return {
-    groups,
-    modules: concepts.map((concept) => ({ id: concept.id, label: concept.label, group: concept.group ?? concept.label, ...(concept.foundation === undefined ? {} : { foundation: concept.foundation }) })),
-    moduleOf: owner,
-  }
+  const alive = new Set(paths.map((path) => owner.get(path)))
+  return { head: partition(concepts.filter((concept) => alive.has(concept.id))), before: partition(concepts) }
 }
 
 /* Notes and flows */
@@ -201,20 +261,24 @@ export interface Grounded {
   annotations?: ProjectionAnnotations
   /** The concepts' projection, when the file defines concepts. */
   conceptual?: ConceptualProjection
+  /** The concepts with the files deleted since the base, for markChanges. */
+  before?: Partition
 }
 
 /**
  * Projects `enrichment` onto the files and imports in `input`: its concepts
  * through analyzeProjection, its notes and flows onto the view each names.
- * Throws an EnrichmentError naming every claim the code does not back.
+ * Throws an EnrichmentError naming every claim the code does not back. With a
+ * `base`, a concept may claim files only that commit has; notes and flows
+ * still describe head.
  */
-export function groundEnrichment(input: ProjectionInput, folders: { partition: Partition; projection: Pick<MapProjection, "graph"> }, enrichment: MapEnrichment): Grounded {
+export function groundEnrichment(input: ProjectionInput, folders: { partition: FolderPartition; projection: Pick<MapProjection, "graph"> }, enrichment: MapEnrichment, base?: Baseline): Grounded {
   const problems: string[] = []
   // An empty list defines no concepts, as an absent one does: the file only annotates the folders.
   const defined = enrichment.concepts?.length ? enrichment.concepts : undefined
-  const concepts = defined && conceptPartition(input, folders.partition, defined, problems)
+  const concepts = defined && conceptPartition(input, folders.partition, defined, problems, base)
   // With a claim that failed, the concepts' edges are not the code's, so nothing is checked against them.
-  const projection = concepts && !problems.length ? analyzeProjection(input, concepts) : undefined
+  const projection = concepts && !problems.length ? analyzeProjection(input, concepts.head) : undefined
   if (projection) problems.push(...hubProblems(defined!, projection))
   const views = new Map<MapView, View>([["folders", viewOf("folders", folders.projection)]])
   if (projection) views.set("conceptual", viewOf("conceptual", projection))
@@ -293,6 +357,7 @@ export function groundEnrichment(input: ProjectionInput, folders: { partition: P
         unmappedFiles: projection.unmapped.map((path) => ({ path, loc: loc.get(path)!, moduleId: folders.partition.moduleOf.get(path)! })),
         ...some("conceptual"),
       },
+      before: concepts!.before,
     }),
   }
 }

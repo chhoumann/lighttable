@@ -58,7 +58,7 @@ const repoMap = object({
   files,
   fileEdges: edges,
   forwardedEdges: optional(edges),
-  dynamicBoundaries: optional(array(object({ file: text, line: positive, kind: oneOf(["import", "require", "namespace", "escape"] as const), expression: text }))),
+  dynamicBoundaries: optional(array(object({ file: text, line: positive, kind: oneOf(["import", "require", "worker", "namespace", "escape"] as const), expression: text }))),
   diff: optional(diff),
   ...projection,
   conceptual: optional(object({ files, ...projection, unmappedFiles: array(object({ path: text, loc: count, moduleId: text })) })),

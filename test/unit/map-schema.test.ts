@@ -34,5 +34,5 @@ test("the parser is strict: an unknown field, a wrong kind or a negative count f
   map.files[0].loc = -1
   const { data, issues } = parse(map)
   assert.equal(data, undefined)
-  assert.deepEqual(issues, ['meta.root is not a field here; use name, branch, head, date, dirty, adapters, sourceRoot, excludedFiles, unresolvedImports, maxModules', "files[0].loc must be a count", 'fileEdges[0].kind: "require" is not one of static, dynamic, reexport, type'])
+  assert.deepEqual(issues, ['meta.root is not a field here; use name, branch, head, date, dirty, adapters, sourceRoot, excludedFiles, unresolvedImports, maxModules', "files[0].loc must be a count", 'fileEdges[0].kind: "require" is not one of static, dynamic, worker, reexport, type'])
 })

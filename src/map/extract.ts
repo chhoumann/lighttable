@@ -55,9 +55,9 @@ export interface Extraction {
 }
 
 const posix = (file: string) => file.split(path.sep).join("/")
-const dirOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".")
+export const dirOf = (file: string) => (file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : ".")
 const join = (dir: string, child: string) => (dir === "." ? child : `${dir}/${child}`)
-const within = (file: string, dir: string) => dir === "." || file.startsWith(`${dir}/`)
+export const within = (file: string, dir: string) => dir === "." || file.startsWith(`${dir}/`)
 
 /** Git can list deleted files, dangling symlinks and submodule directories. */
 export function gitFiles(root: string, listed: string): string[] {
@@ -281,13 +281,22 @@ function split(module: Draft, taken: ReadonlySet<string>): Draft[] {
   return parts
 }
 
+export interface FolderPartition extends Partition {
+  /**
+   * Where the grouping puts a file the partition does not have, such as a deleted one: its group, and the module that
+   * is a whole folder holding it. No module when only a `core` one, which holds some of a folder, could take it.
+   * `workspaces` adds packages to the partition's own.
+   */
+  place(file: string, workspaces: readonly Workspace[]): { group: string; module?: string }
+}
+
 /**
  * The default projection: one module per group, then the largest module
  * split into its child folders, again and again, while the map stays within
  * `maxModules`. A split that would pass it ends the splitting, so a smaller
  * module never splits while a larger one stays whole.
  */
-export function folderPartition(extraction: Pick<Extraction, "files" | "sourceRoot" | "workspaces">, maxModules: number): Partition {
+export function folderPartition(extraction: Pick<Extraction, "files" | "sourceRoot" | "workspaces">, maxModules: number): FolderPartition {
   const { files, sourceRoot, workspaces } = extraction
   const byGroup = new Map<string, Draft["files"]>()
   for (const file of files) {
@@ -313,5 +322,10 @@ export function folderPartition(extraction: Pick<Extraction, "files" | "sourceRo
     groups,
     modules: modules.map(({ id, label, group }) => ({ id, label, group })),
     moduleOf: new Map(modules.flatMap((module) => module.files.map((file) => [file.path, module.id] as const))),
+    place(file, more) {
+      const group = groupDir(file, sourceRoot, [...workspaces, ...more])
+      // A module of a whole folder is named by it. The source root's own module is too, but its group has only the files directly in it.
+      return { group, module: modules.find((module) => module.group === group && module.id === module.dir && within(file, module.dir))?.id }
+    },
   }
 }

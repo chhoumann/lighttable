@@ -1717,3 +1717,65 @@ test("dependency verification reports an invalid explicit base as a usage error"
   assert.equal(result.code, 2, result.output)
   assert.match(result.stderr, /missing-revision.*\nRun lighttable verify --help/)
 })
+
+const WORKER = 'export const start = () =>\n  new Worker(new URL("./fit.worker.ts", import.meta.url), { type: "module" })\n'
+
+test("dependency verification accepts an edge a module Worker backs, at head and in the base", () => {
+  const files = { "src/app.ts": WORKER, "src/fit.worker.ts": "postMessage(1)\n" }
+  const kept = checkImports(files, dependencies("app", "fit.worker"))
+  assert.match(kept.output, /PASS architecture edge e1.* at src\/app.ts:2/)
+  assert.equal(kept.code, 0, kept.output)
+
+  const added = dependencies("app", "fit.worker")
+  added.architecture.edges[0].status = "added"
+  const started = checkImports({ ...files, "src/app.ts": "export {}\n" }, added, (dir) => write(dir, "src/app.ts", WORKER))
+  assert.match(started.output, /PASS architecture edge e1.* at src\/app.ts:2/)
+  assert.equal(started.code, 0, started.output)
+
+  const removed = dependencies("app", "fit.worker")
+  removed.architecture.edges[0].status = "removed"
+  const stopped = checkImports(files, removed, (dir) => write(dir, "src/app.ts", "export {}\n"))
+  assert.match(stopped.output, /PASS architecture edge e1.* at src\/app.ts:2/)
+  assert.equal(stopped.code, 0, stopped.output)
+})
+
+test("dependency verification rejects the reverse of a Worker edge, and leaves a computed Worker unverified", () => {
+  const reverse = checkImports({ "src/app.ts": WORKER, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("fit.worker", "app"))
+  assert.match(reverse.output, /FAIL architecture edge e1.*no import in head/)
+  assert.equal(reverse.code, 1)
+  const computed = checkImports({ "src/app.ts": "new Worker(address)\n", "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
+  assert.match(computed.output, /UNVERIFIED architecture edge e1.*dynamic boundary at src\/app.ts:1 \(new Worker\(address\)\)/)
+  assert.equal(computed.code, 0, computed.output)
+})
+
+for (const [source, verdict] of [
+  ['new window.Worker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['import { Worker as NodeWorker } from "node:worker_threads"; new NodeWorker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['const { Worker } = await import("node:worker_threads"); new Worker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['import Worker from "web-worker"; new Worker(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+  ['class Pool extends Worker { constructor() { super(new URL("./fit.worker.ts", import.meta.url)) } }', "PASS"],
+  ['const Ctor = globalThis.Worker ?? null; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+  ['import Worker from "web-worker"; const url = new URL("./fit.worker.ts", import.meta.url); new Worker(url)', "UNVERIFIED"],
+  ['import { Pool } from "piscina"; new Pool({ filename: new URL("./fit.worker.ts", import.meta.url).href })', "UNVERIFIED"],
+  ['import { Ctor } from "ctor"; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+] as const) {
+  test("dependency verification never fails the true edge of " + source, () => {
+    const result = checkImports({ "src/app.ts": source, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
+    assert.match(result.output, new RegExp(verdict + " architecture edge e1"))
+    assert.equal(result.code, 0, result.output)
+  })
+}
+
+for (const source of [
+  'import { DatabaseSync } from "node:sqlite"; new DatabaseSync(new URL("./app.db", import.meta.url))',
+  'import { Schema } from "acme"; new Schema(new URL("./schema.graphql", import.meta.url))',
+  'new Headers({ location: new URL("/login", import.meta.url).href })',
+  "new Headers({ location: new URL(path, import.meta.url).href })",
+]) {
+  test("dependency verification still fails a fabricated edge beside " + source, () => {
+    const result = checkImports({ "src/app.ts": source, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
+    assert.match(result.output, /FAIL architecture edge e1.*no import in head/)
+    assert.doesNotMatch(result.output, /dynamic boundary/i)
+    assert.equal(result.code, 1, result.output)
+  })
+}
