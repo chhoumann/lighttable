@@ -160,11 +160,11 @@ It serves three views:
 - **Checks**: runtime and type-only cycles (with cheapest break edges), longest runtime chain, coupling hotspots, orphan modules, redundant imports, and single-caller indirections.
 
 `--base <ref>` compares against the working tree or `--head <ref>`. JSON adds `diff.files` with changed export names, `addedEdges`, `removedEdges`, `dependents` and `affectedTests`. Each hop follows one import on the indicated side. Tests stay outside production counts and checks.
-`fileEdges[].sites` records import lines and namespace reads. `forwardedEdges` includes the barrel path in `sites[].via`. `new Worker(new URL("./x.ts", import.meta.url))` and its `SharedWorker` form are `worker` edges. `dynamicBoundaries` lists computed loads, workers whose URL or constructor the source does not settle, and namespace accesses or escapes by file and line.
+`fileEdges[].sites` records import lines and namespace reads. `forwardedEdges` includes the barrel path in `sites[].via`. `new Worker(new URL("./x.ts", import.meta.url))` and its `SharedWorker` form are `worker` edges, as is the same URL passed to `super()` in a subclass. `dynamicBoundaries` lists computed loads, workers whose URL or constructor the source does not settle, and namespace accesses or escapes by file and line.
 
 Passing `--enrich <file>` adds an agent-authored `MapEnrichment` JSON (`schemaVersion: 1`, `concepts`, folder `modules`, `edges`, and `flows`) on top of those same imports, with a **Conceptual** / **Folders** toggle and step-through trace flows.
 The CLI makes no LLM calls and checks every claim against the code: missing files, globs matching nothing, overlapping concepts, notes or flow steps on edges with no real import, foundation hubs importing non-foundation concepts, or privacy violations fail with exit `1` and list every error at its JSON path.
-With `--base`, `files` and `modules` may also name files only the base has: a concept that lost a file is `modified`, and one with none left is `removed`. Notes and flows still describe head.
+With `--base`, a concept's `files` and `modules` may also name what only the base has: a concept that lost a file is `modified`, and one with none left is `removed`. Notes and flows still describe head.
 Files no concept claims stay out of the conceptual view and appear as unmapped files in the header and `Checks`.
 Live mode watches the enrichment file and reloads on edit.
 

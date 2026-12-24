@@ -160,6 +160,18 @@ interface Request extends Omit<ExtractedImport, "target"> {
   loader?: Loader
 }
 
+/**
+ * What a worker's URL may name, in the order to try: `x.worker.ts` is the file beside this one, though bundlers read an
+ * alias or a package there too, and `#workers/x.ts` is a package.json import. An empty path, a bare query or a folder
+ * names no module, where a resolver would take the folder's index file.
+ */
+function workerRequests(url: string): string[] {
+  if (url.startsWith("#")) return [url.replace(/\?.*$/, "")]
+  const file = url.replace(/[?#].*$/, "")
+  if (/(?:^|\/)\.{0,2}$/.test(file)) return []
+  return relative(file) ? [file] : [`./${file}`, file]
+}
+
 /** oxc offsets and JS string offsets both count UTF-16 code units. */
 function lineNumbers(source: string) {
   const starts = [0]
@@ -253,10 +265,12 @@ function children(node: Node, visit: (child: Node, key: string) => void) {
 const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
 
 /** What an expression is known to hold, when it bears on loading a file: a runtime function, or an object by its members. */
-type Role = "require" | "Worker" | "URL" | Members
+type Role = "require" | "Worker" | "URL" | "other" | Members
 interface Members extends ReadonlyMap<string, Role> {}
 
-const GLOBAL_OBJECT: Members = new Map<string, Role>([["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
+/** Built-in classes that take a URL and start no worker. */
+const OTHER_CLASSES = ["Array", "Audio", "Date", "Error", "EventSource", "Image", "Map", "Object", "Proxy", "Request", "Response", "Set", "String", "TypeError", "URLSearchParams", "WeakRef", "WebSocket"]
+const GLOBAL_OBJECT: Members = new Map<string, Role>([...OTHER_CLASSES.map((name) => [name, "other"] as const), ["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
 /** The runtime's own names. A binding of the same name hides one. */
 const GLOBALS: Members = new Map<string, Role>([...GLOBAL_OBJECT, ["require", "require"], ["window", GLOBAL_OBJECT], ["self", GLOBAL_OBJECT], ["globalThis", GLOBAL_OBJECT]])
 
@@ -290,7 +304,7 @@ function importedRoles(program: Program): Scope {
 /** The name a member expression or a destructured property reads. */
 const keyName = (key: Node, computed: boolean) => (!computed && key.type === "Identifier" ? key.name : literal(key))
 
-/** What `node` holds, read through names, members, `require()` and `await import()`. */
+/** What `node` holds, read through names, members, `require()`, `await import()` and subclasses. */
 function roleOf(node: Node, scope: Scope, imported: Scope): Role | undefined {
   const value = bare(node)
   switch (value.type) {
@@ -307,6 +321,13 @@ function roleOf(node: Node, scope: Scope, imported: Scope): Role | undefined {
       if ((callee.type === "MemberExpression" ? keyName(callee.property, callee.computed) : callee.type === "Identifier" && callee.name) === "createRequire") return "require"
       return value.arguments[0] && roleOf(callee, scope, imported) === "require" ? moduleRole(literal(value.arguments[0])) : undefined
     }
+    // The class around it binds `super`.
+    case "Super":
+      return scope.get("super")
+    // A subclass takes what its parent takes, unless it has a constructor of its own.
+    case "ClassDeclaration":
+    case "ClassExpression":
+      return value.superClass && !value.body.body.some((item) => item.type === "MethodDefinition" && item.kind === "constructor") ? roleOf(value.superClass, scope, imported) : undefined
     case "TSExternalModuleReference":
       return moduleRole(value.expression.value)
     default:
@@ -336,9 +357,12 @@ function bindings(node: Node, bind: (name: string, origin?: Origin) => void) {
         } else for (const name of boundNames(id)) bind(name, type ?? (id.type === "Identifier" && init ? { value: init } : undefined))
       }
     } else if (statement.type === "TSImportEqualsDeclaration") bind(statement.id.name, { value: statement.moduleReference })
-    else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name, type)
+    else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name, type ?? { value: statement })
   }
-  if (node.type === "ClassExpression" && node.id) bind(node.id.name)
+  if (node.type === "ClassDeclaration" || node.type === "ClassExpression") {
+    bind("super", node.superClass ? { value: node.superClass } : undefined)
+    if (node.type === "ClassExpression" && node.id) bind(node.id.name, { value: node })
+  }
   if (node.type === "Program" || isFunction(node)) {
     if (isFunction(node)) {
       if (node.id) bind(node.id.name)
@@ -372,9 +396,9 @@ function literal(node: Node) {
   return undefined
 }
 
-/** An expression without the parentheses and type assertions around it. */
+/** An expression without the parentheses, type assertions and optional chaining around it. */
 function bare(node: Node): Node {
-  while (node.type === "ParenthesizedExpression" || node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression" || node.type === "TSTypeAssertion") node = node.expression
+  while (node.type === "ParenthesizedExpression" || node.type === "ChainExpression" || node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression" || node.type === "TSTypeAssertion") node = node.expression
   return node
 }
 
@@ -475,20 +499,18 @@ function readExpressions(
       const specifier = literal(dynamic ? node.source : node.arguments[0]!)
       if (specifier === undefined) boundary(dynamic ? "import" : "require", node)
       else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
-    } else if (node.type === "NewExpression" && node.arguments.length) {
-      const callee = bare(node.callee)
-      const proven = roleOf(callee, scope, imported) === "Worker"
-      const named = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? keyName(callee.property, callee.computed) : undefined
-      if (!proven && !named?.endsWith("Worker")) return
+    } else if ((node.type === "NewExpression" || (node.type === "CallExpression" && node.callee.type === "Super")) && node.arguments.length) {
+      const role = roleOf(node.callee, scope, imported)
+      if (role !== undefined && role !== "Worker") return
       const script = bare(node.arguments[0]!)
       const [address, from] = script.type === "NewExpression" && roleOf(script.callee, scope, imported) === "URL" ? script.arguments.map(bare) : []
       // A string alone is resolved from the page or the working directory, which the source does not say.
       const name = address && literal(address)
       if (EXTERNAL_URL.test(name ?? literal(script) ?? "")) return
       const beside = from !== undefined && isModuleUrl(from)
-      if (proven && beside && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
-      // Another class of that name, such as a queue's, loads no file. One handed a module's URL may, so it is not passed over.
-      else if (proven || beside) boundary("worker", node)
+      if (role && beside && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
+      // A class the source does not settle may be a worker when it takes a module's URL. Any other, such as a queue's, is passed over.
+      else if (role || beside) boundary("worker", node)
     }
   })
   for (const { request, name } of forwarded.values()) (request.passThrough ??= []).push(name)
@@ -560,7 +582,7 @@ export const typescriptAdapter: LanguageAdapter = {
         }
       }
       // Only materialize the full syntax tree for files with expressions to inspect.
-      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/)|Worker\b/.test(source)) {
+      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/|\.\s*meta\s*(?:\.\s*url\b|\[))|Worker\b/.test(source)) {
         readExpressions(parsed.program, namespaces, forwarded, requests, line, (kind, node, owner) => {
           const item = { file, line: line(node.start), kind, expression: source.slice(node.start, node.end) }
           if (!owner) dynamicBoundaries.push(item)
@@ -583,9 +605,8 @@ export const typescriptAdapter: LanguageAdapter = {
         const resolver = resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
         const locate = (name: string) => resolver.resolveFileSync(absolute, relative(name) ? name.replace(/[?#].*$/, "") : name).path
-        // `new URL("x.worker.ts", import.meta.url)` names the file beside this one. Bundlers read an alias or a package there too.
-        const beside = site.kind === "worker" && !relative(specifier) ? locate(`./${specifier}`) : undefined
-        const resolved = beside ?? locate(specifier)
+        const names = site.kind === "worker" ? workerRequests(specifier) : [specifier]
+        const resolved = names.reduce<string | undefined>((found, name) => found ?? locate(name), undefined)
         let target = inRepo(repo, resolved)
         const workspace = relative(specifier) ? undefined : workspaceOf(repo, specifier)
         if (workspace && (target === undefined || !sources.has(target))) {

@@ -34,7 +34,7 @@ export function buildRepoMap(dir: string, maxModules: number, enrichment?: MapEn
   // The folder partition puts every file in a module, so nothing is unmapped.
   const { unmapped: _, ...projection } = analyzeProjection(extraction, partition)
   const oldPartition = base && folderPartition(base, maxModules)
-  const { before, ...grounded }: Grounded = enrichment ? groundEnrichment(extraction, { partition, projection }, enrichment, oldPartition && { files: base.files, partition: oldPartition }) : {}
+  const { before, ...grounded }: Grounded = enrichment ? groundEnrichment(extraction, { partition, projection }, enrichment, oldPartition && { files: base.files, workspaces: base.workspaces, partition: oldPartition }) : {}
   if (base && diff) {
     markChanges(projection, base, diff, oldPartition!)
     if (grounded.conceptual) markChanges(grounded.conceptual, base, diff, before!)

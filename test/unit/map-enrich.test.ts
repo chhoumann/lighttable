@@ -477,6 +477,53 @@ test("a wholly deleted folder belongs to no concept that claims only its sibling
   assert.deepEqual(statuses(split), { api: "unchanged" })
 })
 
+/** One line of code per path, with `text` for those that need their own. */
+const sources = (paths: string[], text: Record<string, string> = {}) => ({ ...Object.fromEntries(paths.map((file) => [file, "export const x = 1\n"])), ...text })
+const claims = (modules: Record<string, string>) => Object.entries(modules).map(([id, module]) => ({ id, label: id, summary: "One module.", modules: [module] }))
+
+test("the source root's own module holds only the files directly in it, so a deleted folder is not its loss", () => {
+  const files = sources(["src/index.ts", "src/old/x.ts"], { "src/web/w.ts": 'import { x } from "../old/x"\nexport const w = x\n' })
+  const map = compared(claims({ entry: "src", web: "src/web" }), ["src/old/x.ts"], { "src/web/w.ts": "export const w = 1\n" }, files).map()
+  assert.deepEqual(statuses(map), { entry: "unchanged", web: "modified" })
+  assert.deepEqual(map.conceptual!.graph.edges, [], "the web never imported the entry")
+  // A file directly in it is.
+  assert.deepEqual(statuses(compared(claims({ entry: "src", web: "src/web" }), ["src/index.ts"], {}, sources(["src/index.ts", "src/main.ts", "src/web/w.ts"])).map()), { entry: "modified", web: "unchanged" })
+})
+
+test("a folder deleted from a module that is whole at head is that module's loss, whatever sits at the source root", () => {
+  const files = sources(["src/index.ts", "src/server/main.ts", "src/server/auth/a.ts", "src/server/auth/b.ts", "src/web/w.ts"])
+  const map = compared(claims({ entry: "src", server: "src/server", web: "src/web" }), ["src/server/auth/a.ts", "src/server/auth/b.ts"], {}, files).map()
+  assert.deepEqual(statuses(map), { entry: "unchanged", server: "modified", web: "unchanged" })
+})
+
+test("a deleted file belongs to the innermost package, even one deleted whole", () => {
+  const files = {
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/**'\n",
+    "packages/a/package.json": '{ "name": "a" }',
+    "packages/a/sub/package.json": '{ "name": "sub" }',
+    ...sources(["packages/a/a.ts", "packages/a/sub/main.ts", "packages/a/sub/lib/1.ts", "packages/a/sub/lib/2.ts"]),
+  }
+  const part = compared(claims({ outer: "packages/a", inner: "packages/a/sub" }), ["packages/a/sub/lib/1.ts", "packages/a/sub/lib/2.ts"], {}, files).map()
+  assert.deepEqual(statuses(part), { outer: "unchanged", inner: "modified" })
+  const whole = compared(claims({ outer: "packages/a" }), Object.keys(files).filter((file) => file.startsWith("packages/a/sub/")), {}, files).map()
+  assert.deepEqual(statuses(whole), { outer: "unchanged" })
+})
+
+test("a module that keeps its name but narrows to the source root's own files takes no deleted folder", () => {
+  // At the base src holds under 70% of the files, so it is one folder like tools. Without tools, it is the source root.
+  const files = sources(["src/index.ts", "src/old/x.ts", "src/web/w.ts", "tools/1.ts", "tools/2.ts"])
+  const { dir } = compared([], ["src/old/x.ts", "tools/1.ts", "tools/2.ts"], {}, files)
+  // Two modules at most keep src whole at the base.
+  const map = buildRepoMap(dir, 2, parseEnrichment({ schemaVersion: 1, concepts: claims({ entry: "src", web: "src/web" }) }, dir), { base: "HEAD" })
+  assert.deepEqual(statuses(map), { entry: "unchanged", web: "unchanged" })
+})
+
+test("an unknown module's hint names the modules only the base has", () => {
+  const { map } = compared(claims({ typo: "src/ol" }), ["src/old/x.ts"], {}, sources(["src/index.ts", "src/old/x.ts"]))
+  assert.deepEqual(problems(map), ['concepts[0].modules[0]: "src/ol" is no folder module; use one of "src", "src/old"'])
+  assert.deepEqual(problems(() => map({})), ['concepts[0].modules[0]: "src/ol" is no folder module; use one of "src"'])
+})
+
 test("a base keeps every claim strict: a name neither commit has, or a deleted file in two concepts, fails", () => {
   const { map } = compared(
     [

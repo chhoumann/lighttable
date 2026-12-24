@@ -3,7 +3,9 @@ import { homedir } from "node:os"
 import { textProblems } from "../privacy.ts"
 import { parseMapEnrichment } from "../schema/map.ts"
 import type { AnnotatedEdge, AnnotatedFlow, AnnotatedNode, ConceptDef, ConceptualProjection, MapEnrichment, MapProjection, MapView, ModuleExplainer, ProjectionAnnotations, RepoGroup } from "../types/map.ts"
+import type { Workspace } from "./adapter.ts"
 import { analyzeProjection, type Partition, type ProjectionInput } from "./analyze.ts"
+import { dirOf, within, type FolderPartition } from "./extract.ts"
 
 /*
   The concepts and notes an agent writes in an enrichment file, held against
@@ -94,9 +96,10 @@ function patternProblem(pattern: string): string | undefined {
   return undefined
 }
 
-/** The commit a map compares with: its files, and the folder modules they sat in. */
+/** The commit a map compares with: its files and packages, and the folder modules the files sat in. */
 export interface Baseline {
   files: readonly { path: string }[]
+  workspaces: readonly Workspace[]
   partition: Partition
 }
 
@@ -110,27 +113,21 @@ function filesByModule(paths: readonly string[], { moduleOf }: Partition): Map<s
   return filesOf
 }
 
-const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")))
-const inside = (path: string, dir: string) => !dir || path.startsWith(`${dir}/`)
-
 /** Whether `path` sits in the deepest folder that holds all of `files`. */
 function spans(files: readonly string[], path: string): boolean {
-  let dir = parentOf(files[0]!)
-  while (!files.every((file) => inside(file, dir))) dir = parentOf(dir)
-  return inside(path, dir)
+  let dir = dirOf(files[0]!)
+  while (!files.every((file) => within(file, dir))) dir = dirOf(dir)
+  return within(path, dir)
 }
 
 /**
- * The head modules a deleted file would be in, when its old module is gone: the one whose folder holds it, else those
- * that took in the old module, where its surviving files closest to the deleted one are now, when they span its folder.
- * None when no file of the old module survives, however close another module is.
+ * The head modules that took in a deleted file's old module: those its surviving files closest to the deleted one are
+ * in now, when they span its folder. None when no file of the old module survives, however close another module is.
  */
 function foldedInto(deleted: string, survivors: readonly string[], folders: Partition, filesOf: ReadonlyMap<string, readonly string[]>): string[] {
-  const holder = [...filesOf.keys()].filter((id) => inside(deleted, id))
-  if (holder.length) return holder
-  let dir = parentOf(deleted)
-  while (dir && !survivors.some((path) => inside(path, dir))) dir = parentOf(dir)
-  const homes = new Set(survivors.filter((path) => inside(path, dir)).map((path) => folders.moduleOf.get(path)!))
+  let dir = dirOf(deleted)
+  while (dir !== "." && !survivors.some((path) => within(path, dir))) dir = dirOf(dir)
+  const homes = new Set(survivors.filter((path) => within(path, dir)).map((path) => folders.moduleOf.get(path)!))
   return [...homes].filter((id) => spans(filesOf.get(id)!, deleted))
 }
 
@@ -138,7 +135,7 @@ function foldedInto(deleted: string, survivors: readonly string[], folders: Part
  * The concepts as a partition of the source files: which files each claims, every claim checked. `before` also has
  * the concepts left with no file at head. Both place the files deleted since `base`.
  */
-function conceptPartition(input: ProjectionInput, folders: Partition, concepts: readonly ConceptDef[], problems: string[], base?: Baseline): { head: Partition; before: Partition } {
+function conceptPartition(input: ProjectionInput, folders: FolderPartition, concepts: readonly ConceptDef[], problems: string[], base?: Baseline): { head: Partition; before: Partition } {
   const paths = input.files.map((file) => file.path)
   const known = new Set(paths)
   const old = base?.files.map((file) => file.path) ?? []
@@ -178,16 +175,20 @@ function conceptPartition(input: ProjectionInput, folders: Partition, concepts: 
       // A module only the base has still names the files it held, wherever head groups the ones left.
       const files = filesOf.get(id) ?? oldFilesOf.get(id)
       if (files) for (const path of files) claimed.add(path)
-      else problems.push(`${at}.modules[${j}]: "${id}" is no folder module; use one of ${quoted(filesOf.keys())}`)
+      else problems.push(`${at}.modules[${j}]: "${id}" is no folder module; use one of ${quoted(new Set([...filesOf.keys(), ...oldFilesOf.keys()]))}`)
     })
     for (const path of claimed) claim(path, concept.id)
   })
-  // A deleted file nothing claims yet goes with its folder module. Losing a file can fold that module into another at
-  // head, and the concept that claims the other one is then the one that lost it.
+  // A deleted file nothing claims yet goes to the module head's own grouping gives it. Where that could only be a `core`
+  // module, it stays with its old module, or with the one that took in what is left of it.
+  const groupOf = new Map(folders.modules.map((module) => [module.id, module.group]))
   for (const path of deleted) {
     if (owner.has(path)) continue
     const id = base!.partition.moduleOf.get(path)!
-    const homes = filesOf.has(id) ? [id] : foldedInto(path, oldFilesOf.get(id)!.filter((file) => known.has(file)), folders, filesOf)
+    // A package deleted whole was still one of its own, not part of the package around it.
+    const { group, module } = folders.place(path, base!.workspaces)
+    const near = filesOf.has(id) ? [id] : foldedInto(path, oldFilesOf.get(id)!.filter((file) => known.has(file)), folders, filesOf)
+    const homes = module === undefined ? near.filter((home) => groupOf.get(home) === group) : [module]
     for (const concept of concepts) if (homes.length && homes.every((home) => concept.modules?.includes(home))) claim(path, concept.id)
   }
   for (const [key, files] of shared) {
@@ -270,7 +271,7 @@ export interface Grounded {
  * `base`, a concept may claim files only that commit has; notes and flows
  * still describe head.
  */
-export function groundEnrichment(input: ProjectionInput, folders: { partition: Partition; projection: Pick<MapProjection, "graph"> }, enrichment: MapEnrichment, base?: Baseline): Grounded {
+export function groundEnrichment(input: ProjectionInput, folders: { partition: FolderPartition; projection: Pick<MapProjection, "graph"> }, enrichment: MapEnrichment, base?: Baseline): Grounded {
   const problems: string[] = []
   // An empty list defines no concepts, as an absent one does: the file only annotates the folders.
   const defined = enrichment.concepts?.length ? enrichment.concepts : undefined

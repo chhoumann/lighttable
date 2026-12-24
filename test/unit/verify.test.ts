@@ -1670,6 +1670,9 @@ for (const [source, verdict] of [
   ['import { Worker as NodeWorker } from "node:worker_threads"; new NodeWorker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
   ['const { Worker } = await import("node:worker_threads"); new Worker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
   ['import Worker from "web-worker"; new Worker(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+  ['class Pool extends Worker { constructor() { super(new URL("./fit.worker.ts", import.meta.url)) } }', "PASS"],
+  ['const Ctor = globalThis.Worker ?? null; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+  ['import { Ctor } from "ctor"; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
 ] as const) {
   test("dependency verification never fails the true edge of " + source, () => {
     const result = checkImports({ "src/app.ts": source, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
