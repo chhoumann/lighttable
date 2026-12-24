@@ -1682,3 +1682,17 @@ for (const [source, verdict] of [
     assert.equal(result.code, 0, result.output)
   })
 }
+
+for (const source of [
+  'import { DatabaseSync } from "node:sqlite"; new DatabaseSync(new URL("./app.db", import.meta.url))',
+  'import { Schema } from "acme"; new Schema(new URL("./schema.graphql", import.meta.url))',
+  'new Headers({ location: new URL("/login", import.meta.url).href })',
+  "new Headers({ location: new URL(path, import.meta.url).href })",
+]) {
+  test("dependency verification still fails a fabricated edge beside " + source, () => {
+    const result = checkImports({ "src/app.ts": source, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
+    assert.match(result.output, /FAIL architecture edge e1.*no import in head/)
+    assert.doesNotMatch(result.output, /dynamic boundary/i)
+    assert.equal(result.code, 1, result.output)
+  })
+}

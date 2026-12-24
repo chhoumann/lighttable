@@ -53,6 +53,8 @@ function reexportSymbol(entry: StaticExportEntry): string | undefined {
 }
 
 const relative = (specifier: string) => specifier.startsWith(".") || specifier.startsWith("/")
+/** A path without the extension of a source file. */
+const stem = (file: string) => file.slice(0, file.length - (EXTENSIONS.find((extension) => file.endsWith(extension))?.length ?? 0))
 /** A URL with its own scheme or host, which names no file in the repo. */
 const EXTERNAL_URL = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
 
@@ -265,15 +267,14 @@ function children(node: Node, visit: (child: Node, key: string) => void) {
 const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
 
 /**
- * What an expression is known to hold, when it bears on loading a file: a runtime function, an object by its members, or
- * for "module", a value made from the URL of a file that may be a module, which settles nothing else about it.
+ * What an expression is known to hold, when it bears on loading a file: a runtime function, an object by its members,
+ * "other" for a built-in that starts no worker, or "module" for a value made from the URL of a source file, which
+ * settles nothing else about it.
  */
 type Role = "require" | "Worker" | "URL" | "other" | "module" | Members
 interface Members extends ReadonlyMap<string, Role> {}
 
-/** Built-in classes that take a URL and start no worker. */
-const OTHER_CLASSES = ["Array", "Audio", "Blob", "Date", "Error", "EventSource", "File", "Image", "Map", "Object", "Proxy", "Request", "Response", "Set", "String", "TypeError", "URLSearchParams", "Uint8Array", "WeakRef", "WebSocket"]
-const GLOBAL_OBJECT: Members = new Map<string, Role>([...OTHER_CLASSES.map((name) => [name, "other"] as const), ["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
+const GLOBAL_OBJECT: Members = new Map<string, Role>([["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
 /** The runtime's own names. A binding of the same name hides one. */
 const GLOBALS: Members = new Map<string, Role>([...GLOBAL_OBJECT, ["require", "require"], ["window", GLOBAL_OBJECT], ["self", GLOBAL_OBJECT], ["globalThis", GLOBAL_OBJECT]])
 
@@ -411,18 +412,22 @@ function isModuleUrl(node: Node) {
   return keyName(node.property, node.computed) === "url"
 }
 
-/** Files no worker runs, by extension. */
-const ASSET = /\.(?:avif|bin|bmp|css|csv|eot|gif|glb|gltf|gz|html?|ico|jpe?g|json[5c]?|less|md|mp[34]|ogg|otf|pdf|png|s[ac]ss|sql|svg|toml|ttf|txt|wasm|wav|webm|webp|woff2?|xml|ya?ml|zip)$/i
-
-/** Whether `address`, taken from `import.meta.url`, may name a module: not an asset, a folder or another host. */
-function mayBeModule(address: Node): boolean {
-  const url = literal(address)
-  const file = (url ?? (address.type === "TemplateLiteral" ? address.quasis.at(-1)!.value.cooked : undefined) ?? "").replace(/(?!^)[?#].*$/, "")
-  return !ASSET.test(file) && (url === undefined || !(EXTERNAL_URL.test(url) || /(?:^|\/)\.{0,2}$/.test(file)))
+/** How the source file at the end of a computed address must end, as far as its text says: "" when it says nothing. */
+function knownEnding(address: Node): string {
+  const last = address.type === "TemplateLiteral" ? address.quasis.at(-1)!.value.cooked : address.type === "BinaryExpression" && address.operator === "+" ? literal(bare(address.right)) : undefined
+  return (last ?? "").replace(/[?#].*$/, "").replace(/^.*\//, "/")
 }
 
-/** Whether `root` holds or reads a URL that may name a module, at any depth outside functions, classes and other constructors, which account for their own. */
-function readsModuleUrl(root: Node, scope: Scope, imported: Scope): boolean {
+/** What a file says about its names, and which module URLs in it may run a source file of the repo. */
+interface FileContext {
+  imported: Scope
+  mayRun(address: Node): boolean
+  /** `isBuiltIn` tells a name nothing in the file declares or imports. */
+  visit(node: Node, scope: Scope, isBuiltIn: (node: Node) => boolean): void
+}
+
+/** Whether `root` holds or reads the URL of a file that may be a source file, at any depth outside functions, classes and other constructors, which account for their own. */
+function readsModuleUrl(root: Node, scope: Scope, { imported, mayRun }: FileContext): boolean {
   const pending = [root]
   while (pending.length) {
     const node = pending.pop()!
@@ -431,7 +436,7 @@ function readsModuleUrl(root: Node, scope: Scope, imported: Scope): boolean {
     if (node.type === "NewExpression") {
       if (roleOf(node.callee, scope, imported) !== "URL") continue
       const [address, from] = node.arguments.map(bare)
-      if (address && from && isModuleUrl(from) && mayBeModule(address)) return true
+      if (address && from && isModuleUrl(from) && mayRun(address)) return true
     }
     children(node, (child, key) => {
       if (!isName(node, key)) pending.push(child)
@@ -455,26 +460,33 @@ function walk(
   root: Node,
   tracked: ReadonlyMap<string, unknown>,
   read: (id: Identifier, parent: Node, key: string) => void,
-  imported: Scope = new Map(),
-  visit?: (node: Node, scope: Scope) => void,
+  file?: FileContext,
 ) {
+  const imported: Scope = file?.imported ?? new Map()
+  // Every scope around a node is read before it, so what is missing here by then is the runtime's.
+  const declared = new Set(imported.keys())
+  const isBuiltIn = (node: Node) => node.type === "Identifier" && !declared.has(node.name)
   const stack: { node: Node; scope: Scope }[] = [{ node: root, scope: new Map() }]
   while (stack.length) {
     const { node, scope } = stack.pop()!
     if (node.type === "ImportDeclaration") continue
     let local: Map<string, Role | undefined> | undefined
     bindings(node, (name, origin) => {
+      declared.add(name)
       if (origin === "type" && !tracked.has(name)) return
       const outer = local ?? scope
       const held = origin && origin !== "type" ? roleOf(origin.value, outer, imported) : undefined
       let role = origin && origin !== "type" && origin.member !== undefined ? member(held, origin.member) : held
-      if (role === undefined && visit && origin && origin !== "type" && readsModuleUrl(origin.value, outer, imported)) role = "module"
+      if (role === undefined && file && origin && origin !== "type") {
+        if (name === "super" && isBuiltIn(bare(origin.value))) role = "other"
+        else if (readsModuleUrl(origin.value, outer, file)) role = "module"
+      }
       if (role === undefined && ![tracked, GLOBALS, imported, outer].some((names) => names.has(name))) return
       local ??= new Map(scope)
       local.set(name, role)
     })
     const shadowed = local ?? scope
-    visit?.(node, shadowed)
+    file?.visit(node, shadowed, isBuiltIn)
     const start = stack.length
     children(node, (child, key) => {
       const inner = node.type === "SwitchStatement" && key === "discriminant" ? scope : shadowed
@@ -495,9 +507,11 @@ function readExpressions(
   requests: Request[],
   line: (offset: number) => number,
   boundary: (kind: DynamicBoundary["kind"], node: Node, owner?: Request) => void,
+  mayRun: FileContext["mayRun"],
 ) {
   const tracked = new Map<string, unknown>([...namespaces, ...forwarded])
   const imported = importedRoles(program)
+  const file: FileContext = { imported, mayRun, visit }
   walk(program, tracked, (child, node, key) => {
     if (node.type !== "ExportSpecifier") forwarded.delete(child.name)
     const request = namespaces.get(child.name)
@@ -521,7 +535,8 @@ function readExpressions(
         }
       }
     } else boundary("escape", child, request)
-  }, imported, (node, scope) => {
+  }, file)
+  function visit(node: Node, scope: Scope, isBuiltIn: (node: Node) => boolean) {
     if (node.type === "TSImportType") {
       const specifier = literal(node.source)
       let qualifier = node.qualifier
@@ -534,9 +549,9 @@ function readExpressions(
       else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
     } else if ((node.type === "NewExpression" || (node.type === "CallExpression" && node.callee.type === "Super")) && node.arguments.length) {
       const role = roleOf(node.callee, scope, imported)
-      // A class the source does not settle may start a worker from a module's URL anywhere in what it takes. Any other, such as a queue's, is passed over.
+      // A class the source does not settle may start a worker from a source file's URL anywhere in what it takes. Any other, such as a queue's, is passed over.
       if (role === undefined || role === "module") {
-        if (node.arguments.some((argument) => readsModuleUrl(argument, scope, imported))) boundary("worker", node)
+        if (!isBuiltIn(bare(node.callee)) && node.arguments.some((argument) => readsModuleUrl(argument, scope, file))) boundary("worker", node)
         return
       }
       if (role !== "Worker") return
@@ -548,7 +563,7 @@ function readExpressions(
       if (from && isModuleUrl(from) && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
       else boundary("worker", node)
     }
-  })
+  }
   for (const { request, name } of forwarded.values()) (request.passThrough ??= []).push(name)
 }
 
@@ -618,6 +633,22 @@ export const typescriptAdapter: LanguageAdapter = {
           }
         }
       }
+      /** The file in the repo a request names, or that it names none although it should. */
+      const find = (specifier: string, kind: ImportKind, loader: Loader): { target?: string; missing: boolean } => {
+        const resolver = kind === "worker" ? workerResolver : resolvers[loader]
+        // A bundler query such as ?raw or ?url names the same file.
+        const plain = specifier.replace(/[?#].*$/, "")
+        const names = kind === "worker" ? workerRequests(specifier) : [relative(specifier) ? plain : specifier]
+        const resolved = names.reduce<string | undefined>((found, name) => found ?? resolver.resolveFileSync(absolute, name).path, undefined)
+        const target = inRepo(repo, resolved)
+        const workspace = relative(specifier) ? undefined : workspaceOf(repo, plain)
+        if (workspace && (target === undefined || !sources.has(target))) {
+          // The repo's own package, which tsconfig paths and node_modules did not lead to a source file: its package.json says where, and a request that names none of its files is counted.
+          const own = resolveWorkspace(repo, resolver, sources, workspace, plain, loader)
+          return { target: own, missing: own === undefined }
+        }
+        return { target, missing: target === undefined && !resolved && (relative(specifier) || kind === "worker") }
+      }
       // Only materialize the full syntax tree for files with expressions to inspect.
       if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/|\.\s*meta\s*(?:\.\s*url\b|\[))|Worker\b/.test(source)) {
         readExpressions(parsed.program, namespaces, forwarded, requests, line, (kind, node, owner) => {
@@ -628,6 +659,11 @@ export const typescriptAdapter: LanguageAdapter = {
             items.push(item)
             namespaceBoundaries.set(owner, items)
           }
+        }, (address) => {
+          const url = literal(address)
+          if (url !== undefined) return sources.has(find(url, "worker", "import").target ?? "")
+          const ending = stem(knownEnding(address))
+          return files.some((path) => stem(`/${path}`).endsWith(ending))
         })
         for (const request of namespaces.values()) {
           if (!request.reads!.length || namespaceBoundaries.has(request)) request.symbols.push(ALL)
@@ -639,18 +675,8 @@ export const typescriptAdapter: LanguageAdapter = {
         const { specifier, loader: requested, ...site } = request
         // A type-only import is resolved as TypeScript reads it; anything that runs, as Node loads it.
         const loader: Loader = site.kind === "type" ? "types" : requested ?? "import"
-        const resolver = site.kind === "worker" ? workerResolver : resolvers[loader]
-        // A bundler query such as ?raw or ?url names the same file.
-        const locate = (name: string) => resolver.resolveFileSync(absolute, relative(name) ? name.replace(/[?#].*$/, "") : name).path
-        const names = site.kind === "worker" ? workerRequests(specifier) : [specifier]
-        const resolved = names.reduce<string | undefined>((found, name) => found ?? locate(name), undefined)
-        let target = inRepo(repo, resolved)
-        const workspace = relative(specifier) ? undefined : workspaceOf(repo, specifier)
-        if (workspace && (target === undefined || !sources.has(target))) {
-          // The repo's own package, which tsconfig paths and node_modules did not lead to a source file: its package.json says where, and a request that names none of its files is counted.
-          target = resolveWorkspace(repo, resolver, sources, workspace, specifier, loader)
-        }
-        if (target === undefined && (workspace || (!resolved && (relative(specifier) || site.kind === "worker")))) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
+        const { target, missing } = find(specifier, site.kind, loader)
+        if (missing) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
         if (target === undefined) continue
         imports.push({ target, ...site })
         if (sources.has(target)) dynamicBoundaries.push(...(namespaceBoundaries.get(request) ?? []))

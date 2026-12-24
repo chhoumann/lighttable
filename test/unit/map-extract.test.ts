@@ -518,14 +518,14 @@ test("a worker constructor the source does not settle leaves a boundary, and a s
 /** The text every boundary of `source` quotes. No name in these files ends in Worker, so only the module URL can have them read. */
 const quotedBoundaries = (source: string) => workers(source).boundaries.map((item) => item.replace(/:\d+ /, " "))
 
-test("a module URL given to any class the source does not settle leaves a boundary, and a known other class none", () => {
+test("a module URL given to any class the source does not settle leaves a boundary, and a built-in one none", () => {
   const start = `new Ctor(${URL_ARG})`
   for (const source of [`const Ctor = globalThis[kind] ?? null; ${start}`, `import { Ctor } from "./ctor"; ${start}`, `let Ctor; Ctor = pick(); ${start}`, `function run(Ctor: any) { ${start} }`]) {
     assert.deepEqual(workers(source).edges, [], source)
     assert.deepEqual(quotedBoundaries(source), [`worker ${start}`], source)
   }
   assert.deepEqual(quotedBoundaries(`const Ctor = globalThis.Worker ?? null; ${start}`), [`worker ${start}`])
-  for (const source of [`new URL(${URL_ARG})`, `new Request(${URL_ARG})`, `new window.Image(${URL_ARG})`, `class Bad extends Error { constructor() { super(${URL_ARG}) } }`]) assert.deepEqual(workers(source), { edges: [], boundaries: [], unresolved: 0 }, source)
+  for (const source of [`new URL(${URL_ARG})`, `new Request(${URL_ARG})`, `new Headers({ location: ${URL_ARG}.href })`, "new Headers({ location: new URL(path, import.meta.url).href })", `class Bad extends Error { constructor() { super(${URL_ARG}) } }`]) assert.deepEqual(workers(source), { edges: [], boundaries: [], unresolved: 0 }, source)
   // A binding named like a built-in is no built-in.
   assert.deepEqual(quotedBoundaries(`import { Image } from "./image"; new Image(${URL_ARG})`), [`worker new Image(${URL_ARG})`])
 })
@@ -547,8 +547,16 @@ test("a module URL reaches an unsettled class through a name, a member, a call o
   }
 })
 
-test("an unsettled class leaves no boundary for an asset, a folder, a shadowed name or a worker someone else starts", () => {
+test("an unsettled class leaves no boundary for a URL no source file can answer, a shadowed name or a worker someone else starts", () => {
   for (const source of [
+    'new DatabaseSync(new URL("./app.db", import.meta.url))',
+    'new Schema(new URL("./schema.graphql", import.meta.url))',
+    'new Headers({ location: new URL("/login", import.meta.url).href })',
+    'new Pool(new URL("./gone.worker.ts", import.meta.url))',
+    'new Pool(new URL("./sub", import.meta.url))',
+    "new DatabaseSync(new URL(`./${name}.db`, import.meta.url))",
+    'new DatabaseSync(new URL("./" + name + ".db?mode=ro", import.meta.url))',
+    "new Pool(new URL(`./${name}/other.worker.ts`, import.meta.url))",
     'new Pool(new URL("./logo.png", import.meta.url))',
     'new Pool({ data: new URL("./data.json?v=1", import.meta.url).href })',
     "new Pool(new URL(`./icons/${name}.svg`, import.meta.url))",
@@ -556,7 +564,11 @@ test("an unsettled class leaves no boundary for an asset, a folder, a shadowed n
     'new Pool(new URL("https://cdn.example/x.js", import.meta.url))',
     `const url = ${URL_ARG}; function run(url: string) { new Pool(url) }`,
     `const url = ${URL_ARG}; new Pool({ url: 1 }, options.url)`,
-  ]) assert.deepEqual(workers(`import { Pool } from "piscina"; ${source}`), { edges: [], boundaries: [], unresolved: 0 }, source)
+  ]) assert.deepEqual(workers(`import { DatabaseSync, Headers, Pool, Schema } from "acme"; ${source}`, { "src/sub/index.ts": "export {}\n" }), { edges: [], boundaries: [], unresolved: 0 }, source)
+  // What a computed URL does say must fit a source file, by the name it is compiled to as well.
+  for (const url of ["`./${name}.worker.js`", "`../${dir}/fit.worker`", '"./" + name + ".worker.ts?v=1"', "name"]) {
+    assert.deepEqual(quotedBoundaries(`import { Pool } from "piscina"; new Pool(new URL(${url}, import.meta.url))`), [`worker new Pool(new URL(${url}, import.meta.url))`])
+  }
   // The Worker inside is the one that loads the file, so its edge is all there is to say.
   for (const source of [`new Pool(new Worker(${URL_ARG}))`, `const worker = new Worker(${URL_ARG}); new Pool({ worker })`]) {
     assert.deepEqual(workers(`import { Pool } from "piscina"; ${source}`), { edges: ["src/app.ts:1 src/fit.worker.ts [*]"], boundaries: [], unresolved: 0 }, source)
@@ -594,4 +606,16 @@ test("a worker URL resolves a package.json import and a tsconfig alias, after th
   for (const [url, target] of [["#workers/fit.ts", "src/workers/fit.ts"], ["#workers/fit.ts?v=1", "src/workers/fit.ts"], ["@/workers/fit.ts", "src/workers/fit.ts"], ["@/workers/fit.ts?worker#x", "src/workers/fit.ts"], ["fit.worker.ts", "src/fit.worker.ts"]]) {
     assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, more), { edges: [`src/app.ts:1 ${target} [*]`], boundaries: [], unresolved: 0 }, url)
   }
+})
+
+test("a bundler query on a workspace package's file names the file, in an import and in a worker URL", () => {
+  const dir = writeRepo({
+    "package.json": '{ "workspaces": ["packages/*"] }',
+    "packages/jobs/package.json": '{ "name": "@acme/jobs", "exports": { "./fit": "./src/fit.ts" } }',
+    "packages/jobs/src/fit.ts": "export const fit = 1\n",
+    "packages/app/package.json": '{ "name": "@acme/app" }',
+    "packages/app/main.ts": 'import fit from "@acme/jobs/fit?worker"\nnew Worker(new URL("@acme/jobs/fit?v=1", import.meta.url))\n',
+  }, { git: false })
+  assert.deepEqual(edgesOf(dir), ["packages/app/main.ts static packages/jobs/src/fit.ts [default]", "packages/app/main.ts worker packages/jobs/src/fit.ts [*]"])
+  assert.equal(extract(dir).unresolvedImports, 0)
 })
