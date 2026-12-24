@@ -1,4 +1,4 @@
-import { render } from "pele"
+import { detectType, render, type DiagramType } from "pele"
 
 /*
   What verify knows about a walkthrough diagram: the node ids pele draws for
@@ -12,6 +12,16 @@ export interface DiagramError {
   code: string
   /** What pele says, with the source line it stopped at when it names one. */
   message: string
+}
+
+/** The types of the diagrams a packet's walkthrough.json draws, for a build to bundle their renderers. One that does not parse names none: loading it says why. */
+export function diagramTypes(walkthrough: string): DiagramType[] {
+  try {
+    const { sections } = JSON.parse(walkthrough) as { sections: { blocks: { kind: string; source: string }[] }[] }
+    return sections.flatMap(({ blocks }) => blocks.filter(({ kind }) => kind === "diagram").flatMap(({ source }) => detectType(source) ?? []))
+  } catch {
+    return []
+  }
 }
 
 const NODE_TAG = /<[a-z]+\b[^>]*\bclass="([^"]*)"[^>]*>/g

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { mkdirSync, readFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
 import { preview } from "vite"
@@ -415,5 +415,81 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
     }
   } finally {
     await tab.close()
+  }
+})
+
+test("nothing on a page moves after it is drawn: not when a diagram's renderer or a picture arrives late", async (t) => {
+  const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
+  t.after(() => site.close())
+  const base = site.resolvedUrls!.local[0]!
+  const profile = tempDir("website-shift")
+  const chrome = startChrome(profile)
+  t.after(() => stopProcess(chrome))
+  const cdp = await Cdp.connectToProfile(profile)
+  t.after(() => cdp.close())
+  const tab = await Tab.open(cdp)
+  /** Loads a page and waits until `shown` is in it. */
+  const open = async (url: string, shown: string) => {
+    // A blank page first, so a page that differs only in its hash loads anew.
+    for (const destination of ["about:blank", url]) {
+      tab.loaded = false
+      await tab.send("Page.navigate", { url: destination })
+      await waitFor(async () => tab.loaded, { what: `load of ${destination}` })
+    }
+    await waitFor(() => tab.evaluate((selector) => Boolean(document.querySelector(selector)), shown), { what: shown })
+  }
+  /** Every layout shift since the page loaded, once the pictures in view are in and two frames have passed. */
+  const shifts = () =>
+    tab.evaluate(async () => {
+      // A lazy picture out of view never loads, so its decode would never end.
+      const inView = [...document.images].filter((image) => {
+        const { top, bottom } = image.getBoundingClientRect()
+        return image.getClientRects().length > 0 && bottom >= 0 && top < innerHeight
+      })
+      await Promise.all(inView.map((image) => image.decode().catch(() => {})))
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+      return new Promise<{ value: number; nodes: string[] }[]>((resolve) => {
+        const found: { value: number; nodes: string[] }[] = []
+        new PerformanceObserver((list) => {
+          for (const entry of list.getEntries() as (PerformanceEntry & { value: number; sources: { node: Node | null }[] })[]) {
+            found.push({ value: entry.value, nodes: entry.sources.map(({ node }) => (node instanceof Element ? `${node.tagName}.${node.className}` : (node?.nodeName ?? "removed"))) })
+          }
+        }).observe({ type: "layout-shift", buffered: true })
+        setTimeout(() => resolve(found), 100)
+      })
+    })
+  try {
+    await tab.send("Network.enable")
+    // Each file answers late, so whatever a page draws without waiting for it shows as a shift.
+    await tab.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: -1, uploadThroughput: -1 })
+    await tab.send("Network.setCacheDisabled", { cacheDisabled: true })
+    for (const { page, shown, height } of [
+      { page: "", shown: ".hero", height: 900 },
+      { page: "review/", shown: ".br-shot img", height: 900 },
+      { page: "demo/#/r/acme-ledger-pr42/journeys/j-happy/s-succeeded", shown: ".jc-shot img", height: 900 },
+      // Tall enough to show a diagram and what follows it, which one drawn late would push down.
+      { page: "demo/#/r/acme-ledger-pr42/", shown: "[data-pele-diagram] .pele-node", height: 6000 },
+    ]) {
+      await tab.configure({ id: "desktop", mobile: false, width: 1440, height, scheme: "light" })
+      await open(`${base}${page}`, shown)
+      assert.deepEqual(await shifts(), [], `/${page} moves while it loads`)
+    }
+  } finally {
+    await tab.close()
+  }
+})
+
+test("browsers may keep each hashed file a page names, and nothing else", () => {
+  const dist = path.join(ROOT, "website", "dist")
+  const rules = [...readFileSync(path.join(dist, "_headers"), "utf8").matchAll(/^(\/\S+)\n {2}Cache-Control: (.+)$/gm)]
+  const files = rules.map(([, file]) => file!)
+  assert.ok(rules.every(([, , value]) => value === "public, max-age=31536000, immutable"))
+  // Cloudflare applies a rule to a 404 as well, so one that matches a folder would have browsers keep a missing file.
+  assert.deepEqual(files.filter((file) => !/-[\w-]{8}\.(?:js|css|woff2)$/.test(file) || !existsSync(path.join(dist, file))), [])
+  for (const page of ["index.html", "404.html", "review/index.html", "map/index.html", "demo/index.html"]) {
+    const html = readFileSync(path.join(dist, page), "utf8")
+    const named = [...html.matchAll(/(?:href|src)="([^":]+\.(?:js|css|woff2))"/g)].map(([, url]) => new URL(url!, `https://site/${page}`).pathname)
+    assert.ok(named.length >= 2, `${page} names no assets`)
+    assert.deepEqual(named.filter((file) => !files.includes(file)), [], `${page} names files browsers would ask for again`)
   }
 })

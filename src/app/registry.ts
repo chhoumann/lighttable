@@ -12,7 +12,7 @@ import type { AuthoredReview, LoadedReview } from "../types/ui"
   traces/ folders.
 */
 export const REVIEWS: LoadedReview[] = packets
-  .map(({ id, module, data, screens, logs, probes, projections, traces }) => {
+  .map(({ id, module, data, screens, screenSizes, logs, probes, projections, traces }) => {
     if (module && !module.packet) throw new Error(`${id}/index.tsx must export \`packet = definePacket({ ... })\`.`)
     const review: AuthoredReview = { ...fromDataPack(data), ...module?.packet }
     const slots = new Set(review.visuals?.map((visual) => visual.id))
@@ -21,7 +21,7 @@ export const REVIEWS: LoadedReview[] = packets
       if (missing?.kind === "visual") throw new Error(`${id}: walkthrough section "${section.id}" shows visual "${missing.slot}", which definePacket({ visuals }) does not register.`)
     }
     const journeys = review.journeys && { ...review.journeys, assets: screens }
-    return { ...review, id, journeys, screenFiles: screens, receiptLogs: logs, probeSources: probes, projectionFiles: projections, traceFiles: traces }
+    return { ...review, id, journeys, screenFiles: screens, screenSizes, receiptLogs: logs, probeSources: probes, projectionFiles: projections, traceFiles: traces }
   })
   .sort((a, b) => a.meta.repository.localeCompare(b.meta.repository) || a.meta.pullRequest - b.meta.pullRequest || a.id.localeCompare(b.id))
 

@@ -1,6 +1,6 @@
 import react from "@vitejs/plugin-react"
 import { createHash } from "node:crypto"
-import { existsSync, readdirSync, realpathSync } from "node:fs"
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, realpathSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -8,6 +8,7 @@ import { normalizePath, type InlineConfig, type Plugin, type ViteDevServer } fro
 import { PACKET_DATA_FILES } from "../kit/packet"
 import type { RepoMapData } from "../types/map.ts"
 import { UsageError } from "./args"
+import { diagramTypes } from "./diagram"
 import { selectPackets } from "./reviews"
 
 /*
@@ -36,15 +37,44 @@ const PROJECTION = /\.json$/
 /** Imports a packet may make that must resolve to the copy the shell uses. */
 const SHARED = ["react", "react-dom", "@ui-sdk/core", "@ui-sdk/react", "lucide-react"]
 
+const PNG_SIGNATURE = "89504e470d0a1a0a"
+
+/** A PNG's width and height from its header, or null for any other file. */
+function pngSize(file: string): [width: number, height: number] | null {
+  const header = Buffer.alloc(24)
+  const fd = openSync(file, "r")
+  try {
+    if (readSync(fd, header, 0, 24, 0) < 24 || header.toString("hex", 0, 8) !== PNG_SIGNATURE) return null
+  } finally {
+    closeSync(fd)
+  }
+  return [header.readUInt32BE(16), header.readUInt32BE(20)]
+}
+
+/**
+ * Imports that register the renderer of every diagram type the packets draw, so a build's diagrams render in the first
+ * paint. Only a build gets them: dev would find these dependencies late and reload the page to optimize them.
+ */
+function diagramRenderers(packets: { dir: string }[]): string[] {
+  const types = new Set(packets.flatMap(({ dir }) => {
+    const file = path.join(dir, "data", PACKET_DATA_FILES.walkthrough)
+    return existsSync(file) ? diagramTypes(readFileSync(file, "utf8")) : []
+  }))
+  if (types.size === 0) return []
+  const names = [...types].sort()
+  return ['import { register } from "pele/lazy"', ...names.map((type, i) => `import d${i} from ${JSON.stringify(`pele/diagrams/${type}`)}`), `register(${names.map((_, i) => `d${i}`).join(", ")})`]
+}
+
 /**
  * The virtual module's source, as imports: each packet's data/*.json files, its index.tsx when it has one, its
- * screens/ images and recordings, its receipts/ logs and probe snapshots, its projections/ comparisons and its
- * traces/ excerpts.
+ * screens/ images and recordings with its PNGs' sizes, its receipts/ logs and probe snapshots, its projections/
+ * comparisons and its traces/ excerpts.
  */
-function packetsModule(dir: string, only: string | undefined): string {
-  const lines: string[] = []
+function packetsModule(dir: string, only: string | undefined, building: boolean): string {
+  const selected = selectPackets(dir, only)
+  const lines = building ? diagramRenderers(selected) : []
   const entries: string[] = []
-  selectPackets(dir, only).forEach((packet, i) => {
+  selected.forEach((packet, i) => {
     if (packet.entry) lines.push(`import * as p${i} from ${JSON.stringify(packet.entry)}`)
     const data = Object.entries(PACKET_DATA_FILES).filter(([, file]) => existsSync(path.join(packet.dir, "data", file)))
     data.forEach(([key, file]) => lines.push(`import p${i}d_${key} from ${JSON.stringify(path.join(packet.dir, "data", file))}`))
@@ -53,6 +83,10 @@ function packetsModule(dir: string, only: string | undefined): string {
     const screens = existsSync(screensDir) ? readdirSync(screensDir).filter((file) => SCREEN.test(file)).sort() : []
     screens.forEach((file, j) => lines.push(`import p${i}s${j} from ${JSON.stringify(path.join(screensDir, file))}`))
     const urls = screens.map((file, j) => `${JSON.stringify(file)}: p${i}s${j}`).join(", ")
+    const sizes = Object.fromEntries(screens.flatMap((file) => {
+      const size = pngSize(path.join(screensDir, file))
+      return size ? [[file, size]] : []
+    }))
     const logsDir = path.join(packet.dir, "receipts")
     const logs = existsSync(logsDir) ? readdirSync(logsDir).filter((file) => LOG.test(file)).sort() : []
     // A log is fetched when its drawer opens, so it ships as a file, not in the bundle.
@@ -73,7 +107,7 @@ function packetsModule(dir: string, only: string | undefined): string {
     traces.forEach((file, j) => lines.push(`import p${i}t${j} from ${JSON.stringify(`${path.join(tracesDir, file)}?url`)}`))
     const traceUrls = traces.map((file, j) => `${JSON.stringify(`traces/${file}`)}: p${i}t${j}`).join(", ")
     entries.push(
-      `{ id: ${JSON.stringify(packet.slug)}, module: ${packet.entry ? `p${i}` : "null"}, data: { ${dataFields} }, screens: { ${urls} }, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} }, traces: { ${traceUrls} } }`,
+      `{ id: ${JSON.stringify(packet.slug)}, module: ${packet.entry ? `p${i}` : "null"}, data: { ${dataFields} }, screens: { ${urls} }, screenSizes: ${JSON.stringify(sizes)}, logs: { ${logUrls} }, probes: { ${probeLoaders} }, projections: { ${projectionUrls} }, traces: { ${traceUrls} } }`,
     )
   })
   return [...lines, `export const standalone = ${JSON.stringify(only ?? null)}`, `export const packets = [${entries.join(", ")}]`, ""].join("\n")
@@ -81,10 +115,12 @@ function packetsModule(dir: string, only: string | undefined): string {
 
 /** Serves the packet list, and in dev rebuilds it when a packet, an index.tsx, a data file, a screen or an evidence file comes or goes. */
 function packetsPlugin(dir: string, only: string | undefined): Plugin {
+  let building = false
   return {
     name: "lighttable:packets",
+    configResolved: (config) => void (building = config.command === "build"),
     resolveId: (id) => (id === VIRTUAL ? RESOLVED : undefined),
-    load: (id) => (id === RESOLVED ? packetsModule(dir, only) : undefined),
+    load: (id) => (id === RESOLVED ? packetsModule(dir, only, building) : undefined),
     configureServer(server: ViteDevServer) {
       server.watcher.add(dir)
       const changed = (file: string) => {

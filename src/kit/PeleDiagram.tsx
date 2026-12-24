@@ -1,5 +1,5 @@
-import { mountAsync, type Mounted } from "pele/lazy"
-import { useEffect, useRef, useState } from "react"
+import { detectType, mount, mountAsync, registered, type MountOptions, type Mounted } from "pele/lazy"
+import { useLayoutEffect, useRef, useState } from "react"
 import type { DiagramNodeAnchor } from "../types/feedback"
 import { ltAnchor, nodeLine } from "./anchors"
 import "./PeleDiagram.css"
@@ -22,11 +22,23 @@ export interface PeleDiagramProps {
   onNodeAnnotate?: (node: DiagramNodeAnchor, anchor: Element) => void
 }
 
+function rendererReady(source: string): boolean {
+  try {
+    const type = detectType(source)
+    return type !== null && registered(type)
+  } catch {
+    return false
+  }
+}
+
 /*
   pele/lazy loads each diagram type's renderer on first use, so pages without
-  a diagram download only its small core. Colors and fonts come from the
-  --pele-* tokens in tokens.css, so a theme switch repaints a diagram without
-  laying it out again.
+  a diagram download only its small core. A build of a packet with diagrams
+  registers their renderers up front (packetsModule in src/cli/app.ts), so they
+  draw before the first paint: one drawn later grows from an empty box and pushes
+  down everything under it, the whole screen on a reload further down. Colors
+  and fonts come from the --pele-* tokens in tokens.css, so a theme switch
+  repaints a diagram without laying it out again.
 */
 export function PeleDiagram({ source, title, caption, onNodeClick, linked, anchorId, onNodeAnnotate }: PeleDiagramProps) {
   const host = useRef<HTMLDivElement>(null)
@@ -38,14 +50,14 @@ export function PeleDiagram({ source, title, caption, onNodeClick, linked, ancho
   const interactive = Boolean(onNodeClick) && (linked === undefined || linked.length > 0)
   const linkedKey = linked?.join("\n")
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = host.current
     if (!el) return
     let alive = true
     let mounted: Mounted | undefined
     const only = linkedKey === undefined ? null : new Set(linkedKey.split("\n"))
     setError(null)
-    mountAsync(el, source, {
+    const options: MountOptions = {
       autoDirection: true,
       directionBreakpoint: 640,
       zoom: false,
@@ -84,12 +96,16 @@ export function PeleDiagram({ source, title, caption, onNodeClick, linked, ancho
           })
         }
       },
-    })
-      .then((result) => {
-        if (alive) mounted = result
-        else result.destroy()
-      })
-      .catch((cause: unknown) => alive && setError(String(cause)))
+    }
+    if (rendererReady(source)) mounted = mount(el, source, options)
+    else {
+      mountAsync(el, source, options)
+        .then((result) => {
+          if (alive) mounted = result
+          else result.destroy()
+        })
+        .catch((cause: unknown) => alive && setError(String(cause)))
+    }
     return () => {
       alive = false
       mounted?.destroy()
