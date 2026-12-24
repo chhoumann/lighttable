@@ -510,6 +510,11 @@ p {
   color: var(--ink);
 }
 
+[data-slot="segmented-control-item"]:is(:disabled, [data-disabled]) {
+  color: var(--ink-ghost);
+  cursor: not-allowed;
+}
+
 /* Plain aria-pressed buttons drawn as the segmented control above, for a packet visual that switches a mode or scenario. */
 .lt-segmented {
   justify-self: start;

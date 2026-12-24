@@ -14,8 +14,8 @@ import { shortSha } from "./code/anchors"
   A stored comparison in the evidence drawer: what Projections extracted,
   with which schema, comparator and release, the stored file's digest, the
   structural rules' verdict and each rule's, and the changes themselves,
-  read from the stripped comparison the packet ships. A finding's proof
-  states the facts and the digest; a comparison only a citation or a
+  read from the stripped comparison the packet ships. An open question's
+  proof states the facts and the digest; a comparison only a citation or a
   drawing names shows the facts its file holds once it loads.
 */
 

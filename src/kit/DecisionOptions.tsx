@@ -6,7 +6,8 @@ import { DataSpecimen } from "./DataSpecimen"
 import { useFeedback } from "./feedback"
 import { plainText } from "./narrative/inline"
 import { usePacket } from "./ReviewContext"
-import { mediaKindOf, ScreenMedia } from "./UserJourneyCanvas"
+import { mediaKindOf } from "./media"
+import { ScreenMedia } from "./UserJourneyCanvas"
 
 /*
   A judgment call's options side by side, for the reviewer to pick one. A

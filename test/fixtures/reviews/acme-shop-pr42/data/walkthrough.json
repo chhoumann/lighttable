@@ -30,7 +30,8 @@
             "postgres",
             "provider"
           ],
-          "caption": "The refund path, lit; the rest of the shop stays dim."
+          "flow": "one-refund",
+          "caption": "Checkout charges through the same payments client, so both flows meet there."
         },
         {
           "kind": "visual",

@@ -1,6 +1,6 @@
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@ui-sdk/react/tabs"
 import type { ArchitectureTab } from "../../types/review"
-import { ArchitectureMap } from "../ArchitectureMap"
+import { PacketMap } from "../architecture/PacketMap"
 import { DatabaseSchemaDiff } from "../DatabaseSchemaDiff"
 import { FileTreeDiff } from "../FileTreeDiff"
 import { usePacket, useNav } from "../ReviewContext"
@@ -10,7 +10,7 @@ import { architectureTabs } from "./architectureTabs"
 import "./pages.css"
 
 /*
-  The pages a finding can lead to: the architecture and change maps and the
+  The pages a citation can lead to: the architecture and change maps and the
   user journeys. Each renders from the LoadedReview alone. The brief is
   in BriefPage.tsx.
 */
@@ -29,7 +29,7 @@ export function ArchitecturePage() {
     switch (tab) {
       case "system":
         return review.architecture ? (
-          <ArchitectureMap
+          <PacketMap
             graph={review.architecture}
             selectedId={route.page === "architecture" ? route.nodeId : undefined}
             onSelect={(id) => navigate({ page: "architecture", tab: "system", nodeId: id }, { replace: true })}

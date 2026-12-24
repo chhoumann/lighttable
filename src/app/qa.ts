@@ -1,4 +1,7 @@
 import { ltAnchor } from "../kit/anchors"
+import { walkOf } from "../kit/architecture/flow"
+import { foundationIds, PICTURES } from "../kit/architecture/graph"
+import { hasFacts } from "../kit/architecture/NodeFacts"
 import { failed, locate, readLines, scopeOf } from "../kit/code/lines"
 import { blockKey } from "../kit/narrative/Walkthrough"
 import { architectureTabs } from "../kit/pages/architectureTabs"
@@ -87,6 +90,38 @@ function zoomTargets(review: LoadedReview, hunks: ReadonlyMap<string, CodeHunk>)
   }
 }
 
+/**
+ * What qa steps through on the system map: each flow with the node and edges every step must light and the picture it
+ * runs in, the inline map that opens one, and the first node with an explainer and edge with data to open.
+ */
+function flowTargets(review: LoadedReview, hunks: ReadonlyMap<string, CodeHunk>) {
+  const graph = review.architecture
+  if (!graph) return null
+  const hubs = foundationIds(graph.nodes, graph.edges)
+  const hidden = new Set(graph.edges.filter((edge) => hubs.has(edge.source) || hubs.has(edge.target)).map((edge) => edge.id))
+  const mapped = new Set(graph.nodes.filter((node) => node.hunkIds?.some((id) => hunks.has(id))).map((node) => node.id))
+  const flows = (graph.flows ?? []).map((flow) => {
+    const walk = walkOf(graph, flow)
+    const picture = walk.pictures[0]
+    // The Foundation Bar draws no lines, so a step into a hub lights none; and of a replaced edge, one picture draws one.
+    const drawn = new Set(graph.edges.filter((edge) => !hidden.has(edge.id) && picture && PICTURES[picture].has(edge.status)).map((edge) => edge.id))
+    const steps = walk.steps.map((step, i) => ({ node: step.nodeId, edges: [...new Set(walk.steps.slice(0, i + 1).flatMap((past) => past.edges.filter((edge) => drawn.has(edge))))].sort() }))
+    // Halfway through, or the step that leaves the drawing for the Foundation Bar when the walk passes one on its way.
+    const hub = steps.findIndex((step, i) => i > 0 && i < steps.length - 1 && hubs.has(step.node))
+    const zoom = steps.findIndex((step) => mapped.has(step.node))
+    return { id: flow.id, picture: picture ?? "diff", steps, middle: hub === -1 ? Math.floor(steps.length / 2) : hub, zoom: zoom === -1 ? null : zoom }
+  })
+  const inline = blocksOf(review, "system-map").flatMap(({ id, block }) => (block.kind === "system-map" && block.flow !== undefined ? [{ map: id, flow: block.flow }] : []))[0] ?? null
+  const explained = graph.nodes.find((node) => hasFacts(node))
+  return {
+    flows,
+    inline,
+    explained: explained ? { id: explained.id, mapped: mapped.has(explained.id) } : null,
+    /** An edge the map draws, so its tip has a line to point at. */
+    dataEdge: graph.edges.find((edge) => edge.dataFlow && !hidden.has(edge.id))?.id ?? null,
+  }
+}
+
 /** The first proof chip of each kind an open question carries, to open its evidence. */
 function questionTargets(review: LoadedReview) {
   const first = (kind: string) => review.openQuestions?.find((question) => question.proof?.kind === kind)?.id ?? null
@@ -134,6 +169,7 @@ export function qaManifest(reviews: LoadedReview[], standalone: string | null) {
         codepaths: codepathTargets(review, hunks),
         linkedNote: linkedNote(review),
         zoom: zoomTargets(review, hunks),
+        map: flowTargets(review, hunks),
         qaStates: review.qaStates ?? [],
       }
     }),

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto"
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
-import type { ArchitectureGraph, ArchitectureNode, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
+import type { ArchitectureGraph, ArchitectureNode, ChangeStatus, DatabaseSchemaDiff, FileTreeNode, JourneyGraph, PacketTraceFlow, ReviewMeta, StructuralData, SubsystemEntry } from "../types/review"
 import { parsePacket, type PacketData } from "../schema/packet"
 import { isObject } from "../schema/runtime"
 import { REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
@@ -9,6 +9,7 @@ import { excerptLines, isCommitSha, matchesCommit, parseAnchor, shortSha, tryPar
 import { envelope, failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
 import { assembleReview, PACKET_DATA_FILES } from "../kit/packet"
+import { flowPictures } from "../kit/architecture/flow"
 import { foundationIds } from "../kit/architecture/graph"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffAgainstGit, diffCounts, diffFiles, git, numstat, sameRepoState, snapshotRepoState } from "../git.ts"
@@ -32,10 +33,11 @@ import {
   checkSchemaShown,
   checkTraces,
   formatCited,
+  isSlug,
   staticWitnesses,
   type ReviewData,
 } from "./gates"
-import { checkNarrative, checkWalkthrough, formatWalkthroughSpend } from "./narrative"
+import { checkNarrative, checkWalkthrough, formatWalkthroughSpend, plain } from "./narrative"
 import { checkDependencies } from "./dependencies"
 import { checkProjections } from "./projectionGates"
 import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
@@ -89,7 +91,7 @@ function walkFiles(dir: string): string[] {
   })
 }
 
-interface Ids extends Pick<Index, "hunks" | "screens" | "specimens"> {
+interface Ids extends Pick<Index, "hunks" | "screens" | "specimens" | "flows"> {
   subsystems: Map<string, SubsystemEntry>
   nodes: Map<string, ArchitectureNode>
 }
@@ -151,10 +153,55 @@ function checkCore(r: Report, core: PacketData["core"]): void {
   }
 }
 
+/**
+ * A trace flow: a plain title and two or more labeled steps over nodes the map has. A step that names where it comes
+ * from arrives along a real edge from a node an earlier step reached; one that does not, such as a worker's late reply, needs none. The whole walk exists
+ * after the change or before it, so the map can show every step of it in one picture.
+ */
+function checkFlow(r: Report, architecture: ArchitectureGraph, flow: PacketTraceFlow, ids: Ids): void {
+  const at = `architecture flow ${flow.id}`
+  r.require(isSlug(flow.id), `${at}: an id is lowercase letters, digits and dashes`)
+  r.require(filled(flow.title) && plain(flow.title), `${at} needs a plain title`)
+  r.require(flow.summary === undefined || filled(flow.summary), `${at} has an empty summary`)
+  r.require(flow.steps.length >= 2, `${at} has ${countOf(flow.steps.length, "step")}; a flow walks at least two`)
+  /** What the walk needs that only the head has, and only the base. */
+  const needs = { added: new Set<string>(), removed: new Set<string>() }
+  const need = (name: string, statuses: readonly ChangeStatus[]) => {
+    for (const only of ["added", "removed"] as const) if (statuses.every((status) => status === only)) needs[only].add(name)
+  }
+  let whole = true
+  const seen = new Set<string>()
+  for (const [i, { nodeId, fromNodeId, label, data }] of flow.steps.entries()) {
+    const where = `${at} step ${i + 1}`
+    r.require(filled(label), `${where} has no label`)
+    r.require(data === undefined || filled(data), `${where} has empty data`)
+    const visited = [["nodeId", nodeId] as const, ...(fromNodeId === undefined ? [] : [["fromNodeId", fromNodeId] as const])]
+    const unknown = visited.filter(([, id]) => !ids.nodes.has(id))
+    for (const [key, id] of unknown) r.fail(`${where} ${key} "${id}" is no node of the system map`)
+    whole &&= unknown.length === 0
+    if (fromNodeId !== undefined && !unknown.length) r.require(seen.has(fromNodeId), `${where} comes from ${fromNodeId}, which no earlier step reaches; add a step for it first, or drop fromNodeId`)
+    seen.add(nodeId)
+    if (unknown.length) continue
+    for (const [, id] of visited) need(`node ${id}`, [ids.nodes.get(id)!.status])
+    if (fromNodeId === undefined) continue
+    const edges = architecture.edges.filter((edge) => edge.source === fromNodeId && edge.target === nodeId)
+    if (edges.length) need(`edge ${fromNodeId} -> ${nodeId}`, edges.map((edge) => edge.status))
+    else {
+      const reverse = architecture.edges.some((edge) => edge.source === nodeId && edge.target === fromNodeId) ? `; ${nodeId} depends on ${fromNodeId}, the other way` : ""
+      r.fail(`${where} comes from ${fromNodeId}, but no edge runs ${fromNodeId} -> ${nodeId}${reverse}. Name a real edge, or drop fromNodeId`)
+      whole = false
+    }
+  }
+  if (whole && !flowPictures(architecture, flow).length) {
+    r.fail(`${at} needs ${[...needs.added].join(", ")}, which the change adds, and ${[...needs.removed].join(", ")}, which it removes, so neither Before nor After holds the whole walk; split it into a flow for each`)
+  }
+}
+
 function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids): void {
   const layers = r.index(architecture.layers, "architecture.layers")
   for (const [i, node] of list(architecture.nodes).entries()) {
     r.refs([node.layer], layers, `architecture.nodes[${i}].layer`)
+    r.require([...(node.owns === undefined ? [] : [node.owns]), ...list(node.invariants), ...list(node.keyTypes)].every(filled), `architecture node ${node.id} has an empty owns, invariant or key type`)
     if (node.hunkIds === undefined) continue
     const at = `architecture node ${node.id} hunkIds`
     r.refs(node.hunkIds, ids.hunks, at)
@@ -164,7 +211,9 @@ function checkArchitecture(r: Report, architecture: ArchitectureGraph, ids: Ids)
   for (const [i, edge] of list(architecture.edges).entries()) {
     r.refs([edge.source, edge.target], ids.nodes, `architecture.edges[${i}]`)
     if (edge.specimenId) r.refs([edge.specimenId], ids.specimens, `architecture.edges[${i}].specimenId`)
+    r.require(edge.dataFlow === undefined || filled(edge.dataFlow), `architecture edge ${edge.id} has an empty dataFlow`)
   }
+  for (const flow of ids.flows.values()) checkFlow(r, architecture, flow, ids)
   // The Foundation Bar draws no lines, so a folded module that depended on one left on the map would hide that dependency. Only an author's foundation: true can.
   const folded = foundationIds(list(architecture.nodes), list(architecture.edges))
   for (const edge of list(architecture.edges)) {
@@ -663,6 +712,7 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     nodes: r.index(architecture?.nodes, "architecture.nodes"),
     specimens: index.specimens,
     screens: index.screens,
+    flows: index.flows,
   }
   r.index(architecture?.edges, "architecture.edges")
   r.pass(`${countOf(present.size, "data file")} (${[...present].join(", ")})${packet.entry ? "" : ", loaded with no index.tsx"}`)

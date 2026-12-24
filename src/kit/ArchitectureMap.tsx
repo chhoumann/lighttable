@@ -3,17 +3,20 @@ import { ArrowDown, ArrowRight, Database, FileCode2, PanelRight, X } from "lucid
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { EdgeTip, type Rect } from "./architecture/EdgeTip"
-import { foundationIds, impliedEdges, massOf, neighborhood, structureOf, type Witness } from "./architecture/graph"
+import { countsIn, foundationIds, impliedEdges, massOf, neighborhood, PICTURES, structureOf, type Picture, type Witness } from "./architecture/graph"
 import { layoutList, routeList } from "./architecture/list"
+import { hasFacts, MapText, NodeFacts } from "./architecture/NodeFacts"
 import { boundsOf, crossedBoxes, inside, intersects, measureLabel, measureText, routeEdges, type Box, type EdgeInput, type RoutedEdge } from "./canvas/geometry"
 import { laneGaps, lineCrossings, routeLanes } from "./canvas/lanes"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { ltAnchor } from "./anchors"
+import { clearTop, reveal } from "./behaviors/reveal"
+import { STATUS_LABEL } from "./labels"
 import { NodeDiff } from "./NodeDiff"
 import { ProjectionSource } from "./ProjectionEvidence"
 import { useOptionalPacket, useOptionalNav } from "./ReviewContext"
-import { countOf, formatCount, StatusMark, STATUS_LABEL } from "./Typography"
+import { countOf, formatCount, StatusMark } from "./Typography"
 import "./ArchitectureMap.css"
 
 export type ArchitectureMode = "diff" | "after" | "before"
@@ -34,8 +37,7 @@ const SCOPES: { value: ArchitectureScope; label: string }[] = [
 /** Which statuses exist in each picture of the system. */
 const VISIBLE: Record<ArchitectureMode, ReadonlySet<ChangeStatus>> = {
   diff: new Set(["unchanged", "modified", "added", "removed"]),
-  after: new Set(["unchanged", "modified", "added"]),
-  before: new Set(["unchanged", "modified", "removed"]),
+  ...PICTURES,
 }
 
 /** Step badges a node or hub shows: the latest two, the active one among them, which with a count of the rest fit beside a phone's hub name. */
@@ -88,9 +90,16 @@ export interface ArchitectureMapProps {
   panel?: ReactNode
 }
 
-/** The steps of a walk so far, the last one active: the node each reaches, and the edge it arrives along when it has one. */
+/** The steps of a walk so far, the last one active: the node each reaches, and the edges it arrives along, of which a view lights those it draws. */
 interface TraceOverlay {
-  steps: { nodeId: string; edge?: string }[]
+  /** The walk's own id, so a view the reader picks lasts as long as the walk. */
+  id: string
+  steps: { nodeId: string; edges: readonly string[] }[]
+  /**
+   * The pictures of a change that hold the whole walk. While it runs, the map shows the first of them, whole, and offers
+   * only those and Compare; when it ends, the view the reader left comes back. Absent on a map of one picture.
+   */
+  pictures?: readonly Picture[]
 }
 
 interface Layout {
@@ -116,6 +125,10 @@ const SNAPSHOT_MIN_ZOOM = 0.8
 const LIST_CARD = 80
 const LIST_NAME_LINE = 19
 const LIST_SNAPSHOT_CARD = 72
+/** The room a list keeps over its first card and under its last, for the ring a selected or focused card draws around itself; PanZoomCanvas.css keeps as much at the sides. */
+const LIST_RING = 6
+/** A list's cards stand 14px apart, so where a walk leaves one its tag sits at the left, half on the card, clear of the next card and of the step badges on that card's right. */
+const LIST_EXIT_ROOM = 96
 
 /**
  * Places each layer's nodes in a row of columns, at the author's x when
@@ -285,6 +298,9 @@ function NodeCard({
 }) {
   const target: Target = { kind: "node", id: node.id }
   const isolate = isolating.handlers(target)
+  const { fileCount = 0, loc } = countsIn(mode, node)
+  // A card with nothing to count has no footer, rather than a line over nothing.
+  const footed = Boolean(mass) || mode === "diff" || fileCount > 0 || loc !== undefined
   return (
     <button
       type="button"
@@ -316,31 +332,33 @@ function NodeCard({
       </span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
       {uses.length > 0 && <span className="lt-visually-hidden">Uses {uses.join(", ")}</span>}
-      <span className="am-node-foot">
-        {mass && (
-          <span className="am-node-mass" data-node-mass={mass.value} style={{ width: `${(mass.share * 100).toFixed(2)}%` }} aria-hidden="true">
-            {mode === "diff" && (
-              <>
-                <span data-side="added" style={{ flexGrow: node.additions ?? 0 }} />
-                <span data-side="removed" style={{ flexGrow: node.deletions ?? 0 }} />
-              </>
-            )}
-          </span>
-        )}
-        {mode === "diff" && <StatusMark status={node.status} />}
-        {mode === "diff" && !repository ? (
-          (node.fileCount ?? 0) > 0 && (
-            <span className="am-node-stats">
-              <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span> <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+      {footed && (
+        <span className="am-node-foot">
+          {mass && (
+            <span className="am-node-mass" data-node-mass={mass.value} style={{ width: `${(mass.share * 100).toFixed(2)}%` }} aria-hidden="true">
+              {mode === "diff" && (
+                <>
+                  <span data-side="added" style={{ flexGrow: node.additions ?? 0 }} />
+                  <span data-side="removed" style={{ flexGrow: node.deletions ?? 0 }} />
+                </>
+              )}
             </span>
-          )
-        ) : (
-          <span className="am-node-stats lt-parts">
-            {(node.fileCount ?? 0) > 0 && <span>{countOf(node.fileCount!, "file")}</span>}
-            {mode !== "diff" && node.loc !== undefined && <span>{formatCount(node.loc)} lines</span>}
-          </span>
-        )}
-      </span>
+          )}
+          {mode === "diff" && <StatusMark status={node.status} />}
+          {mode === "diff" && !repository ? (
+            (node.fileCount ?? 0) > 0 && (
+              <span className="am-node-stats">
+                <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span> <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+              </span>
+            )
+          ) : (
+            <span className="am-node-stats lt-parts">
+              {fileCount > 0 && <span>{countOf(fileCount, "file")}</span>}
+              {mode !== "diff" && loc !== undefined && <span>{formatCount(loc)} lines</span>}
+            </span>
+          )}
+        </span>
+      )}
     </button>
   )
 }
@@ -395,10 +413,19 @@ function Inspector({
                 <span className="am-refs-node">{nodeLabel(other(item))}</span>
                 {!snapshot && <span className="am-refs-label">{item.label}</span>}
               </p>
-              {item.why && <p>{item.why}</p>}
+              {item.why && (
+                <p>
+                  <MapText text={item.why} />
+                </p>
+              )}
+              {item.dataFlow && (
+                <p className="am-data">
+                  <span className="am-data-label">Data</span> <MapText text={item.dataFlow} />
+                </p>
+              )}
               {notes(item).map((note) => (
                 <p key={note.label} className="am-refs-note" data-edge-note={note.label.toLowerCase()}>
-                  <span className="am-refs-note-label">{note.label}</span> {note.text}
+                  <span className="am-refs-note-label">{note.label}</span> <MapText text={note.text} />
                 </p>
               ))}
               {(item.symbols?.length ?? 0) > 0 && (
@@ -422,6 +449,7 @@ function Inspector({
 
   if (node) {
     const layer = graph.layers.find((item) => item.id === node.layer)
+    const { fileCount, loc } = countsIn(mode, node)
     return (
       <div className="am-inspector-body" data-inspector-kind="node">
         <p className="lt-eyebrow">{layer?.label}</p>
@@ -429,32 +457,35 @@ function Inspector({
         <div className="lt-meta">
           {!snapshot && <StatusMark status={node.status} />}
           {snapshot || (node.additions === undefined && node.deletions === undefined)
-            ? node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>
-            : (node.fileCount ?? 0) > 0 && (
+            ? fileCount !== undefined && <span>{countOf(fileCount, "file")}</span>
+            : (fileCount ?? 0) > 0 && (
                 <span>
-                  {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+                  {countOf(fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
                   <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
                 </span>
               )}
-          {node.loc !== undefined && <span>{countOf(node.loc, "line")}</span>}
+          {loc !== undefined && <span>{countOf(loc, "line")}</span>}
         </div>
         {explain?.node?.(node.id)}
         {mode !== "after" && node.beforeSummary && (
           <section className="am-inspector-section">
             <h4>Before</h4>
-            <p>{node.beforeSummary}</p>
+            <p>
+              <MapText text={node.beforeSummary} />
+            </p>
           </section>
         )}
         {mode !== "before" && node.afterSummary && (
           <section className="am-inspector-section">
             <h4>After</h4>
-            <p>{node.afterSummary}</p>
+            <p>
+              <MapText text={node.afterSummary} />
+            </p>
           </section>
         )}
-        {node.dataCrossing && (
+        {hasFacts(node) && (
           <section className="am-inspector-section">
-            <h4>Data crossing this boundary</h4>
-            <p>{node.dataCrossing}</p>
+            <NodeFacts facts={node} />
           </section>
         )}
         {folded && references("Used by", folded.into, (item) => item.source)}
@@ -499,7 +530,17 @@ function Inspector({
         {edge.why && (
           <section className="am-inspector-section">
             <h4>Why</h4>
-            <p>{edge.why}</p>
+            <p>
+              <MapText text={edge.why} />
+            </p>
+          </section>
+        )}
+        {edge.dataFlow && (
+          <section className="am-inspector-section" data-edge-data="">
+            <h4>Data</h4>
+            <p>
+              <MapText text={edge.dataFlow} />
+            </p>
           </section>
         )}
         {(edge.symbols?.length ?? 0) > 0 && (
@@ -515,7 +556,9 @@ function Inspector({
         {notes(edge).map((note) => (
           <section key={note.label} className="am-inspector-section">
             <h4>{note.label}</h4>
-            <p>{note.text}</p>
+            <p>
+              <MapText text={note.text} />
+            </p>
           </section>
         ))}
         <div className="am-inspector-actions">{specimen(edge)}</div>
@@ -570,11 +613,15 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const snapshot = variant === "snapshot"
   const repository = variant !== "diff"
   const [chosenMode, setMode] = useState<ArchitectureMode>(defaultMode)
-  // A snapshot is one picture of the system, its head.
-  const mode: ArchitectureMode = snapshot ? "after" : chosenMode
+  const [walkMode, setWalkMode] = useState<{ walk: string; mode: ArchitectureMode }>()
+  const pictures = trace?.pictures
+  // A snapshot is one picture of the system, its head. A walk through a change opens in the picture that holds it.
+  const mode: ArchitectureMode = snapshot ? "after" : pictures ? (walkMode?.walk === trace.id ? walkMode.mode : (pictures[0] ?? "diff")) : chosenMode
   // Unchanged nodes are the system around the change; the reader can drop them to see the change alone.
   const hasContext = graph.nodes.some((node) => node.status === "unchanged") && graph.nodes.some((node) => node.status !== "unchanged")
-  const [scope, setScope] = useState<ArchitectureScope>("context")
+  const [chosenScope, setScope] = useState<ArchitectureScope>("context")
+  // A walk visits unchanged nodes too, so while it runs none is left out.
+  const scope: ArchitectureScope = pictures ? "context" : chosenScope
   const shownIn = (inMode: ArchitectureMode, inScope: ArchitectureScope) => (status: ChangeStatus) =>
     VISIBLE[inMode].has(status) && (inScope === "context" || !hasContext || status !== "unchanged")
   const shown = shownIn(mode, scope)
@@ -674,7 +721,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const foot = boundsOf(view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? [])).bottom
   const bounds = boundsOf(
     [
-      ...(layout.lines === "list" ? [{ x: 0, y: 0, w: layout.width, h: foot + 1 }] : []),
+      ...(layout.lines === "list" ? [{ x: 0, y: -LIST_RING, w: layout.width, h: foot + 2 * LIST_RING }] : []),
       ...view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
       ...bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })),
       ...[...routes.values(), ...impliedRoutes.values()].map((route) => route.extent),
@@ -692,7 +739,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     if (!trace?.steps.length) return undefined
     const numbers = new Map<string, number[]>()
     trace.steps.forEach((step, i) => numbers.set(step.nodeId, [...(numbers.get(step.nodeId) ?? []), i + 1]))
-    return { numbers, at: trace.steps.at(-1)!.nodeId, nodes: new Set(numbers.keys()), edges: new Set(trace.steps.flatMap((step) => (step.edge ? [step.edge] : []))) }
+    return { numbers, at: trace.steps.at(-1)!.nodeId, nodes: new Set(numbers.keys()), edges: new Set(trace.steps.flatMap((step) => step.edges)) }
   }, [trace])
   // A walk lights the nodes and edges it took, over any isolation. A node lights its callers and callees; a drawn edge, itself and its ends; an implied edge, the exact path that implies it.
   const lit = traced
@@ -725,8 +772,11 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const edgeTone = (edge: ArchitectureEdge) => (mode === "diff" ? edge.status : "neutral")
   // A selection the next view does not show closes with the switch, so the inspector never describes what the map left out.
   const switchView = (nextMode: ArchitectureMode, nextScope: ArchitectureScope) => {
-    setMode(nextMode)
-    setScope(nextScope)
+    if (pictures) setWalkMode({ walk: trace.id, mode: nextMode })
+    else {
+      setMode(nextMode)
+      setScope(nextScope)
+    }
     setIsolation({})
     const visible = shownIn(nextMode, nextScope)
     const node = graph.nodes.find((item) => item.id === selected)
@@ -798,7 +848,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   useEffect(() => {
     if (!isolatingNow) return
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setIsolation({})
+      if (event.key !== "Escape") return
+      // The first Escape is the tip's, and a flow running under it takes the next.
+      if (document.querySelector("[data-edge-tip]")) event.preventDefault()
+      setIsolation({})
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -827,9 +880,12 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     const box = selected ? layout.boxes.get(selected) : undefined
     if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
-  // Under the map, where a narrow screen puts it, the inspector can open out of sight.
+  // Under the map, where a narrow screen puts it, the inspector can open out of sight. Beside it, on a page scrolled near the map's end, its name and way out can open behind what sticks to the top.
   useEffect(() => {
-    if (hasSelection && layout.lines === "list") root.current?.querySelector("[data-inspector]")?.scrollIntoView({ block: "nearest" })
+    const inspector = hasSelection && root.current?.querySelector("[data-inspector]")
+    if (!inspector) return
+    const covered = inspector.firstElementChild!.getBoundingClientRect().top < clearTop(inspector) - 1
+    if (layout.lines === "list" || covered) reveal(inspector, undefined, { nearest: true })
   }, [selected, hasSelection, layout.lines])
   // The canvas pans to each step of a walk as it comes.
   const stepAt = traced?.at
@@ -837,7 +893,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   useEffect(() => {
     const box = stepAt ? layout.boxes.get(stepAt) : undefined
     if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
-  }, [stepAt, stepCount, layout])
+  }, [stepAt, stepCount, layout, mode])
 
   // A node that maps hunks opens them over the map, which stays mounted with its mode, scope, selection and view. A hub in the Foundation Bar does the same from its pill.
   const packet = useOptionalPacket()
@@ -854,6 +910,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     returning.current = zoom
     setZoom(null)
   }
+  // The view picked for a walk ends with it, so the walk opens in its own picture the next time.
+  useEffect(() => setWalkMode(undefined), [trace?.id])
+  // A step taken from controls outside the map leaves an opened node for the step it reaches.
+  useEffect(() => setZoom(null), [trace?.id, stepCount])
   // Back: focus the node first, since focusing reveals it, then the exact view and the page where the reader left them.
   useLayoutEffect(() => {
     const left = returning.current
@@ -890,7 +950,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const exits = new Map<string, { hub: string; step: number }[]>()
   trace?.steps.forEach((step, i) => {
     if (!view.hubs.some((hub) => hub.id === step.nodeId)) return
-    const from = graph.edges.find((edge) => edge.id === step.edge)?.source ?? trace.steps[i - 1]?.nodeId
+    const from = graph.edges.find((edge) => step.edges.includes(edge.id))?.source ?? trace.steps[i - 1]?.nodeId
     if (from && layout.boxes.has(from)) exits.set(from, [...(exits.get(from) ?? []), { hub: step.nodeId, step: i + 1 }])
   })
   const tipId = `${uid}-tip`
@@ -924,7 +984,12 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
             <SegmentedControl value={mode} onValueChange={(value) => value && switchView(value as ArchitectureMode, scope)} aria-label="Architecture view">
               <SegmentedControlIndicator />
               {MODES.map((item) => (
-                <SegmentedControlItem key={item.value} value={item.value} data-mode-option={item.value}>
+                <SegmentedControlItem
+                  key={item.value}
+                  value={item.value}
+                  data-mode-option={item.value}
+                  {...(pictures && item.value !== "diff" && !pictures.includes(item.value) && { disabled: true, title: `Part of this flow does not exist ${item.value} the change` })}
+                >
                   {repository ? item.revision : item.label}
                 </SegmentedControlItem>
               ))}
@@ -934,7 +999,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
             <SegmentedControl value={scope} onValueChange={(value) => value && switchView(mode, value as ArchitectureScope)} aria-label="Map scope">
               <SegmentedControlIndicator />
               {SCOPES.map((item) => (
-                <SegmentedControlItem key={item.value} value={item.value} data-scope-option={item.value}>
+                <SegmentedControlItem key={item.value} value={item.value} data-scope-option={item.value} {...(pictures && item.value === "changed" && { disabled: true, title: "A running flow keeps every module on the map" })}>
                   {item.label}
                 </SegmentedControlItem>
               ))}
@@ -1136,7 +1201,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
                 return (
                   box &&
                   traced.numbers.has(node.id) && (
-                    <span key={node.id} className="am-trace-badges" data-trace-node={node.id} aria-hidden="true" style={layout.lines === "list" ? { left: box.x + box.w - 10, top: box.y - 8, transform: "translateX(-100%)" } : { left: box.x - 10, top: box.y - 10 }}>
+                    <span key={node.id} className="am-trace-badges" data-trace-node={node.id} aria-hidden="true" style={layout.lines === "list" ? { left: box.x + box.w - (mappedNode(node) ? 12 + DETAILS_SIZE : 10), top: box.y - 8, transform: "translateX(-100%)" } : { left: box.x - 10, top: box.y - 10 }}>
                       {badges(node.id)}
                     </span>
                   )
@@ -1146,7 +1211,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               const box = layout.boxes.get(from)!
               const { hub, step } = list.at(-1)!
               return (
-                <span key={from} className="am-trace-exit" data-trace-exit={hub} data-active={step === trace!.steps.length ? "" : undefined} aria-hidden="true" style={{ left: box.x + box.w - 10, top: box.y + box.h, maxWidth: box.w - 20 }}>
+                <span key={from} className="am-trace-exit" data-trace-exit={hub} data-trace-from={from} data-active={step === trace!.steps.length ? "" : undefined} aria-hidden="true" style={layout.lines === "list" ? { left: box.x + 10, top: box.y + box.h, maxWidth: box.w - LIST_EXIT_ROOM, transform: "translateY(-50%)" } : { left: box.x + box.w, top: box.y + box.h, maxWidth: box.w - 20 }}>
                   <span>{step}</span>
                   <span className="am-trace-exit-name">{labelOf(hub)}</span>
                   <ArrowDown />

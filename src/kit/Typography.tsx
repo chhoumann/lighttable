@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import type { ChangeStatus, KindStyle, ToneName } from "../types/review"
+import { STATUS_LABEL } from "./labels"
 
 /*
   Small typographic markers instead of pills: a colored dot and plain text
@@ -14,13 +15,6 @@ export function Mark() {
       <path fill="currentColor" opacity={0.38} d="M9 5.1A5 5 0 0 0 6 13h3z" />
     </svg>
   )
-}
-
-export const STATUS_LABEL: Record<ChangeStatus, string> = {
-  added: "Added",
-  modified: "Modified",
-  unchanged: "Unchanged",
-  removed: "Removed",
 }
 
 export function StatusMark({ status, children }: { status: ChangeStatus; children?: ReactNode }) {

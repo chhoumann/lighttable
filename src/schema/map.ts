@@ -1,5 +1,5 @@
 import * as vocab from "../types/vocab.ts"
-import { architecture } from "./packet.ts"
+import { architecture, moduleFacts } from "./packet.ts"
 import { array, bool, invalid, nullableText, object, oneOf, optional, record, text, type Infer, type Issue, type Schema } from "./runtime.ts"
 
 /*
@@ -15,9 +15,8 @@ const share: Schema<number> = (v, p, issue) => (typeof v === "number" && v >= 0 
 const kind = oneOf(vocab.IMPORT_KINDS)
 const cycle = object({ modules: strings, edges: strings, breakEdges: strings })
 
-const explained = { summary: text, owns: optional(text), invariants: optional(strings), keyTypes: optional(strings) }
 const annotations = object({
-  nodes: array(object({ id: text, ...explained })),
+  nodes: array(object({ id: text, summary: text, ...moduleFacts })),
   edges: array(object({ edge: text, why: text, dataFlow: optional(text) })),
   flows: array(object({ id: text, title: text, summary: optional(text), steps: array(object({ nodeId: text, edge: optional(text), label: text, data: optional(text) })) })),
 })

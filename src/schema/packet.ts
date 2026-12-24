@@ -108,6 +108,8 @@ const core = object({
   unchecked: optStrings, subsystems: array(subsystem), hunks: optional(array(hunk)), openQuestions: optional(array(openQuestion)),
 })
 
+/** What a module owns and keeps true, on a packet's node and in a whole-repo map's notes. */
+export const moduleFacts = { owns: optText, invariants: optStrings, keyTypes: optStrings }
 /** Also the drawing a whole-repo map carries (src/schema/map.ts). */
 export const architecture = object({
   blastRadius: optional(array(object({ file: text, hop: count }))),
@@ -115,12 +117,13 @@ export const architecture = object({
   nodes: array(object({
     id: text, label: text, subtitle: optText, layer: text, status, fileCount: optional(count), additions: optional(count), deletions: optional(count),
     loc: optional(count), foundation: optBool, files: optStrings,
-    beforeSummary: optional(nullableText), afterSummary: optional(nullableText), dataCrossing: optText, anchors: optStrings, hunkIds: optStrings, position,
+    beforeSummary: optional(nullableText), afterSummary: optional(nullableText), ...moduleFacts, anchors: optStrings, hunkIds: optStrings, position,
   })),
   edges: array(object({
-    id: text, source: text, target: text, label: text, status, why: optText, symbols: optStrings, fileCount: optional(count),
+    id: text, source: text, target: text, label: text, status, why: optText, dataFlow: optText, symbols: optStrings, fileCount: optional(count),
     beforeNote: optional(nullableText), afterNote: optional(nullableText), specimenId: optText,
   })),
+  flows: optional(array(object({ id: text, title: text, summary: optText, steps: array(object({ nodeId: text, fromNodeId: optText, label: text, data: optText })) }))),
   layout: optional(object({ nodeWidth: num, nodeHeight: num })), sourceProjection: optText,
 })
 const fileTreeNodeFields = { path: text, kind: text, summary: text, ...counts, status: optText, oldPath: optional(nullableText), directCounts: optional(object(counts)) }
@@ -202,7 +205,7 @@ const block = tagged(vocab.WALKTHROUGH_BLOCK_KINDS, {
     nodeLinks: optional((v, p, issue) => isObject(v) ? nodeLinks(v, p, issue) : invalid(issue, p + ' must map a node id to a ref, e.g. { "B": "hunk:api-handler#12" }')),
     nodeHunks: optional(record(strings)),
   },
-  "system-map": { title: optText, caption: optText, focus: optStrings, height: optNum },
+  "system-map": { title: optText, caption: optText, focus: optStrings, flow: optText, height: optNum },
   schema: { title: optText, caption: optText, focus: optStrings, mode: optional(oneOf(vocab.SCHEMA_BLOCK_MODES)), height: optNum },
   journey: { title: optText, caption: optText, journeyId: text, screenId: optText, height: optNum },
   media: { title: optText, caption: optText, screenId: optText, src: optText, alt: text, mediaKind },

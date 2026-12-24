@@ -6,8 +6,9 @@ import { MediaAnnotator } from "./AnchorPopover"
 import { parseAnchor } from "./code/anchors"
 import { CodeViewer } from "./CodeViewer"
 import { DataSpecimen } from "./DataSpecimen"
+import { mediaKindOf } from "./media"
 import { useNav, usePacket } from "./ReviewContext"
-import { mediaKindOf, ScreenLightbox, ScreenShot, useSize } from "./UserJourneyCanvas"
+import { ScreenLightbox, ScreenShot, useSize } from "./UserJourneyCanvas"
 import "./CodepathPlayer.css"
 
 /*

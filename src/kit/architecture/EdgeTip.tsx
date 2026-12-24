@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import { createPortal } from "react-dom"
 import type { ArchitectureEdge } from "../../types/review"
 import { countOf } from "../count"
+import { plainText } from "../narrative/inline"
 
 /** A box in viewport px. */
 export interface Rect {
@@ -19,7 +20,7 @@ const MARGIN = 8
 const TIP_SYMBOLS = 8
 
 /**
- * Why one module depends on another: the route, the reason, the exact symbols and how many files use them. A tip
+ * Why one module depends on another: the route, the reason, what crosses, the exact symbols and how many files use them. A tip
  * shows the first symbols; `every` shows them all, as an inspector does. `note` is what someone wrote about the
  * edge, apart from what the imports prove, such as a map's annotation.
  */
@@ -36,7 +37,12 @@ export function EdgeFacts({ edge, from, to, via, every = false, note }: { edge: 
       </p>
       {via && <p className="am-tip-via">Implied, via {via.join(" → ")}</p>}
       {note}
-      {edge.why && <p className="am-tip-why">{edge.why}</p>}
+      {edge.why && <p className="am-tip-why">{plainText(edge.why)}</p>}
+      {edge.dataFlow && (
+        <p className="am-data">
+          <span className="am-data-label">Data</span> {plainText(edge.dataFlow)}
+        </p>
+      )}
       {(edge.symbols?.length ?? 0) > 0 && (
         <ul className="am-tip-symbols" aria-label="Symbols">
           {edge.symbols!.slice(0, shown).map((symbol) => (

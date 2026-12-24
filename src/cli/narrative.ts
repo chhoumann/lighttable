@@ -5,7 +5,7 @@ import { countOf } from "../kit/count"
 import { narrativeTexts, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkScope, CODE, isSlug, narrativeOf, TALLY, type Index, type ReviewData } from "./gates"
+import { checkScope, CODE, isSlug, mapTexts, narrativeOf, TALLY, type Index, type ReviewData } from "./gates"
 
 /*
   The gates of the reading flow's prose: the walkthrough, the primers, the
@@ -29,8 +29,8 @@ export interface WalkthroughSpend {
 }
 
 const RECORDING = /\.(?:mp4|webm)$/i
-/** A codepath's title and labels render as plain text, so they hold no code span or citation. */
-const plain = (text: string) => tokenize(text).every((token) => token.kind === "text")
+/** A codepath's title and labels, and a flow's title, render as plain text, so they hold no code span or citation. */
+export const plain = (text: string) => tokenize(text).every((token) => token.kind === "text")
 
 /**
  * A codepath: titled, with uniquely named, labeled steps, each showing lines its hunk has. A screen step shows a
@@ -135,6 +135,7 @@ function checkBlock(r: Report, block: WalkthroughBlock, where: string, review: R
     case "system-map": {
       const nodes = index.views.get("system")
       if (nodes) for (const id of list(block.focus)) r.require(nodes.has(id), `${where} focuses node "${id}", which the system map does not have`)
+      if (nodes && block.flow !== undefined) r.require(index.flows.has(block.flow), `${where} opens flow "${block.flow}", which architecture.flows does not have; it has ${[...index.flows.keys()].join(", ") || "none"}`)
       break
     }
     case "schema": {
@@ -193,11 +194,10 @@ function checkModelChecks(r: Report, review: ReviewData): number {
   return count
 }
 
-/** The prose of the whole reading flow: refs that parse, no boilerplate, codes or tallies. */
+/** The prose of the whole reading flow and of the system map: refs that parse, no boilerplate, codes or tallies. */
 export function checkNarrative(r: Report, review: ReviewData): number {
-  const texts = narrativeTexts(narrativeOf(review))
-  for (const { where, text, plain } of texts) {
-    if (plain) continue
+  const texts = [...narrativeTexts(narrativeOf(review)).filter((item) => !item.plain), ...mapTexts(review.architecture)]
+  for (const { where, text } of texts) {
     for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write ${REF_GRAMMAR}`)
     const words = proseOf(text)
     const boilerplate = BOILERPLATE.exec(words)

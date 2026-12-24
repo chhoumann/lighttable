@@ -90,7 +90,7 @@ test("qa passes every gate in all four viewports over the full and the sparse pa
   for (const route of ["#/r/acme-shop-pr42", "#/r/acme-shop-pr42/architecture", "#/r/acme-shop-pr42/journeys"]) {
     assert.ok(routes("acme-shop-pr42").includes(route), `the shop packet lacks ${route}`)
   }
-  for (const state of ["architecture-database", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "structural-filter-chips", "question-proof-static", "brief-areas-open", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "model-checks-revealed", "decision-options", "feedback-draft", "feedback-receipt", "anchor-popover"]) {
+  for (const state of ["architecture-database", "architecture-file-tree", "journey-canvas", "code-note", "walkthrough-visuals", "walkthrough-diagrams", "race-locked-outcome", "race-unlocked", "specimen-takeaway", "structural-filter-chips", "question-proof-static", "brief-areas-open", "primers", "decisions", "decisions-routine-open", "trace-excerpt", "inline-maps", "model-checks-revealed", "decision-options", "feedback-draft", "feedback-receipt", "anchor-popover", "flow-first", "flow-middle", "flow-last", "flow-exit", "flow-inline", "flow-zoom", "flow-zoom-back", "flow-inspector", "node-explainer", "edge-data"]) {
     assert.ok(states("acme-shop-pr42").includes(state), `the shop packet lacks state ${state}`)
   }
   // The sparse packet: one module and one table before, a note of every kind in the hunk the code-note state opens.

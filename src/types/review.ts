@@ -351,8 +351,8 @@ export type WalkthroughBlock =
       /** Nodes that open their own changes, line by line: the diff hunks behind each, in reading order. A node is in nodeLinks or here, not both. */
       nodeHunks?: Record<DiagramNodeId, string[]>
     }
-  /** The system map from architecture-diff.json, inline. `focus` names the nodes to keep lit. */
-  | { kind: "system-map"; title?: string; caption?: string; focus?: string[]; height?: number }
+  /** The system map from architecture-diff.json, inline. `focus` names the nodes to keep lit, and `flow` the trace flow it opens at its first step. */
+  | { kind: "system-map"; title?: string; caption?: string; focus?: string[]; flow?: string; height?: number }
   /** The database schema from database-schema.json, inline. `focus` names the tables, relations or migrations to keep lit. */
   | { kind: "schema"; title?: string; caption?: string; focus?: string[]; mode?: SchemaBlockMode; height?: number }
   /** One journey from journey-graph.json, inline, opened at `screenId` when given. */
@@ -484,7 +484,17 @@ export interface ArchitectureLayer {
   y?: number
 }
 
-export interface ArchitectureNode {
+/** What a module is responsible for, in words the reader keeps while following a flow through it. */
+export interface ModuleFacts {
+  /** The responsibility it owns. */
+  owns?: string
+  /** What stays true about it. */
+  invariants?: string[]
+  /** The exported types and functions a reader should know first. */
+  keyTypes?: string[]
+}
+
+export interface ArchitectureNode extends ModuleFacts {
   /** Exact source paths when the node claims code dependencies. */
   files?: string[]
   id: string
@@ -505,8 +515,6 @@ export interface ArchitectureNode {
   foundation?: boolean
   beforeSummary?: string | null
   afterSummary?: string | null
-  /** What data crosses this boundary. */
-  dataCrossing?: string
   anchors?: CodeAnchor[]
   /** The diff hunks a click on the node opens, line by line, in reading order. */
   hunkIds?: string[]
@@ -522,6 +530,8 @@ export interface ArchitectureEdge {
   status: ChangeStatus
   /** Why the source depends on the target, in one sentence. */
   why?: string
+  /** What crosses from source to target. */
+  dataFlow?: string
   /** The exact symbols the source uses from the target. */
   symbols?: string[]
   /** How many of the source's files use the target. */
@@ -531,12 +541,37 @@ export interface ArchitectureEdge {
   specimenId?: string
 }
 
+/** One stop of a trace flow. */
+export interface TraceFlowStep {
+  nodeId: string
+  /** The node the step comes from, which must have an edge to `nodeId`. Without it, the step lights the edge from the step before when there is one, and needs none. */
+  fromNodeId?: string
+  label: string
+  /** What the step hands on. */
+  data?: string
+}
+
+/**
+ * An ordered walk through the system map, such as one request from start to finish. All its nodes and edges exist
+ * together after the change or before it, and it opens in that picture: After when both hold it.
+ */
+export interface PacketTraceFlow {
+  /** A lowercase slug, unique among the flows. */
+  id: string
+  title: string
+  summary?: string
+  /** Two or more. */
+  steps: TraceFlowStep[]
+}
+
 export interface ArchitectureGraph {
   /** Claimed dependents in the pinned change set, including tests. */
   blastRadius?: { file: string; hop: number }[]
   layers: ArchitectureLayer[]
   nodes: ArchitectureNode[]
   edges: ArchitectureEdge[]
+  /** Walks a reader steps through on the map. */
+  flows?: PacketTraceFlow[]
   layout?: { nodeWidth: number; nodeHeight: number }
   /** The projection proof id `lighttable extract --write-map` mapped this graph from. */
   sourceProjection?: string

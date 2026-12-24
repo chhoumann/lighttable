@@ -34,7 +34,7 @@
       "fileCount": 1,
       "additions": 30,
       "deletions": 6,
-      "beforeSummary": "A book on loan could be reserved by one member.",
+      "beforeSummary": "A book on loan took one reservation.",
       "afterSummary": "Members queue for a book in arrival order."
     },
     {

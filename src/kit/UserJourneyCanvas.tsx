@@ -11,17 +11,11 @@ import { boundsOf, measureLabel, routeEdges } from "./canvas/geometry"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { BADGE, LABEL_MAX_WIDTH, columnsFor, layoutJourney, placeCallouts, type JourneyLayout } from "./journeys/flow"
+import { TRANSITION_LABEL } from "./labels"
+import { mediaKindOf } from "./media"
 import "./UserJourneyCanvas.css"
 
 export type JourneyMode = "canvas" | "walkthrough"
-
-const TRANSITION_LABEL: Record<TransitionKind, string> = {
-  next: "Next",
-  branch: "Branch",
-  error: "Refusal",
-  recovery: "Recovery",
-  exit: "Leaves",
-}
 
 const DASHED: ReadonlySet<TransitionKind> = new Set(["error", "recovery", "exit"])
 
@@ -36,13 +30,6 @@ export interface UserJourneyCanvasProps {
   inline?: boolean
   /** Cap the canvas height in px (default 1400, or 640 inline). */
   height?: number
-}
-
-const VIDEO = /\.(?:mp4|webm)$/i
-
-/** A screen file's kind: what the packet says, or a recording when its extension is mp4 or webm. */
-export function mediaKindOf(file: string, kind?: MediaKind): MediaKind {
-  return kind ?? (VIDEO.test(file) ? "video" : "image")
 }
 
 /**

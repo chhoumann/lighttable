@@ -1,4 +1,4 @@
-import type { ArchitectureTab, DataSpecimenItem, JourneyScreen, Receipt, ViewRef } from "../../types/review"
+import type { ArchitectureTab, DataSpecimenItem, JourneyScreen, PacketTraceFlow, Receipt, ViewRef } from "../../types/review"
 import { ARCHITECTURE_TABS } from "../../types/vocab.ts"
 
 /*
@@ -122,6 +122,7 @@ interface InlineEvidence {
   specimens: ReadonlyMap<string, DataSpecimenItem>
   screens: ReadonlyMap<string, JourneyScreen>
   receipts: ReadonlyMap<string, Receipt>
+  flows: ReadonlyMap<string, PacketTraceFlow>
 }
 
 export function narrativeTexts(narrative: Narrative, index?: InlineEvidence): NarrativeText[] {
@@ -190,6 +191,15 @@ export function narrativeTexts(narrative: Narrative, index?: InlineEvidence): Na
       for (const [i, column] of strings(block.columns).entries()) literal(`${name}.columns[${i}]`, column)
       add(`${name}.text`, block.text)
       add(`${name}.caption`, block.caption)
+      // A map opened on a flow shows its first step; the map's own gates read the rest, and every flow no block opens.
+      const flow = block.kind === "system-map" ? index?.flows.get(String(block.flow)) : undefined
+      if (flow) {
+        const at = `${name} flow ${flow.id}`
+        literal(`${at} title`, flow.title)
+        add(`${at} summary`, flow.summary)
+        add(`${at} step 1 label`, flow.steps[0]?.label)
+        add(`${at} step 1 data`, flow.steps[0]?.data)
+      }
       // The player opens at the first step. Later labels still get the local checks.
       if (block.kind === "codepath") {
         add(`${name}.title`, block.title)

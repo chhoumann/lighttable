@@ -40,7 +40,15 @@
       "deletions": 0,
       "beforeSummary": null,
       "afterSummary": "Validates, locks, calls the provider and records each refund.",
-      "dataCrossing": "Order id, amount in cents, reason, request id"
+      "owns": "Deciding which refunds go through, and the one record of each.",
+      "invariants": [
+        "Refunds on one order run one at a time, under [the row lock](hunk:refund-service#33).",
+        "A refund row exists only once the provider has accepted it."
+      ],
+      "keyTypes": [
+        "refundOrder",
+        "RefundInput"
+      ]
     },
     {
       "id": "orders-service",
@@ -52,7 +60,11 @@
       "additions": 24,
       "deletions": 6,
       "beforeSummary": "Reads and writes orders.",
-      "afterSummary": "Also locks an order for refund and reports its refundable balance."
+      "afterSummary": "Also locks an order for refund and reports its refundable balance.",
+      "owns": "The order row and what is left to refund on it.",
+      "keyTypes": [
+        "lockForRefund"
+      ]
     },
     {
       "id": "payments-client",
@@ -64,7 +76,17 @@
       "additions": 14,
       "deletions": 11,
       "beforeSummary": "Charges cards.",
-      "afterSummary": "Charges and refunds, with an idempotency key on refunds."
+      "afterSummary": "Charges and refunds, with an idempotency key on refunds.",
+      "owns": "Every call to the payment provider.",
+      "invariants": [
+        "A refund carries an idempotency key."
+      ],
+      "keyTypes": [
+        "PaymentsClient"
+      ],
+      "hunkIds": [
+        "payments-client-diff"
+      ]
     },
     {
       "id": "checkout",
@@ -104,6 +126,8 @@
       "target": "refunds-api",
       "label": "POST /refunds",
       "status": "added",
+      "why": "The dialog asks for a refund with one request.",
+      "dataFlow": "Order id, amount in cents, reason, request id",
       "afterNote": "Sent once per attempt with a request id.",
       "specimenId": "refund-request"
     },
@@ -112,14 +136,18 @@
       "source": "refunds-api",
       "target": "orders-service",
       "label": "lock order",
-      "status": "added"
+      "status": "added",
+      "why": "The balance is read only after the order row is locked.",
+      "dataFlow": "The order id; the locked order comes back."
     },
     {
       "id": "e-api-client",
       "source": "refunds-api",
       "target": "payments-client",
       "label": "refund()",
-      "status": "added"
+      "status": "added",
+      "why": "The provider is asked while the lock is held.",
+      "dataFlow": "Payment id, amount in cents, idempotency key"
     },
     {
       "id": "e-orders-db",
@@ -136,6 +164,8 @@
       "target": "provider",
       "label": "HTTPS",
       "status": "modified",
+      "why": "The client wraps the provider's HTTP API.",
+      "dataFlow": "The charge or refund; the provider's reference comes back.",
       "specimenId": "provider-response"
     },
     {
@@ -144,6 +174,73 @@
       "target": "payments-client",
       "label": "charge()",
       "status": "unchanged"
+    }
+  ],
+  "flows": [
+    {
+      "id": "one-refund",
+      "title": "One refund, start to finish",
+      "summary": "An agent returns 20 euros of a paid order.",
+      "steps": [
+        {
+          "nodeId": "support-console",
+          "label": "The agent submits the refund dialog.",
+          "data": "2,000 cents, a reason and a fresh request id"
+        },
+        {
+          "nodeId": "refunds-api",
+          "fromNodeId": "support-console",
+          "label": "The API opens a transaction and checks the request."
+        },
+        {
+          "nodeId": "orders-service",
+          "fromNodeId": "refunds-api",
+          "label": "The repository takes the order's row lock and reads the balance."
+        },
+        {
+          "nodeId": "postgres",
+          "fromNodeId": "orders-service",
+          "label": "A second refund of this order now waits here.",
+          "data": "What was paid and what was already refunded"
+        },
+        {
+          "nodeId": "payments-client",
+          "fromNodeId": "refunds-api",
+          "label": "With enough left, the client asks for the refund.",
+          "data": "The request id, as the idempotency key"
+        },
+        {
+          "nodeId": "provider",
+          "fromNodeId": "payments-client",
+          "label": "The provider sends the money back and names the refund."
+        },
+        {
+          "nodeId": "refunds-api",
+          "label": "Its reply lands in the open transaction, which stores the row and commits.",
+          "data": "The provider's reference"
+        }
+      ]
+    },
+    {
+      "id": "checkout-charge",
+      "title": "A charge at checkout",
+      "steps": [
+        {
+          "nodeId": "checkout",
+          "label": "Checkout asks for the full order amount."
+        },
+        {
+          "nodeId": "payments-client",
+          "fromNodeId": "checkout",
+          "label": "The client posts the charge, the same way as before."
+        },
+        {
+          "nodeId": "provider",
+          "fromNodeId": "payments-client",
+          "label": "The provider takes the payment.",
+          "data": "The card token and the amount"
+        }
+      ]
     }
   ]
 }

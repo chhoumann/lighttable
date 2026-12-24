@@ -2,8 +2,6 @@
 
 Review of `feature/journal-reversals` (`921bd6616..5ead60774`, 27 files, +1,187 / -56).
 
-Verdict: **HOLD**. Keep the old status column one more release, require a signing key, and fix both stray resends and lost notices. Nine of eleven findings rest on runs recorded with `lighttable prove`, and one on a Projections comparison of the schema at base and head.
-
 ## Commands
 
 From the repository root, after `npm run build` and `node examples/fixture/build.mjs /tmp/acme-ledger`:

@@ -1,41 +1,28 @@
 import { existsSync, readFileSync } from "node:fs"
-import type { AuthoredReview, ConceptPrimer, DataSpecimenItem, DecisionItem, Json, ModelCheck, OpenQuestion, Receipt, SpecimenView, ViewRef, WalkthroughBlock, WalkthroughSection } from "../types/review"
+import type { AuthoredReview, ConceptPrimer, DecisionItem, DecisionOption, ModelCheck, OpenQuestion, Receipt, ViewRef, WalkthroughBlock, WalkthroughSection } from "../types/review"
 import { matchesCommit, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
-import { tokenize } from "../kit/narrative/inline"
+import { CHECK_LABEL } from "../kit/labels"
+import { mediaKindOf } from "../kit/media"
 import { fromDataPack, PACKET_DATA_FILES } from "../kit/packet"
 import { commandHead, proofText } from "../kit/proofText"
-import type { ReviewIndex } from "../kit/ReviewContext"
 import { buildIndex, refTarget, VIEW_LABEL } from "../kit/viewRefs"
 import type { ParsedArgs } from "./args"
 import { storedProjections } from "./gates"
+import { codepathText, diagramText, journeyText, rich, schemaText, specimenText, systemMapText, viewText, type Reader } from "./readerViews"
 import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*
   `lighttable reader-text`: the words a reader meets on a review's brief
   page, top to bottom, as Markdown. The title and the pull request, the
   change brief and its call, the example, what was not checked, the
-  primers, the walkthrough, the decisions and the open questions, each
+  primers, the walkthrough with everything its data, diagrams, maps and
+  players show (readerViews.ts), the decisions and the open questions, each
   with the labels the page gives them. A citation keeps its label in
   brackets and drops its target, code keeps its backticks, and a part the
   page folds says so, so an agent auditing comprehension reads the review
-  as a person does, without the packet's JSON, code or traces.
+  as a person does, without the packet's JSON files, code or traces.
 */
-
-const CHECK_KIND: Record<ModelCheck["kind"], string> = { predict: "Predict", "spot-flaw": "Spot the flaw", "devils-advocate": "Devil's advocate" }
-
-interface Reader {
-  review: AuthoredReview
-  index: ReviewIndex
-  projectionFiles: Record<string, string>
-}
-
-/** Rich text as a reader sees it: a citation's label in brackets, code in backticks, the rest as written. */
-function rich(text: string): string {
-  return tokenize(text)
-    .map((token) => (token.kind === "code" ? `\`${token.text}\`` : token.kind === "ref" ? `[${token.label}]` : token.kind === "bad-ref" ? token.label : token.text))
-    .join("")
-}
 
 /** A row of citation chips, each by the label the page gives it. */
 function chips(reader: Reader, refs: ViewRef[] | undefined, label: string): string[] {
@@ -48,44 +35,7 @@ function chips(reader: Reader, refs: ViewRef[] | undefined, label: string): stri
   return labels.length ? [`${label}: ${labels.join(", ")}`] : []
 }
 
-const json = (value: Json) => ["```json", JSON.stringify(value, null, 2), "```"]
-
-function viewText(view: SpecimenView): string[] {
-  switch (view.kind) {
-    case "compare":
-      return [`${view.beforeLabel ?? "Before"}:`, "", ...json(view.before), "", `${view.afterLabel ?? "After"}:`, "", ...json(view.after)]
-    case "json":
-      return [...(view.label ? [`${view.label}:`, ""] : []), ...json(view.value)]
-    case "http":
-      return (["request", "response"] as const).flatMap((role, i) => {
-        const message = view[role]
-        const headers = Object.entries(message.headers ?? {}).map(([name, value]) => `${name}: ${value}`)
-        const body = message.body === undefined ? [] : ["", JSON.stringify(message.body, null, 2)]
-        return [...(i ? [""] : []), `${role === "request" ? "Request" : "Response"}:`, "", "```http", message.line, ...headers, ...body, "```"]
-      })
-    case "table": {
-      const cell = (value: Json | undefined) => (value === undefined ? "" : typeof value === "string" ? value : JSON.stringify(value)).replaceAll("|", "\\|")
-      return [
-        `Table ${view.table}:`,
-        "",
-        `| Change | ${view.columns.join(" | ")} |`,
-        `| --- |${" --- |".repeat(view.columns.length)}`,
-        ...view.rows.map((row) => `| ${row.change} | ${view.columns.map((column) => cell(row.cells[column])).join(" | ")} |`),
-      ]
-    }
-  }
-}
-
-function specimenText(specimen: DataSpecimenItem, scenarioId?: string): string[] {
-  const scenarios = scenarioId ? specimen.scenarios.filter((scenario) => scenario.id === scenarioId) : specimen.scenarios
-  return [
-    ...(specimen.summary ? [specimen.summary, ""] : []),
-    ...scenarios.flatMap((scenario, i) => [...(i ? [""] : []), `Scenario: ${scenario.label}`, "", ...viewText(scenario.view), ...(scenario.note ? ["", scenario.note] : [])]),
-    ...(specimen.takeaways?.length ? ["", "What the fields mean:", ...specimen.takeaways.map((item) => `- \`${item.path}\`: ${item.text}`)] : []),
-  ]
-}
-
-/** A paragraph per block, with what the page draws named in brackets. */
+/** A paragraph per block, with what the page draws named in brackets and then put in words. */
 function blocks(reader: Reader, items: WalkthroughBlock[]): string[] {
   const { review, index } = reader
   const caption = (text?: string) => (text ? ["", rich(text)] : [])
@@ -106,23 +56,24 @@ function blocks(reader: Reader, items: WalkthroughBlock[]): string[] {
         return [row(block.columns), `|${" --- |".repeat(block.columns.length)}`, ...block.rows.map(row), ...caption(block.caption), ""]
       }
       case "visual":
-        return [`[Interactive visual: ${block.slot}]`, ...caption(block.caption), ""]
+        // Its slot id is a name for the packet's code, which no reader sees.
+        return ["[Interactive visual]", ...caption(block.caption), ""]
       case "diagram":
-        return [`[Diagram${block.title ? `: ${block.title}` : ""}]`, ...caption(block.caption), ""]
+        return [`[Diagram${block.title ? `: ${block.title}` : ""}]`, "", ...diagramText(block.source), ...caption(block.caption), ""]
       case "system-map":
-        return [`[${VIEW_LABEL.system}${block.title ? `: ${block.title}` : ""}]`, ...caption(block.caption), ""]
+        return [`[${VIEW_LABEL.system}${block.title ? `: ${block.title}` : ""}]`, "", ...(review.architecture ? systemMapText(reader, review.architecture, block) : []), ...caption(block.caption), ""]
       case "schema":
-        return [`[${VIEW_LABEL.database}${block.title ? `: ${block.title}` : ""}]`, ...caption(block.caption), ""]
+        return [`[${VIEW_LABEL.database}${block.title ? `: ${block.title}` : ""}]`, "", ...(review.databaseSchema ? schemaText(reader, review.databaseSchema, block) : []), ...caption(block.caption), ""]
       case "journey": {
         const journey = review.journeys?.journeys.find((item) => item.id === block.journeyId)
-        return [`[Journey: ${block.title ?? journey?.title ?? block.journeyId}]`, ...caption(block.caption), ""]
+        return [`[Journey: ${block.title ?? journey?.title ?? block.journeyId}]`, "", ...journeyText(reader, block), ...caption(block.caption), ""]
       }
       case "media": {
         const screen = block.screenId ? index.screens.get(block.screenId) : undefined
-        return [`[${screen ? `Screen: ${screen.title}` : (block.title ?? "Media")}] ${block.alt}`, ...caption(block.caption), ""]
+        return [...(screen && block.title ? [block.title, ""] : []), `[${screen ? `Screen: ${screen.title}` : (block.title ?? "Media")}] ${block.alt}`, ...caption(block.caption), ""]
       }
       case "codepath":
-        return [`[Codepath: ${block.title}]`, "", ...block.steps.map((step, i) => `${i + 1}. ${step.label}`), ""]
+        return [`[Codepath: ${block.title}]`, "", ...codepathText(reader, block)]
     }
   })
 }
@@ -133,7 +84,7 @@ function checkText(reader: Reader, check: ModelCheck): string[] {
   const choices = check.choices ?? []
   const correct = choices.findIndex((choice) => choice.correct)
   return [
-    `**Check your model (${CHECK_KIND[check.kind]})${check.title ? `: ${check.title}` : ""}**`,
+    `**Check your model (${CHECK_LABEL[check.kind]})${check.title ? `: ${check.title}` : ""}**`,
     "",
     rich(check.prompt),
     "",
@@ -204,6 +155,18 @@ function primerText(reader: Reader, primer: ConceptPrimer, n: number): string[] 
   ]
 }
 
+/** An option's card: its media by what it shows, its data as the card draws it, and the trade-offs it folds. */
+function optionText({ index }: Reader, option: DecisionOption): string[] {
+  const specimen = option.specimenId ? index.specimens.get(option.specimenId) : undefined
+  const tradeoffs = [...(option.pros ?? []).map((pro) => `    - Pro: ${rich(pro)}`), ...(option.cons ?? []).map((con) => `    - Con: ${rich(con)}`)]
+  return [
+    `- ${option.label}${option.recommended ? " (Recommended)" : ""}: ${rich(option.summary)}`,
+    ...(option.media ? [`  - ${mediaKindOf(option.media.src, option.media.mediaKind) === "video" ? "Recording" : "Image"}: ${option.media.alt}`] : []),
+    ...(specimen ? [`  - Data example: ${specimen.title}`, "", ...specimenText(specimen, specimen.scenarios[0]?.id).map((line) => (line ? `    ${line}` : line)), ""] : []),
+    ...(tradeoffs.length ? ["  - Folded under Trade-offs:", ...tradeoffs] : []),
+  ]
+}
+
 function judgmentText(reader: Reader, decision: DecisionItem): string[] {
   const fact = (label: string, text: string | undefined) => (text ? [`${label}: ${rich(text)}`, ""] : [])
   const options = decision.options ?? []
@@ -223,11 +186,7 @@ function judgmentText(reader: Reader, decision: DecisionItem): string[] {
     ...(options.length
       ? [
           "Options for the reviewer to pick:",
-          ...options.flatMap((option) => [
-            `- ${option.label}${option.recommended ? " (Recommended)" : ""}: ${rich(option.summary)}`,
-            ...(option.pros ?? []).map((pro) => `  - Pro: ${rich(pro)}`),
-            ...(option.cons ?? []).map((con) => `  - Con: ${rich(con)}`),
-          ]),
+          ...options.flatMap((option) => optionText(reader, option)),
           "",
         ]
       : []),
@@ -264,7 +223,7 @@ function questionText(reader: Reader, question: OpenQuestion): string[] {
 
 /** A review's reading flow as Markdown, top to bottom. */
 function readerTextOf(review: AuthoredReview, projectionFiles: Record<string, string> = {}): string {
-  const reader: Reader = { review, index: buildIndex(review), projectionFiles }
+  const reader: Reader = { review, index: buildIndex(review), projectionFiles, printed: new Set() }
   const { meta, brief } = review
   const stack = meta.stackContext ? `, ${meta.stackContext.stackName ?? "Stack"} ${meta.stackContext.position} of ${meta.stackContext.total}` : ""
   const judgments = (review.decisions ?? []).filter((decision) => decision.kind === "judgment")

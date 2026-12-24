@@ -167,9 +167,18 @@ function reduce(ids: readonly string[], edges: readonly GraphEdge[]): Map<string
 }
 
 /** Which statuses each picture of the system holds: the head (after) and the base (before). */
-const PICTURES = {
+export const PICTURES = {
   after: new Set<ChangeStatus>(["unchanged", "modified", "added"]),
   before: new Set<ChangeStatus>(["unchanged", "modified", "removed"]),
+}
+export type Picture = keyof typeof PICTURES
+
+/**
+ * The files and lines a card may state in one view. A modified module's are counted at head, so Before, which draws
+ * the base, leaves them out; an unchanged module has the same at both ends, and a removed one's are the base's own.
+ */
+export function countsIn<T extends { status: ChangeStatus; fileCount?: number; loc?: number }>(view: "diff" | Picture, { status, fileCount, loc }: T): { fileCount?: number; loc?: number } {
+  return view === "before" && status === "modified" ? {} : { fileCount, loc }
 }
 
 /**

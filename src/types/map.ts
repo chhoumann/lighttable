@@ -1,5 +1,5 @@
 import type { IMPORT_KINDS, MAP_VIEWS, MODULE_ROLES } from "./vocab.js"
-import type { ArchitectureGraph, ChangeStatus } from "./review.js"
+import type { ArchitectureGraph, ChangeStatus, ModuleFacts, PacketTraceFlow } from "./review.js"
 
 /*
   The whole-repo map `lighttable map` builds and `lighttable map --json`
@@ -255,15 +255,9 @@ export interface RepoMapData extends MapProjection {
 /* The enrichment file `lighttable map --enrich <file>` reads */
 
 /** What a concept or folder module is for, in an agent's words. */
-export interface ModuleExplainer {
+export interface ModuleExplainer extends ModuleFacts {
   /** One line. */
   summary: string
-  /** The responsibility it owns. */
-  owns?: string
-  /** What stays true about it. */
-  invariants?: string[]
-  /** The exported types and functions a reader should know first. */
-  keyTypes?: string[]
 }
 
 /** A domain concept: a name for a set of real files, wherever they sit. */
@@ -291,22 +285,9 @@ export interface EdgeAnnotation {
   dataFlow?: string
 }
 
-export interface TraceStep {
-  nodeId: string
-  /** The node the step comes from, which must import `nodeId`. */
-  fromNodeId?: string
-  label: string
-  /** What the step hands on. */
-  data?: string
-}
-
-/** An ordered walk through one view's nodes, such as one command from start to finish. */
-export interface TraceFlow {
-  id: string
-  title: string
+/** An ordered walk through one view's nodes, such as one command from start to finish. A step's `fromNodeId` must import its `nodeId`. */
+export interface TraceFlow extends PacketTraceFlow {
   view?: MapView
-  summary?: string
-  steps: TraceStep[]
 }
 
 export interface MapEnrichment {

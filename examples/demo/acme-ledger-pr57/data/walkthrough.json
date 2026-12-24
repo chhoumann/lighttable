@@ -19,7 +19,8 @@
             "n-app",
             "n-transport",
             "n-events"
-          ]
+          ],
+          "flow": "reject-after"
         },
         {
           "kind": "table",

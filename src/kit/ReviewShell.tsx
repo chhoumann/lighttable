@@ -158,7 +158,7 @@ function NavLink({
   onNavigate?: () => void
 }) {
   const { route, href } = useNav()
-  // In-page selection, such as an open finding or a map node, stays the same page.
+  // In-page selection, such as an open migration or a map node, stays the same page.
   const current = route.page === to.page
   return (
     <a className="lt-nav-link" href={href(to)} aria-current={current ? "page" : undefined} onClick={onNavigate}>
@@ -171,7 +171,7 @@ function NavLink({
 
 const DEEPER_ICON: Record<DeeperPage["kind"], ComponentType<{ size?: number }>> = { architecture: Network, journeys: Image }
 
-/** The brief and its contents, then only the pages the brief or a finding cites. */
+/** The brief and its contents, then only the pages the brief or the reading flow cites. */
 function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anchor: string) => void }) {
   const { review, index } = usePacket()
   const pages = useMemo(() => citedPages(review, index), [review, index])
