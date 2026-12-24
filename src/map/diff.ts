@@ -113,18 +113,18 @@ function trace({ index, tests }: Extraction, side: Dependent["side"], changed: M
   }
 }
 
-/** Keep counts and checks at head. Give the drawing both pictures, with the same grouping for surviving files. */
-export function markChanges(view: MapProjection, base: Extraction, diff: MapDiff, oldFolders?: Partition) {
+/** Keep counts and checks at head. Give the drawing both pictures, with the same grouping for surviving files and `old`'s for deleted ones. */
+export function markChanges(view: MapProjection, base: Extraction, diff: MapDiff, old: Partition) {
   const moduleOf = new Map(view.files.map((file) => [file.path, file.moduleId]))
   const modules = new Map(view.modules.map(({ id, label, group }) => [id, { id, label, group }]))
-  const old = new Map(oldFolders?.modules.map((module) => [module.id, module]))
+  const oldModules = new Map(old.modules.map((module) => [module.id, module]))
   const statuses = new Map(diff.files.map((file) => [file.path, file.status]))
   for (const file of base.files) {
     if (statuses.get(file.path) !== "removed") continue
-    const id = oldFolders?.moduleOf.get(file.path)
+    const id = old.moduleOf.get(file.path)
     if (id !== undefined) {
       moduleOf.set(file.path, id)
-      modules.set(id, old.get(id)!)
+      modules.set(id, oldModules.get(id)!)
     }
   }
   const before = analyzeProjection(base, { moduleOf, modules: [...modules.values()], groups: view.groups })
@@ -137,9 +137,9 @@ export function markChanges(view: MapProjection, base: Extraction, diff: MapDiff
   for (const node of removed) view.graph.nodes.push({ ...node, layer: "removed", status: "removed", foundation: false })
   const previous = new Map(before.graph.edges.map((edge) => [edge.id, edge]))
   for (const edge of view.graph.edges) {
-    const old = previous.get(edge.id)
-    if (!old) edge.status = "added"
-    else if (old.label !== edge.label || old.fileCount !== edge.fileCount || JSON.stringify(old.symbols) !== JSON.stringify(edge.symbols)) edge.status = "modified"
+    const prior = previous.get(edge.id)
+    if (!prior) edge.status = "added"
+    else if (prior.label !== edge.label || prior.fileCount !== edge.fileCount || JSON.stringify(prior.symbols) !== JSON.stringify(edge.symbols)) edge.status = "modified"
     previous.delete(edge.id)
   }
   for (const edge of previous.values()) view.graph.edges.push({ ...edge, status: "removed" })

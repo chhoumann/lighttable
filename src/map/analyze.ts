@@ -44,7 +44,7 @@ interface ModuleEdge extends ArchitectureEdge {
 
 const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0)
 
-const KIND_WORDS: Record<ImportKind, string> = { static: "imports", dynamic: "lazy imports", reexport: "re-exports", type: "type imports" }
+const KIND_WORDS: Record<ImportKind, string> = { static: "imports", dynamic: "lazy imports", worker: "worker loads", reexport: "re-exports", type: "type imports" }
 
 /** Ids and keys are JSON tuples, so no character a module id may hold can make two different pairs or lists read the same. */
 const tuple = (...parts: readonly string[]) => JSON.stringify(parts)

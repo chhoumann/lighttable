@@ -380,3 +380,242 @@ test("require in a parameter's default value or as a property key binds nothing;
   })
   assert.deepEqual(edgesOf(dir), ["src/a/index.js static src/b/b.cjs [*]", "src/a/index.js static src/c/c.cjs [*]", "src/a/index.js static src/d/d.cjs [*]"])
 })
+
+/** The worker edges and boundaries of one app.ts beside two files a worker could run. */
+function workers(app: string, more: Record<string, string> = {}) {
+  const extraction = extract(writeRepo({ "src/app.ts": app, "src/fit.worker.ts": "export const fit = 1\n", "src/hub.worker.ts": "export const hub = 1\n", ...more }, { git: false }))
+  return {
+    edges: extraction.fileEdges.filter((edge) => edge.kind === "worker").map((edge) => `${edge.sourceFile}:${edge.line} ${edge.targetFile} [${edge.symbols.join(",")}]`),
+    boundaries: extraction.dynamicBoundaries.map((item) => `${item.kind}:${item.line} ${item.expression}`),
+    unresolved: extraction.unresolvedImports,
+  }
+}
+
+test("a Worker or SharedWorker on a literal module URL is a worker edge at its line", () => {
+  // The worker is the file's only reference, so nothing but the pre-scan can bring its syntax tree in.
+  assert.deepEqual(workers('export const run = () =>\n  new Worker(new URL("./fit.worker.ts", import.meta.url), { type: "module" })\n'), { edges: ["src/app.ts:2 src/fit.worker.ts [*]"], boundaries: [], unresolved: 0 })
+  assert.deepEqual(workers("new SharedWorker(new URL(`./hub.worker.js?v=1`, import.meta.url))\n"), { edges: ["src/app.ts:1 src/hub.worker.ts [*]"], boundaries: [], unresolved: 0 })
+  // A URL needs no ./ to name the file beside it, and types and parentheses change nothing.
+  assert.deepEqual(workers('const w = new (Worker as any)((new URL("fit.worker.ts" as string, import.meta.url)) as URL)\n').edges, ["src/app.ts:1 src/fit.worker.ts [*]"])
+  for (const gone of ["./gone.worker.ts", "gone.worker.ts"]) assert.deepEqual(workers(`new Worker(new URL("${gone}", import.meta.url))\n`), { edges: [], boundaries: [], unresolved: 1 }, gone)
+})
+
+test("a worker edge counts as a runtime import of its module", () => {
+  const map = buildRepoMap(writeRepo({ "src/ui/app.ts": 'new Worker(new URL("../jobs/fit.worker.ts", import.meta.url))\n', "src/jobs/fit.worker.ts": "export {}\n" }), 24)
+  assert.deepEqual(map.graph.edges.map((edge) => [edge.source, edge.target, edge.label]), [["src/ui", "src/jobs", "worker loads"]])
+  assert.deepEqual(map.edgeDetails.map(({ kinds, typeOnly }) => ({ kinds, typeOnly })), [{ kinds: ["worker"], typeOnly: false }])
+})
+
+test("a worker whose URL the source does not state is a dynamic boundary, and one on another host is neither", () => {
+  assert.deepEqual(
+    workers(
+      [
+        "new Worker(new URL(`./${name}.worker.ts`, import.meta.url))",
+        "new SharedWorker(address)",
+        'new Worker(new URL("./fit.worker.ts", document.baseURI))',
+        'new Worker("./fit.worker.ts")',
+        'new Worker(new URL("https://cdn.example/x.js", import.meta.url))',
+        'new Worker("data:text/javascript,0")',
+      ].join("\n"),
+    ),
+    {
+      edges: [],
+      boundaries: [
+        "worker:1 new Worker(new URL(`./${name}.worker.ts`, import.meta.url))",
+        "worker:2 new SharedWorker(address)",
+        'worker:3 new Worker(new URL("./fit.worker.ts", document.baseURI))',
+        'worker:4 new Worker("./fit.worker.ts")',
+      ],
+      unresolved: 0,
+    },
+  )
+})
+
+const START = 'new Worker(new URL("./fit.worker.ts", import.meta.url))'
+
+for (const [name, source] of [
+  ["a parameter", `const run = (Worker: any) => { ${START} }`],
+  ["a block binding", `{ class Worker { constructor(_: URL) {} }; ${START} }`],
+  ["an exported class", `export class Worker { constructor(_: URL) {} }\n${START}`],
+  ["a named class expression", `const Pool = class Worker { constructor(_: URL) {}; more() { ${START} } }`],
+  ["an import", `import { Worker } from "bullmq"\n${START}\nnew Worker(queue)`],
+  ["a namespace import", `import * as Worker from "./hub.worker"\n${START}`],
+  ["a SharedWorker binding", `function run(SharedWorker: any) { ${START.replace("Worker", "SharedWorker")} }`],
+] as const) {
+  test(`${name} that shadows the worker constructor makes no worker edge, only a boundary for the module URL it is given`, () => {
+    // Whether it starts the file is not known, so it is neither claimed nor passed over. A queue's worker takes no module URL.
+    const { edges, boundaries } = workers(source)
+    assert.deepEqual(edges, [])
+    assert.deepEqual(boundaries.filter((item) => item.startsWith("worker")).map((item) => item.replace(/^\w+:\d+ /, "")), [name === "a SharedWorker binding" ? START.replace("Worker", "SharedWorker") : START])
+  })
+}
+
+test("a shadowed URL makes no worker edge, only a boundary, and the shadow ends with its scope", () => {
+  assert.deepEqual(workers(`function run(URL: any) { ${START} }\n${START}`), { edges: ["src/app.ts:2 src/fit.worker.ts [*]"], boundaries: [`worker:1 ${START}`], unresolved: 0 })
+  assert.deepEqual(workers(`import { URL } from "./hub.worker"\n${START}`), { edges: [], boundaries: [`worker:2 ${START}`], unresolved: 0 })
+})
+
+test("Node's own Worker and URL, and types of the same name, hide nothing", () => {
+  assert.deepEqual(workers(`import { Worker } from "node:worker_threads"\nimport { URL } from "node:url"\n${START}`).edges, ["src/app.ts:3 src/fit.worker.ts [*]"])
+  assert.deepEqual(workers(`interface Worker { id: string }\ndeclare const URL: any\n${START}`).edges, ["src/app.ts:3 src/fit.worker.ts [*]"])
+})
+
+test("a namespace import named URL keeps its exact reads", () => {
+  const extraction = extract(writeRepo({ "src/app.ts": 'import * as URL from "./url"\nURL.parse\n', "src/url.ts": "export const parse = 1, format = 2\n" }, { git: false }))
+  assert.deepEqual(extraction.fileEdges.map((edge) => edge.symbols), [["parse"]])
+  assert.deepEqual(extraction.dynamicBoundaries, [])
+})
+
+test("an imported name that an object inherits, such as toString, reads like any other", () => {
+  for (const name of ["toString", "constructor", "hasOwnProperty", "valueOf", "__proto__"]) {
+    const { edges } = workers(`import { ${name} } from "mdast-util-to-string"\nimport * as hub from "./hub.worker"\nhub.hub\n${START}`)
+    assert.deepEqual(edges, ["src/app.ts:4 src/fit.worker.ts [*]"], name)
+  }
+})
+
+const URL_ARG = 'new URL("./fit.worker.ts", import.meta.url)'
+
+for (const source of [
+  `new window.Worker(${URL_ARG})`,
+  `new globalThis.Worker(new globalThis.URL("./fit.worker.ts", import.meta.url))`,
+  `new self.SharedWorker(${URL_ARG})`,
+  `new (window as any)["Worker"](${URL_ARG})`,
+  `import { Worker as NodeWorker } from "node:worker_threads"; new NodeWorker(${URL_ARG})`,
+  `import { Worker as Thread } from "worker_threads"; new Thread(${URL_ARG})`,
+  `import * as wt from "node:worker_threads"; new wt.Worker(${URL_ARG})`,
+  `import wt from "node:worker_threads"; new wt.Worker(${URL_ARG})`,
+  `import wt = require("node:worker_threads"); new wt.Worker(${URL_ARG})`,
+  `const { Worker } = await import("node:worker_threads"); new Worker(${URL_ARG})`,
+  `const { Worker: Thread } = await import("node:worker_threads"); new Thread(${URL_ARG})`,
+  `const { Worker } = require("node:worker_threads"); new Worker(${URL_ARG})`,
+  `const Worker = require("worker_threads").Worker; new Worker(${URL_ARG})`,
+  `async function run() { const wt = await import("node:worker_threads"); const { Worker } = wt; new Worker(${URL_ARG}) }`,
+  `import { createRequire } from "node:module"; const require = createRequire(import.meta.url); const wt = require("node:worker_threads"); new wt.Worker(${URL_ARG})`,
+  `new (window?.Worker)(${URL_ARG})`,
+  `const W = Worker; new W(${URL_ARG})`,
+  `class Pool extends Worker { constructor() { super(${URL_ARG}, { type: "module" }) } }`,
+  `import wt from "node:worker_threads"; export default class extends wt.Worker { constructor() { super(${URL_ARG}) } }`,
+  `const Pool = class extends globalThis.SharedWorker { constructor() { super(${URL_ARG}) } }`,
+  `class Pool extends Worker {}; class Fast extends Pool {}; new Fast(${URL_ARG})`,
+]) {
+  test("a worker edge comes from " + source, () => {
+    const { edges, boundaries } = workers(source)
+    assert.deepEqual([edges, boundaries], [["src/app.ts:1 src/fit.worker.ts [*]"], []])
+  })
+}
+
+test("a worker constructor the source does not settle leaves a boundary, and a shadow of a known one makes no edge", () => {
+  for (const [source, start] of [
+    [`function run(window: any) { new window.Worker(${URL_ARG}) }`, `new window.Worker(${URL_ARG})`],
+    [`import { Worker as NodeWorker } from "node:worker_threads"; function run(NodeWorker: any) { new NodeWorker(${URL_ARG}) }`, `new NodeWorker(${URL_ARG})`],
+    [`import("node:worker_threads").then(({ Worker }) => new Worker(${URL_ARG}))`, `new Worker(${URL_ARG})`],
+    [`import Worker from "web-worker"; new Worker(${URL_ARG})`, `new Worker(${URL_ARG})`],
+    [`import * as wt from "node:worker_threads"; new wt.Worker(file)`, "new wt.Worker(file)"],
+  ]) assert.deepEqual(workers(source!), { edges: [], boundaries: [`worker:1 ${start}`], unresolved: 0 }, source)
+  assert.deepEqual(workers('import { Worker as Queue } from "bullmq"; import * as mq from "bullmq"; new Queue("jobs"); new mq.Worker("jobs", run)'), { edges: [], boundaries: [], unresolved: 0 })
+})
+
+/** The text every boundary of `source` quotes. No name in these files ends in Worker, so only the module URL can have them read. */
+const quotedBoundaries = (source: string) => workers(source).boundaries.map((item) => item.replace(/:\d+ /, " "))
+
+test("a module URL given to any class the source does not settle leaves a boundary, and a built-in one none", () => {
+  const start = `new Ctor(${URL_ARG})`
+  for (const source of [`const Ctor = globalThis[kind] ?? null; ${start}`, `import { Ctor } from "./ctor"; ${start}`, `let Ctor; Ctor = pick(); ${start}`, `function run(Ctor: any) { ${start} }`]) {
+    assert.deepEqual(workers(source).edges, [], source)
+    assert.deepEqual(quotedBoundaries(source), [`worker ${start}`], source)
+  }
+  assert.deepEqual(quotedBoundaries(`const Ctor = globalThis.Worker ?? null; ${start}`), [`worker ${start}`])
+  for (const source of [`new URL(${URL_ARG})`, `new Request(${URL_ARG})`, `new Headers({ location: ${URL_ARG}.href })`, "new Headers({ location: new URL(path, import.meta.url).href })", `class Bad extends Error { constructor() { super(${URL_ARG}) } }`]) assert.deepEqual(workers(source), { edges: [], boundaries: [], unresolved: 0 }, source)
+  // A binding named like a built-in is no built-in.
+  assert.deepEqual(quotedBoundaries(`import { Image } from "./image"; new Image(${URL_ARG})`), [`worker new Image(${URL_ARG})`])
+})
+
+test("a module URL reaches an unsettled class through a name, a member, a call or an option", () => {
+  for (const [before, start] of [
+    [`const url = ${URL_ARG}; `, "new Pool(url)"],
+    [`const url = ${URL_ARG}; `, "new Pool({ url })"],
+    [`const url = ${URL_ARG}; const run = () => `, "new Pool(url.href)"],
+    [`const { href } = ${URL_ARG}; `, "new Pool(href)"],
+    [`const filename = fileURLToPath(${URL_ARG}); const options = { filename }; `, "new Pool(options)"],
+    ["", `new Pool(${URL_ARG}.href)`],
+    ["", `new Pool({ filename: ${URL_ARG}.href })`],
+    ["", `new Pool(4, { workers: [{ filename: String(${URL_ARG}) }] })`],
+    ["", "new Pool({ filename: new URL(`./${name}`, import.meta.url).href })"],
+  ] as const) {
+    const source = `import { Pool } from "piscina"; ${before}${start}`
+    assert.deepEqual(workers(source), { edges: [], boundaries: [`worker:1 ${start}`], unresolved: 0 }, source)
+  }
+})
+
+test("an unsettled class leaves no boundary for a URL no source file can answer, a shadowed name or a worker someone else starts", () => {
+  for (const source of [
+    'new DatabaseSync(new URL("./app.db", import.meta.url))',
+    'new Schema(new URL("./schema.graphql", import.meta.url))',
+    'new Headers({ location: new URL("/login", import.meta.url).href })',
+    'new Pool(new URL("./gone.worker.ts", import.meta.url))',
+    'new Pool(new URL("./sub", import.meta.url))',
+    "new DatabaseSync(new URL(`./${name}.db`, import.meta.url))",
+    'new DatabaseSync(new URL("./" + name + ".db?mode=ro", import.meta.url))',
+    "new Pool(new URL(`./${name}/other.worker.ts`, import.meta.url))",
+    'new Pool(new URL("./logo.png", import.meta.url))',
+    'new Pool({ data: new URL("./data.json?v=1", import.meta.url).href })',
+    "new Pool(new URL(`./icons/${name}.svg`, import.meta.url))",
+    'const root = new URL("../", import.meta.url); new Pool({ root })',
+    'new Pool(new URL("https://cdn.example/x.js", import.meta.url))',
+    `const url = ${URL_ARG}; function run(url: string) { new Pool(url) }`,
+    `const url = ${URL_ARG}; new Pool({ url: 1 }, options.url)`,
+  ]) assert.deepEqual(workers(`import { DatabaseSync, Headers, Pool, Schema } from "acme"; ${source}`, { "src/sub/index.ts": "export {}\n" }), { edges: [], boundaries: [], unresolved: 0 }, source)
+  // What a computed URL does say must fit a source file, by the name it is compiled to as well.
+  for (const url of ["`./${name}.worker.js`", "`../${dir}/fit.worker`", '"./" + name + ".worker.ts?v=1"', "name"]) {
+    assert.deepEqual(quotedBoundaries(`import { Pool } from "piscina"; new Pool(new URL(${url}, import.meta.url))`), [`worker new Pool(new URL(${url}, import.meta.url))`])
+  }
+  // The Worker inside is the one that loads the file, so its edge is all there is to say.
+  for (const source of [`new Pool(new Worker(${URL_ARG}))`, `const worker = new Worker(${URL_ARG}); new Pool({ worker })`]) {
+    assert.deepEqual(workers(`import { Pool } from "piscina"; ${source}`), { edges: ["src/app.ts:1 src/fit.worker.ts [*]"], boundaries: [], unresolved: 0 }, source)
+  }
+})
+
+test("super() is a worker's only for the class around it", () => {
+  assert.deepEqual(quotedBoundaries("class Pool extends Worker { constructor(url: URL) { super(url) } }"), ["worker super(url)"])
+  assert.deepEqual(quotedBoundaries(`import { Base } from "./base"; class Pool extends Base { constructor() { super(${URL_ARG}) } }`), [`worker super(${URL_ARG})`])
+  // A queue's class inside a worker's takes a name, not a file.
+  assert.deepEqual(workers('import { Base } from "base"; class Pool extends Worker { more() { return class extends Base { constructor() { super("jobs") } } } }'), { edges: [], boundaries: [], unresolved: 0 })
+})
+
+test("a worker URL that is empty, a query, a fragment or a folder never stands for the index file beside it", () => {
+  for (const url of ["", "?x=1", "#frag", "#", ".", "./", "./?x=1", "..", "sub/", "./sub", "sub", "sub?worker", "@/sub", "./pkg"]) {
+    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, {
+      "src/index.ts": "export {}\n", "index.ts": "export {}\n", "src/sub/index.ts": "export {}\n",
+      "src/pkg/package.json": '{ "main": "main.ts" }', "src/pkg/main.ts": "export {}\n",
+      "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+    }), { edges: [], boundaries: [], unresolved: 1 }, url)
+  }
+  // Naming the index file, in the URL or in the config behind it, is no guess.
+  for (const url of ["./sub/index", "./sub/index.ts", "sub/index.js", "#sub"]) {
+    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, { "src/sub/index.ts": "export {}\n", "package.json": '{ "imports": { "#sub": "./src/sub/index.ts" } }' }).edges, ["src/app.ts:1 src/sub/index.ts [*]"], url)
+  }
+})
+
+test("a worker URL resolves a package.json import and a tsconfig alias, after the file beside it", () => {
+  const more = {
+    "package.json": JSON.stringify({ name: "app", imports: { "#workers/*": "./src/workers/*" } }),
+    "tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "@/*": ["./src/*"], "fit.worker.ts": ["./src/hub.worker.ts"] } } }),
+    "src/index.ts": "export {}\n",
+    "src/workers/fit.ts": "export {}\n",
+  }
+  for (const [url, target] of [["#workers/fit.ts", "src/workers/fit.ts"], ["#workers/fit.ts?v=1", "src/workers/fit.ts"], ["@/workers/fit.ts", "src/workers/fit.ts"], ["@/workers/fit.ts?worker#x", "src/workers/fit.ts"], ["fit.worker.ts", "src/fit.worker.ts"]]) {
+    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, more), { edges: [`src/app.ts:1 ${target} [*]`], boundaries: [], unresolved: 0 }, url)
+  }
+})
+
+test("a bundler query on a workspace package's file names the file, in an import and in a worker URL", () => {
+  const dir = writeRepo({
+    "package.json": '{ "workspaces": ["packages/*"] }',
+    "packages/jobs/package.json": '{ "name": "@acme/jobs", "exports": { "./fit": "./src/fit.ts" } }',
+    "packages/jobs/src/fit.ts": "export const fit = 1\n",
+    "packages/app/package.json": '{ "name": "@acme/app" }',
+    "packages/app/main.ts": 'import fit from "@acme/jobs/fit?worker"\nnew Worker(new URL("@acme/jobs/fit?v=1", import.meta.url))\n',
+  }, { git: false })
+  assert.deepEqual(edgesOf(dir), ["packages/app/main.ts static packages/jobs/src/fit.ts [default]", "packages/app/main.ts worker packages/jobs/src/fit.ts [*]"])
+  assert.equal(extract(dir).unresolvedImports, 0)
+})

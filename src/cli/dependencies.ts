@@ -85,7 +85,7 @@ export function checkDependencies(r: Report, review: ReviewData, repo: string, e
         console.log(`PASS ${claim} at ${[...locations].join(", ")}`)
         continue
       }
-      const dynamic = side.snapshot.dynamicBoundaries.find((item) => from.includes(item.file) && (item.kind === "import" || item.kind === "require" || imports.some((dep) => dep.sourceFile === item.file && dep.sites?.some((site) => site.reads))))
+      const dynamic = side.snapshot.dynamicBoundaries.find((item) => from.includes(item.file) && (item.kind === "import" || item.kind === "require" || item.kind === "worker" || imports.some((dep) => dep.sourceFile === item.file && dep.sites?.some((site) => site.reads))))
       const whole = imports.find((item) => item.symbols.includes("*"))
       if (dynamic) console.log(`UNVERIFIED ${claim}: dynamic boundary at ${dynamic.file}:${dynamic.line} (${dynamic.expression})`)
       else if (whole) console.log(`UNVERIFIED ${claim}: whole module at ${whole.sourceFile}:${whole.line}, cannot check ${absent.join(", ")}`)
