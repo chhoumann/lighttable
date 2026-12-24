@@ -979,6 +979,8 @@ export interface LoadedReview<Component = unknown> extends Omit<AuthoredReview<C
   journeys?: JourneyGraph
   /** Every file in the packet's screens/ folder by name, so a walkthrough `media` block can show one no journey lists. */
   screenFiles: Record<string, string>
+  /** The width and height in px of each PNG in screens/, by file name, so a page reserves its place before it loads. */
+  screenSizes?: Record<string, [width: number, height: number]>
   /** Log URLs keyed by receipt id, from the packet's receipts/ folder. */
   receiptLogs: Record<string, string>
   /** Loaders of each probe snapshot's text, keyed by its packet path, from the packet's receipts/probes/ folder. */

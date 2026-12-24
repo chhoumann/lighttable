@@ -362,8 +362,8 @@
   cursor: zoom-in;
 }
 
+/* As wide as the picture's own pixels, which its width attribute gives before it loads. */
 .jc-shot-zoom img {
-  width: auto;
   max-width: 100%;
   height: auto;
   border-radius: 4px;

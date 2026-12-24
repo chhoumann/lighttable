@@ -13,6 +13,7 @@ import { useFontsReady } from "./canvas/useFontsReady"
 import { BADGE, LABEL_MAX_WIDTH, columnsFor, layoutJourney, placeCallouts, type JourneyLayout } from "./journeys/flow"
 import { TRANSITION_LABEL } from "./labels"
 import { mediaKindOf } from "./media"
+import { useOptionalPacket } from "./ReviewContext"
 import "./UserJourneyCanvas.css"
 
 export type JourneyMode = "canvas" | "walkthrough"
@@ -37,7 +38,8 @@ export interface UserJourneyCanvasProps {
  * it is a still of its first frame, as a canvas thumbnail is. `files` maps the names in screens/ to their URLs. A
  * screenshot of `map.png` that has a `map.dark.png` or `map.light.png` beside it shows the one the page's theme asks
  * for, so a capture of a themed product never sits in the other theme's page; in a `narrow` place, `map.narrow.png` and
- * its `map.narrow.dark.png` stand in for a picture too wide to read there.
+ * its `map.narrow.dark.png` stand in for a picture too wide to read there. Inside a review, a screenshot carries its
+ * pixel size, so the page holds its place while it loads.
  */
 export function ScreenMedia({
   files,
@@ -62,14 +64,16 @@ export function ScreenMedia({
   // A file missing from screens/ keeps its bare name, so it fails as a request instead of rendering nothing.
   const as = (name: string, variant: string) => name.replace(/(?=\.\w+$)/, variant)
   const small = narrow && files?.[as(file, ".narrow")] !== undefined
-  const url = (name: string) => {
+  const shown = (name: string) => {
     const base = small ? as(name, ".narrow") : name
-    return files?.[as(base, `.${theme}`)] ?? files?.[base] ?? name
+    return [as(base, `.${theme}`), base].find((candidate) => files?.[candidate] !== undefined) ?? name
   }
+  const url = (name: string) => files?.[shown(name)] ?? name
+  const [width, height] = useOptionalPacket()?.review.screenSizes?.[shown(file)] ?? []
   return mediaKindOf(file, kind) === "video" ? (
     <video ref={videoRef} src={url(file)} controls={controls} muted playsInline preload="metadata" aria-label={alt || undefined} data-screen-video="" />
   ) : (
-    <img src={url(file)} srcSet={file2x ? `${url(file)} 1x, ${url(file2x)} 2x` : undefined} alt={alt} draggable={false} data-narrow={small ? "" : undefined} />
+    <img src={url(file)} srcSet={file2x ? `${url(file)} 1x, ${url(file2x)} 2x` : undefined} width={width} height={height} alt={alt} draggable={false} data-narrow={small ? "" : undefined} />
   )
 }
 

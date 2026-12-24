@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process"
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
@@ -13,6 +14,8 @@ import { fileURLToPath } from "node:url"
        /review/  the review of lighttable's own change #31 (website/packets/)
        /map/     lighttable's map of this repository at HEAD
        /demo/    the bundled examples/demo/ hub
+    4. Names the landing page's CSS, JS and fonts by their content, and writes
+       _headers, which lets browsers keep every such file a page names.
 */
 
 const WEBSITE_DIR = path.dirname(fileURLToPath(import.meta.url))
@@ -37,6 +40,35 @@ function runNode(script, args = []) {
   if (result.status !== 0) process.exit(result.status ?? 1)
 }
 
+/** Renames a file in website/dist/ to carry a hash of its content, and points the files in `from` at the new name. */
+function fingerprint(file, from) {
+  const { dir, name, ext } = path.parse(file)
+  const hash = createHash("sha256").update(readFileSync(path.join(OUT_DIR, file))).digest("hex").slice(0, 8)
+  const hashed = path.posix.join(dir, `${name}-${hash}${ext}`)
+  renameSync(path.join(OUT_DIR, file), path.join(OUT_DIR, hashed))
+  for (const page of from) {
+    const filePath = path.join(OUT_DIR, page)
+    writeFileSync(filePath, readFileSync(filePath, "utf8").replaceAll(`/${file}`, `/${hashed}`))
+  }
+}
+
+/**
+ * Cloudflare's header rules. Each hashed file a page names gets a rule of its own, not one for its folder: Cloudflare
+ * also applies a rule to a 404, so under a folder rule a request that meets the previous version mid-deploy would leave
+ * the browser with a missing file for a year. HTML and every other file keep Cloudflare's default, max-age=0 with
+ * revalidation, so a deploy shows on the next load.
+ */
+function headerRules() {
+  const files = new Set()
+  for (const page of ["index.html", "404.html", "review/index.html", "map/index.html", "demo/index.html"]) {
+    const html = readFileSync(path.join(OUT_DIR, page), "utf8")
+    for (const [, url] of html.matchAll(/(?:href|src)="(\.?\/[^"]+-[\w-]{8}\.(?:js|css|woff2))"/g)) files.add(path.posix.join("/", url.startsWith("/") ? "" : path.posix.dirname(page), url))
+  }
+  // Cloudflare ignores the rules past its limit.
+  if (files.size === 0 || files.size > 100) throw new Error(`_headers holds 1 to 100 rules, and the pages name ${files.size} hashed files.`)
+  return [...files].sort().map((file) => `${file}\n  Cache-Control: public, max-age=31536000, immutable\n`).join("\n")
+}
+
 const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8"))
 
 rmSync(OUT_DIR, { recursive: true, force: true })
@@ -55,6 +87,11 @@ for (const htmlFile of ["index.html", "404.html"]) {
 for (const fontFile of FONT_FILES) {
   copyFileSync(path.join(FONTS_SRC, fontFile), path.join(FONTS_OUT, fontFile))
 }
+
+// The stylesheet goes last, since its own content names the fonts.
+const PAGES = ["index.html", "404.html"]
+for (const font of FONT_FILES.filter((file) => file.endsWith(".woff2"))) fingerprint(`fonts/${font}`, [...PAGES, "styles.css"])
+for (const file of ["main.js", "styles.css"]) fingerprint(file, PAGES)
 
 // The landing page shows the review's own before and after.
 mkdirSync(path.join(OUT_DIR, "evidence"))
@@ -76,5 +113,7 @@ try {
 }
 
 runNode(CLI, ["build", "--dir", path.join(ROOT, "examples", "demo"), "--out", path.join(OUT_DIR, "demo")])
+
+writeFileSync(path.join(OUT_DIR, "_headers"), headerRules())
 
 console.log(`Built website into ${path.relative(ROOT, OUT_DIR)}/ (with /review/, /map/ and /demo/)`)
