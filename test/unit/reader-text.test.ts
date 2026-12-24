@@ -147,9 +147,15 @@ test("reader-text folds every screen's callouts and route under a journey that o
   const walkthrough = JSON.parse(readFileSync(file, "utf8"))
   delete walkthrough.sections[2].blocks.find((block: { kind: string }) => block.kind === "journey").screenId
   writeFileSync(file, JSON.stringify(walkthrough))
+  const graphFile = path.join(reviews, "acme-shop-pr42", "data", "journey-graph.json")
+  const graph = JSON.parse(readFileSync(graphFile, "utf8"))
+  graph.provenance = { mock: "Drawn for this fixture." }
+  graph.screens[0].provenance = "mock"
+  delete graph.screens[1].provenance
+  writeFileSync(graphFile, JSON.stringify(graph))
   const text = howItWorks(reviews, "acme-shop-pr42")
   assert.match(text, /^Screens:\n\n1\. \*\*Order page\*\* \(Support agent\)\n {2}- Next: Clicks Refund -> Refund dialog$/m)
-  assert.match(text, /^Folded until the reader opens a screen:\n\n1\. \*\*Order page\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Refund: New\. [^\n]+\n {2}- Route: \/orders\/ord_51\n2\. \*\*Refund dialog\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Amount: Defaults to the refundable balance\.\n {2}- Callout 2, Refund: /m)
+  assert.match(text, /^Folded until the reader opens a screen:\n\n1\. \*\*Order page\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Refund: New\. [^\n]+\n {2}- Route: \/orders\/ord_51\n {2}- Provenance: Drawn for this fixture\.\n2\. \*\*Refund dialog\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Amount: Defaults to the refundable balance\.\n {2}- Callout 2, Refund: /m)
 })
 
 test("reader-text says a Before-only flow runs on the Before map, and prints a map the page draws twice once", () => {

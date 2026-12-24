@@ -174,6 +174,33 @@ test("browser e2e: a flow over a replaced edge lights the edge of the picture sh
     await escape(page)
     assert.equal(await stepOf(page, scope), 0, "the second Escape left the flow running")
 
+    // Exit gives back "Changed only", which leaves out the unchanged module the flow let the reader open: its inspector closes, no card stays dimmed, and the keyboard is back on the flow's name.
+    await page.click(`${scope} [data-scope-option="changed"]`)
+    for (const way of ["button", "Escape"]) {
+      await page.click(`${scope} [data-flow="reject-after"]`)
+      await page.click('.am-node[data-node-id="n-clients"]')
+      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[data-inspector]"))), true)
+      if (way === "button") await page.click(`${scope} [data-flow-exit]`)
+      else {
+        await page.click(`${scope} [data-flow-step="2"]`)
+        await restingAt(page)
+        await escape(page)
+      }
+      assert.deepEqual(
+        await page.evaluate((sel: string) => ({
+          flow: Boolean(document.querySelector(`${sel} [data-trace-player]`)),
+          inspector: Boolean(document.querySelector("[data-inspector]")),
+          drawn: Boolean(document.querySelector('.am-node[data-node-id="n-clients"]')),
+          dimmed: document.querySelectorAll("[data-architecture-map] [data-dimmed]").length,
+          focus: document.activeElement?.getAttribute("data-flow"),
+          hash: location.hash,
+        }), scope),
+        { flow: false, inspector: false, drawn: false, dimmed: 0, focus: "reject-after", hash: "#/architecture" },
+        `after Exit by ${way}`,
+      )
+    }
+    await page.click(`${scope} [data-scope-option="context"]`)
+
     // Before's inspector leaves out the store's head counts too.
     await page.click(`${scope} [data-mode-option="before"]`)
     await page.click('.am-node[data-node-id="n-uow"]')

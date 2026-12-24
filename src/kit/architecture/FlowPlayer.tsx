@@ -39,6 +39,12 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
   const flow = flows.find((item) => item.id === value?.id)
   const index = value?.step ?? 0
   const auto = Boolean(value?.auto)
+  // Exit takes the button that holds focus with it, so the keyboard goes back to the one that started the flow, or on a phone the menu that lists it.
+  const exit = () => {
+    const launcher = scope.current?.querySelector<HTMLElement>(`[data-flow="${CSS.escape(flow?.id ?? "")}"], [data-map-menu]`)
+    if (document.activeElement?.closest("[data-trace-player]")) launcher?.focus({ preventScroll: true })
+    onChange(undefined)
+  }
   const go = (next: number) => flow && onChange({ id: flow.id, step: Math.max(0, Math.min(flow.steps.length - 1, next)) })
 
   const used = useRef(!auto)
@@ -63,7 +69,7 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
       // An open edge tip closes first, whichever of the two hears the key first.
       if (event.key === "Escape" && document.querySelector("[data-edge-tip]")) return
       const arrows = !target.closest(OWN_ARROWS)
-      if (event.key === "Escape") onChange(undefined)
+      if (event.key === "Escape") exit()
       else if (event.key === "ArrowRight" && arrows) go(index + 1)
       else if (event.key === "ArrowLeft" && arrows) go(index - 1)
       else return
@@ -83,7 +89,7 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
     })
   }, [flow?.id, index, at, auto, scope])
 
-  return { flow, index, step: flow?.steps[index], go }
+  return { flow, index, step: flow?.steps[index], go, exit }
 }
 
 /** The room a step keeps from the end of its list, so its round edge is never cut flat. */
@@ -122,8 +128,8 @@ function StepWords({ step }: { step: PacketTraceFlow["steps"][number] }) {
  * window.
  */
 export function FlowPanel(props: FlowProps) {
-  const { label, onChange } = props
-  const { flow, index, go } = useFlow(props)
+  const { label } = props
+  const { flow, index, go, exit } = useFlow(props)
   const list = useRef<HTMLOListElement>(null)
   useEffect(() => afterLayout(() => showCurrent(list.current)), [flow?.id, index])
   if (!flow) return null
@@ -132,7 +138,7 @@ export function FlowPanel(props: FlowProps) {
       <div className="lt-canvas-inspector-scroll tf-panel">
       <header className="tf-panel-head">
         <h2>{flow.title}</h2>
-        <button type="button" className="lt-button" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={() => onChange(undefined)}>
+        <button type="button" className="lt-button" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={exit}>
           Exit
         </button>
       </header>
@@ -175,8 +181,8 @@ export function FlowPanel(props: FlowProps) {
  * show each step's node under them.
  */
 export function FlowBar(props: FlowProps) {
-  const { label, onChange, scope } = props
-  const { flow, index, step, go } = useFlow(props)
+  const { label, scope } = props
+  const { flow, index, step, go, exit } = useFlow(props)
   const bar = useRef<HTMLElement>(null)
   const running = Boolean(flow)
   // An inspector docked beside the map sticks under these controls, however tall a step's words make them.
@@ -217,7 +223,7 @@ export function FlowBar(props: FlowProps) {
             ))}
           </ol>
         </StepControls>
-        <button type="button" className="lt-button tf-exit" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={() => onChange(undefined)}>
+        <button type="button" className="lt-button tf-exit" data-variant="ghost" data-flow-exit="" title="Exit (Esc)" onClick={exit}>
           <X aria-hidden="true" />
           Exit
         </button>

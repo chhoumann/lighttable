@@ -241,7 +241,11 @@ export function journeyText({ review, index }: Reader, block: Extract<Walkthroug
   const transitions = (screen: JourneyScreen) => graph.transitions.filter((transition) => transition.source === screen.id).map((transition) => `  - ${TRANSITION_LABEL[transition.kind]}: ${transition.label} -> ${target(transition.target)}`)
   const name = (screen: JourneyScreen) => `${screens.indexOf(screen) + 1}. **${screen.title}**${screen.actor ? ` (${screen.actor})` : ""}`
   const words = (screen: JourneyScreen) => [`${name(screen)}: ${screen.caption}`, ...screen.pins.map((pin, i) => `  - Callout ${i + 1}, ${pin.label}: ${pin.explanation}`)]
-  const route = (screen: JourneyScreen) => (screen.route ? [`  - Route: ${screen.route}`] : [])
+  // The page says where a screen came from under its route.
+  const route = (screen: JourneyScreen) => {
+    const source = screen.provenance && graph.provenance?.[screen.provenance]
+    return screen.route ? [`  - Route: ${screen.route}`, ...(source ? [`  - Provenance: ${source}`] : [])] : []
+  }
   const detail = (screen: JourneyScreen) => [...words(screen), ...transitions(screen), ...route(screen)]
   const opened = screens.find((screen) => screen.id === block.screenId)
   return [

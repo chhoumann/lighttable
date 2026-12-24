@@ -30,8 +30,8 @@ export function PacketMap({ graph, openFlow, selectedId, onSelect, ...map }: Pac
   const step = position?.step ?? 0
   const trace = useMemo(() => walk && { id: walk.id, steps: walk.steps.slice(0, step + 1), pictures: walk.pictures }, [walk, step])
   const move = (next: FlowPosition | undefined) => {
-    // An open inspector narrows the map, and can name a node the flow's picture does not hold.
-    if (next && next.id !== position?.id) select(undefined)
+    // A flow draws the map in a picture of its own, so what is selected can be missing from the view on the other side of its start or its end.
+    if (next?.id !== position?.id) select(undefined)
     setPosition(next)
   }
   const player = walk && { flows: walks, label: (id: string) => graph.nodes.find((node) => node.id === id)?.label ?? id, value: position, onChange: move, scope }
