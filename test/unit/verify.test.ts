@@ -1672,6 +1672,8 @@ for (const [source, verdict] of [
   ['import Worker from "web-worker"; new Worker(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
   ['class Pool extends Worker { constructor() { super(new URL("./fit.worker.ts", import.meta.url)) } }', "PASS"],
   ['const Ctor = globalThis.Worker ?? null; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+  ['import Worker from "web-worker"; const url = new URL("./fit.worker.ts", import.meta.url); new Worker(url)', "UNVERIFIED"],
+  ['import { Pool } from "piscina"; new Pool({ filename: new URL("./fit.worker.ts", import.meta.url).href })', "UNVERIFIED"],
   ['import { Ctor } from "ctor"; new Ctor(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
 ] as const) {
   test("dependency verification never fails the true edge of " + source, () => {

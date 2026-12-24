@@ -182,11 +182,12 @@ function conceptPartition(input: ProjectionInput, folders: FolderPartition, conc
   // A deleted file nothing claims yet goes to the module head's own grouping gives it. Where that could only be a `core`
   // module, it stays with its old module, or with the one that took in what is left of it.
   const groupOf = new Map(folders.modules.map((module) => [module.id, module.group]))
+  // A package deleted whole was still one of its own, not part of the package around it. One with files left is whatever head makes of it.
+  const goneWorkspaces = base?.workspaces.filter((item) => !paths.some((path) => within(path, item.dir))) ?? []
   for (const path of deleted) {
     if (owner.has(path)) continue
     const id = base!.partition.moduleOf.get(path)!
-    // A package deleted whole was still one of its own, not part of the package around it.
-    const { group, module } = folders.place(path, base!.workspaces)
+    const { group, module } = folders.place(path, goneWorkspaces)
     const near = filesOf.has(id) ? [id] : foldedInto(path, oldFilesOf.get(id)!.filter((file) => known.has(file)), folders, filesOf)
     const homes = module === undefined ? near.filter((home) => groupOf.get(home) === group) : [module]
     for (const concept of concepts) if (homes.length && homes.every((home) => concept.modules?.includes(home))) claim(path, concept.id)

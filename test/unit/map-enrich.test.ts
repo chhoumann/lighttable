@@ -509,6 +509,18 @@ test("a deleted file belongs to the innermost package, even one deleted whole", 
   assert.deepEqual(statuses(whole), { outer: "unchanged" })
 })
 
+test("a package that stops being a workspace still loses the file deleted from it, and the edge into it", () => {
+  const files = {
+    "package.json": '{ "workspaces": ["packages/*"] }',
+    "packages/api/package.json": '{ "name": "api" }',
+    "packages/web/package.json": '{ "name": "web" }',
+    ...sources(["packages/api/a.ts", "packages/api/b.ts", "packages/api/old.ts", "packages/web/x.ts"], { "packages/web/w.ts": 'import { x } from "../api/old"\nexport const w = x\n' }),
+  }
+  const map = compared(claims({ api: "packages/api", web: "packages/web" }), ["packages/api/old.ts"], { "package.json": "{}", "packages/web/w.ts": "export const w = 1\n" }, files).map()
+  assert.deepEqual(statuses(map), { api: "modified", web: "modified" })
+  assert.deepEqual(map.conceptual!.graph.edges.map((edge) => [edge.id, edge.status]), [[id("web", "api"), "removed"]])
+})
+
 test("a module that keeps its name but narrows to the source root's own files takes no deleted folder", () => {
   // At the base src holds under 70% of the files, so it is one folder like tools. Without tools, it is the source root.
   const files = sources(["src/index.ts", "src/old/x.ts", "src/web/w.ts", "tools/1.ts", "tools/2.ts"])

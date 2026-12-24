@@ -530,6 +530,39 @@ test("a module URL given to any class the source does not settle leaves a bounda
   assert.deepEqual(quotedBoundaries(`import { Image } from "./image"; new Image(${URL_ARG})`), [`worker new Image(${URL_ARG})`])
 })
 
+test("a module URL reaches an unsettled class through a name, a member, a call or an option", () => {
+  for (const [before, start] of [
+    [`const url = ${URL_ARG}; `, "new Pool(url)"],
+    [`const url = ${URL_ARG}; `, "new Pool({ url })"],
+    [`const url = ${URL_ARG}; const run = () => `, "new Pool(url.href)"],
+    [`const { href } = ${URL_ARG}; `, "new Pool(href)"],
+    [`const filename = fileURLToPath(${URL_ARG}); const options = { filename }; `, "new Pool(options)"],
+    ["", `new Pool(${URL_ARG}.href)`],
+    ["", `new Pool({ filename: ${URL_ARG}.href })`],
+    ["", `new Pool(4, { workers: [{ filename: String(${URL_ARG}) }] })`],
+    ["", "new Pool({ filename: new URL(`./${name}`, import.meta.url).href })"],
+  ] as const) {
+    const source = `import { Pool } from "piscina"; ${before}${start}`
+    assert.deepEqual(workers(source), { edges: [], boundaries: [`worker:1 ${start}`], unresolved: 0 }, source)
+  }
+})
+
+test("an unsettled class leaves no boundary for an asset, a folder, a shadowed name or a worker someone else starts", () => {
+  for (const source of [
+    'new Pool(new URL("./logo.png", import.meta.url))',
+    'new Pool({ data: new URL("./data.json?v=1", import.meta.url).href })',
+    "new Pool(new URL(`./icons/${name}.svg`, import.meta.url))",
+    'const root = new URL("../", import.meta.url); new Pool({ root })',
+    'new Pool(new URL("https://cdn.example/x.js", import.meta.url))',
+    `const url = ${URL_ARG}; function run(url: string) { new Pool(url) }`,
+    `const url = ${URL_ARG}; new Pool({ url: 1 }, options.url)`,
+  ]) assert.deepEqual(workers(`import { Pool } from "piscina"; ${source}`), { edges: [], boundaries: [], unresolved: 0 }, source)
+  // The Worker inside is the one that loads the file, so its edge is all there is to say.
+  for (const source of [`new Pool(new Worker(${URL_ARG}))`, `const worker = new Worker(${URL_ARG}); new Pool({ worker })`]) {
+    assert.deepEqual(workers(`import { Pool } from "piscina"; ${source}`), { edges: ["src/app.ts:1 src/fit.worker.ts [*]"], boundaries: [], unresolved: 0 }, source)
+  }
+})
+
 test("super() is a worker's only for the class around it", () => {
   assert.deepEqual(quotedBoundaries("class Pool extends Worker { constructor(url: URL) { super(url) } }"), ["worker super(url)"])
   assert.deepEqual(quotedBoundaries(`import { Base } from "./base"; class Pool extends Base { constructor() { super(${URL_ARG}) } }`), [`worker super(${URL_ARG})`])
@@ -538,8 +571,16 @@ test("super() is a worker's only for the class around it", () => {
 })
 
 test("a worker URL that is empty, a query, a fragment or a folder never stands for the index file beside it", () => {
-  for (const url of ["", "?x=1", "#frag", "#", ".", "./", "./?x=1", "..", "sub/"]) {
-    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, { "src/index.ts": "export {}\n", "index.ts": "export {}\n", "src/sub/index.ts": "export {}\n" }), { edges: [], boundaries: [], unresolved: 1 }, url)
+  for (const url of ["", "?x=1", "#frag", "#", ".", "./", "./?x=1", "..", "sub/", "./sub", "sub", "sub?worker", "@/sub", "./pkg"]) {
+    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, {
+      "src/index.ts": "export {}\n", "index.ts": "export {}\n", "src/sub/index.ts": "export {}\n",
+      "src/pkg/package.json": '{ "main": "main.ts" }', "src/pkg/main.ts": "export {}\n",
+      "tsconfig.json": '{ "compilerOptions": { "paths": { "@/*": ["./src/*"] } } }',
+    }), { edges: [], boundaries: [], unresolved: 1 }, url)
+  }
+  // Naming the index file, in the URL or in the config behind it, is no guess.
+  for (const url of ["./sub/index", "./sub/index.ts", "sub/index.js", "#sub"]) {
+    assert.deepEqual(workers(`new Worker(new URL("${url}", import.meta.url))`, { "src/sub/index.ts": "export {}\n", "package.json": '{ "imports": { "#sub": "./src/sub/index.ts" } }' }).edges, ["src/app.ts:1 src/sub/index.ts [*]"], url)
   }
 })
 

@@ -68,14 +68,16 @@ const CONDITIONS = {
 } as const
 type Loader = keyof typeof CONDITIONS
 
-function resolverFor(loader: Loader): ResolverFactory {
+/** With `folders` false, a path to a folder names nothing, where Node would take the folder's main or index file. */
+function resolverFor(loader: Loader, folders = true): ResolverFactory {
   return new ResolverFactory({
     tsconfig: "auto",
     extensions: [...EXTENSIONS, ".json"],
     // A .js specifier in TypeScript names the .ts file it compiles from.
     extensionAlias: { ".js": [".ts", ".tsx", ".js", ".jsx"], ".jsx": [".tsx", ".jsx"], ".mjs": [".mts", ".mjs"], ".cjs": [".cts", ".cjs"] },
     conditionNames: [...CONDITIONS[loader].names],
-    mainFields: [...CONDITIONS[loader].fields],
+    mainFields: folders ? [...CONDITIONS[loader].fields] : [],
+    ...(!folders && { mainFiles: [] }),
     builtinModules: true,
   })
 }
@@ -162,13 +164,11 @@ interface Request extends Omit<ExtractedImport, "target"> {
 
 /**
  * What a worker's URL may name, in the order to try: `x.worker.ts` is the file beside this one, though bundlers read an
- * alias or a package there too, and `#workers/x.ts` is a package.json import. An empty path, a bare query or a folder
- * names no module, where a resolver would take the folder's index file.
+ * alias or a package there too, and `#workers/x.ts` is a package.json import.
  */
 function workerRequests(url: string): string[] {
   if (url.startsWith("#")) return [url.replace(/\?.*$/, "")]
   const file = url.replace(/[?#].*$/, "")
-  if (/(?:^|\/)\.{0,2}$/.test(file)) return []
   return relative(file) ? [file] : [`./${file}`, file]
 }
 
@@ -264,12 +264,15 @@ function children(node: Node, visit: (child: Node, key: string) => void) {
 
 const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
 
-/** What an expression is known to hold, when it bears on loading a file: a runtime function, or an object by its members. */
-type Role = "require" | "Worker" | "URL" | "other" | Members
+/**
+ * What an expression is known to hold, when it bears on loading a file: a runtime function, an object by its members, or
+ * for "module", a value made from the URL of a file that may be a module, which settles nothing else about it.
+ */
+type Role = "require" | "Worker" | "URL" | "other" | "module" | Members
 interface Members extends ReadonlyMap<string, Role> {}
 
 /** Built-in classes that take a URL and start no worker. */
-const OTHER_CLASSES = ["Array", "Audio", "Date", "Error", "EventSource", "Image", "Map", "Object", "Proxy", "Request", "Response", "Set", "String", "TypeError", "URLSearchParams", "WeakRef", "WebSocket"]
+const OTHER_CLASSES = ["Array", "Audio", "Blob", "Date", "Error", "EventSource", "File", "Image", "Map", "Object", "Proxy", "Request", "Response", "Set", "String", "TypeError", "URLSearchParams", "Uint8Array", "WeakRef", "WebSocket"]
 const GLOBAL_OBJECT: Members = new Map<string, Role>([...OTHER_CLASSES.map((name) => [name, "other"] as const), ["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
 /** The runtime's own names. A binding of the same name hides one. */
 const GLOBALS: Members = new Map<string, Role>([...GLOBAL_OBJECT, ["require", "require"], ["window", GLOBAL_OBJECT], ["self", GLOBAL_OBJECT], ["globalThis", GLOBAL_OBJECT]])
@@ -408,6 +411,35 @@ function isModuleUrl(node: Node) {
   return keyName(node.property, node.computed) === "url"
 }
 
+/** Files no worker runs, by extension. */
+const ASSET = /\.(?:avif|bin|bmp|css|csv|eot|gif|glb|gltf|gz|html?|ico|jpe?g|json[5c]?|less|md|mp[34]|ogg|otf|pdf|png|s[ac]ss|sql|svg|toml|ttf|txt|wasm|wav|webm|webp|woff2?|xml|ya?ml|zip)$/i
+
+/** Whether `address`, taken from `import.meta.url`, may name a module: not an asset, a folder or another host. */
+function mayBeModule(address: Node): boolean {
+  const url = literal(address)
+  const file = (url ?? (address.type === "TemplateLiteral" ? address.quasis.at(-1)!.value.cooked : undefined) ?? "").replace(/(?!^)[?#].*$/, "")
+  return !ASSET.test(file) && (url === undefined || !(EXTERNAL_URL.test(url) || /(?:^|\/)\.{0,2}$/.test(file)))
+}
+
+/** Whether `root` holds or reads a URL that may name a module, at any depth outside functions, classes and other constructors, which account for their own. */
+function readsModuleUrl(root: Node, scope: Scope, imported: Scope): boolean {
+  const pending = [root]
+  while (pending.length) {
+    const node = pending.pop()!
+    if (node.type === "Identifier" && roleOf(node, scope, imported) === "module") return true
+    if (isFunction(node) || node.type === "ClassDeclaration" || node.type === "ClassExpression") continue
+    if (node.type === "NewExpression") {
+      if (roleOf(node.callee, scope, imported) !== "URL") continue
+      const [address, from] = node.arguments.map(bare)
+      if (address && from && isModuleUrl(from) && mayBeModule(address)) return true
+    }
+    children(node, (child, key) => {
+      if (!isName(node, key)) pending.push(child)
+    })
+  }
+  return false
+}
+
 /** Exclude identifier positions that name a property or declaration instead of reading its value. */
 function isName(parent: Node, key: string) {
   if (key === "key" && "computed" in parent && !parent.computed) return true
@@ -435,7 +467,8 @@ function walk(
       if (origin === "type" && !tracked.has(name)) return
       const outer = local ?? scope
       const held = origin && origin !== "type" ? roleOf(origin.value, outer, imported) : undefined
-      const role = origin && origin !== "type" && origin.member !== undefined ? member(held, origin.member) : held
+      let role = origin && origin !== "type" && origin.member !== undefined ? member(held, origin.member) : held
+      if (role === undefined && visit && origin && origin !== "type" && readsModuleUrl(origin.value, outer, imported)) role = "module"
       if (role === undefined && ![tracked, GLOBALS, imported, outer].some((names) => names.has(name))) return
       local ??= new Map(scope)
       local.set(name, role)
@@ -501,16 +534,19 @@ function readExpressions(
       else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
     } else if ((node.type === "NewExpression" || (node.type === "CallExpression" && node.callee.type === "Super")) && node.arguments.length) {
       const role = roleOf(node.callee, scope, imported)
-      if (role !== undefined && role !== "Worker") return
+      // A class the source does not settle may start a worker from a module's URL anywhere in what it takes. Any other, such as a queue's, is passed over.
+      if (role === undefined || role === "module") {
+        if (node.arguments.some((argument) => readsModuleUrl(argument, scope, imported))) boundary("worker", node)
+        return
+      }
+      if (role !== "Worker") return
       const script = bare(node.arguments[0]!)
       const [address, from] = script.type === "NewExpression" && roleOf(script.callee, scope, imported) === "URL" ? script.arguments.map(bare) : []
       // A string alone is resolved from the page or the working directory, which the source does not say.
       const name = address && literal(address)
       if (EXTERNAL_URL.test(name ?? literal(script) ?? "")) return
-      const beside = from !== undefined && isModuleUrl(from)
-      if (role && beside && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
-      // A class the source does not settle may be a worker when it takes a module's URL. Any other, such as a queue's, is passed over.
-      else if (role || beside) boundary("worker", node)
+      if (from && isModuleUrl(from) && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
+      else boundary("worker", node)
     }
   })
   for (const { request, name } of forwarded.values()) (request.passThrough ??= []).push(name)
@@ -522,6 +558,7 @@ export const typescriptAdapter: LanguageAdapter = {
   resolve: (repo, from, request) => inRepo(repo, resolverFor("import").resolveFileSync(path.join(repo.root, from), request.replace(/[?#].*$/, "")).path),
   extract(repo, files) {
     const resolvers = { import: resolverFor("import"), require: resolverFor("require"), types: resolverFor("types") }
+    const workerResolver = resolverFor("import", false)
     const sources = new Set(files)
     return files.map((file) => {
       const absolute = path.join(repo.root, file)
@@ -602,7 +639,7 @@ export const typescriptAdapter: LanguageAdapter = {
         const { specifier, loader: requested, ...site } = request
         // A type-only import is resolved as TypeScript reads it; anything that runs, as Node loads it.
         const loader: Loader = site.kind === "type" ? "types" : requested ?? "import"
-        const resolver = resolvers[loader]
+        const resolver = site.kind === "worker" ? workerResolver : resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
         const locate = (name: string) => resolver.resolveFileSync(absolute, relative(name) ? name.replace(/[?#].*$/, "") : name).path
         const names = site.kind === "worker" ? workerRequests(specifier) : [specifier]
