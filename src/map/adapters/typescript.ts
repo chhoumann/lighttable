@@ -8,8 +8,9 @@ import { physicalLines, type ExtractedImport, type LanguageAdapter, type RepoCon
 /*
   TypeScript and JavaScript, read with oxc: each file's static imports,
   re-exports, type-only imports, literal dynamic imports, `import('...')`
-  types and literal `require('...')` calls, the exact symbols each takes, and
-  its top-level exports. oxc-resolver resolves a specifier as the project's
+  types, literal `require('...')` calls and the workers it starts from
+  `new URL('...', import.meta.url)`, the exact symbols each takes, and its
+  top-level exports. oxc-resolver resolves a specifier as the project's
   own tsconfig (paths, baseUrl, extends) would, with the package conditions
   of the loader that asks: `require` for a require() call, `import` for the
   rest. A workspace package that leads to no source file that way resolves
@@ -21,7 +22,7 @@ import { physicalLines, type ExtractedImport, type LanguageAdapter, type RepoCon
 
 const EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"] as const
 
-/** A request taken whole: the module namespace of `import * as`, `export * from`, `import()` and `require()`. */
+/** A request taken whole: the module namespace of `import * as`, `export * from`, `import()` and `require()`, or the module a worker runs. */
 const ALL = "*"
 
 function importSymbol(entry: StaticImportEntry): string | undefined {
@@ -52,6 +53,8 @@ function reexportSymbol(entry: StaticExportEntry): string | undefined {
 }
 
 const relative = (specifier: string) => specifier.startsWith(".") || specifier.startsWith("/")
+/** A URL with its own scheme or host, which names no file in the repo. */
+const EXTERNAL_URL = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
 
 /**
  * The package.json `exports` conditions a request matches: at runtime, an `import` or a `require()` as Node resolves
@@ -249,20 +252,43 @@ function children(node: Node, visit: (child: Node, key: string) => void) {
 
 const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
 
-/** Lexical declarations shadow the whole block. Only var crosses a nested block. */
-function bindings(node: Node, bind: (name: string, realRequire?: boolean) => void) {
+/** The runtime's own names that load a file. A binding of the same name hides one. */
+const GLOBALS: ReadonlySet<string> = new Set(["require", "Worker", "SharedWorker", "URL"])
+/** The Node modules that export the same thing as the global, so importing it from there hides nothing. */
+const BUILTINS: Record<string, RegExp> = { Worker: /^(?:node:)?worker_threads$/, URL: /^(?:node:)?url$/ }
+
+/** The names a module's imports bind to something other than the runtime's own. */
+const importedNames = (program: Program) =>
+  new Set(
+    program.body.flatMap((statement) =>
+      statement.type !== "ImportDeclaration"
+        ? []
+        : statement.specifiers
+            .filter((item) => !(item.type === "ImportSpecifier" && item.imported.type === "Identifier" && item.imported.name === item.local.name && BUILTINS[item.local.name]?.test(statement.source.value)))
+            .map((item) => item.local.name),
+    ),
+  )
+
+/**
+ * Lexical declarations shadow the whole block. Only var crosses a nested block. A `require` made by createRequire is
+ * "real", and an interface, a type or a `declare` is only a "type": neither puts another value under the name.
+ */
+function bindings(node: Node, bind: (name: string, as?: "real" | "type") => void) {
   const declare = (statement: Node) => {
+    if (statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration") {
+      if (statement.declaration) declare(statement.declaration)
+      return
+    }
+    const as = statement.type === "TSInterfaceDeclaration" || statement.type === "TSTypeAliasDeclaration" || ("declare" in statement && statement.declare) ? "type" : undefined
     if (statement.type === "VariableDeclaration") {
       for (const { id, init } of statement.declarations) {
         const callee = init?.type === "CallExpression" ? init.callee : undefined
         const fn = callee?.type === "MemberExpression" ? callee.property : callee
-        for (const name of boundNames(id)) bind(name, id.type === "Identifier" && fn?.type === "Identifier" && fn.name === "createRequire")
+        for (const name of boundNames(id)) bind(name, id.type === "Identifier" && fn?.type === "Identifier" && fn.name === "createRequire" ? "real" : as)
       }
-    } else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name)
-    else if (statement.type === "ImportDeclaration") {
-      for (const item of statement.specifiers) if (item.local.name === "require") bind("require")
-    }
+    } else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name, as)
   }
+  if (node.type === "ClassExpression" && node.id) bind(node.id.name)
   if (node.type === "Program" || isFunction(node)) {
     if (isFunction(node)) {
       if (node.id) bind(node.id.name)
@@ -279,7 +305,7 @@ function bindings(node: Node, bind: (name: string, realRequire?: boolean) => voi
     }
   }
   if ("typeParameters" in node && node.typeParameters?.type === "TSTypeParameterDeclaration") {
-    for (const param of node.typeParameters.params) bind(param.name.name)
+    for (const param of node.typeParameters.params) bind(param.name.name, "type")
   }
   if (node.type === "SwitchStatement") for (const clause of node.cases) for (const item of clause.consequent) declare(item)
   if (node.type === "CatchClause") for (const name of boundNames(node.param)) bind(name)
@@ -294,6 +320,18 @@ function literal(node: Node) {
   if (node.type === "Literal" && typeof node.value === "string") return node.value
   if (node.type === "TemplateLiteral" && !node.expressions.length) return node.quasis[0]?.value.cooked ?? undefined
   return undefined
+}
+
+/** An expression without the parentheses and type assertions around it. */
+function bare(node: Node): Node {
+  while (node.type === "ParenthesizedExpression" || node.type === "TSAsExpression" || node.type === "TSSatisfiesExpression" || node.type === "TSNonNullExpression" || node.type === "TSTypeAssertion") node = node.expression
+  return node
+}
+
+/** `import.meta.url` */
+function isModuleUrl(node: Node) {
+  if (node.type !== "MemberExpression" || node.object.type !== "MetaProperty" || node.object.meta.name !== "import") return false
+  return (node.computed ? literal(node.property) : node.property.type === "Identifier" && node.property.name) === "url"
 }
 
 /** Exclude identifier positions that name a property or declaration instead of reading its value. */
@@ -318,10 +356,10 @@ function walk(
     const { node, scope } = stack.pop()!
     if (node.type === "ImportDeclaration") continue
     let local: Set<string> | undefined
-    bindings(node, (name, real) => {
-      if (name !== "require" && !tracked.has(name)) return
+    bindings(node, (name, as) => {
+      if (!tracked.has(name) && (as === "type" || !GLOBALS.has(name))) return
       local ??= new Set(scope)
-      if (name === "require" && real) local.delete(name)
+      if (name === "require" && as === "real") local.delete(name)
       else local.add(name)
     })
     const shadowed = local ?? scope
@@ -348,6 +386,7 @@ function readExpressions(
   boundary: (kind: DynamicBoundary["kind"], node: Node, owner?: Request) => void,
 ) {
   const tracked = new Map<string, unknown>([...namespaces, ...forwarded])
+  const imported = importedNames(program)
   walk(program, tracked, (child, node, key) => {
     if (node.type !== "ExportSpecifier") forwarded.delete(child.name)
     const request = namespaces.get(child.name)
@@ -372,16 +411,26 @@ function readExpressions(
       }
     } else boundary("escape", child, request)
   }, (node, shadowed) => {
+    /** `node` reads the runtime's own `name`, which nothing in scope hides. */
+    const isGlobal = (node: Node, ...names: string[]) => node.type === "Identifier" && names.includes(node.name) && !shadowed.has(node.name) && !imported.has(node.name)
     if (node.type === "TSImportType") {
       const specifier = literal(node.source)
       let qualifier = node.qualifier
       while (qualifier?.type === "TSQualifiedName") qualifier = qualifier.left
       if (specifier !== undefined) requests.push({ specifier, kind: "type", line: line(node.start), symbols: [qualifier?.name ?? ALL] })
-    } else if (node.type === "ImportExpression" || (node.type === "CallExpression" && !shadowed.has("require") && node.callee.type === "Identifier" && node.callee.name === "require" && node.arguments.length === 1)) {
+    } else if (node.type === "ImportExpression" || (node.type === "CallExpression" && isGlobal(node.callee, "require") && node.arguments.length === 1)) {
       const dynamic = node.type === "ImportExpression"
       const specifier = literal(dynamic ? node.source : node.arguments[0]!)
       if (specifier === undefined) boundary(dynamic ? "import" : "require", node)
       else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
+    } else if (node.type === "NewExpression" && node.arguments.length && isGlobal(bare(node.callee), "Worker", "SharedWorker")) {
+      const script = bare(node.arguments[0]!)
+      const [address, from] = script.type === "NewExpression" && isGlobal(bare(script.callee), "URL") ? script.arguments.map(bare) : []
+      // A string alone is resolved from the page or the working directory, which the source does not say.
+      const name = address && literal(address)
+      if (EXTERNAL_URL.test(name ?? literal(script) ?? "")) return
+      if (name === undefined || !from || !isModuleUrl(from)) boundary("worker", node)
+      else requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
     }
   })
   for (const { request, name } of forwarded.values()) (request.passThrough ??= []).push(name)
@@ -453,7 +502,7 @@ export const typescriptAdapter: LanguageAdapter = {
         }
       }
       // Only materialize the full syntax tree for files with expressions to inspect.
-      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/)/.test(source)) {
+      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/|\.\s*meta\b)|\b(?:Shared)?Worker\b/.test(source)) {
         readExpressions(parsed.program, namespaces, forwarded, requests, line, (kind, node, owner) => {
           const item = { file, line: line(node.start), kind, expression: source.slice(node.start, node.end) }
           if (!owner) dynamicBoundaries.push(item)
@@ -475,7 +524,10 @@ export const typescriptAdapter: LanguageAdapter = {
         const loader: Loader = site.kind === "type" ? "types" : requested ?? "import"
         const resolver = resolvers[loader]
         // A bundler query such as ?raw or ?url names the same file.
-        const resolved = resolver.resolveFileSync(absolute, relative(specifier) ? specifier.replace(/[?#].*$/, "") : specifier).path
+        const locate = (name: string) => resolver.resolveFileSync(absolute, relative(name) ? name.replace(/[?#].*$/, "") : name).path
+        // `new URL("x.worker.ts", import.meta.url)` names the file beside this one. Bundlers read an alias or a package there too.
+        const beside = site.kind === "worker" && !relative(specifier) ? locate(`./${specifier}`) : undefined
+        const resolved = beside ?? locate(specifier)
         let target = inRepo(repo, resolved)
         const workspace = relative(specifier) ? undefined : workspaceOf(repo, specifier)
         if (workspace && (target === undefined || !sources.has(target))) {

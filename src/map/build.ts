@@ -3,7 +3,7 @@ import path from "node:path"
 import { git } from "../git.ts"
 import type { MapEnrichment, RepoMapData, RepoMapMeta } from "../types/map.ts"
 import { analyzeProjection } from "./analyze.ts"
-import { groundEnrichment } from "./enrich.ts"
+import { groundEnrichment, type Grounded } from "./enrich.ts"
 import { extractRange, markChanges } from "./diff.ts"
 import { folderPartition, type Extraction } from "./extract.ts"
 
@@ -33,10 +33,11 @@ export function buildRepoMap(dir: string, maxModules: number, enrichment?: MapEn
   const partition = folderPartition(extraction, maxModules)
   // The folder partition puts every file in a module, so nothing is unmapped.
   const { unmapped: _, ...projection } = analyzeProjection(extraction, partition)
-  const grounded = enrichment ? groundEnrichment(extraction, { partition, projection }, enrichment) : {}
+  const oldPartition = base && folderPartition(base, maxModules)
+  const { before, ...grounded }: Grounded = enrichment ? groundEnrichment(extraction, { partition, projection }, enrichment, oldPartition && { files: base.files, partition: oldPartition }) : {}
   if (base && diff) {
-    markChanges(projection, base, diff, folderPartition(base, maxModules))
-    if (grounded.conceptual) markChanges(grounded.conceptual, base, diff)
+    markChanges(projection, base, diff, oldPartition!)
+    if (grounded.conceptual) markChanges(grounded.conceptual, base, diff, before!)
   }
   const { fileEdges, forwardedEdges, dynamicBoundaries } = extraction
   return { meta: provenance(root, extraction, maxModules, headSha), ...(diff && { diff }), fileEdges, forwardedEdges, dynamicBoundaries, ...projection, ...grounded }

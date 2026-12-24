@@ -1,9 +1,11 @@
 import assert from "node:assert/strict"
+import { rmSync, writeFileSync } from "node:fs"
+import path from "node:path"
 import { test } from "node:test"
 import { buildRepoMap } from "../../src/map/build.ts"
 import { EnrichmentError, parseEnrichment } from "../../src/map/enrich.ts"
 import { parseRepoMap } from "../../src/schema/map.ts"
-import { writeRepo } from "../helpers.ts"
+import { lighttable, writeRepo } from "../helpers.ts"
 
 /*
   An enrichment file names concepts, notes and flows; lighttable grounds
@@ -373,4 +375,97 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
     ),
     [],
   )
+})
+
+/** The fixture against its commit, after `gone` is deleted and `edits` are written. */
+function compared(concepts: unknown[], gone: string[], edits: Record<string, string> = {}, files: Record<string, string> = FIXTURE, raw: Record<string, unknown> = {}) {
+  const dir = writeRepo(files)
+  for (const file of gone) rmSync(path.join(dir, file))
+  for (const [file, text] of Object.entries(edits)) writeFileSync(path.join(dir, file), text)
+  const enrichment = parseEnrichment({ schemaVersion: 1, concepts, ...raw }, dir)
+  return { dir, map: (range: { base?: string } = { base: "HEAD" }) => buildRepoMap(dir, 24, enrichment, range) }
+}
+
+const statuses = (map: ReturnType<typeof buildRepoMap>) => Object.fromEntries(map.conceptual!.graph.nodes.map((node) => [node.id, node.status]))
+
+test("against a base, a concept that only loses a file is modified, however it claims the file", () => {
+  const [entry, flow, storage, model] = CONCEPTS
+  const flows = { id: "flow", label: "Flow", summary: "What a run does." }
+  for (const claim of [{ files: ["src/app/run.ts", "src/app/view.ts"] }, { files: ["src/app/run.ts", "src/app/v*.ts"] }]) {
+    // Nothing but view.ts changes, so only the loss itself can mark flow.
+    const { map } = compared([entry, { ...flow, ...claim }, storage, { ...model, files: ["src/store/types.ts", "src/types/config.ts"], modules: [] }], ["src/app/view.ts"])
+    assert.deepEqual(statuses(map()), { entry: "unchanged", flow: "modified", storage: "unchanged", model: "unchanged" })
+    assert.equal(map().conceptual!.graph.nodes.find((node) => node.id === "flow")?.fileCount, 1, "counts stay at head")
+  }
+  const { map } = compared([entry, { ...flows, modules: ["src/app"] }, { id: "rest", label: "Rest", summary: "The rest.", modules: ["src/store", "src/types"] }], ["src/app/view.ts"])
+  assert.deepEqual(statuses(map()), { entry: "unchanged", flow: "modified", rest: "unchanged" })
+})
+
+test("a concept whose files are all deleted is drawn removed, with the edges it had, and counts nowhere at head", () => {
+  const [entry, flow, storage, model] = CONCEPTS
+  const { dir, map } = compared([entry, flow, storage, model], ["src/cli/main.ts", "src/cli/args.ts"])
+  const { conceptual } = map()
+  assert.deepEqual(statuses(map()), { flow: "unchanged", storage: "unchanged", model: "unchanged", entry: "removed" })
+  assert.deepEqual(conceptual!.graph.edges.filter((edge) => edge.status !== "unchanged").map((edge) => [edge.id, edge.status]), [[id("entry", "flow"), "removed"]])
+  assert.deepEqual(conceptual!.modules.map((module) => module.id), ["flow", "model", "storage"])
+  assert.deepEqual(conceptual!.groups.map((group) => group.id), ["Core", "Model"])
+  assert.ok(!JSON.stringify(conceptual!.checks).includes('"entry"'))
+  // Through the CLI, which parses what it prints as the map app does.
+  writeFileSync(path.join(dir, "enrich.json"), JSON.stringify({ schemaVersion: 1, concepts: [entry, flow, storage, model] }))
+  const result = lighttable(["map", dir, "--base", "HEAD", "--enrich", path.join(dir, "enrich.json"), "--json"])
+  assert.equal(result.code, 0, result.output)
+  assert.deepEqual(statuses(parseRepoMap(JSON.parse(result.stdout), assert.fail)!), statuses(map()))
+})
+
+test("a concept can claim deleted files by exact path or by a folder module only the base has", () => {
+  const rest = { id: "rest", label: "Rest", summary: "The rest.", files: ["src/app/**", "src/store/**", "src/types/**"] }
+  const gone = ["src/cli/main.ts", "src/cli/args.ts"]
+  for (const claim of [{ files: gone }, { modules: ["src/cli"] }]) {
+    assert.deepEqual(statuses(compared([{ id: "entry", label: "Entry", summary: "Gone.", ...claim }, rest], gone).map()), { rest: "unchanged", entry: "removed" })
+  }
+  // Every concept can go at once.
+  const all = compared([{ id: "all", label: "All", summary: "Gone.", files: ["src/**"] }], Object.keys(FIXTURE))
+  assert.deepEqual(statuses(all.map()), { all: "removed" })
+  assert.ok(parseRepoMap(JSON.parse(JSON.stringify(all.map())), assert.fail))
+})
+
+test("a deleted file stays with its concept when the loss folds its folder module into another", () => {
+  const { map } = compared(
+    [
+      { id: "server", label: "Server", summary: "The server.", modules: ["src/server"] },
+      { id: "web", label: "Web", summary: "The web.", modules: ["src/web"] },
+    ],
+    ["src/server/auth/b.ts"],
+    {},
+    {
+      "src/server/auth/a.ts": "export const a = 1\n",
+      "src/server/auth/b.ts": "export const b = 1\n",
+      "src/server/main.ts": "export const main = 1\n",
+      "src/web/x.ts": "export const x = 1\n",
+    },
+  )
+  // At the base src/server splits into src/server/auth and src/server/core. At head it is one module again.
+  assert.deepEqual(statuses(map()), { server: "modified", web: "unchanged" })
+})
+
+test("a base keeps every claim strict: a name neither commit has, or a deleted file in two concepts, fails", () => {
+  const { map } = compared(
+    [
+      { id: "entry", label: "Entry", summary: "Gone.", files: ["src/cli/main.ts", "src/cli/missing.ts", "src/nowhere/**"], modules: ["src/models"] },
+      { id: "twice", label: "Twice", summary: "Gone too.", files: ["src/cli/m*.ts"] },
+    ],
+    ["src/cli/main.ts"],
+  )
+  const never = [
+    'concepts[0].files[1]: "src/cli/missing.ts" is no source file lighttable maps (it reads TypeScript and JavaScript, and leaves out tests, declarations and stories)',
+    'concepts[0].files[2]: "src/nowhere/**" matches no source file',
+    'concepts[0].modules[0]: "src/models" is no folder module; use one of "src/app", "src/cli", "src/store", "src/types"',
+  ]
+  assert.deepEqual(problems(map), [...never, '"entry" and "twice" both claim src/cli/main.ts (deleted since the base); give each file to one concept'])
+  // Without a base, a deleted file is as unknown as it ever was.
+  assert.deepEqual(problems(() => map({})), [
+    'concepts[0].files[0]: "src/cli/main.ts" is no source file lighttable maps (it reads TypeScript and JavaScript, and leaves out tests, declarations and stories)',
+    ...never,
+    'concepts[1].files[0]: "src/cli/m*.ts" matches no source file',
+  ])
 })
