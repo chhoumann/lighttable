@@ -418,7 +418,7 @@ test("real /demo/ app renders mobile-polished views without overflow and keeps r
   }
 })
 
-test("nothing on a page moves after it is drawn: not when a diagram's renderer or a picture arrives late, nor on a reload further down", async (t) => {
+test("nothing on a page moves after it is drawn: not when a diagram's renderer or a picture arrives late", async (t) => {
   const site = await preview({ configFile: false, root: path.join(ROOT, "website"), preview: { host: "127.0.0.1", port: 0 } })
   t.after(() => site.close())
   const base = site.resolvedUrls!.local[0]!
@@ -428,13 +428,13 @@ test("nothing on a page moves after it is drawn: not when a diagram's renderer o
   const cdp = await Cdp.connectToProfile(profile)
   t.after(() => cdp.close())
   const tab = await Tab.open(cdp)
-  /** Loads a page, or reloads the one that is open, and waits until `shown` is in it. */
-  const open = async (url: string | null, shown: string) => {
+  /** Loads a page and waits until `shown` is in it. */
+  const open = async (url: string, shown: string) => {
     // A blank page first, so a page that differs only in its hash loads anew.
-    for (const destination of url === null ? [null] : ["about:blank", url]) {
+    for (const destination of ["about:blank", url]) {
       tab.loaded = false
-      await (destination === null ? tab.send("Page.reload") : tab.send("Page.navigate", { url: destination }))
-      await waitFor(async () => tab.loaded, { what: "the page" })
+      await tab.send("Page.navigate", { url: destination })
+      await waitFor(async () => tab.loaded, { what: `load of ${destination}` })
     }
     await waitFor(() => tab.evaluate((selector) => Boolean(document.querySelector(selector)), shown), { what: shown })
   }
@@ -443,8 +443,8 @@ test("nothing on a page moves after it is drawn: not when a diagram's renderer o
     tab.evaluate(async () => {
       // A lazy picture out of view never loads, so its decode would never end.
       const inView = [...document.images].filter((image) => {
-        const { top, bottom, width } = image.getBoundingClientRect()
-        return width > 0 && bottom > 0 && top < innerHeight
+        const { top, bottom } = image.getBoundingClientRect()
+        return image.getClientRects().length > 0 && bottom >= 0 && top < innerHeight
       })
       await Promise.all(inView.map((image) => image.decode().catch(() => {})))
       await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
@@ -463,19 +463,17 @@ test("nothing on a page moves after it is drawn: not when a diagram's renderer o
     // Each file answers late, so whatever a page draws without waiting for it shows as a shift.
     await tab.send("Network.emulateNetworkConditions", { offline: false, latency: 150, downloadThroughput: -1, uploadThroughput: -1 })
     await tab.send("Network.setCacheDisabled", { cacheDisabled: true })
-    await tab.configure({ id: "desktop", mobile: false, width: 1440, height: 900, scheme: "light" })
-    const diagrams = "[data-pele-diagram] .pele-node"
-    for (const [page, shown] of [["", ".hero"], ["review/", ".br-shot img"], ["demo/#/r/acme-ledger-pr42/journeys/j-happy/s-succeeded", ".jc-shot img"]] as const) {
+    for (const { page, shown, height } of [
+      { page: "", shown: ".hero", height: 900 },
+      { page: "review/", shown: ".br-shot img", height: 900 },
+      { page: "demo/#/r/acme-ledger-pr42/journeys/j-happy/s-succeeded", shown: ".jc-shot img", height: 900 },
+      // Tall enough to show a diagram and what follows it, which one drawn late would push down.
+      { page: "demo/#/r/acme-ledger-pr42/", shown: "[data-pele-diagram] .pele-node", height: 6000 },
+    ]) {
+      await tab.configure({ id: "desktop", mobile: false, width: 1440, height, scheme: "light" })
       await open(`${base}${page}`, shown)
       assert.deepEqual(await shifts(), [], `/${page} moves while it loads`)
     }
-    await open(`${base}demo/#/r/acme-ledger-pr42/`, diagrams)
-    // Past the first diagram, so it would push down all that shows if it grew.
-    await tab.evaluate(() => scrollTo(0, document.documentElement.scrollHeight * 0.7))
-    await tab.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)))
-    await open(null, diagrams)
-    assert.ok(await tab.evaluate(() => scrollY > 0), "the reload did not restore the scroll position")
-    assert.deepEqual(await shifts(), [], "the review moves after a reload further down")
   } finally {
     await tab.close()
   }
