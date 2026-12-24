@@ -448,6 +448,35 @@ test("a deleted file stays with its concept when the loss folds its folder modul
   assert.deepEqual(statuses(map()), { server: "modified", web: "unchanged" })
 })
 
+test("a wholly deleted folder belongs to no concept that claims only its siblings", () => {
+  const api = { id: "api", label: "API", summary: "The API." }
+  const web = { id: "web", label: "Web", summary: "The web.", modules: ["web"] }
+  const packages = compared([{ ...api, modules: ["packages/api"] }, web], ["packages/old/x.ts"], { "web/app.ts": "export const app = 1\n" }, {
+    "pnpm-workspace.yaml": "packages:\n  - 'packages/*'\n",
+    "packages/api/package.json": '{ "name": "@acme/api" }',
+    "packages/api/a.ts": "export const a = 1\n",
+    "packages/old/package.json": '{ "name": "@acme/old" }',
+    "packages/old/x.ts": "export const x = 1\n",
+    "web/app.ts": 'import { x } from "../packages/old/x"\nexport const app = x\n',
+  }).map()
+  assert.deepEqual(statuses(packages), { api: "unchanged", web: "modified" })
+  // The web imported old, never api, so no removed edge may say it did.
+  assert.deepEqual(packages.conceptual!.graph.edges, [])
+
+  const server = { "src/web/w.ts": "export const w = 1\n", ...Object.fromEntries(["auth/a", "auth/b", "jobs/a", "jobs/b", "main"].map((name) => [`src/server/${name}.ts`, "export const x = 1\n"])) }
+  const auth = ["src/server/auth/a.ts", "src/server/auth/b.ts"]
+  // The files beside auth are src/server/core at both ends, and none of auth's is left to join them.
+  assert.deepEqual(statuses(compared([{ ...api, modules: ["src/server/core"] }], auth, {}, server).map()), { api: "unchanged" })
+  // A concept that claims the folder around auth did lose it.
+  assert.deepEqual(statuses(compared([{ ...api, modules: ["src/server"] }], [...auth, "src/server/jobs/a.ts", "src/server/jobs/b.ts"], {}, server).map()), { api: "modified" })
+
+  // The limit keeps src/lib whole at the base. At head it is only b, split in two, so what is left of the old module sits in a folder a never did.
+  const dir = writeRepo(Object.fromEntries(["a/1", "a/2", "b/x/1", "b/x/2", "b/y/1", "b/y/2", "c/1", "c/2"].map((name) => [`src/lib/${name}.ts`, "export const x = 1\n"])))
+  for (const name of ["a/1", "a/2", "c/1", "c/2"]) rmSync(path.join(dir, `src/lib/${name}.ts`))
+  const split = buildRepoMap(dir, 2, parseEnrichment({ schemaVersion: 1, concepts: [{ ...api, modules: ["src/lib/b/x", "src/lib/b/y"] }] }, dir), { base: "HEAD" })
+  assert.deepEqual(statuses(split), { api: "unchanged" })
+})
+
 test("a base keeps every claim strict: a name neither commit has, or a deleted file in two concepts, fails", () => {
   const { map } = compared(
     [

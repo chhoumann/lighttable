@@ -1664,3 +1664,16 @@ test("dependency verification rejects the reverse of a Worker edge, and leaves a
   assert.match(computed.output, /UNVERIFIED architecture edge e1.*dynamic boundary at src\/app.ts:1 \(new Worker\(address\)\)/)
   assert.equal(computed.code, 0, computed.output)
 })
+
+for (const [source, verdict] of [
+  ['new window.Worker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['import { Worker as NodeWorker } from "node:worker_threads"; new NodeWorker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['const { Worker } = await import("node:worker_threads"); new Worker(new URL("./fit.worker.ts", import.meta.url))', "PASS"],
+  ['import Worker from "web-worker"; new Worker(new URL("./fit.worker.ts", import.meta.url))', "UNVERIFIED"],
+] as const) {
+  test("dependency verification never fails the true edge of " + source, () => {
+    const result = checkImports({ "src/app.ts": source, "src/fit.worker.ts": "postMessage(1)\n" }, dependencies("app", "fit.worker"))
+    assert.match(result.output, new RegExp(verdict + " architecture edge e1"))
+    assert.equal(result.code, 0, result.output)
+  })
+}

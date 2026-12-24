@@ -252,41 +252,91 @@ function children(node: Node, visit: (child: Node, key: string) => void) {
 
 const isFunction = (node: Node): node is FunctionNode | ArrowFunctionExpression => node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression"
 
-/** The runtime's own names that load a file. A binding of the same name hides one. */
-const GLOBALS: ReadonlySet<string> = new Set(["require", "Worker", "SharedWorker", "URL"])
-/** The Node modules that export the same thing as the global, so importing it from there hides nothing. */
-const BUILTINS: Record<string, RegExp> = { Worker: /^(?:node:)?worker_threads$/, URL: /^(?:node:)?url$/ }
+/** What an expression is known to hold, when it bears on loading a file: a runtime function, or an object by its members. */
+type Role = "require" | "Worker" | "URL" | Members
+interface Members extends ReadonlyMap<string, Role> {}
 
-/** The names a module's imports bind to something other than the runtime's own. */
-const importedNames = (program: Program) =>
-  new Set(
-    program.body.flatMap((statement) =>
-      statement.type !== "ImportDeclaration"
-        ? []
-        : statement.specifiers
-            .filter((item) => !(item.type === "ImportSpecifier" && item.imported.type === "Identifier" && item.imported.name === item.local.name && BUILTINS[item.local.name]?.test(statement.source.value)))
-            .map((item) => item.local.name),
-    ),
-  )
+const GLOBAL_OBJECT: Members = new Map<string, Role>([["Worker", "Worker"], ["SharedWorker", "Worker"], ["URL", "URL"]])
+/** The runtime's own names. A binding of the same name hides one. */
+const GLOBALS: Members = new Map<string, Role>([...GLOBAL_OBJECT, ["require", "require"], ["window", GLOBAL_OBJECT], ["self", GLOBAL_OBJECT], ["globalThis", GLOBAL_OBJECT]])
 
-/**
- * Lexical declarations shadow the whole block. Only var crosses a nested block. A `require` made by createRequire is
- * "real", and an interface, a type or a `declare` is only a "type": neither puts another value under the name.
- */
-function bindings(node: Node, bind: (name: string, as?: "real" | "type") => void) {
+/** A Node module, which is also its own default export. */
+function nodeModule(name: string, role: Role): Members {
+  const members = new Map<string, Role>([[name, role]])
+  return members.set("default", members)
+}
+const NODE_MODULES: Members = new Map([["worker_threads", nodeModule("Worker", "Worker")], ["url", nodeModule("URL", "URL")]])
+
+const member = (object: Role | undefined, name: string | undefined) => (object instanceof Map && name !== undefined ? (object as Members).get(name) : undefined)
+const moduleRole = (specifier: string | undefined) => member(NODE_MODULES, specifier?.replace(/^node:/, ""))
+
+/** Names in scope with what each holds: undefined for a value nothing here can tell. */
+type Scope = ReadonlyMap<string, Role | undefined>
+
+/** What each name a module imports holds. */
+function importedRoles(program: Program): Scope {
+  const roles = new Map<string, Role | undefined>()
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration") continue
+    const module = moduleRole(statement.source.value)
+    for (const item of statement.specifiers) {
+      const name = item.type === "ImportSpecifier" ? (item.imported.type === "Identifier" ? item.imported.name : item.imported.value) : "default"
+      roles.set(item.local.name, item.type === "ImportNamespaceSpecifier" ? module : member(module, name))
+    }
+  }
+  return roles
+}
+
+/** The name a member expression or a destructured property reads. */
+const keyName = (key: Node, computed: boolean) => (!computed && key.type === "Identifier" ? key.name : literal(key))
+
+/** What `node` holds, read through names, members, `require()` and `await import()`. */
+function roleOf(node: Node, scope: Scope, imported: Scope): Role | undefined {
+  const value = bare(node)
+  switch (value.type) {
+    case "Identifier":
+      return [scope, imported, GLOBALS].find((names) => names.has(value.name))?.get(value.name)
+    case "MemberExpression":
+      return member(roleOf(value.object, scope, imported), keyName(value.property, value.computed))
+    case "AwaitExpression": {
+      const loaded = bare(value.argument)
+      return loaded.type === "ImportExpression" ? moduleRole(literal(loaded.source)) : undefined
+    }
+    case "CallExpression": {
+      const callee = bare(value.callee)
+      if ((callee.type === "MemberExpression" ? keyName(callee.property, callee.computed) : callee.type === "Identifier" && callee.name) === "createRequire") return "require"
+      return value.arguments[0] && roleOf(callee, scope, imported) === "require" ? moduleRole(literal(value.arguments[0])) : undefined
+    }
+    case "TSExternalModuleReference":
+      return moduleRole(value.expression.value)
+    default:
+      return undefined
+  }
+}
+
+/** Where a binding's value comes from: an expression, or one member of it. A "type" puts no value under the name. */
+type Origin = { value: Node; member?: string } | "type"
+
+/** Lexical declarations shadow the whole block. Only var crosses a nested block. */
+function bindings(node: Node, bind: (name: string, origin?: Origin) => void) {
   const declare = (statement: Node) => {
     if (statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration") {
       if (statement.declaration) declare(statement.declaration)
       return
     }
-    const as = statement.type === "TSInterfaceDeclaration" || statement.type === "TSTypeAliasDeclaration" || ("declare" in statement && statement.declare) ? "type" : undefined
+    const type = statement.type === "TSInterfaceDeclaration" || statement.type === "TSTypeAliasDeclaration" || ("declare" in statement && statement.declare) ? "type" : undefined
     if (statement.type === "VariableDeclaration") {
       for (const { id, init } of statement.declarations) {
-        const callee = init?.type === "CallExpression" ? init.callee : undefined
-        const fn = callee?.type === "MemberExpression" ? callee.property : callee
-        for (const name of boundNames(id)) bind(name, id.type === "Identifier" && fn?.type === "Identifier" && fn.name === "createRequire" ? "real" : as)
+        if (id.type === "ObjectPattern" && init) {
+          for (const property of id.properties) {
+            const target = property.type === "Property" && property.value.type === "Identifier" ? property.value : undefined
+            const key = property.type === "Property" ? keyName(property.key, property.computed) : undefined
+            for (const name of boundNames(property.type === "Property" ? property.value : property)) bind(name, type ?? (target && key !== undefined ? { value: init, member: key } : undefined))
+          }
+        } else for (const name of boundNames(id)) bind(name, type ?? (id.type === "Identifier" && init ? { value: init } : undefined))
       }
-    } else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name, as)
+    } else if (statement.type === "TSImportEqualsDeclaration") bind(statement.id.name, { value: statement.moduleReference })
+    else if ("id" in statement && statement.id?.type === "Identifier") bind(statement.id.name, type)
   }
   if (node.type === "ClassExpression" && node.id) bind(node.id.name)
   if (node.type === "Program" || isFunction(node)) {
@@ -331,7 +381,7 @@ function bare(node: Node): Node {
 /** `import.meta.url` */
 function isModuleUrl(node: Node) {
   if (node.type !== "MemberExpression" || node.object.type !== "MetaProperty" || node.object.meta.name !== "import") return false
-  return (node.computed ? literal(node.property) : node.property.type === "Identifier" && node.property.name) === "url"
+  return keyName(node.property, node.computed) === "url"
 }
 
 /** Exclude identifier positions that name a property or declaration instead of reading its value. */
@@ -349,18 +399,22 @@ function walk(
   root: Node,
   tracked: ReadonlyMap<string, unknown>,
   read: (id: Identifier, parent: Node, key: string) => void,
-  visit?: (node: Node, scope: ReadonlySet<string>) => void,
+  imported: Scope = new Map(),
+  visit?: (node: Node, scope: Scope) => void,
 ) {
-  const stack: { node: Node; scope: ReadonlySet<string> }[] = [{ node: root, scope: new Set() }]
+  const stack: { node: Node; scope: Scope }[] = [{ node: root, scope: new Map() }]
   while (stack.length) {
     const { node, scope } = stack.pop()!
     if (node.type === "ImportDeclaration") continue
-    let local: Set<string> | undefined
-    bindings(node, (name, as) => {
-      if (!tracked.has(name) && (as === "type" || !GLOBALS.has(name))) return
-      local ??= new Set(scope)
-      if (name === "require" && as === "real") local.delete(name)
-      else local.add(name)
+    let local: Map<string, Role | undefined> | undefined
+    bindings(node, (name, origin) => {
+      if (origin === "type" && !tracked.has(name)) return
+      const outer = local ?? scope
+      const held = origin && origin !== "type" ? roleOf(origin.value, outer, imported) : undefined
+      const role = origin && origin !== "type" && origin.member !== undefined ? member(held, origin.member) : held
+      if (role === undefined && ![tracked, GLOBALS, imported, outer].some((names) => names.has(name))) return
+      local ??= new Map(scope)
+      local.set(name, role)
     })
     const shadowed = local ?? scope
     visit?.(node, shadowed)
@@ -386,7 +440,7 @@ function readExpressions(
   boundary: (kind: DynamicBoundary["kind"], node: Node, owner?: Request) => void,
 ) {
   const tracked = new Map<string, unknown>([...namespaces, ...forwarded])
-  const imported = importedNames(program)
+  const imported = importedRoles(program)
   walk(program, tracked, (child, node, key) => {
     if (node.type !== "ExportSpecifier") forwarded.delete(child.name)
     const request = namespaces.get(child.name)
@@ -410,27 +464,31 @@ function readExpressions(
         }
       }
     } else boundary("escape", child, request)
-  }, (node, shadowed) => {
-    /** `node` reads the runtime's own `name`, which nothing in scope hides. */
-    const isGlobal = (node: Node, ...names: string[]) => node.type === "Identifier" && names.includes(node.name) && !shadowed.has(node.name) && !imported.has(node.name)
+  }, imported, (node, scope) => {
     if (node.type === "TSImportType") {
       const specifier = literal(node.source)
       let qualifier = node.qualifier
       while (qualifier?.type === "TSQualifiedName") qualifier = qualifier.left
       if (specifier !== undefined) requests.push({ specifier, kind: "type", line: line(node.start), symbols: [qualifier?.name ?? ALL] })
-    } else if (node.type === "ImportExpression" || (node.type === "CallExpression" && isGlobal(node.callee, "require") && node.arguments.length === 1)) {
+    } else if (node.type === "ImportExpression" || (node.type === "CallExpression" && node.callee.type === "Identifier" && node.callee.name === "require" && roleOf(node.callee, scope, imported) === "require" && node.arguments.length === 1)) {
       const dynamic = node.type === "ImportExpression"
       const specifier = literal(dynamic ? node.source : node.arguments[0]!)
       if (specifier === undefined) boundary(dynamic ? "import" : "require", node)
       else requests.push({ specifier, line: line(node.start), kind: dynamic ? "dynamic" : "static", loader: dynamic ? "import" : "require", symbols: [ALL] })
-    } else if (node.type === "NewExpression" && node.arguments.length && isGlobal(bare(node.callee), "Worker", "SharedWorker")) {
+    } else if (node.type === "NewExpression" && node.arguments.length) {
+      const callee = bare(node.callee)
+      const proven = roleOf(callee, scope, imported) === "Worker"
+      const named = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? keyName(callee.property, callee.computed) : undefined
+      if (!proven && !named?.endsWith("Worker")) return
       const script = bare(node.arguments[0]!)
-      const [address, from] = script.type === "NewExpression" && isGlobal(bare(script.callee), "URL") ? script.arguments.map(bare) : []
+      const [address, from] = script.type === "NewExpression" && roleOf(script.callee, scope, imported) === "URL" ? script.arguments.map(bare) : []
       // A string alone is resolved from the page or the working directory, which the source does not say.
       const name = address && literal(address)
       if (EXTERNAL_URL.test(name ?? literal(script) ?? "")) return
-      if (name === undefined || !from || !isModuleUrl(from)) boundary("worker", node)
-      else requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
+      const beside = from !== undefined && isModuleUrl(from)
+      if (proven && beside && name !== undefined) requests.push({ specifier: name, line: line(node.start), kind: "worker", loader: "import", symbols: [ALL] })
+      // Another class of that name, such as a queue's, loads no file. One handed a module's URL may, so it is not passed over.
+      else if (proven || beside) boundary("worker", node)
     }
   })
   for (const { request, name } of forwarded.values()) (request.passThrough ??= []).push(name)
@@ -502,7 +560,7 @@ export const typescriptAdapter: LanguageAdapter = {
         }
       }
       // Only materialize the full syntax tree for files with expressions to inspect.
-      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/|\.\s*meta\b)|\b(?:Shared)?Worker\b/.test(source)) {
+      if (namespaces.size || forwarded.size || module.dynamicImports.length || /\brequire\b|\bimport\s*(?:\(|\/)|Worker\b/.test(source)) {
         readExpressions(parsed.program, namespaces, forwarded, requests, line, (kind, node, owner) => {
           const item = { file, line: line(node.start), kind, expression: source.slice(node.start, node.end) }
           if (!owner) dynamicBoundaries.push(item)
@@ -534,7 +592,7 @@ export const typescriptAdapter: LanguageAdapter = {
           // The repo's own package, which tsconfig paths and node_modules did not lead to a source file: its package.json says where, and a request that names none of its files is counted.
           target = resolveWorkspace(repo, resolver, sources, workspace, specifier, loader)
         }
-        if (target === undefined && (workspace || (!resolved && relative(specifier)))) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
+        if (target === undefined && (workspace || (!resolved && (relative(specifier) || site.kind === "worker")))) unresolved.add(JSON.stringify([specifier, loader, site.kind]))
         if (target === undefined) continue
         imports.push({ target, ...site })
         if (sources.has(target)) dynamicBoundaries.push(...(namespaceBoundaries.get(request) ?? []))

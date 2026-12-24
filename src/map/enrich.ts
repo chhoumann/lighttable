@@ -110,14 +110,28 @@ function filesByModule(paths: readonly string[], { moduleOf }: Partition): Map<s
   return filesOf
 }
 
-/** The folder modules at head with files in the closest folder to a deleted file that still has any. */
-function nearestModules(deleted: string, paths: readonly string[], folders: Partition): string[] {
-  for (let dir = deleted; dir; ) {
-    dir = dir.slice(0, Math.max(0, dir.lastIndexOf("/")))
-    const near = paths.filter((path) => !dir || path.startsWith(`${dir}/`))
-    if (near.length) return [...new Set(near.map((path) => folders.moduleOf.get(path)!))]
-  }
-  return []
+const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf("/")))
+const inside = (path: string, dir: string) => !dir || path.startsWith(`${dir}/`)
+
+/** Whether `path` sits in the deepest folder that holds all of `files`. */
+function spans(files: readonly string[], path: string): boolean {
+  let dir = parentOf(files[0]!)
+  while (!files.every((file) => inside(file, dir))) dir = parentOf(dir)
+  return inside(path, dir)
+}
+
+/**
+ * The head modules a deleted file would be in, when its old module is gone: the one whose folder holds it, else those
+ * that took in the old module, where its surviving files closest to the deleted one are now, when they span its folder.
+ * None when no file of the old module survives, however close another module is.
+ */
+function foldedInto(deleted: string, survivors: readonly string[], folders: Partition, filesOf: ReadonlyMap<string, readonly string[]>): string[] {
+  const holder = [...filesOf.keys()].filter((id) => inside(deleted, id))
+  if (holder.length) return holder
+  let dir = parentOf(deleted)
+  while (dir && !survivors.some((path) => inside(path, dir))) dir = parentOf(dir)
+  const homes = new Set(survivors.filter((path) => inside(path, dir)).map((path) => folders.moduleOf.get(path)!))
+  return [...homes].filter((id) => spans(filesOf.get(id)!, deleted))
 }
 
 /**
@@ -169,11 +183,11 @@ function conceptPartition(input: ProjectionInput, folders: Partition, concepts: 
     for (const path of claimed) claim(path, concept.id)
   })
   // A deleted file nothing claims yet goes with its folder module. Losing a file can fold that module into another at
-  // head, and the concept that claims every module now closest to the file is then the one that lost it.
+  // head, and the concept that claims the other one is then the one that lost it.
   for (const path of deleted) {
     if (owner.has(path)) continue
     const id = base!.partition.moduleOf.get(path)!
-    const homes = filesOf.has(id) ? [id] : nearestModules(path, paths, folders)
+    const homes = filesOf.has(id) ? [id] : foldedInto(path, oldFilesOf.get(id)!.filter((file) => known.has(file)), folders, filesOf)
     for (const concept of concepts) if (homes.length && homes.every((home) => concept.modules?.includes(home))) claim(path, concept.id)
   }
   for (const [key, files] of shared) {

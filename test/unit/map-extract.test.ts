@@ -397,7 +397,7 @@ test("a Worker or SharedWorker on a literal module URL is a worker edge at its l
   assert.deepEqual(workers("new SharedWorker(new URL(`./hub.worker.js?v=1`, import.meta.url))\n"), { edges: ["src/app.ts:1 src/hub.worker.ts [*]"], boundaries: [], unresolved: 0 })
   // A URL needs no ./ to name the file beside it, and types and parentheses change nothing.
   assert.deepEqual(workers('const w = new (Worker as any)((new URL("fit.worker.ts" as string, import.meta.url)) as URL)\n').edges, ["src/app.ts:1 src/fit.worker.ts [*]"])
-  assert.deepEqual(workers('new Worker(new URL("./gone.worker.ts", import.meta.url))\n'), { edges: [], boundaries: [], unresolved: 1 })
+  for (const gone of ["./gone.worker.ts", "gone.worker.ts"]) assert.deepEqual(workers(`new Worker(new URL("${gone}", import.meta.url))\n`), { edges: [], boundaries: [], unresolved: 1 }, gone)
 })
 
 test("a worker edge counts as a runtime import of its module", () => {
@@ -442,12 +442,11 @@ for (const [name, source] of [
   ["a namespace import", `import * as Worker from "./hub.worker"\n${START}`],
   ["a SharedWorker binding", `function run(SharedWorker: any) { ${START.replace("Worker", "SharedWorker")} }`],
 ] as const) {
-  test(`${name} that shadows the worker constructor makes no worker edge or boundary`, () => {
-    // The second start, outside the shadow, proves the file was read.
-    const file = { "src/real.ts": START }
-    const { edges, boundaries } = workers(source, file)
-    assert.deepEqual(edges, ["src/real.ts:1 src/fit.worker.ts [*]"])
-    assert.deepEqual(boundaries.filter((item) => item.startsWith("worker")), [])
+  test(`${name} that shadows the worker constructor makes no worker edge, only a boundary for the module URL it is given`, () => {
+    // Whether it starts the file is not known, so it is neither claimed nor passed over. A queue's worker takes no module URL.
+    const { edges, boundaries } = workers(source)
+    assert.deepEqual(edges, [])
+    assert.deepEqual(boundaries.filter((item) => item.startsWith("worker")).map((item) => item.replace(/^\w+:\d+ /, "")), [name === "a SharedWorker binding" ? START.replace("Worker", "SharedWorker") : START])
   })
 }
 
@@ -465,4 +464,47 @@ test("a namespace import named URL keeps its exact reads", () => {
   const extraction = extract(writeRepo({ "src/app.ts": 'import * as URL from "./url"\nURL.parse\n', "src/url.ts": "export const parse = 1, format = 2\n" }, { git: false }))
   assert.deepEqual(extraction.fileEdges.map((edge) => edge.symbols), [["parse"]])
   assert.deepEqual(extraction.dynamicBoundaries, [])
+})
+
+test("an imported name that an object inherits, such as toString, reads like any other", () => {
+  for (const name of ["toString", "constructor", "hasOwnProperty", "valueOf", "__proto__"]) {
+    const { edges } = workers(`import { ${name} } from "mdast-util-to-string"\nimport * as hub from "./hub.worker"\nhub.hub\n${START}`)
+    assert.deepEqual(edges, ["src/app.ts:4 src/fit.worker.ts [*]"], name)
+  }
+})
+
+const URL_ARG = 'new URL("./fit.worker.ts", import.meta.url)'
+
+for (const source of [
+  `new window.Worker(${URL_ARG})`,
+  `new globalThis.Worker(new globalThis.URL("./fit.worker.ts", import.meta.url))`,
+  `new self.SharedWorker(${URL_ARG})`,
+  `new (window as any)["Worker"](${URL_ARG})`,
+  `import { Worker as NodeWorker } from "node:worker_threads"; new NodeWorker(${URL_ARG})`,
+  `import { Worker as Thread } from "worker_threads"; new Thread(${URL_ARG})`,
+  `import * as wt from "node:worker_threads"; new wt.Worker(${URL_ARG})`,
+  `import wt from "node:worker_threads"; new wt.Worker(${URL_ARG})`,
+  `import wt = require("node:worker_threads"); new wt.Worker(${URL_ARG})`,
+  `const { Worker } = await import("node:worker_threads"); new Worker(${URL_ARG})`,
+  `const { Worker: Thread } = await import("node:worker_threads"); new Thread(${URL_ARG})`,
+  `const { Worker } = require("node:worker_threads"); new Worker(${URL_ARG})`,
+  `const Worker = require("worker_threads").Worker; new Worker(${URL_ARG})`,
+  `async function run() { const wt = await import("node:worker_threads"); const { Worker } = wt; new Worker(${URL_ARG}) }`,
+  `import { createRequire } from "node:module"; const require = createRequire(import.meta.url); const wt = require("node:worker_threads"); new wt.Worker(${URL_ARG})`,
+]) {
+  test("a worker edge comes from " + source, () => {
+    const { edges, boundaries } = workers(source)
+    assert.deepEqual([edges, boundaries], [["src/app.ts:1 src/fit.worker.ts [*]"], []])
+  })
+}
+
+test("a worker constructor the source does not settle leaves a boundary, and a shadow of a known one makes no edge", () => {
+  for (const [source, start] of [
+    [`function run(window: any) { new window.Worker(${URL_ARG}) }`, `new window.Worker(${URL_ARG})`],
+    [`import { Worker as NodeWorker } from "node:worker_threads"; function run(NodeWorker: any) { new NodeWorker(${URL_ARG}) }`, `new NodeWorker(${URL_ARG})`],
+    [`import("node:worker_threads").then(({ Worker }) => new Worker(${URL_ARG}))`, `new Worker(${URL_ARG})`],
+    [`import Worker from "web-worker"; new Worker(${URL_ARG})`, `new Worker(${URL_ARG})`],
+    [`import * as wt from "node:worker_threads"; new wt.Worker(file)`, "new wt.Worker(file)"],
+  ]) assert.deepEqual(workers(source!), { edges: [], boundaries: [`worker:1 ${start}`], unresolved: 0 }, source)
+  assert.deepEqual(workers('import { Worker as Queue } from "bullmq"; import * as mq from "bullmq"; new Queue("jobs"); new mq.Worker("jobs", run)'), { edges: [], boundaries: [], unresolved: 0 })
 })
