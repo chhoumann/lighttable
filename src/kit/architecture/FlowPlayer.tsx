@@ -1,5 +1,5 @@
 import { ArrowLeft, ArrowRight, X } from "lucide-react"
-import { useEffect, useRef, type RefObject } from "react"
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react"
 import type { PacketTraceFlow } from "../../types/review"
 import { afterLayout, reveal } from "../behaviors/reveal"
 import { StepControls } from "../InteractiveStepper"
@@ -60,6 +60,8 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
       if (target === document.body ? !used.current : !scope.current?.contains(target)) return
       // A node opened over the map has the keys until it closes, and then the flow is where it was.
       if (scope.current?.querySelector("[data-node-diff]")) return
+      // An open edge tip closes first, whichever of the two hears the key first.
+      if (event.key === "Escape" && document.querySelector("[data-edge-tip]")) return
       const arrows = !target.closest(OWN_ARROWS)
       if (event.key === "Escape") onChange(undefined)
       else if (event.key === "ArrowRight" && arrows) go(index + 1)
@@ -173,14 +175,27 @@ export function FlowPanel(props: FlowProps) {
  * show each step's node under them.
  */
 export function FlowBar(props: FlowProps) {
-  const { label, onChange } = props
+  const { label, onChange, scope } = props
   const { flow, index, step, go } = useFlow(props)
+  const bar = useRef<HTMLElement>(null)
+  const running = Boolean(flow)
+  // An inspector docked beside the map sticks under these controls, however tall a step's words make them.
+  useLayoutEffect(() => {
+    const [el, map] = [bar.current, scope.current]
+    if (!el || !map) return
+    const observer = new ResizeObserver(() => map.style.setProperty("--flow-height", `${el.offsetHeight}px`))
+    observer.observe(el)
+    return () => {
+      observer.disconnect()
+      map.style.removeProperty("--flow-height")
+    }
+  }, [running, scope])
   const track = useRef<HTMLOListElement>(null)
   useEffect(() => afterLayout(() => showCurrent(track.current)), [flow?.id, index])
 
   if (!flow || !step) return null
   return (
-    <section className="tf-player" data-trace-player="" aria-label={flow.title}>
+    <section ref={bar} className="tf-player" data-trace-player="" aria-label={flow.title}>
       <div className="tf-controls">
         <StepControls atStart={index === 0} atEnd={index === flow.steps.length - 1} onReset={() => go(0)} onPrevious={() => go(index - 1)} onNext={() => go(index + 1)}>
           <ol ref={track} className="st-track tf-steps" aria-label="Steps">

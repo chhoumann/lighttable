@@ -18,7 +18,7 @@ export interface Reader {
   index: ReviewIndex
   projectionFiles: Record<string, string>
   /** The views already printed in full, so a page that draws one twice says so instead of repeating it. */
-  printed: Set<"system-map" | "schema">
+  printed: Set<"system-map" | "tables" | "migrations">
 }
 
 /** Rich text as a reader sees it: a citation's label in brackets, code in backticks, the rest as written. */
@@ -185,8 +185,12 @@ export function schemaText(reader: Reader, schema: DatabaseSchemaDiff, block: Ex
   const open = migrations.find((migration) => focus.includes(migration.id))
   const lit = [...schema.tables.filter((table) => focus.includes(table.id)).map((table) => table.name), ...schema.relations.filter((relation) => focus.includes(relation.id)).map((relation) => relation.constraintName ?? relation.id)]
   const lines = lit.length ? [`Lit: ${lit.join(", ")}`, ""] : []
-  if (reader.printed.has("schema")) return [...lines, "The tables and migrations are those of the schema above.", ""]
-  reader.printed.add("schema")
+  // A block can draw the tables, the migrations or both, so each prints in full the first time a block draws it.
+  const drawn = (["tables", "migrations"] as const).filter((part) => (part === "tables" ? mode !== "migrations" : mode !== "erd" && migrations.length > 0))
+  const again = drawn.filter((part) => reader.printed.has(part))
+  const fresh = drawn.filter((part) => !reader.printed.has(part))
+  for (const part of fresh) reader.printed.add(part)
+  if (again.length) lines.push(`The ${again.join(" and ")} are those of the schema above.${open && again.includes("migrations") ? ` Open here: ${open.order}. ${open.title}.` : ""}`, "")
   const tables = schema.tables.flatMap((table) => [
     `- **${table.name}** ${statusOf(table.status)}`,
     ...table.columns.map((column) => `  - \`${column.name}\` ${typeOf(column)}${keyOf(column)}${column.status === "unchanged" ? "" : ` ${statusOf(column.status)}`}`),
@@ -209,10 +213,10 @@ export function schemaText(reader: Reader, schema: DatabaseSchemaDiff, block: Ex
   ]
   return [
     ...lines,
-    ...(mode === "migrations"
+    ...(!fresh.includes("tables")
       ? []
       : ["Tables:", "", ...tables, "", ...(schema.relations.length ? ["Foreign keys:", "", ...schema.relations.map((relation) => relationLine(schema, relation)), ""] : []), ...folded("opens a table or foreign key", details)]),
-    ...(mode === "erd" || !migrations.length
+    ...(!fresh.includes("migrations")
       ? []
       : open
         ? ["Migrations, one open:", "", ...migrationText(schema, open), "", ...folded("picks another migration", migrations.filter((migration) => migration !== open).flatMap((migration) => migrationText(schema, migration)))]

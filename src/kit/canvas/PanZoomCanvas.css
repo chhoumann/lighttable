@@ -132,7 +132,7 @@ button.lt-edge-label {
   flex: 1 1 400px;
 }
 
-/* As tall as the canvas whatever it holds. What it holds scrolls inside it, and beside a canvas taller than the window stays in the window, under the top bar. */
+/* As tall as the canvas whatever it holds. What it holds scrolls inside it, and beside a canvas taller than the window stays in the window, under the top bar and the controls of a flow running on the map. */
 .lt-canvas-inspector {
   flex: 0 0 320px;
   container-type: size;
@@ -143,8 +143,8 @@ button.lt-edge-label {
 
 .lt-canvas-inspector-scroll {
   position: sticky;
-  top: var(--topbar-height);
-  height: min(100cqh, 100dvh - var(--topbar-height));
+  top: calc(var(--topbar-height) + var(--flow-height, 0px));
+  height: min(100cqh, 100dvh - var(--topbar-height) - var(--flow-height, 0px));
   overflow: auto;
   border-radius: inherit;
 }
@@ -169,6 +169,8 @@ button.lt-edge-label {
 
 /* A list is part of the page: no frame, and nothing to drag. */
 .lt-canvas[data-flush] {
+  /* The frame clips what it holds, so it reaches past the list on both sides and the ring around a card shows whole. */
+  margin-inline: -6px;
   border-radius: 0;
   background: none;
   cursor: default;

@@ -646,6 +646,8 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
     add("zoom-back", "architecture", async (tab) => {
       await tab.click('[data-mode-option="after"]')
       await tab.click(`[data-node-details="${node.id}"]`)
+      // On a phone the page scrolls to the inspector under the map; the view to come back to is the one it comes to rest at.
+      await atRest(tab, "html", "the page scroll")
       const read = () =>
         tab.evaluate(() => ({
           mode: document.querySelector<HTMLElement>("[data-architecture-map]")?.dataset.mode,
@@ -776,6 +778,23 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       })
     }
     const { explained, dataEdge } = map
+    if (first && explained) {
+      // A node opened during a flow: its inspector's title and close button clear the flow's controls, beside the map or under it.
+      add("flow-inspector", "architecture", async (tab) => {
+        await tab.click(pick(first.id))
+        const problems = await goTo(tab, page, first, first.steps.length - 1)
+        await tab.click(explained.mapped ? `[data-node-details="${explained.id}"]` : mapNode(explained.id))
+        await atRest(tab, "[data-inspector]", "the inspector")
+        const covered = await tab.evaluate(() =>
+          [".lt-canvas-inspector-close", ".am-inspector-title"].filter((selector) => {
+            const el = document.querySelector(`[data-inspector] ${selector}`)!
+            const box = el.getBoundingClientRect()
+            return !el.contains(document.elementFromPoint(box.left + Math.min(box.width / 2, 20), box.top + box.height / 2))
+          }),
+        )
+        return { problems: [...problems, ...covered.map((selector) => `flow-inspector: ${selector} is covered or off screen`)] }
+      })
+    }
     if (explained) {
       add("node-explainer", "architecture", async (tab) => {
         await tab.click(explained.mapped ? `[data-node-details="${explained.id}"]` : mapNode(explained.id))

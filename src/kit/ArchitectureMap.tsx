@@ -11,6 +11,7 @@ import { laneGaps, lineCrossings, routeLanes } from "./canvas/lanes"
 import { PanZoomCanvas, type PanZoomCanvasHandle } from "./canvas/PanZoomCanvas"
 import { useFontsReady } from "./canvas/useFontsReady"
 import { ltAnchor } from "./anchors"
+import { clearTop, reveal } from "./behaviors/reveal"
 import { STATUS_LABEL } from "./labels"
 import { NodeDiff } from "./NodeDiff"
 import { ProjectionSource } from "./ProjectionEvidence"
@@ -124,6 +125,8 @@ const SNAPSHOT_MIN_ZOOM = 0.8
 const LIST_CARD = 80
 const LIST_NAME_LINE = 19
 const LIST_SNAPSHOT_CARD = 72
+/** The room a list keeps over its first card and under its last, for the ring a selected or focused card draws around itself; PanZoomCanvas.css keeps as much at the sides. */
+const LIST_RING = 6
 /** A list's cards stand 14px apart, so where a walk leaves one its tag sits at the left, half on the card, clear of the next card and of the step badges on that card's right. */
 const LIST_EXIT_ROOM = 96
 
@@ -296,6 +299,8 @@ function NodeCard({
   const target: Target = { kind: "node", id: node.id }
   const isolate = isolating.handlers(target)
   const { fileCount = 0, loc } = countsIn(mode, node)
+  // A card with nothing to count has no footer, rather than a line over nothing.
+  const footed = Boolean(mass) || mode === "diff" || fileCount > 0 || loc !== undefined
   return (
     <button
       type="button"
@@ -327,31 +332,33 @@ function NodeCard({
       </span>
       {node.subtitle && <span className="am-node-subtitle">{node.subtitle}</span>}
       {uses.length > 0 && <span className="lt-visually-hidden">Uses {uses.join(", ")}</span>}
-      <span className="am-node-foot">
-        {mass && (
-          <span className="am-node-mass" data-node-mass={mass.value} style={{ width: `${(mass.share * 100).toFixed(2)}%` }} aria-hidden="true">
-            {mode === "diff" && (
-              <>
-                <span data-side="added" style={{ flexGrow: node.additions ?? 0 }} />
-                <span data-side="removed" style={{ flexGrow: node.deletions ?? 0 }} />
-              </>
-            )}
-          </span>
-        )}
-        {mode === "diff" && <StatusMark status={node.status} />}
-        {mode === "diff" && !repository ? (
-          (node.fileCount ?? 0) > 0 && (
-            <span className="am-node-stats">
-              <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span> <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+      {footed && (
+        <span className="am-node-foot">
+          {mass && (
+            <span className="am-node-mass" data-node-mass={mass.value} style={{ width: `${(mass.share * 100).toFixed(2)}%` }} aria-hidden="true">
+              {mode === "diff" && (
+                <>
+                  <span data-side="added" style={{ flexGrow: node.additions ?? 0 }} />
+                  <span data-side="removed" style={{ flexGrow: node.deletions ?? 0 }} />
+                </>
+              )}
             </span>
-          )
-        ) : (
-          <span className="am-node-stats lt-parts">
-            {fileCount > 0 && <span>{countOf(fileCount, "file")}</span>}
-            {mode !== "diff" && loc !== undefined && <span>{formatCount(loc)} lines</span>}
-          </span>
-        )}
-      </span>
+          )}
+          {mode === "diff" && <StatusMark status={node.status} />}
+          {mode === "diff" && !repository ? (
+            (node.fileCount ?? 0) > 0 && (
+              <span className="am-node-stats">
+                <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span> <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
+              </span>
+            )
+          ) : (
+            <span className="am-node-stats lt-parts">
+              {fileCount > 0 && <span>{countOf(fileCount, "file")}</span>}
+              {mode !== "diff" && loc !== undefined && <span>{formatCount(loc)} lines</span>}
+            </span>
+          )}
+        </span>
+      )}
     </button>
   )
 }
@@ -714,7 +721,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const foot = boundsOf(view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? [])).bottom
   const bounds = boundsOf(
     [
-      ...(layout.lines === "list" ? [{ x: 0, y: 0, w: layout.width, h: foot + 1 }] : []),
+      ...(layout.lines === "list" ? [{ x: 0, y: -LIST_RING, w: layout.width, h: foot + 2 * LIST_RING }] : []),
       ...view.nodes.flatMap((node) => layout.boxes.get(node.id) ?? []),
       ...bands.map((band) => ({ x: 0, y: band.y, w: layout.width, h: band.h })),
       ...[...routes.values(), ...impliedRoutes.values()].map((route) => route.extent),
@@ -841,7 +848,10 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   useEffect(() => {
     if (!isolatingNow) return
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if (event.key === "Escape") setIsolation({})
+      if (event.key !== "Escape") return
+      // The first Escape is the tip's, and a flow running under it takes the next.
+      if (document.querySelector("[data-edge-tip]")) event.preventDefault()
+      setIsolation({})
     }
     window.addEventListener("keydown", onKey)
     return () => window.removeEventListener("keydown", onKey)
@@ -870,9 +880,12 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     const box = selected ? layout.boxes.get(selected) : undefined
     if (box) canvas.current?.reveal({ left: box.x, top: box.y, right: box.x + box.w, bottom: box.y + box.h })
   }, [selected, layout])
-  // Under the map, where a narrow screen puts it, the inspector can open out of sight.
+  // Under the map, where a narrow screen puts it, the inspector can open out of sight. Beside it, on a page scrolled near the map's end, its name and way out can open behind what sticks to the top.
   useEffect(() => {
-    if (hasSelection && layout.lines === "list") root.current?.querySelector("[data-inspector]")?.scrollIntoView({ block: "nearest" })
+    const inspector = hasSelection && root.current?.querySelector("[data-inspector]")
+    if (!inspector) return
+    const covered = inspector.firstElementChild!.getBoundingClientRect().top < clearTop(inspector) - 1
+    if (layout.lines === "list" || covered) reveal(inspector, undefined, { nearest: true })
   }, [selected, hasSelection, layout.lines])
   // The canvas pans to each step of a walk as it comes.
   const stepAt = traced?.at
@@ -897,6 +910,8 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     returning.current = zoom
     setZoom(null)
   }
+  // The view picked for a walk ends with it, so the walk opens in its own picture the next time.
+  useEffect(() => setWalkMode(undefined), [trace?.id])
   // A step taken from controls outside the map leaves an opened node for the step it reaches.
   useEffect(() => setZoom(null), [trace?.id, stepCount])
   // Back: focus the node first, since focusing reveals it, then the exact view and the page where the reader left them.

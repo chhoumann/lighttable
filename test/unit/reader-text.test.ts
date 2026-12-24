@@ -115,6 +115,31 @@ test("reader-text prints each codepath step beside its screen or data, its code 
   for (const slot of ["idempotency-lab", "webhook-simulator"]) assert.ok(!text.includes(slot), `reader-text names the slot ${slot}`)
 })
 
+test("reader-text prints the schema's tables and its migrations once each, whichever block draws them first", () => {
+  const reviews = tempDir("reader-text-schema")
+  cpSync(path.join(FIXTURES, "acme-shop-pr42"), path.join(reviews, "acme-shop-pr42"), { recursive: true })
+  const file = path.join(reviews, "acme-shop-pr42", "data", "walkthrough.json")
+  const source = readFileSync(file, "utf8")
+  for (const modes of [["migrations", "erd", "both"], ["erd", "migrations", "both"]]) {
+    const walkthrough = JSON.parse(source)
+    walkthrough.sections[2].blocks = modes.map((mode) => ({ kind: "schema", title: `As ${mode}`, mode }))
+    writeFileSync(file, JSON.stringify(walkthrough))
+    const text = howItWorks(reviews, "acme-shop-pr42")
+    const part = (mode: string) => text.split(`[Database schema: As ${mode}]\n`)[1]!.split("\n[Database schema: ")[0]!.split("\n## ")[0]!
+    const holds = (mode: string) => [/^Tables:$/m.test(part(mode)), /^Migrations, in the order they run:$/m.test(part(mode))]
+    assert.deepEqual([holds("erd"), holds("migrations"), holds("both")], [[true, false], [false, true], [false, false]], modes.join(" then "))
+    assert.match(part("both"), /^\nThe tables and migrations are those of the schema above\.\n/)
+    assert.doesNotMatch(part("erd") + part("migrations"), /of the schema above/)
+  }
+  // The tables alone can repeat beside migrations no block has drawn yet, and a repeated list still says which one is open.
+  const walkthrough = JSON.parse(source)
+  walkthrough.sections[2].blocks = [{ kind: "schema", title: "First", mode: "erd" }, { kind: "schema", title: "Second" }, { kind: "schema", title: "Third", mode: "migrations", focus: ["m0043"] }]
+  writeFileSync(file, JSON.stringify(walkthrough))
+  const text = howItWorks(reviews, "acme-shop-pr42")
+  assert.match(text, /^\[Database schema: Second\]\n\nThe tables are those of the schema above\.\n\nMigrations, in the order they run:$/m)
+  assert.match(text, /^\[Database schema: Third\]\n\nThe migrations are those of the schema above\. Open here: 2\. Add refunded_cents and backfill\.$/m)
+})
+
 test("reader-text folds every screen's callouts and route under a journey that opens on its canvas", () => {
   const reviews = tempDir("reader-text-journey")
   cpSync(path.join(FIXTURES, "acme-shop-pr42"), path.join(reviews, "acme-shop-pr42"), { recursive: true })

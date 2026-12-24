@@ -134,16 +134,45 @@ test("browser e2e: a flow over a replaced edge lights the edge of the picture sh
     const next = "e57-app-events"
     assert.deepEqual(await mapState(page, scope), { step: 3, mode: "after", nodes: ["n-server", "n-app", "n-events"], edges: ["e57-server-app", next] })
     assert.equal(await stats("n-uow"), "3 files52 lines")
+    // A node opened with the page scrolled to the map's end still shows its inspector's way out, clear of the controls.
+    await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" }))
+    await page.evaluate(() => document.querySelector<HTMLElement>('.am-node[data-node-id="n-uow"]')!.click())
+    await restingAt(page)
+    assert.equal(
+      await page.evaluate(() => {
+        const close = document.querySelector("[data-inspector] .lt-canvas-inspector-close")!
+        const box = close.getBoundingClientRect()
+        return close.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+      }),
+      true,
+      "the flow's controls cover the docked inspector's close button",
+    )
+    await page.click(".lt-canvas-inspector-close")
     await page.click(`${scope} [data-mode-option="before"]`)
     assert.deepEqual(await mapState(page, scope), { step: 3, mode: "before", nodes: ["n-server", "n-app", "n-events"], edges: ["e57-server-app", old] })
     assert.equal(await stats("n-uow"), "", "Before states the store's size after the change")
     assert.equal(await stats("n-audit"), "22 lines", "an unchanged module is as large before")
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll<HTMLElement>(".am-node-foot")].filter((foot) => !foot.textContent!.trim()).length), 0, "a card rules off an empty footer")
     await page.click(`${scope} [data-mode-option="diff"]`)
     assert.deepEqual((await mapState(page, scope)).edges, ["e57-server-app", old, next])
     // The view switch keeps its own arrows, and Escape still exits from it.
     assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[role="radiogroup"]'))), true, "the switch does not hold focus")
     await escape(page)
     assert.equal(await stepOf(page, scope), 0, "Escape from the view switch left the flow running")
+    // The view picked for a walk ends with it: the same flow opens on After again.
+    await page.click(`${scope} [data-flow="publish"]`)
+    assert.equal((await mapState(page, scope)).mode, "after", "the flow reopened in the view last picked for it")
+    // An open edge tip takes the first Escape, by pointer or keyboard, and the flow the next.
+    const tipped = () => page.evaluate(() => Boolean(document.querySelector("[data-edge-tip]")))
+    for (const byKeyboard of [false, true]) {
+      if (byKeyboard) await page.evaluate(() => document.querySelector<HTMLElement>('[data-edge-id="e57-server-app"]')!.focus())
+      else await page.hover('[data-edge-id="e57-server-app"]')
+      await waitFor(tipped, { what: "the edge's tip" })
+      await escape(page)
+      assert.deepEqual([await tipped(), await stepOf(page, scope)], [false, 1], `Escape on a tip opened by ${byKeyboard ? "keyboard" : "pointer"}`)
+    }
+    await escape(page)
+    assert.equal(await stepOf(page, scope), 0, "the second Escape left the flow running")
 
     // Before's inspector leaves out the store's head counts too.
     await page.click(`${scope} [data-mode-option="before"]`)
@@ -174,6 +203,43 @@ test("browser e2e: a flow over a replaced edge lights the edge of the picture sh
     assert.equal(await page.evaluate(() => { const name = document.querySelector("[data-trace-exit] .am-trace-exit-name")!; return name.scrollWidth <= name.clientWidth }), true, "the exit tag cuts a name it has room for")
     await page.click(`${scope} [data-flow-step="9"]`)
     assert.deepEqual(await cut(), [])
+    await restingAt(page)
+    // A node opened during the flow brings its inspector up under the controls, its name and its way out in the clear.
+    for (const node of ["n-repos", "n-core", "n-uow"]) {
+      await page.click(`.am-node[data-node-id="${node}"]`)
+      await restingAt(page)
+      assert.deepEqual(
+        await page.evaluate(() =>
+          [".lt-canvas-inspector-close", ".am-inspector-title"].filter((selector) => {
+            const el = document.querySelector(`[data-inspector] ${selector}`)!
+            const box = el.getBoundingClientRect()
+            return !el.contains(document.elementFromPoint(box.left + Math.min(box.width / 2, 20), box.top + box.height / 2))
+          }),
+        ),
+        [],
+        `${node}'s inspector opens under the flow's controls`,
+      )
+      await page.click(".lt-canvas-inspector-close")
+      assert.equal(await stepOf(page, scope), 9)
+    }
+    // The ring a focused card draws around itself shows whole on every side of the list.
+    await page.key("Shift", "ShiftLeft", 16)
+    assert.deepEqual(
+      await page.evaluate(() => {
+        const cards = [...document.querySelectorAll<HTMLElement>(".am-node")]
+        return [cards[0]!, cards.at(-1)!].flatMap((card) => {
+          card.focus({ preventScroll: true })
+          const style = getComputedStyle(card)
+          const ring = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset)
+          const box = card.getBoundingClientRect()
+          const frame = card.closest(".lt-canvas")!.getBoundingClientRect()
+          return [ring > 0 && style.outlineStyle !== "none", box.left - ring >= frame.left, box.top - ring >= frame.top, box.bottom + ring <= frame.bottom]
+        })
+      }),
+      Array(8).fill(true),
+      "a card's focus ring is cut off",
+    )
+    assert.equal(await overflow(page), 0)
 
     // A revealed check's marked answers keep the full ink; the rest step back.
     await page.load(base)
