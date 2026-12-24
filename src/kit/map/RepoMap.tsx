@@ -89,7 +89,7 @@ export function RepoMap({ data }: { data: RepoMapData }) {
   )
   const flows = projection.annotations?.flows ?? []
   const walked = flow && flows.find((item) => item.id === flow.id)
-  const trace = useMemo(() => walked && { id: walked.id, steps: walked.steps.slice(0, flow!.step + 1) }, [walked, flow])
+  const trace = useMemo(() => walked && { id: walked.id, steps: walked.steps.slice(0, flow!.step + 1).map(({ nodeId, edge }) => ({ nodeId, edges: edge ? [edge] : [] })) }, [walked, flow])
   const label = (id: string) => projection.graph.nodes.find((node) => node.id === id)?.label ?? id
   const explainEdge = (id: string) => {
     const note = notes.edges.get(id)

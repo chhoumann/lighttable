@@ -174,6 +174,14 @@ export const PICTURES = {
 export type Picture = keyof typeof PICTURES
 
 /**
+ * The files and lines a card may state in one view. A modified module's are counted at head, so Before, which draws
+ * the base, leaves them out; an unchanged module has the same at both ends, and a removed one's are the base's own.
+ */
+export function countsIn<T extends { status: ChangeStatus; fileCount?: number; loc?: number }>(view: "diff" | Picture, { status, fileCount, loc }: T): { fileCount?: number; loc?: number } {
+  return view === "before" && status === "modified" ? {} : { fileCount, loc }
+}
+
+/**
  * The edges the map hides as implied among the nodes it shows, with the path
  * that implies each. A picture holds the nodes and edges whose status it has,
  * and After and Before each reduce their own. Before -> After keeps every

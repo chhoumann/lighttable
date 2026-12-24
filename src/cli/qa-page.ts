@@ -232,7 +232,11 @@ function checkCanvas() {
       }
     }
   }
+  // The tag where a walk leaves a card for the Foundation Bar may cover that card's foot, and no other card.
+  const tagsOnNodes: string[] = []
+  for (const tag of rects("[data-trace-exit]")) for (const node of nodes) if (node.el.getAttribute("data-node-id") !== tag.el.getAttribute("data-trace-from") && hit(tag.r, node.r)) tagsOnNodes.push(`${text(tag.el)} on ${text(node.el, 40)}`)
   const problems = [
+    ...tagsOnNodes.map((text) => `exit tag on another node: ${text}`),
     ...labelOverlaps.map((text) => `edge labels overlap: ${text}`),
     ...labelsOnNodes.map((text) => `edge label on a node: ${text}`),
     ...unmaskedLabels.map((text) => `edge label without a background: ${text}`),
@@ -412,7 +416,9 @@ function codepathState(scope: string) {
 
 /**
  * A flow running on the map in `scope`, as the reader sees it: its step, the node and edges it lights, the picture it
- * runs in, and whether that node shows on screen clear of the flow's own controls. All null once no flow runs.
+ * runs in, whether that node shows on screen clear of the flow's own controls, whether Previous, Next and the step's
+ * own number are whole on screen with nothing over them, and whether the drawing has the stage's whole width. All null
+ * once no flow runs.
  */
 function flowState(scope: string) {
   const root = document.querySelector(scope)
@@ -420,6 +426,16 @@ function flowState(scope: string) {
   const player = root?.querySelector("[data-trace-player]")
   const node = map?.querySelector<HTMLElement>("[data-trace-active]")
   const [box, controls] = [node?.getBoundingClientRect(), player?.getBoundingClientRect()]
+  /** On screen, uncovered, and not cut off by the strip it scrolls in. */
+  const reachable = (selector: string) => {
+    const el = player?.querySelector(selector)
+    if (!el) return false
+    const r = el.getBoundingClientRect()
+    const strip = el.closest(".st-track")?.getBoundingClientRect()
+    const whole = r.top >= 0 && r.bottom <= innerHeight && r.left >= Math.max(0, strip?.left ?? 0) && r.right <= Math.min(innerWidth, strip?.right ?? Infinity)
+    return whole && el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))
+  }
+  const stage = map?.querySelector<HTMLElement>(".lt-canvas-stage")
   const clear = box && controls ? box.right <= controls.left + 1 || box.top >= controls.bottom - 1 || box.left >= controls.right - 1 || box.bottom <= controls.top + 1 : null
   return {
     step: Number(player?.querySelector<HTMLElement>("[aria-current]")?.dataset.flowStep) || null,
@@ -427,6 +443,8 @@ function flowState(scope: string) {
     edges: [...(map?.querySelectorAll<SVGElement>("path[data-traced]") ?? [])].map((path) => path.dataset.edgePath!).sort(),
     mode: map?.dataset.mode ?? null,
     shown: box ? Boolean(clear && box.top >= -0.5 && box.bottom <= innerHeight + 0.5) : null,
+    controls: player ? ["[data-step-previous]", "[data-step-next]", "[aria-current]"].every(reachable) : null,
+    fullWidth: player && stage ? (stage.querySelector<HTMLElement>(".lt-canvas")?.offsetWidth ?? 0) >= stage.clientWidth - 1 : null,
   }
 }
 

@@ -84,7 +84,7 @@ test("reader-text puts every view a walkthrough draws in words, and says what th
   assert.match(text, /^- Support console -> Refunds API: POST \/refunds \(added\)$/m)
   assert.match(text, /^Folded until the reader opens a module:$/m)
   assert.match(text, /^- \*\*Refunds API\*\*\n {2}- After: [^\n]+\n {2}- Owns: Deciding which refunds go through[^\n]+\n {2}- Invariant: [^\n]*\[the row lock\][^\n]*\n {2}- Invariant: [^\n]+\n {2}- Key types: `refundOrder`, `RefundInput`$/m)
-  assert.match(text, /^- \*\*Support console -> Refunds API\*\* POST \/refunds \(added\)\n {2}- Why: [^\n]+\n {2}- Data: Order id, amount in cents, reason, request id\n {2}- After: /m)
+  assert.match(text, /^- \*\*Support console -> Refunds API\*\* POST \/refunds \(added\)\n {2}- Why: [^\n]+\n {2}- Data: Order id, amount in cents, reason, request id\n {2}- After: [^\n]+\n {2}- Data example: The refund request$/m)
   assert.match(text, /^Folded until the reader picks the flow "A charge at checkout":\n\n1\. Checkout: /m)
   // The schema: what each table, index, key and migration changes.
   assert.match(text, /^Lit: payments, refunds$/m)
@@ -109,10 +109,22 @@ test("reader-text puts every view a walkthrough draws in words, and says what th
 
 test("reader-text prints each codepath step beside its screen or data, its code and its run, and a data example's provenance", () => {
   const text = howItWorks(DEMO, "acme-ledger-pr42")
-  assert.match(text, /^\[Codepath: From deferred notice to local retry in the console\]\n\n1\. Deferred banner confirms commit and offers retry\n\n {3}\[Screen: Committed; webhook deferred \(HTTP 504\)\] When the webhook [^\n]+\n\n {3}\[Code: Deferred webhook alert[^\]]+\] lines 75-82\n\n {3}\[Run: [^\]]+\]\n\nFolded until the reader steps on:\n\n2\. /m)
+  assert.match(text, /^\[Codepath: From deferred notice to local retry in the console\]\n\n1\. Deferred banner confirms commit and offers retry\n\n {3}\[Screen: Committed; webhook deferred \(HTTP 504\)\] When the webhook [^\n]+\n\n {3}- Callout 1: Durable commit notice\n {3}- Callout 2: Retry Webhook Delivery\n\n {3}\[Code: Deferred webhook alert[^\]]+\] lines 75-82\n\n {3}\[Run: [^\]]+\]\n\nFolded until the reader steps on:\n\n2\. /m)
   assert.match(text, /^ {3}\[Data example: Entry je_1004 before and after reversal\]\n\n {3}Scenario: Journal lines\n\n {3}Table entry_lines:$/m)
   assert.match(text, /^ {3}Provenance: From the reversal probe at head\.$/m)
   for (const slot of ["idempotency-lab", "webhook-simulator"]) assert.ok(!text.includes(slot), `reader-text names the slot ${slot}`)
+})
+
+test("reader-text folds every screen's callouts and route under a journey that opens on its canvas", () => {
+  const reviews = tempDir("reader-text-journey")
+  cpSync(path.join(FIXTURES, "acme-shop-pr42"), path.join(reviews, "acme-shop-pr42"), { recursive: true })
+  const file = path.join(reviews, "acme-shop-pr42", "data", "walkthrough.json")
+  const walkthrough = JSON.parse(readFileSync(file, "utf8"))
+  delete walkthrough.sections[2].blocks.find((block: { kind: string }) => block.kind === "journey").screenId
+  writeFileSync(file, JSON.stringify(walkthrough))
+  const text = howItWorks(reviews, "acme-shop-pr42")
+  assert.match(text, /^Screens:\n\n1\. \*\*Order page\*\* \(Support agent\)\n {2}- Next: Clicks Refund -> Refund dialog$/m)
+  assert.match(text, /^Folded until the reader opens a screen:\n\n1\. \*\*Order page\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Refund: New\. [^\n]+\n {2}- Route: \/orders\/ord_51\n2\. \*\*Refund dialog\*\* \(Support agent\): [^\n]+\n {2}- Callout 1, Amount: Defaults to the refundable balance\.\n {2}- Callout 2, Refund: /m)
 })
 
 test("reader-text says a Before-only flow runs on the Before map, and prints a map the page draws twice once", () => {

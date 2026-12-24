@@ -108,7 +108,7 @@
 }
 
 /* Revealed: the answer's key in green, a wrong pick's in red, the rest stepped back. */
-.mc[data-check-revealed] .mc-choice {
+.mc[data-check-revealed] .mc-choice:not([data-mark]) {
   color: var(--ink-2);
 }
 

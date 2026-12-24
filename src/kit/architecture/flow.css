@@ -1,4 +1,4 @@
-/* A flow running on a map: beside it, or stuck above a narrow one. */
+/* A flow running on a map: beside one that fills the window, or stuck above any other. */
 
 /* A running flow beside the map: its name, its steps, its controls. Only the steps scroll. */
 .tf-panel {
@@ -99,7 +99,7 @@
   padding: 0 14px 12px 36px;
 }
 
-/* A running flow on a narrow screen sticks under the top bar, opaque over the map that scrolls under it. */
+/* A running flow above its map sticks under the top bar, opaque over the map that scrolls under it. */
 .tf-player {
   position: sticky;
   z-index: 15;
@@ -127,6 +127,7 @@
 
 .tf-steps {
   gap: 6px;
+  padding-inline: 4px;
 }
 
 .tf-step {
@@ -210,6 +211,7 @@
   .tf-controls .st-track {
     grid-area: track;
     justify-content: flex-start;
+    gap: 4px;
   }
 
   .tf-exit {

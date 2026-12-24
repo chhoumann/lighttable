@@ -1,35 +1,18 @@
 import { Route } from "lucide-react"
-import { useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react"
+import { useMemo, useRef, useState } from "react"
 import type { ArchitectureGraph } from "../../types/review"
 import { ArchitectureMap, type ArchitectureMapProps } from "../ArchitectureMap"
 import { MapText } from "./NodeFacts"
 import { walkOf } from "./flow"
-import { FlowBar, FlowPanel, type FlowPosition } from "./FlowPlayer"
+import { FlowBar, type FlowPosition } from "./FlowPlayer"
 
 /*
   A packet's system map with its trace flows: their names over the map, and
-  the running one's steps beside it on the Architecture page, or above it
-  in a walkthrough block and on a narrow screen, where a panel beside the
-  map would shrink its names past reading. Each map keeps its own flow.
+  the running one's steps and controls under them. They never stand beside
+  it: a review's column is too narrow for both, so a panel would shrink the
+  map's names past reading, or cut a card off. A walkthrough block and the
+  Architecture page both draw it, and each map keeps its own flow.
 */
-
-/** The stage width at which PanZoomCanvas.css sets an inspector beside its canvas rather than under it. */
-const BESIDE = 820
-
-function useBeside(ref: RefObject<HTMLElement | null>): boolean {
-  const [beside, setBeside] = useState(false)
-  // Measured before the first paint, so a flow open from the start never jumps from above the map to beside it.
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const measure = () => setBeside(el.clientWidth > BESIDE)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(el)
-    return () => observer.disconnect()
-  }, [ref])
-  return beside
-}
 
 interface PacketMapProps extends Pick<ArchitectureMapProps, "selectedId" | "onSelect" | "inline" | "focus" | "height"> {
   graph: ArchitectureGraph
@@ -39,7 +22,6 @@ interface PacketMapProps extends Pick<ArchitectureMapProps, "selectedId" | "onSe
 
 export function PacketMap({ graph, openFlow, selectedId, onSelect, ...map }: PacketMapProps) {
   const scope = useRef<HTMLDivElement>(null)
-  const beside = useBeside(scope) && !map.inline
   const [position, setPosition] = useState<FlowPosition | undefined>(openFlow === undefined ? undefined : { id: openFlow, step: 0, auto: true })
   const [ownSelection, setOwnSelection] = useState<string>()
   const select = onSelect ?? setOwnSelection
@@ -48,7 +30,7 @@ export function PacketMap({ graph, openFlow, selectedId, onSelect, ...map }: Pac
   const step = position?.step ?? 0
   const trace = useMemo(() => walk && { id: walk.id, steps: walk.steps.slice(0, step + 1), pictures: walk.pictures }, [walk, step])
   const move = (next: FlowPosition | undefined) => {
-    // An open inspector stands where the flow's steps go, and can name a node the flow's picture does not hold.
+    // An open inspector narrows the map, and can name a node the flow's picture does not hold.
     if (next && next.id !== position?.id) select(undefined)
     setPosition(next)
   }
@@ -76,8 +58,8 @@ export function PacketMap({ graph, openFlow, selectedId, onSelect, ...map }: Pac
           )}
         </div>
       )}
-      {player && !beside && <FlowBar {...player} />}
-      <ArchitectureMap graph={graph} selectedId={onSelect ? selectedId : ownSelection} onSelect={select} trace={trace} panel={player && beside && <FlowPanel {...player} />} {...map} />
+      {player && <FlowBar {...player} />}
+      <ArchitectureMap graph={graph} selectedId={onSelect ? selectedId : ownSelection} onSelect={select} trace={trace} {...map} />
     </div>
   )
 }

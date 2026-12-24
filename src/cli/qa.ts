@@ -690,10 +690,10 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
   const { map } = review
   if (map && tabs.includes("system")) {
     const page = "[data-flow-scope]"
-    /** Waits until the flow in `scope` stands whole at `step`, its node on screen clear of the controls, or says how it differs. */
+    /** Waits until the flow in `scope` stands whole at `step`, its node on screen clear of the controls, the controls in reach and the drawing at full width, or says how it differs. */
     const atStep = async (tab: Tab, scope: string, flow: (typeof map.flows)[number], step: number): Promise<string[]> => {
       const { node, edges } = flow.steps[step]!
-      const want = JSON.stringify({ step: step + 1, node, edges, mode: flow.picture, shown: true })
+      const want = JSON.stringify({ step: step + 1, node, edges, mode: flow.picture, shown: true, controls: true, fullWidth: true })
       let state = ""
       return waitFor(async () => (state = JSON.stringify(await tab.evaluate((sel: string) => window.__ltqa.flowState(sel), scope))) === want, { what: "the flow's step", timeout: 5000 }).then(
         () => [],
@@ -705,7 +705,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
       if (step > 0) await tab.click(`${scope} [data-flow-step="${step + 1}"]`)
       const problems = await atStep(tab, scope, flow, step)
       await atRest(tab, "html", "the page scroll")
-      return [...problems, ...(await tab.evaluate(() => window.__ltqa.checkCanvas())).problems]
+      return [...problems, ...(await tab.evaluate(() => window.__ltqa.checkMap())).problems]
     }
     const [first] = map.flows
     if (first) {
@@ -722,7 +722,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         const problems = await goTo(tab, page, first, 1)
         await tab.click(`${page} [data-flow-exit]`)
         const state = await tab.evaluate((sel: string) => window.__ltqa.flowState(sel), page)
-        const left = { step: null, node: null, edges: [], mode: before, shown: null }
+        const left = { step: null, node: null, edges: [], mode: before, shown: null, controls: null, fullWidth: null }
         if (JSON.stringify(state) !== JSON.stringify(left)) problems.push(`flow-exit: the map kept ${JSON.stringify(state)}`)
         return { problems }
       })
@@ -746,7 +746,7 @@ function interactionsFor(review: ManifestReview, { standalone }: Manifest): Inte
         await tab.click(`${scope} [data-step-next]`)
         problems.push(...(await atStep(tab, scope, inline, 1)))
         await atRest(tab, "html", "the page scroll")
-        return { problems: [...problems, ...(await tab.evaluate(() => window.__ltqa.checkCanvas())).problems] }
+        return { problems: [...problems, ...(await tab.evaluate(() => window.__ltqa.checkMap())).problems] }
       })
     }
     const zoomed = map.flows.find((flow) => flow.zoom !== null)

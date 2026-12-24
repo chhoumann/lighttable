@@ -3,7 +3,7 @@ import { ArrowDown, ArrowRight, Database, FileCode2, PanelRight, X } from "lucid
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent, type ReactNode } from "react"
 import type { ArchitectureEdge, ArchitectureGraph, ArchitectureNode, ChangeStatus } from "../types/review"
 import { EdgeTip, type Rect } from "./architecture/EdgeTip"
-import { foundationIds, impliedEdges, massOf, neighborhood, PICTURES, structureOf, type Picture, type Witness } from "./architecture/graph"
+import { countsIn, foundationIds, impliedEdges, massOf, neighborhood, PICTURES, structureOf, type Picture, type Witness } from "./architecture/graph"
 import { layoutList, routeList } from "./architecture/list"
 import { hasFacts, MapText, NodeFacts } from "./architecture/NodeFacts"
 import { boundsOf, crossedBoxes, inside, intersects, measureLabel, measureText, routeEdges, type Box, type EdgeInput, type RoutedEdge } from "./canvas/geometry"
@@ -89,11 +89,11 @@ export interface ArchitectureMapProps {
   panel?: ReactNode
 }
 
-/** The steps of a walk so far, the last one active: the node each reaches, and the edge it arrives along when it has one. */
+/** The steps of a walk so far, the last one active: the node each reaches, and the edges it arrives along, of which a view lights those it draws. */
 interface TraceOverlay {
   /** The walk's own id, so a view the reader picks lasts as long as the walk. */
   id: string
-  steps: { nodeId: string; edge?: string }[]
+  steps: { nodeId: string; edges: readonly string[] }[]
   /**
    * The pictures of a change that hold the whole walk. While it runs, the map shows the first of them, whole, and offers
    * only those and Compare; when it ends, the view the reader left comes back. Absent on a map of one picture.
@@ -124,6 +124,8 @@ const SNAPSHOT_MIN_ZOOM = 0.8
 const LIST_CARD = 80
 const LIST_NAME_LINE = 19
 const LIST_SNAPSHOT_CARD = 72
+/** A list's cards stand 14px apart, so where a walk leaves one its tag sits at the left, half on the card, clear of the next card and of the step badges on that card's right. */
+const LIST_EXIT_ROOM = 96
 
 /**
  * Places each layer's nodes in a row of columns, at the author's x when
@@ -293,6 +295,7 @@ function NodeCard({
 }) {
   const target: Target = { kind: "node", id: node.id }
   const isolate = isolating.handlers(target)
+  const { fileCount = 0, loc } = countsIn(mode, node)
   return (
     <button
       type="button"
@@ -344,8 +347,8 @@ function NodeCard({
           )
         ) : (
           <span className="am-node-stats lt-parts">
-            {(node.fileCount ?? 0) > 0 && <span>{countOf(node.fileCount!, "file")}</span>}
-            {mode !== "diff" && node.loc !== undefined && <span>{formatCount(node.loc)} lines</span>}
+            {fileCount > 0 && <span>{countOf(fileCount, "file")}</span>}
+            {mode !== "diff" && loc !== undefined && <span>{formatCount(loc)} lines</span>}
           </span>
         )}
       </span>
@@ -439,6 +442,7 @@ function Inspector({
 
   if (node) {
     const layer = graph.layers.find((item) => item.id === node.layer)
+    const { fileCount, loc } = countsIn(mode, node)
     return (
       <div className="am-inspector-body" data-inspector-kind="node">
         <p className="lt-eyebrow">{layer?.label}</p>
@@ -446,14 +450,14 @@ function Inspector({
         <div className="lt-meta">
           {!snapshot && <StatusMark status={node.status} />}
           {snapshot || (node.additions === undefined && node.deletions === undefined)
-            ? node.fileCount !== undefined && <span>{countOf(node.fileCount, "file")}</span>
-            : (node.fileCount ?? 0) > 0 && (
+            ? fileCount !== undefined && <span>{countOf(fileCount, "file")}</span>
+            : (fileCount ?? 0) > 0 && (
                 <span>
-                  {countOf(node.fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
+                  {countOf(fileCount ?? 0, "file")} <span className="lt-num-add">+{formatCount(node.additions ?? 0)}</span>{" "}
                   <span className="lt-num-del">−{formatCount(node.deletions ?? 0)}</span>
                 </span>
               )}
-          {node.loc !== undefined && <span>{countOf(node.loc, "line")}</span>}
+          {loc !== undefined && <span>{countOf(loc, "line")}</span>}
         </div>
         {explain?.node?.(node.id)}
         {mode !== "after" && node.beforeSummary && (
@@ -728,7 +732,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
     if (!trace?.steps.length) return undefined
     const numbers = new Map<string, number[]>()
     trace.steps.forEach((step, i) => numbers.set(step.nodeId, [...(numbers.get(step.nodeId) ?? []), i + 1]))
-    return { numbers, at: trace.steps.at(-1)!.nodeId, nodes: new Set(numbers.keys()), edges: new Set(trace.steps.flatMap((step) => (step.edge ? [step.edge] : []))) }
+    return { numbers, at: trace.steps.at(-1)!.nodeId, nodes: new Set(numbers.keys()), edges: new Set(trace.steps.flatMap((step) => step.edges)) }
   }, [trace])
   // A walk lights the nodes and edges it took, over any isolation. A node lights its callers and callees; a drawn edge, itself and its ends; an implied edge, the exact path that implies it.
   const lit = traced
@@ -931,7 +935,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
   const exits = new Map<string, { hub: string; step: number }[]>()
   trace?.steps.forEach((step, i) => {
     if (!view.hubs.some((hub) => hub.id === step.nodeId)) return
-    const from = graph.edges.find((edge) => edge.id === step.edge)?.source ?? trace.steps[i - 1]?.nodeId
+    const from = graph.edges.find((edge) => step.edges.includes(edge.id))?.source ?? trace.steps[i - 1]?.nodeId
     if (from && layout.boxes.has(from)) exits.set(from, [...(exits.get(from) ?? []), { hub: step.nodeId, step: i + 1 }])
   })
   const tipId = `${uid}-tip`
@@ -1192,7 +1196,7 @@ export function ArchitectureMap({ graph, variant = "diff", showImplied: impliedS
               const box = layout.boxes.get(from)!
               const { hub, step } = list.at(-1)!
               return (
-                <span key={from} className="am-trace-exit" data-trace-exit={hub} data-active={step === trace!.steps.length ? "" : undefined} aria-hidden="true" style={{ left: box.x + box.w - 10, top: box.y + box.h, maxWidth: box.w - 20 }}>
+                <span key={from} className="am-trace-exit" data-trace-exit={hub} data-trace-from={from} data-active={step === trace!.steps.length ? "" : undefined} aria-hidden="true" style={layout.lines === "list" ? { left: box.x + 10, top: box.y + box.h, maxWidth: box.w - LIST_EXIT_ROOM, transform: "translateY(-50%)" } : { left: box.x + box.w, top: box.y + box.h, maxWidth: box.w - 20 }}>
                   <span>{step}</span>
                   <span className="am-trace-exit-name">{labelOf(hub)}</span>
                   <ArrowDown />

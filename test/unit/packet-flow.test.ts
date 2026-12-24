@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { test } from "node:test"
 import pr57 from "../../examples/demo/acme-ledger-pr57/data/architecture-diff.json" with { type: "json" }
 import { flowPictures, walkOf } from "../../src/kit/architecture/flow.ts"
+import { countsIn } from "../../src/kit/architecture/graph.ts"
 import type { ArchitectureGraph, ChangeStatus, PacketTraceFlow } from "../../src/types/review.ts"
 
 /*
@@ -44,13 +45,27 @@ test("a removed edge between surviving nodes makes a flow Before-only, and a ste
 
 test("each step lights the edge its own picture draws, and a step with none lights none", () => {
   const map = graph("a:modified b:modified c:added", "a>b:removed a>b:added b>c:added")
-  assert.deepEqual(walkOf(map, flow("a a>b b>c a")).steps.map((step) => step.edge), [undefined, "a>b:added", "b>c:added", undefined])
+  assert.deepEqual(walkOf(map, flow("a a>b b>c a")).steps.map((step) => step.edges), [[], ["a>b:added"], ["b>c:added"], []])
   // An omitted source lights the edge from the step before when there is one.
-  assert.deepEqual(walkOf(map, flow("a b")).steps.map((step) => step.edge), [undefined, "a>b:added"])
+  assert.deepEqual(walkOf(map, flow("a b c")).steps.map((step) => step.edges), [[], ["a>b:added"], ["b>c:added"]])
+})
+
+test("a step along an edge the change replaced lights the new one on After and the old one on Before", () => {
+  const map = graph("a:modified b:modified c:unchanged", "a>b:removed a>b:added b>c:unchanged")
+  const walk = walkOf(map, flow("a a>b b>c"))
+  assert.deepEqual(walk.pictures, ["after", "before"])
+  assert.deepEqual(walk.steps.map((step) => step.edges), [[], ["a>b:added", "a>b:removed"], ["b>c:unchanged"]])
+})
+
+test("Before states no file or line counts for a modified module, whose counts are head's", () => {
+  const counts = { fileCount: 3, loc: 52 }
+  assert.deepEqual(countsIn("before", { status: "modified", ...counts }), {})
+  for (const status of ["unchanged", "removed"] as const) assert.deepEqual(countsIn("before", { status, ...counts }), counts, status)
+  for (const view of ["after", "diff"] as const) assert.deepEqual(countsIn(view, { status: "modified", ...counts }), counts, view)
 })
 
 test("the demo steps through the old path on Before and the new one on After", () => {
   const map = pr57 as ArchitectureGraph
   assert.deepEqual(map.flows!.map((item) => [item.id, walkOf(map, item).pictures]), [["reject-after", ["after"]], ["reject-before", ["before"]]])
-  assert.equal(walkOf(map, map.flows![1]!).steps[5]!.edge, "e57-uow-core")
+  assert.deepEqual(walkOf(map, map.flows![1]!).steps[5]!.edges, ["e57-uow-core"])
 })

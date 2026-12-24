@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, X } from "lucide-react"
 import { useEffect, useRef, type RefObject } from "react"
-import type { AnnotatedFlow } from "../../types/map"
+import type { PacketTraceFlow } from "../../types/review"
 import { afterLayout, reveal } from "../behaviors/reveal"
 import { StepControls } from "../InteractiveStepper"
 import { MapText } from "./NodeFacts"
@@ -8,8 +8,8 @@ import "./flow.css"
 
 /*
   A flow running on a map, in a review or over a whole repo: its steps, the
-  current one's words and the controls that move it, docked beside a map with
-  room for them (FlowPanel) or stuck above a narrow one (FlowBar). A page can
+  current one's words and the controls that move it, docked beside a map that
+  fills the window (FlowPanel) or stuck above any other (FlowBar). A page can
   hold several maps, so each player answers only the keys that belong to its
   own map, and scrolls only its own steps and nodes into view.
 */
@@ -23,7 +23,7 @@ export interface FlowPosition {
 }
 
 export interface FlowProps {
-  flows: readonly AnnotatedFlow[]
+  flows: readonly PacketTraceFlow[]
   label: (id: string) => string
   value: FlowPosition | undefined
   onChange: (next: FlowPosition | undefined) => void
@@ -59,10 +59,11 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
       const target = event.target as Element
       if (target === document.body ? !used.current : !scope.current?.contains(target)) return
       // A node opened over the map has the keys until it closes, and then the flow is where it was.
-      if (target.closest(OWN_ARROWS) || scope.current?.querySelector("[data-node-diff]")) return
-      if (event.key === "ArrowRight") go(index + 1)
-      else if (event.key === "ArrowLeft") go(index - 1)
-      else if (event.key === "Escape") onChange(undefined)
+      if (scope.current?.querySelector("[data-node-diff]")) return
+      const arrows = !target.closest(OWN_ARROWS)
+      if (event.key === "Escape") onChange(undefined)
+      else if (event.key === "ArrowRight" && arrows) go(index + 1)
+      else if (event.key === "ArrowLeft" && arrows) go(index - 1)
       else return
       event.preventDefault()
     }
@@ -83,19 +84,22 @@ function useFlow({ flows, value, onChange, scope }: Omit<FlowProps, "label">) {
   return { flow, index, step: flow?.steps[index], go }
 }
 
-/** Scrolls a player's own list just far enough to show its current step, and never the page around it. */
+/** The room a step keeps from the end of its list, so its round edge is never cut flat. */
+const LIST_ROOM = 4
+
+/** Scrolls a player's own list just far enough to show its current step whole, and never the page around it. */
 function showCurrent(list: HTMLElement | null) {
   const current = list?.querySelector("[aria-current]")?.closest("li")?.getBoundingClientRect()
   const frame = list?.getBoundingClientRect()
   if (!list || !current || !frame) return
-  if (current.left < frame.left) list.scrollLeft -= frame.left - current.left
-  else if (current.right > frame.right) list.scrollLeft += current.right - frame.right
+  if (current.left < frame.left + LIST_ROOM) list.scrollLeft -= frame.left + LIST_ROOM - current.left
+  else if (current.right > frame.right - LIST_ROOM) list.scrollLeft += current.right - frame.right + LIST_ROOM
   if (current.top < frame.top) list.scrollTop -= frame.top - current.top
   else if (current.bottom > frame.bottom) list.scrollTop += current.bottom - frame.bottom
 }
 
 /** What a step does, and what it carries. */
-function StepWords({ step }: { step: AnnotatedFlow["steps"][number] }) {
+function StepWords({ step }: { step: PacketTraceFlow["steps"][number] }) {
   return (
     <>
       <p className="tf-step-label">
@@ -164,7 +168,7 @@ export function FlowPanel(props: FlowProps) {
 }
 
 /**
- * A running flow on a narrow map: its steps and words stuck under the page's
+ * A running flow above its map: its steps and words stuck under the page's
  * top bar while the map is on screen. The page scrolls just far enough to
  * show each step's node under them.
  */

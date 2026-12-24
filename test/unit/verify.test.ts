@@ -959,6 +959,11 @@ const MUTANTS: Mutant[] = [
   { defect: "a flow step over a node the map lacks", mutate: (p) => (withFlow(p).steps[2]!.nodeId = "ledger"), expect: /FAIL architecture flow one-refund step 3 nodeId "ledger" is no node of the system map$/m },
   { defect: "a flow step from a node the map lacks", mutate: (p) => (withFlow(p).steps[1]!.fromNodeId = "ledger"), expect: /FAIL architecture flow one-refund step 2 fromNodeId "ledger" is no node of the system map$/m },
   {
+    defect: "a flow step from a node no earlier step reached",
+    mutate: (p) => withFlow(p).steps.shift(),
+    expect: /FAIL architecture flow one-refund step 1 comes from orders, which no earlier step reaches; add a step for it first, or drop fromNodeId$/m,
+  },
+  {
     defect: "a flow step against the direction of its edge",
     mutate: (p) => (withFlow(p).steps[2]!.fromNodeId = "db"),
     expect: /FAIL architecture flow one-refund step 3 comes from db, but no edge runs db -> orders; orders depends on db, the other way\. Name a real edge, or drop fromNodeId$/m,
@@ -1129,7 +1134,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   })
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 200)
+  assert.equal(ran, 201)
 })
 
 for (const [shape, text] of [

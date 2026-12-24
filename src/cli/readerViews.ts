@@ -133,6 +133,7 @@ export function systemMapText(reader: Reader, graph: ArchitectureGraph, block: E
       ...bullet("Data", edge.dataFlow),
       ...bullet("Before", edge.beforeNote),
       ...bullet("After", edge.afterNote),
+      ...bullet("Data example", edge.specimenId && reader.index.specimens.get(edge.specimenId)?.title),
       ...(edge.symbols?.length ? [`  - Symbols: ${edge.symbols.map((name) => `\`${name}\``).join(", ")}`] : []),
     ]
     return own.length ? [`- **${names([edge.source])} -> ${names([edge.target])}** ${edge.label} ${statusOf(edge.status)}`, ...own] : []
@@ -235,18 +236,15 @@ export function journeyText({ review, index }: Reader, block: Extract<Walkthroug
   const target = (id: string) => index.screens.get(id)?.title ?? graph.endpoints?.find((endpoint) => endpoint.id === id)?.label ?? id
   const transitions = (screen: JourneyScreen) => graph.transitions.filter((transition) => transition.source === screen.id).map((transition) => `  - ${TRANSITION_LABEL[transition.kind]}: ${transition.label} -> ${target(transition.target)}`)
   const name = (screen: JourneyScreen) => `${screens.indexOf(screen) + 1}. **${screen.title}**${screen.actor ? ` (${screen.actor})` : ""}`
-  const detail = (screen: JourneyScreen) => [
-    `${name(screen)}: ${screen.caption}`,
-    ...screen.pins.map((pin, i) => `  - Callout ${i + 1}, ${pin.label}: ${pin.explanation}`),
-    ...transitions(screen),
-    ...(screen.route ? [`  - Route: ${screen.route}`] : []),
-  ]
+  const words = (screen: JourneyScreen) => [`${name(screen)}: ${screen.caption}`, ...screen.pins.map((pin, i) => `  - Callout ${i + 1}, ${pin.label}: ${pin.explanation}`)]
+  const route = (screen: JourneyScreen) => (screen.route ? [`  - Route: ${screen.route}`] : [])
+  const detail = (screen: JourneyScreen) => [...words(screen), ...transitions(screen), ...route(screen)]
   const opened = screens.find((screen) => screen.id === block.screenId)
   return [
     ...(journey.summary ? [`${journey.actors?.length ? `${journey.actors.join(", ")}: ` : ""}${journey.summary}`, ""] : []),
     ...(opened
       ? [`Open at screen ${screens.indexOf(opened) + 1} of ${screens.length}:`, "", ...detail(opened), "", ...folded("steps to another screen", screens.filter((screen) => screen !== opened).flatMap(detail))]
-      : ["Screens:", "", ...screens.flatMap((screen) => [name(screen), ...transitions(screen)]), "", ...folded("opens a screen", screens.flatMap((screen) => [`${name(screen)}: ${screen.caption}`]))]),
+      : ["Screens:", "", ...screens.flatMap((screen) => [name(screen), ...transitions(screen)]), "", ...folded("opens a screen", screens.flatMap((screen) => [...words(screen), ...route(screen)]))]),
   ]
 }
 
@@ -259,7 +257,8 @@ export function codepathText({ index }: Reader, block: CodepathBlock): string[] 
     const shown = []
     if (step.kind === "screen") {
       const screen = index.screens.get(step.screenId)
-      if (screen) shown.push(`[Screen: ${screen.title}] ${screen.caption}`, "")
+      // The player marks each callout on the picture by its number and name; only the journey explains them.
+      if (screen) shown.push(`[Screen: ${screen.title}] ${screen.caption}`, ...(screen.pins.length ? ["", ...screen.pins.map((pin, n) => `- Callout ${n + 1}: ${pin.label}`)] : []), "")
     } else {
       const specimen = index.specimens.get(step.specimenId)
       if (specimen) shown.push(`[Data example: ${specimen.title}]`, "", ...specimenText(specimen, step.scenarioId), "")

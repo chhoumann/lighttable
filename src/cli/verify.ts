@@ -155,7 +155,7 @@ function checkCore(r: Report, core: PacketData["core"]): void {
 
 /**
  * A trace flow: a plain title and two or more labeled steps over nodes the map has. A step that names where it comes
- * from arrives along a real edge; one that does not, such as a worker's late reply, needs none. The whole walk exists
+ * from arrives along a real edge from a node an earlier step reached; one that does not, such as a worker's late reply, needs none. The whole walk exists
  * after the change or before it, so the map can show every step of it in one picture.
  */
 function checkFlow(r: Report, architecture: ArchitectureGraph, flow: PacketTraceFlow, ids: Ids): void {
@@ -170,6 +170,7 @@ function checkFlow(r: Report, architecture: ArchitectureGraph, flow: PacketTrace
     for (const only of ["added", "removed"] as const) if (statuses.every((status) => status === only)) needs[only].add(name)
   }
   let whole = true
+  const seen = new Set<string>()
   for (const [i, { nodeId, fromNodeId, label, data }] of flow.steps.entries()) {
     const where = `${at} step ${i + 1}`
     r.require(filled(label), `${where} has no label`)
@@ -178,6 +179,8 @@ function checkFlow(r: Report, architecture: ArchitectureGraph, flow: PacketTrace
     const unknown = visited.filter(([, id]) => !ids.nodes.has(id))
     for (const [key, id] of unknown) r.fail(`${where} ${key} "${id}" is no node of the system map`)
     whole &&= unknown.length === 0
+    if (fromNodeId !== undefined && !unknown.length) r.require(seen.has(fromNodeId), `${where} comes from ${fromNodeId}, which no earlier step reaches; add a step for it first, or drop fromNodeId`)
+    seen.add(nodeId)
     if (unknown.length) continue
     for (const [, id] of visited) need(`node ${id}`, [ids.nodes.get(id)!.status])
     if (fromNodeId === undefined) continue
