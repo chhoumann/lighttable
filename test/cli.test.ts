@@ -530,12 +530,18 @@ describe("lighttable", { concurrency: 4 }, () => {
     assert.match((await build(doc)).stderr, /index\.mdx:1:1: lt:change#L2: a diff has two sets of line numbers.*lt:change#\/files\/0\/hunks\/0/)
   })
 
-  test("a thousand line references into a long log cost one split", () => {
+  test("a thousand line references into a long log cost one split", (t) => {
     const text = Array.from({ length: 40_000 }, (_, i) => `line ${i} ${"x".repeat(50)}`).join("\n")
     const captures = { log: { v: 1, id: "log", kind: "file", capturedAt: "", sha256: "", sourcePath: "log", text } } satisfies Record<string, Capture>
-    const start = performance.now()
-    for (let i = 1; i <= 1000; i++) assert.ok(String(resolveRef(captures, `lt:log#L${i * 40}`).value).startsWith(`line ${i * 40 - 1} `))
-    assert.ok(performance.now() - start < 250, `${(performance.now() - start).toFixed(0)} ms`)
+    const split = t.mock.method(String.prototype, "split")
+    try {
+      for (let i = 1; i <= 1000; i++) {
+        assert.ok(String(resolveRef(captures, `lt:log#L${i * 40}`).value).startsWith(`line ${i * 40 - 1} `))
+        assert.equal(split.mock.calls.filter((call) => call.this === text).length, 1, "the log should be split only once")
+      }
+    } finally {
+      split.mock.restore()
+    }
   })
 
   test("a value passed with --env is kept out of the record in every form a program prints", async () => {

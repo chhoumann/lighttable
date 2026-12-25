@@ -276,34 +276,54 @@ describe("leaks", () => {
   })
 })
 
-/*
-  Timing on a busy machine is noisy, so each check takes the fastest of a
-  few runs, and the limits leave room for a slow runner while still failing
-  anything quadratic: ten times the text would then cost a hundred times.
-*/
 describe("speed", () => {
-  const fastest = (run: () => unknown, rounds = 5) => Math.min(...Array.from({ length: rounds }, () => {
-    const start = performance.now()
-    run()
-    return performance.now() - start
-  }))
-  test("ten times the document costs far less than a hundred times the time", () => {
-    for (let i = 0; i < 5; i++) parseDocument(sampleDocument(20))
-    const [small, large] = [sampleDocument(20), sampleDocument(200)]
-    const [one, ten] = [fastest(() => parseDocument(small)), fastest(() => parseDocument(large), 3)]
-    assert.ok(ten / one < 30, `20 KB took ${one.toFixed(1)} ms and 200 KB ${ten.toFixed(1)} ms`)
+  // Thread CPU excludes time waiting on other jobs. Batch fast scans over at
+  // least five 1 ms ticks on Linux to keep the rounding error below one fifth.
+  function cost(run: (text: string) => unknown, text: string) {
+    const start = process.threadCpuUsage()
+    let calls = 0
+    let cpu = 0
+    do {
+      run(text)
+      calls++
+      const { user, system } = process.threadCpuUsage(start)
+      cpu = user + system
+    } while (cpu < 5000)
+    return cpu / calls
+  }
+
+  function scales(name: string, run: (text: string) => unknown, small: string, large: string) {
+    // The median of three adjacent pairs tolerates one compilation or GC outlier.
+    const ratios = Array.from({ length: 3 }, () => {
+      const one = cost(run, small)
+      return cost(run, large) / one
+    })
+    const growth = ratios.sort((a, b) => a - b)[1]!
+    // At 10x input, 30x is roughly halfway between linear (10x) and quadratic (100x) on a log scale.
+    assert.ok(growth < 30, `${name}: 10x input cost ${growth.toFixed(1)}x CPU`)
+  }
+
+  test("MDX parsing scales with document size", () => {
+    const small = sampleDocument(40)
+    parseDocument(small)
+    scales("MDX", parseDocument, small, sampleDocument(400))
   })
-  test("a 5,000-line diff parses, numbers and scans in milliseconds", () => {
-    const text = sampleDiff(5000)
-    const ms = fastest(() => { parseDiff(text).forEach((file) => file.hunks.forEach(hunkLines)); findLeaks(text) })
-    assert.ok(ms < 150, `${ms.toFixed(1)} ms`)
+
+  test("parsing, numbering and scanning scale up to a 5,000-line diff", () => {
+    const [small, large] = [sampleDiff(500), sampleDiff(5000)]
+    // sampleDiff grows the file count. Grow one hunk too, so recounting every preceding line is visible.
+    const hunk = (pairs: number) => `@@ -1,${pairs} +1,${pairs} @@\n${"-old value\n+new value\n".repeat(pairs)}`
+    scales("diff", (text) => parseDiff(text).forEach((file) => file.hunks.forEach(hunkLines)), small, large)
+    scales("line numbering", hunkLines, hunk(250), hunk(2500))
+    scales("diff leak scan", findLeaks, small, large)
   })
-  test("50 KB built to be slow is not", () => {
-    parseDocument(sampleDocument(20))
+
+  test("parsing and both scans scale up to 50 KB of hostile input", () => {
+    const small = hostileInputs(5 * 1024)
     for (const [name, text] of Object.entries(hostileInputs())) {
-      const [parse, scan] = [fastest(() => parseDocument(text), 1), Math.max(fastest(() => findLeaks(text), 1), fastest(() => ranNoTests({ stdout: text, stderr: "" }, "/"), 1))]
-      assert.ok(parse < 4000, `parsing ${name} took ${parse.toFixed(0)} ms`)
-      assert.ok(scan < 100, `scanning ${name} took ${scan.toFixed(0)} ms`)
+      scales(`parsing ${name}`, parseDocument, small[name]!, text)
+      scales(`leak scan of ${name}`, findLeaks, small[name]!, text)
+      scales(`test scan of ${name}`, (stdout) => ranNoTests({ stdout, stderr: "" }, "/"), small[name]!, text)
     }
   })
 })
