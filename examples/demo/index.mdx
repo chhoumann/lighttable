@@ -22,12 +22,12 @@ export const nodes = [
 export const edges = [
   { from: "web", to: "api", label: "owner session", change: "modified", refs: "lt:feed-auth" },
   { from: "ios", to: "api", label: "bearer token", change: "modified", refs: "lt:feed-auth" },
-  { from: "api", to: "standing", label: "ready?", change: "added", detail: "Evaluated before allowing a Workstream to complete.", refs: "lt:complete-gate" },
+  { from: "api", to: "standing", label: "ready?", before: "all done?", change: "modified", detail: "Evaluated before allowing a Workstream to complete.", refs: "lt:complete-gate" },
   { from: "api", to: "artifacts", label: "what was made", change: "added", refs: "lt:artifacts-derived" },
   { from: "api", to: "d1", label: "read, write", change: "modified", refs: "lt:migration-tables" },
   { from: "api", to: "hub", label: "it changed" },
-  { from: "api", to: "outbox", label: "steer", change: "added", refs: "lt:steer-deliver" },
-  { from: "api", to: "orca", label: "steer the item", change: "added", refs: "lt:steer-deliver" },
+  { from: "api", to: "outbox", label: "wakes, steers", before: "status wakes", change: "modified", refs: "lt:steer-deliver" },
+  { from: "api", to: "orca", label: "steer the item", before: "steer a card", change: "modified", refs: "lt:steer-deliver" },
   { from: "outbox", to: "hub", label: "outcome", change: "added", detail: "Marked `delivered` on 2xx; marked `failed` after a permanent 4xx refusal or the third failed attempt.", refs: "lt:outbox-delivery" },
   { from: "hub", to: "d1", label: "delivery", change: "added", refs: { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" } },
   { from: "hub", to: "web", label: "WebSocket" },
@@ -88,11 +88,23 @@ Dash is a private control plane where one owner coordinates a fleet of AI bots. 
 
 Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker, web app, and iPhone app: <Cite ref="lt:diff-scale#/dash/files" /> files, <Cite ref="lt:diff-scale#/dash/additions" /> lines added, and <Cite ref="lt:diff-scale#/dash/deletions" /> removed. A companion change, `fleet#394` (commit `fb563645`), updates the wake pipeline across <Cite ref="lt:diff-scale#/fleet/files" /> files so an owner's message reaches the lead bot directly.
 
-## The Mission Room in one page
+**Before**, a Workstream was a checklist of steps with a free-text final check. Nothing tracked whether anyone had verified the work, and messaging the lead bot meant routing through a card.
+
+**After**, a Workstream holds its Definition of Done, an independent judge's verdict tied to the current plan, in-room discoveries, collected artifacts, and a direct Mission Thread where every message tracks whether delivery succeeded or failed.
+
+## The system, before and after
+
+<SystemMap zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
+
+The lead bot posts replies back through the same authenticated API as every other bot (omitted from the map for clarity). [The Rouse route](lt:rouse-route) now accepts <Cite ref="lt:fleet-facts#/events" /> events and stores <Cite ref="lt:fleet-facts#/storedFields" /> fields per event.
+
+<ConceptCallout title="Why separate D1 from WebSocket-only FeedHub?" refs={["lt:migration-tables", { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" }]}>
+  D1 holds the authoritative state: steps, verdicts, and messages. FeedHub is a WebSocket-only fanout layer that sends a lightweight invalidation signal (an event kind and a monotonic sequence number) with no Workstream payload attached. Splitting storage from fanout keeps reconnects simple: an iPhone that sleeps through ten updates catches up in one HTTP read from D1 instead of replaying missed diffs.
+</ConceptCallout>
+
+## Five ideas behind it
 
 <OnePageModel
-  title="Before and after"
-  ideasTitle="Five ideas that explain most of the code"
   ideas={[
     { title: "One counter versions the plan", body: "`ledger_revision` increments whenever the plan changes. Each verdict stores the revision it judged, so staleness is a plain integer comparison rather than a flag someone has to clear.", refs: "lt:plan-change" },
     { title: "One function computes standing", body: "A single pure function derives the completion gate, active blockers, button label, and live status. The Worker uses it to reject incomplete closes, and the UI uses it to explain why.", refs: "lt:standing-gates" },
@@ -107,18 +119,12 @@ Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker,
     { choice: "Derive artifacts on read", why: "Storing no duplicate table means a video, preview, or PR link cannot go out of sync with its source verdict, message, or card.", tradeoff: "Each Workstream read scans linked records to deduplicate the list.", refs: "lt:artifacts-derived" },
     { choice: "Block incomplete closes, allow explicit override", why: "Refusal returns every blocker by name while letting the owner bypass the gate and recording the truth in `completion_json`.", tradeoff: "Web and iOS confirm locally and send `override: true`, so the `409` gate mainly protects scripts and API callers.", refs: "lt:complete-gate" },
   ]}
-  updates={{ since: "commit 40bc343d, the previous review round", items: [
+  updates={{ since: "commit `40bc343d`, the previous review round", items: [
     "Deleted Workstreams retain their IDs. Reusing a deleted ID now returns `409` instead of wiping its historical thread and verdicts.",
     "Concurrent creates with the same ID now reject the second request cleanly.",
     "Clicking \"1 reply\" at the top of the page jumps straight to the reply.",
   ] }}
->
-
-**Before**, a Workstream was a checklist of steps with a free-text final check. Nothing tracked whether anyone had verified the work, and messaging the lead bot meant routing through a card.
-
-**After**, a Workstream holds its Definition of Done, an independent judge's verdict tied to the current plan, in-room discoveries, collected artifacts, and a direct Mission Thread where every message tracks whether delivery succeeded or failed.
-
-</OnePageModel>
+/>
 
 ## Five pillars of the Mission Room
 
@@ -130,19 +136,9 @@ Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker,
 | Checklist with discoveries | Tracks steps across `found`, `open`, `done`, and `dropped`. Each bot discovery waits for [Accept or Drop](lt:discovery-edit). |
 | Artifacts | Videos, screenshots, previews, pull requests, and docs, [deduplicated on every read](lt:artifacts-derived). |
 
-## The system, before and after
-
-<SystemMap title="From the owner's words to the lead's chat" zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
-
-The lead bot posts replies back through the same authenticated API as every other bot (omitted from the map for clarity). [The Rouse route](lt:rouse-route) now accepts <Cite ref="lt:fleet-facts#/events" /> events and stores <Cite ref="lt:fleet-facts#/storedFields" /> fields per event.
-
-<ConceptCallout title="Why separate D1 from WebSocket-only FeedHub?" refs={["lt:migration-tables", { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" }]}>
-  D1 holds the authoritative state: steps, verdicts, and messages. FeedHub is a WebSocket-only fanout layer that sends a lightweight invalidation signal (an event kind and a monotonic sequence number) with no Workstream payload attached. Splitting storage from fanout keeps reconnects simple: an iPhone that sleeps through ten updates catches up in one HTTP read from D1 instead of replaying missed diffs.
-</ConceptCallout>
-
 ## Who trusts whom
 
-<TrustMatrix title="Every trust hop, what is checked, and how failures look" hops={[
+<TrustMatrix hops={[
   { boundary: "Into Dash", from: "Browser", to: "Worker", credential: "Cloudflare Access token", enforces: ["Valid signature, audience, issuer, and expiry", "Writes must match the same origin"], rejects: "`401` on an invalid or missing token; `403` on a cross-origin write.", refs: "lt:feed-auth" },
   { boundary: "Into Dash", from: "iPhone or bot", to: "Worker", credential: "`Authorization: Bearer` feed token", enforces: ["Constant-time digest comparison", "Bots cannot start, pause, or complete a Workstream"], rejects: "`401`. An invalid Bearer header never falls back to a browser cookie.", refs: "lt:feed-auth" },
   { boundary: "Into Dash", from: "Any app", to: "FeedHub", credential: "Same auth as HTTP reads", enforces: "WebSocket upgrade required; browser clients must match the same `Origin`", rejects: "`426` without a WebSocket upgrade; `403` on a mismatched origin." },
@@ -161,7 +157,7 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ### The owner writes to the lead
 
-<SequenceDiagram title="From the thread to the lead's chat" actors={[
+<SequenceDiagram actors={[
   { id: "app", label: "Owner's app", sub: "web or iPhone" }, { id: "worker", label: "Worker" }, { id: "hub", label: "FeedHub", sub: "and its outbox" }, { id: "ingress", label: "fleet-ingress" }, { id: "rouse", label: "Rouse" }, { id: "lead", label: "Lead bot" },
 ]} steps={[
   { from: "app", to: "worker", label: "POST the message, with an idempotency key", refs: "lt:steer-say", detail: "The app renders the message immediately as sending. Re-sending the same key is a no-op." },
@@ -188,7 +184,7 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ### A judge decides, and the plan moves on
 
-<SequenceDiagram title="From a verdict to a completed Workstream" actors={[
+<SequenceDiagram actors={[
   { id: "judge", label: "Judge", sub: "independent bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "app", label: "Owner's app" }, { id: "caller", label: "API caller", sub: "script, no UI" },
 ]} steps={[
   { from: "judge", to: "worker", label: "Read the Workstream at revision 12" },
@@ -217,7 +213,7 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ### A bot logs a discovery
 
-<SequenceDiagram title="From discovered to decided" actors={[
+<SequenceDiagram actors={[
   { id: "bot", label: "Bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "hub", label: "FeedHub" }, { id: "app", label: "Web and iPhone" },
 ]} steps={[
   { from: "bot", to: "worker", label: "POST step, state: found" },
@@ -249,7 +245,7 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
 
 ### Where a Workstream stands
 
-<StateMachine title="Workstream lifecycle and completion gate" states={[
+<StateMachine states={[
   { id: "proposed", label: "Proposed", initial: true, detail: "Any bot can propose a Workstream; only the owner can start it." },
   { id: "active", label: "Active" },
   { id: "paused", label: "Paused", detail: "Suppresses active status updates while paused." },
@@ -272,7 +268,7 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
 
 Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-facts#/standingCases" /> shared cases hold the web and iPhone apps to the exact same gate outcomes and copy.
 
-<StateMachine title="Standing rules across all 30 fixture cases" matrix={{ title: "All 30 shared cases", fold: true, axes: ["Case", "Verdict", "Blockers", "Button"], outcome: "Status", groups: cases }} />
+<StateMachine matrix={{ title: "All 30 shared cases", fold: true, axes: ["Case", "Verdict", "Blockers", "Button"], outcome: "Status", groups: cases }} />
 
 <ConceptCallout title="Why do TypeScript and Swift share one fixture file?" refs={["lt:swift-parity-test", "lt:standing-fixture"]}>
   Web and iOS both compute Workstream standing locally so the UI updates without waiting on a round trip. Two independent implementations drift fast: the phone could show "Ready" while the web app says "Waiting for a new check". Both test suites assert against `fixtures/workstreams/standing.json`, so changing a rule breaks the other platform's tests until both match. The suite guarantees parity across these 30 cases, though edge cases outside the fixture can still diverge.
@@ -280,23 +276,23 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 
 ### A step, from found to done
 
-<StateMachine title="Step and discovery lifecycle" states={[
+<StateMachine states={[
   { id: "found", label: "Found", initial: true, change: "added", detail: "An undecided discovery flagged by a bot. Not part of the plan yet, but blocks clean completion.", refs: "lt:migration-columns" },
   { id: "open", label: "Open", initial: true, detail: "Part of the active plan; blocks clean completion until finished or dropped." },
   { id: "done", label: "Done", terminal: true, detail: "Must be reopened before it can be dropped (dropping directly returns `409`). When linked to a card, the card controls completion.", refs: "lt:discovery-edit" },
   { id: "dropped", label: "Dropped", terminal: true, change: "added", detail: "Set aside with a drop reason; excluded from completion checks.", refs: "lt:migration-columns" },
 ]} transitions={[
-  { from: "found", to: "open", on: "accept", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
-  { from: "found", to: "dropped", on: "drop", guard: "revision + 0", change: "added", refs: "lt:revision-test" },
-  { from: "open", to: "done", on: "finish", guard: "revision + 1", refs: "lt:revision-test" },
-  { from: "done", to: "open", on: "reopen", guard: "revision + 1" },
-  { from: "open", to: "dropped", on: "drop", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
-  { from: "dropped", to: "open", on: "reopen", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
+  { from: "found", to: "open", on: "accept", effect: "revision + 1", change: "added", refs: "lt:revision-test" },
+  { from: "found", to: "dropped", on: "drop", effect: "revision unchanged", change: "added", refs: "lt:revision-test" },
+  { from: "open", to: "done", on: "finish", effect: "revision + 1", refs: "lt:revision-test" },
+  { from: "done", to: "open", on: "reopen", effect: "revision + 1" },
+  { from: "open", to: "dropped", on: "drop", effect: "revision + 1", change: "added", refs: "lt:revision-test" },
+  { from: "dropped", to: "open", on: "reopen", effect: "revision + 1", change: "added", refs: "lt:revision-test" },
 ]} />
 
 ### A verdict, fresh and stale
 
-<StateMachine title="Verdict freshness lifecycle" states={[
+<StateMachine states={[
   { id: "none", label: "No verdict", initial: true },
   { id: "pass", label: "Pass", change: "added", detail: "Fresh as long as its `ledger_revision` equals the Workstream's current revision.", refs: "lt:verdict-write" },
   { id: "fail", label: "Fail", change: "added", refs: "lt:verdict-write" },
@@ -318,7 +314,7 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 
 Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables, seven columns, two indexes, and one trigger, bringing Dash to <Cite ref="lt:dash-facts#/workstreamTables" /> Workstream tables. Every new column is nullable or carries a default, so the previous Worker build can keep writing during rollout.
 
-<SchemaView title="The Workstream tables" tables={[
+<SchemaView tables={[
   { name: "workstream_verdicts", change: "added", note: "Append-only record of independent judge verdicts, ordered newest last.", refs: { ref: "lt:migration-tables#L19-L33", label: "Migration 0024, lines 19 to 33" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
     { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },

@@ -1,8 +1,10 @@
 /*
   Lays out a directed graph in layers. An edge that spans several layers
   takes a lane of its own through each one between, sized and placed like a
-  node, so it passes beside the boxes there and never behind one. Edges
-  bend only in the channels between layers, where there are no boxes. Works
+  node, so it passes beside the boxes there and never behind one. Edges turn
+  only in the channels between layers, where there are no boxes: each runs
+  along the flow, across on a track of its own, and along again, so any two
+  cross at a right angle. A label stands where no other edge passes. Works
   in (main, cross): main runs along the flow, across a page or down it.
 */
 
@@ -24,6 +26,8 @@ interface Placed {
 export interface Hop {
   from: [main: number, cross: number]
   to: [main: number, cross: number]
+  /** How far along it turns to run across. None when it runs straight. */
+  turn?: number
 }
 
 interface Route {
@@ -42,6 +46,8 @@ export interface Layout {
   routes: Route[]
   length: number
   breadth: number
+  /** Some label found no place where only its own edge passes. */
+  crowded: boolean
 }
 
 const NODE_GAP = 26
@@ -49,8 +55,14 @@ const NODE_GAP = 26
 const WIDE_PORT = 44
 const LANE_GAP = 14
 const LANE = 14
-/** With the gap beside it, as far from the next lane as two edges are where they leave a box. */
-const SLIM_LANE = 0
+/** Room for the turn out of a box, and for an arrowhead before the next one. */
+const LEAVE = 14
+const ARRIVE = 20
+/** Between two tracks, and around the label of one. */
+const TRACK = 12
+const LABEL_AIR = 8
+/** Closer than this, two edges read as one. */
+const TOUCH = 9
 /** Room between two edges on one side of a node, so each keeps its own target for a pointer. */
 export const PORT = 14
 
@@ -210,22 +222,104 @@ export function rankByZone(nodes: { id: string; zone: string }[], edges: Pick<Gr
 export interface LayoutOptions {
   /** The least room after each layer. */
   gap?: number | ((layer: number) => number)
-  /** The room at the start and the end of the channel after a layer that its labels stay out of. */
+  /** The room at the start and the end of the channel after a layer that its edges only pass straight through. */
   clear?: (layer: number) => readonly [number, number]
+  /** Labels stand across the flow on the track where an edge turns, or along it where an edge leaves its box. */
+  labels?: "across" | "along"
   /** The least room between two nodes of one layer. */
   apart?: number
   /** The least room between two edges on one side of a node. */
   port?: number
-  /** Keeps the lane of a long edge thin, and its label in the emptiest channel it runs through. */
-  slim?: boolean
   /** Fixes the layers. Without it each node goes one past its furthest parent. */
   rank?: ReadonlyMap<string, number>
   /** Nodes that stay side by side. Every node is in one. */
   blocks?: Block[]
 }
 
+/** One edge in one channel: it enters at `a`, leaves at `b`, and may carry its label here. */
+interface Run {
+  a: number
+  b: number
+  label?: { main: number; cross: number }
+}
+const bends = (run: Run) => Math.abs(run.a - run.b) >= 1
+const extent = (run: Run, at: number | undefined): [number, number] => {
+  const half = (run.label?.cross ?? 0) / 2
+  return [Math.min(run.a, run.b, (at ?? run.a) - half), Math.max(run.a, run.b, (at ?? run.b) + half)]
+}
+
+/** Where on its track a run's label stands clear of every other run, as near its middle as can be. `order` says which run turns first. */
+function clearSpot(run: Run, order: Run[]): number | undefined {
+  if (!run.label) return undefined
+  const half = run.label.cross / 2
+  const mine = order.indexOf(run)
+  // Runs that turn later still go along where they entered, and those that turned before go where they leave.
+  const passing = order.flatMap((other, i) => (i === mine ? [] : [i > mine ? other.a : other.b]))
+  const [low, high] = [Math.min(run.a, run.b), Math.max(run.a, run.b)]
+  const middle = (low + high) / 2
+  // It may reach past the ends of its track, as long as the edge still runs into it.
+  const reach = (high - low) / 2 + Math.max(0, half - 10)
+  for (let off = 0; off <= reach; off += 4) {
+    for (const at of off ? [middle - off, middle + off] : [middle]) {
+      if (passing.every((cross) => Math.abs(cross - at) > half + 4)) return at
+    }
+  }
+  return undefined
+}
+
+/** Gives every run in a channel its place in the order of turning, with the fewest crossings, none on top of another, and labels clear. */
+function orderRuns(runs: Run[]): Run[] {
+  const cost = (order: Run[]) => {
+    let total = 0
+    order.forEach((first, i) => {
+      if (first.label && clearSpot(first, order) === undefined) total += 8
+      for (const second of order.slice(i + 1)) {
+        const [low, high] = extent({ a: first.a, b: first.b }, undefined)
+        const [low2, high2] = extent({ a: second.a, b: second.b }, undefined)
+        if (second.a > low && second.a < high) total++
+        if (first.b > low2 && first.b < high2) total++
+        // The first has come over to where the second still runs.
+        if (Math.abs(first.b - second.a) < TOUCH && (bends(first) || bends(second))) total += 20
+      }
+    })
+    return total
+  }
+  let best = [...runs].sort((x, y) => x.a - y.a)
+  let least = cost(best)
+  for (let round = 0; round < 6 && least > 0; round++) {
+    const before = least
+    for (const run of runs) {
+      const rest = best.filter((item) => item !== run)
+      for (let i = 0; i <= rest.length; i++) {
+        const order = [...rest.slice(0, i), run, ...rest.slice(i)]
+        const now = cost(order)
+        if (now < least) [best, least] = [order, now]
+      }
+    }
+    if (least === before) break
+  }
+  return best
+}
+
+/** Runs that do not meet share a track. Returns each one's track, where its label stands, and how deep every track is. */
+function tracksOf(runs: Run[]): { track: Map<Run, number>; at: Map<Run, number>; depth: number[]; crowded: boolean } {
+  const order = orderRuns(runs)
+  const spots = order.flatMap((run) => (run.label ? [{ run, spot: clearSpot(run, order) }] : []))
+  const at = new Map(spots.map(({ run, spot }) => [run, spot ?? (run.a + run.b) / 2]))
+  const track = new Map<Run, number>()
+  const depth: number[] = []
+  // One that runs straight through needs no track, only that labels keep off it.
+  order.filter((run) => bends(run) || run.label).forEach((run, i, turning) => {
+    const [low, high] = extent(run, at.get(run))
+    const mine = Math.max(0, ...turning.slice(0, i).flatMap((other) => { const [from, to] = extent(other, at.get(other)); return from < high + TOUCH && low < to + TOUCH ? [track.get(other)! + 1] : [] }))
+    track.set(run, mine)
+    depth[mine] = Math.max(depth[mine] ?? TRACK, run.label ? run.label.main + LABEL_AIR : TRACK)
+  })
+  return { track, at, depth, crowded: spots.some(({ spot }) => spot === undefined) }
+}
+
 /** `length` is every node's size along the flow. `before` and `after` keep room free on either side of a node, such as for an edge to itself. */
-export function layoutGraph(nodes: { id: string; breadth: number; before?: number; after?: number }[], edges: GraphEdge[], length: number, { gap = 84, clear = () => [0, 0], apart: least = NODE_GAP, port = PORT, slim = false, rank, blocks = nodes.map((node) => ({ ids: [node.id], gaps: [] })) }: LayoutOptions = {}): Layout {
+export function layoutGraph(nodes: { id: string; breadth: number; before?: number; after?: number }[], edges: GraphEdge[], length: number, { gap = 50, clear = () => [LEAVE, ARRIVE], labels = "across", apart: least = NODE_GAP, port = PORT, rank, blocks = nodes.map((node) => ({ ids: [node.id], gaps: [] })) }: LayoutOptions = {}): Layout {
   const ids = nodes.map((node) => node.id)
   const blockOf = new Map(blocks.flatMap((block) => block.ids.map((id) => [id, block] as const)))
   const loop = (edge: GraphEdge) => edge.from === edge.to
@@ -264,7 +358,7 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     const chain: Link[] = []
     let at = start
     for (let layer = start.layer + 1; layer <= end.layer; layer++) {
-      const next: Item = layer === end.layer ? end : { layer, breadth: slim ? SLIM_LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
+      const next: Item = layer === end.layer ? end : { layer, breadth: labels === "along" ? LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
       if (next !== end) layers[layer]!.push(next)
       const link: Link = { from: at, to: next, fromAt: at === start ? offset.get(from)! : 0, toAt: next === end ? offset.get(to)! : 0, edge, start: 0, end: 0 }
       at.after.push(link)
@@ -329,97 +423,97 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     }
   }
 
-  const top = Math.min(...best.flat().map((item) => item.center - item.breadth / 2))
-  const bottom = Math.max(...best.flat().map((item) => item.center + item.breadth / 2))
-  // The channel that carries each label. A long edge has room for its own in a lane, unless lanes are thin.
-  const carried = new Map<number, number[]>()
-  const crowd = (layer: number) => (carried.get(layer) ?? []).reduce((sum, i) => sum + real[i]!.label!.cross, 0)
-  for (const [i, chain] of [...chains.entries()].filter(([i]) => real[i]!.label).sort(([, a], [, b]) => a.length - b.length)) {
-    if (chain.length > 1 && !slim) continue
-    const layer = chain.map((link) => link.from.layer).reduce((a, b) => (crowd(b) < crowd(a) ? b : a))
-    carried.set(layer, [...(carried.get(layer) ?? []), i])
-  }
-  // Labels too many for the breadth of the drawing stand in several rows, each still on its own edge.
-  const rowsIn = (layer: number) => Math.max(1, Math.min(carried.get(layer)?.length ?? 1, Math.ceil((crowd(layer) + 2 * (carried.get(layer)?.length ?? 0)) / (bottom - top))))
-  const tallest = (layer: number) => Math.max(0, ...(carried.get(layer) ?? []).map((edge) => real[edge]!.label!.main))
-  const channel = best.map((_, i) => {
-    const [after, before] = clear(i)
-    return Math.max(typeof gap === "number" ? gap : gap(i), ...(carried.has(i) ? [rowsIn(i) * tallest(i) + Math.max(44, after + before + 12)] : []))
-  })
-  const starts: number[] = []
-  best.forEach((_, i) => starts.push(i === 0 ? 0 : starts[i - 1]! + length + channel[i - 1]!))
-
-  const routed = chains.map((chain, i): Route => ({
-    hops: chain.map((link) => ({ from: [starts[link.from.layer]! + length, link.start - top], to: [starts[link.to.layer]!, link.end - top] })),
-    reversed: back.has(i),
-  }))
-  chains.forEach((chain, i) => {
-    if (!real[i]!.label || chain.length === 1 || slim) return
-    const lane = chain[Math.floor((chain.length - 1) / 2)]!.to
-    routed[i]!.label = { main: starts[lane.layer]! + length / 2, cross: lane.center - top }
-  })
-  // Labels that share a row are spaced apart along their curves, and stay within the drawing.
-  for (const [layer, all] of carried) {
-    const [after, before] = clear(layer)
-    const hopOf = (i: number) => routed[i]!.hops[chains[i]!.findIndex((link) => link.from.layer === layer)]!
-    const middle = (i: number) => (hopOf(i).from[1] + hopOf(i).to[1]) / 2
-    const across = (i: number) => real[i]!.label!.cross
-    all.sort((a, b) => middle(a) - middle(b))
-    const rows = rowsIn(layer)
-    for (let row = 0; row < rows; row++) {
-      const group = all.filter((_, k) => k % rows === row)
-      const [from, to] = [starts[layer]! + length + after, starts[layer + 1]! - before]
-      const line = (from + to) / 2 + (row - (rows - 1) / 2) * tallest(layer)
-      const between = group.slice(1).map((i, k) => (across(i) + across(group[k]!)) / 2 + 2)
-      const at = spread(group.map((i) => (rows > 1 ? pointAt(hopOf(i), 0, line)[1] : middle(i))), between)
-      group.forEach((i, k) => (at[k] = Math.max(at[k]!, k ? at[k - 1]! + between[k - 1]! : across(i) / 2)))
-      for (let k = group.length - 1; k >= 0; k--) at[k] = Math.min(at[k]!, k < group.length - 1 ? at[k + 1]! - between[k]! : bottom - top - across(group[k]!) / 2)
-      group.forEach((i, k) => {
-        const hop = hopOf(i)
-        const half = real[i]!.label!.main / 2 + 6
-        const main = rows > 1 ? line : Math.min(hop.to[0] - half - Math.max(8, before), Math.max(hop.from[0] + half + after, pointAtCross(hop, at[k]!)))
-        routed[i]!.label = { main, cross: at[k]! }
-      })
+  // A jog of a few pixels reads as a mistake, so an edge that nearly runs straight does: its lanes move to where it ends, and its end to where it comes from.
+  for (const [i, layer] of [...best.entries()].reverse()) layer.forEach((item, k) => {
+    const [before, after] = [item.before[0], item.after[0]]
+    if (item.block || !before || !after) return
+    for (const at of [after.end, before.start]) {
+      if (item.center === at || Math.abs(item.center - at) >= 12) continue
+      if ((k && at - layer[k - 1]!.center < apart[i]![k - 1]! - LANE_GAP / 2) || (k < layer.length - 1 && layer[k + 1]!.center - at < apart[i]![k]! - LANE_GAP / 2)) continue
+      item.center = before.end = after.start = at
+      break
     }
+  })
+  for (const item of best.flat()) for (const link of item.block ? item.before : []) {
+    if (Math.abs(link.start - link.end) < 12 && !item.before.some((other) => other !== link && Math.abs(other.end - link.start) < PORT)) link.end = link.start
   }
+
+  const channels = best.slice(0, -1).map((_, layer) => {
+    const [after, before] = clear(layer)
+    const runs = new Map<Link, Run>()
+    let words = 0
+    for (const chain of chains) for (const link of chain) {
+      if (link.from.layer !== layer) continue
+      const label = real[link.edge]!.label
+      if (labels === "along" && label && link === chain[0]) words = Math.max(words, label.main + LABEL_AIR)
+      runs.set(link, { a: link.start, b: link.end, ...(labels === "across" && label && chain.length === 1 && { label }) })
+    }
+    const { track, at, depth, crowded } = tracksOf([...runs.values()])
+    const used = depth.reduce((sum, size) => sum + size, 0)
+    const size = Math.max(typeof gap === "number" ? gap : gap(layer), after + words + used + before)
+    // What the tracks leave over goes to both sides of them, or to the words along the flow.
+    const spare = size - after - words - used - before
+    const first = after + words + (labels === "along" ? spare : spare / 2)
+    const middle = depth.map((own, i) => first + depth.slice(0, i).reduce((sum, value) => sum + value, 0) + own / 2)
+    return { runs, track, at, middle, size, crowded, words: after + (words + (labels === "along" ? spare : 0)) / 2 }
+  })
+  // A label beside the outermost edge makes the drawing wider.
+  const spans = [...best.flat().map((item) => [item.center, item.breadth / 2] as const), ...channels.flatMap(({ at }) => [...at].map(([run, center]) => [center, run.label!.cross / 2] as const))]
+  const top = Math.min(...spans.map(([center, half]) => center - half))
+  const bottom = Math.max(...spans.map(([center, half]) => center + half))
+  const starts: number[] = []
+  best.forEach((_, i) => starts.push(i === 0 ? 0 : starts[i - 1]! + length + channels[i - 1]!.size))
+
+  const routed = chains.map((chain, i): Route => {
+    const label = real[i]!.label
+    let place: Route["label"]
+    const hops = chain.map((link, k): Hop => {
+      const channel = channels[link.from.layer]!
+      const base = starts[link.from.layer]! + length
+      const run = channel.runs.get(link)!
+      const turn = channel.track.has(run) ? base + channel.middle[channel.track.get(run)!]! : undefined
+      if (run.label) place = { main: turn!, cross: channel.at.get(run)! - top }
+      else if (label && labels === "along" && k === 0) place = { main: base + channel.words, cross: link.start - top }
+      return { from: [base, link.start - top], to: [starts[link.to.layer]!, link.end - top], ...(bends(run) && { turn }) }
+    })
+    // Across the flow a long edge has room for its label in a lane, where nothing else is.
+    if (label && !place) {
+      const lane = chain[Math.floor((chain.length - 1) / 2)]!.to
+      place = { main: starts[lane.layer]! + length / 2, cross: lane.center - top }
+    }
+    return { hops, reversed: back.has(i), ...(place && { label: place }) }
+  })
   let next = 0
   return {
     nodes: new Map([...items].map(([id, item]) => [id, { main: starts[item.layer]!, cross: item.center + offset.get(id)! - breadth.get(id)! / 2 - top, length, breadth: breadth.get(id)! }])),
     routes: edges.map((edge) => (inside(edge) ? { hops: [], reversed: false, ...(!loop(edge) && { beside: true }) } : routed[next++]!)),
     length: starts.at(-1)! + length,
     breadth: bottom - top,
+    crowded: channels.some((channel) => channel.crowded),
   }
 }
 
-/** A point on a hop's curve, for t from 0 to 1. Its handles run along the flow, so it never leaves its channel. */
-export function onHop({ from, to }: Hop, t: number): [number, number] {
-  const middle = (from[0] + to[0]) / 2
-  const [a, b, c, d] = [(1 - t) ** 3, 3 * (1 - t) ** 2 * t, 3 * (1 - t) * t ** 2, t ** 3]
-  return [a * from[0] + (b + c) * middle + d * to[0], (a + b) * from[1] + (c + d) * to[1]]
+/** The corners an edge goes through, ends included. */
+export function cornersOf(hops: Hop[]): [main: number, cross: number][] {
+  return hops.flatMap(({ from, to, turn }) => (turn === undefined ? [from, to] : [from, [turn, from[1]], [turn, to[1]], to]))
 }
 
-/** Where a hop's curve reaches `value` along the flow (axis 0) or across it (axis 1). It runs one way along both. */
-function pointAt(hop: Hop, axis: 0 | 1, value: number): [number, number] {
-  let [a, b] = [0, 1]
-  for (let i = 0; i < 20; i++) {
-    const t = (a + b) / 2
-    if (onHop(hop, t)[axis] < value === hop.from[axis] < hop.to[axis]) a = t
-    else b = t
-  }
-  return onHop(hop, a)
-}
+const ROUND = 9
 
-function pointAtCross(hop: Hop, cross: number): number {
-  const [low, high] = [Math.min(hop.from[1], hop.to[1]), Math.max(hop.from[1], hop.to[1])]
-  return high - low < 1 || cross <= low || cross >= high ? (hop.from[0] + hop.to[0]) / 2 : pointAt(hop, 1, cross)[0]
-}
-
-/** An SVG path. `down` lays the flow down the page. */
+/** An SVG path with its corners rounded off. `down` lays the flow down the page. */
 export function pathOf(hops: Hop[], down: boolean): string {
-  const at = (main: number, cross: number) => (down ? `${round(cross)},${round(main)}` : `${round(main)},${round(cross)}`)
-  return hops.map(({ from, to }, i) => {
-    const middle = (from[0] + to[0]) / 2
-    return `${i ? "L" : "M"}${at(...from)} C${at(middle, from[1])} ${at(middle, to[1])} ${at(...to)}`
+  const at = ([main, cross]: readonly [number, number]) => (down ? `${round(cross)},${round(main)}` : `${round(main)},${round(cross)}`)
+  const corners = cornersOf(hops).filter((corner, i, all) => !i || Math.hypot(corner[0] - all[i - 1]![0], corner[1] - all[i - 1]![1]) > 0.5)
+  return corners.map((corner, i) => {
+    const [before, after] = [corners[i - 1], corners[i + 1]]
+    if (!before || !after) return `${i ? "L" : "M"}${at(corner)}`
+    /** On the way from the corner to a neighbor, a radius away. */
+    const toward = (other: readonly [number, number]): [number, number] => {
+      const far = Math.hypot(other[0] - corner[0], other[1] - corner[1])
+      const step = Math.min(ROUND, far / 2) / far
+      return [corner[0] + (other[0] - corner[0]) * step, corner[1] + (other[1] - corner[1]) * step]
+    }
+    return `L${at(toward(before))} Q${at(corner)} ${at(toward(after))}`
   }).join(" ")
 }
 const round = (value: number) => Math.round(value * 10) / 10

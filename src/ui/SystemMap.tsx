@@ -31,6 +31,8 @@ interface MapEdge {
   from: string
   to: string
   label?: string
+  /** What it carried before the change, when that was something else. */
+  before?: string
   detail?: ReactNode
   refs?: RefsProp
   change?: Change
@@ -40,6 +42,9 @@ interface MapEdge {
 
 const VIEWS = { before: "Before", after: "After", changed: "Changed", since: "Since last update" }
 type View = keyof typeof VIEWS
+/** What the panel beside a map takes with the gap before it, as in the stylesheet. Both follow from one width, so a map is never drawn for a room it has for a frame. */
+const PANEL = 328
+const GROUPS: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
 
 // The two sources below are called and not mounted, so what they find wrong still carries the document's line. See `located`.
 
@@ -55,7 +60,7 @@ function seen(view: View, { change, since }: { change?: Change; since?: Change }
 export function SystemMap({ capture: name, title, zones, nodes: givenNodes, edges: givenEdges, view: first }: { capture?: string; title?: string; zones?: string[]; nodes?: MapNode[]; edges?: MapEdge[]; view?: View }) {
   if (name !== undefined) return CapturedMap({ name, title, zones, view: first })
   if (givenNodes === undefined) fail("SystemMap", 'needs nodes and edges, or capture="<id>"')
-  return DrawnMap({ title: title ?? "System map", zones, nodes: givenNodes, edges: givenEdges ?? [], view: first })
+  return DrawnMap({ title, zones, nodes: givenNodes, edges: givenEdges ?? [], view: first })
 }
 
 /** A tool can print a map. Its rows cite evidence in `ref`, and a row without any opens itself. */
@@ -67,8 +72,9 @@ function CapturedMap({ name, title, zones, view }: { name: string; title?: strin
   return DrawnMap({ title: title ?? capture.label ?? "System map", zones, nodes: rows<MapNode>("nodes"), edges: rows<MapEdge>("edges"), view, source: `lt:${capture.id}`, status })
 }
 
-function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, view: first, source, status }: { title: string; zones?: string[]; nodes: MapNode[]; edges: MapEdge[]; view?: View; source?: string; status?: Claim["status"] }) {
+function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, view: first, source, status }: { title?: string; zones?: string[]; nodes: MapNode[]; edges: MapEdge[]; view?: View; source?: string; status?: Claim["status"] }) {
   const { bundle, open } = useLt()
+  const name = title ?? "System map"
   const [box, width] = useWidth<HTMLDivElement>(1200)
   const nodes = listOf("SystemMap", "nodes", givenNodes, ["id"]).map((node) => ({ ...node, id: String(node.id), label: String(node.label ?? node.id), claims: claimsOf(bundle, "SystemMap", `node "${node.id}"`, node.refs ?? node.record) }))
   if (!nodes.length) fail("SystemMap", "needs at least one node")
@@ -93,8 +99,9 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
   const beside = width >= 1180
   const labelOf = (id: string) => nodes.find((item) => item.id === id)!.label
   const shown = nodes.map((item) => ({ ...item, now: seen(view, item) })).filter(({ now }) => !now.hidden)
-  const changed = shown.filter(({ now }) => now.change)
-  const listed = changed.length ? changed : shown
+  const groups = shown.some(({ now }) => now.change)
+    ? (["added", "modified", "removed"] as const).map((change) => ({ name: view === "since" ? `${GROUPS[change]} since last update` : GROUPS[change], items: shown.filter(({ now }) => now.change === change) })).filter(({ items }) => items.length)
+    : [{ name: "Components", items: shown }]
   const drawn = edges.filter((edge) => !seenEdge(view, edge, nodes).hidden)
   const proven = drawn.filter((edge) => edge.proven).length
   const marks = (["added", "modified", "removed"] as const).filter((change) => parts.some((part) => { const now = seen(view, part); return !now.hidden && now.change === change }))
@@ -106,9 +113,9 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
     >
       <div ref={box} className="lt-map-body" data-beside={beside || undefined}>
         <Graph
-          name={title} zones={zones} signed={views.length > 0} picked={node?.id}
+          name={name} zones={zones} signed={views.length > 0} width={beside ? width - PANEL : width} picked={node?.id}
           nodes={nodes.map((item) => ({ id: item.id, label: item.label, sub: item.group, zone: item.zone, status: item.claims[0]?.status, ...seen(view, item) }))}
-          links={edges.map((edge) => ({ from: edge.from, to: edge.to, label: edge.label, name: edge.proven ? "verified" : "author-drawn", proven: edge.proven, status: edge.claims[0]?.status, ...seenEdge(view, edge, nodes) }))}
+          links={edges.map((edge) => ({ from: edge.from, to: edge.to, label: saysIn(view, edge), other: edge.before === undefined ? undefined : view === "before" ? edge.label : edge.before, name: edge.proven ? "verified" : "author-drawn", proven: edge.proven, status: edge.claims[0]?.status, ...seenEdge(view, edge, nodes) }))}
           onNode={(id, from) => pick(id, from)}
           onLink={(i) => (edges[i]!.claims.length ? (from) => open(edges[i]!.claims[0]!.ref, from) : undefined)}
         />
@@ -119,18 +126,17 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
             {node.after && <Part name="After"><p><Prose>{node.after}</Prose></p></Part>}
             {node.update && <Part name="Since last update"><p><Prose>{node.update}</Prose></p></Part>}
             {node.claims.length > 0 && <Part name="Evidence"><Refs claims={node.claims} /></Part>}
-            <Connections edges={edges.filter((edge) => !seenEdge(view, edge, nodes).hidden && (edge.from === node.id || edge.to === node.id))} id={node.id} labelOf={labelOf} />
+            <Connections edges={edges.filter((edge) => !seenEdge(view, edge, nodes).hidden && (edge.from === node.id || edge.to === node.id))} view={view} id={node.id} labelOf={labelOf} />
             {node.files && node.files.length > 0 && <Part name="Files"><ul className="lt-paths">{node.files.map((file) => <li key={file}><FilePath path={file} /></li>)}</ul></Part>}
           </Inspector>
         ) : beside && (
-          <nav className="lt-inspector" aria-label={`Parts of ${title}`}>
-            <h4>{changed.length ? VIEWS[view === "since" ? "since" : "changed"] : "Components"}</h4>
-            <ul className="lt-parts">{listed.map((item) => <li key={item.id}><button type="button" onClick={(event) => pick(item.id, box.current?.querySelector(`[data-node="${CSS.escape(item.id)}"]`) ?? event.currentTarget)}><span>{item.label}</span>{item.now.change && <ChangeTag change={item.now.change} />}</button></li>)}</ul>
+          <nav className="lt-inspector" aria-label={`Parts of ${name}`}>
+            {groups.map(({ name, items }) => <div key={name}><h4>{name}</h4><ul className="lt-parts">{items.map((item) => <li key={item.id}><button type="button" onClick={(event) => pick(item.id, box.current?.querySelector(`[data-node="${CSS.escape(item.id)}"]`) ?? event.currentTarget)}>{item.label}</button></li>)}</ul></div>)}
           </nav>
         )}
       </div>
       <ul className="lt-legend">
-        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{{ added: "New", modified: "Changed", removed: "Removed" }[change]}</li>)}
+        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{GROUPS[change]}</li>)}
         {proven > 0 && <li><span><u>Underlined</u> arrows open the capture that backs them ({proven})</span></li>}
         {proven < drawn.length && <li>{proven ? "The rest are drawn by the author" : "Arrows are drawn by the author"} ({drawn.length - proven})</li>}
       </ul>
@@ -144,13 +150,21 @@ function seenEdge(view: View, edge: MapEdge, nodes: MapNode[]) {
   return { ...now, hidden: now.hidden || nodes.some((node) => (node.id === edge.from || node.id === edge.to) && seen(view, node).hidden) }
 }
 
-function Connections({ edges, id, labelOf }: { edges: (MapEdge & { claims: Claim[] })[]; id: string; labelOf: (id: string) => string }) {
+/** What an arrow carries in a view. */
+const saysIn = (view: View, edge: MapEdge) => (view === "before" ? edge.before ?? edge.label : edge.label)
+
+/** The arrows of a part. What one carries is itself the way to its evidence. */
+function Connections({ edges, id, view, labelOf }: { edges: (MapEdge & { claims: Claim[] })[]; id: string; view: View; labelOf: (id: string) => string }) {
   if (!edges.length) return null
   return (
     <Part name="Connections">
-      <ul className="lt-connections">{edges.map((edge, i) => (
-        <li key={i}><span><b>{edge.from === id ? "To" : "From"} {labelOf(edge.from === id ? edge.to : edge.from)}</b>{edge.label && ` ${edge.label}`}</span>{edge.detail && <p><Prose>{edge.detail}</Prose></p>}<Refs claims={edge.claims} /></li>
-      ))}</ul>
+      <ul className="lt-connections">{edges.map((edge, i) => {
+        const says = saysIn(view, edge)
+        const [first, ...rest] = edge.claims
+        return (
+          <li key={i}><span>{edge.from === id ? "To" : "From"} <b>{labelOf(edge.from === id ? edge.to : edge.from)}</b> </span><Refs claims={first ? [{ ...first, label: says ?? first.label }, ...rest] : []} />{!first && says}{edge.detail && view !== "before" && <p><Prose>{edge.detail}</Prose></p>}</li>
+        )
+      })}</ul>
     </Part>
   )
 }

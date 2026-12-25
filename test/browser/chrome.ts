@@ -302,6 +302,12 @@ export class Tab {
       const el = document.querySelector(sel)
       if (!el) return null
       el.scrollIntoView({ block: "center", inline: "nearest" })
+      // An arrow turns corners, so the middle of its box can be beside it.
+      const line = el.matches(".lt-edge, .lt-hit") ? el.closest(".lt-edge")!.querySelector<SVGPathElement>("path.lt-hit") : null
+      if (line) {
+        const { x, y } = line.getPointAtLength(line.getTotalLength() / 2).matrixTransform(line.getScreenCTM()!)
+        return { x, y }
+      }
       // The first line of text that wraps: the middle of its whole box can fall between its lines.
       const rect = el.getClientRects()[0] ?? el.getBoundingClientRect()
       return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }

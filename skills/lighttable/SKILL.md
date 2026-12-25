@@ -20,8 +20,8 @@ Run commands via `npx lighttable` after `npm i -D @chhoumann/lighttable`, or sta
 
 1. **Read the change at its exact commits first.** Map what each component did before, what it does now, and which tradeoffs were chosen. Treat descriptions and commit messages as claims to verify against code.
 2. **Capture minimal evidence as you go.** Record the 10 to 30 code slices, single-file diffs (`git-diff --path <file>`), and command runs that carry the explanation. Everything captured ships inside the built HTML, so omit sensitive internals from private repos.
-3. **Measure deltas by replay.** Capture a JSON-printing command at the base commit (`--repo` and `--ref`), then `replay` it at the head commit. `<Cite>` renders `5 (from 3)` and the drawer shows both runs side by side.
-4. **Order the page for comprehension:** two-sentence system framing, `<OnePageModel>`, `<SystemMap>`, `<TrustMatrix>`, a `<SequenceDiagram>` per key flow, `<StateMachine>`, and `<SchemaView>`. Omit views the change does not touch.
+3. **Measure deltas by replay.** Capture a JSON-printing command at the base commit (`--repo` and `--ref`), then `replay` it at the head commit. `<Cite>` renders `5 (from 3)` and the drawer shows what moved between the runs.
+4. **Order the page for comprehension:** two short paragraphs of framing with before and after, `<SystemMap>` within the first screen, `<OnePageModel>`, `<TrustMatrix>`, a `<SequenceDiagram>` per key flow, `<StateMachine>`, and `<SchemaView>`. Omit views the change does not touch.
 5. **Explain the why in place.** Add a short, first-principles `<ConceptCallout>` right where a reader would pause and ask why a mechanism exists.
 6. **Close with verification and rollout boundaries.** Cite what actually ran, list what was not verified, and call out anything merged but not yet live.
 
@@ -102,22 +102,23 @@ Shared by all of them:
 
 - `refs`: evidence for one item. Takes `"lt:policy#/retries"`, `{ ref: "lt:policy", label: "The policy" }`, or a list of either. Every reference is checked at build time, even inside closed panels.
 - `change`: `"added"`, `"modified"`, or `"removed"`, compared with before. Omit it for unchanged items.
+- `title?` stands above the component. Leave it out right under a heading that already names it.
 - Text props take a string (backticks mark `code`) or JSX.
 - Long arrays read cleanest in an `export const nodes = [...]` block above the component.
 
 | Component | Props |
 | --- | --- |
 | `<OnePageModel>` | `summary` (or children), `ideas: [{ title, body, refs? }]` (3 to 5), `decisions?: [{ choice, why, tradeoff?, refs? }]` for what was settled, `updates?: { since?, items: [text or { text, refs? }] }`, `title?`, `ideasTitle?` |
-| `<SystemMap>` | `zones?: ["Client", "Edge"]` (bands, top to bottom), `nodes: [{ id, label?, group?, zone?, what?, before?, after?, update?, files?, refs?, change?, since? }]`, `edges: [{ from, to, label?, detail?, refs?, change?, since? }]`, `view?`, `title?`. Or `capture="<id>"` holding `{ nodes, edges }`. |
+| `<SystemMap>` | `zones?: ["Client", "Edge"]` (bands, top to bottom), `nodes: [{ id, label?, group?, zone?, what?, before?, after?, update?, files?, refs?, change?, since? }]`, `edges: [{ from, to, label?, before?, detail?, refs?, change?, since? }]`, `view?`, `title?`. Or `capture="<id>"` holding `{ nodes, edges }`. |
 | `<TrustMatrix>` | `hops: [{ from, to, boundary?, credential, enforces: text or [text], rejects, refs?, change? }]`, `title?` |
 | `<SequenceDiagram>` | `actors: [{ id, label?, sub? }]`, `steps` (see below), `title?` |
-| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, detail?, refs?, change? }]`, `matrix?: { title?, fold?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix, or both. |
+| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, effect?, detail?, refs?, change? }]`, `matrix?: { title?, fold?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix, or both. |
 | `<SchemaView>` | `tables: [{ name, note?, columns: [{ name, type, constraints?, nullable?, default?, note?, change? }], rules?: [{ name, rule, refs?, change? }], refs?, change? }]`, `enums?: [{ name, values: [text or { value, change? }], refs?, change? }]`, `payloads?: [{ name, shape: object or text, note?, refs?, change? }]`, `title?` |
 | `<ConceptCallout title refs? collapsible? open?>` | Children explain one idea in two to four sentences. Title it with the reader's question, such as `"Why bind a verdict to a revision?"`. |
 
-- **SystemMap** adds Before, After, and Changed views once any item sets `change`, plus Since last update once any item sets `since`. Clicking a node inspects its role, before/after state, connections, files, and evidence. Underlined arrows open their backing capture, and the legend counts arrows backed by `cmd`, `git-diff`, or `git-blob` captures. Assign a `zone` to every node or omit `zone` on all of them.
+- **SystemMap** adds Before, After, and Changed views once any item sets `change`, plus Since last update once any item sets `since`. Clicking a node inspects its role, before/after state, connections, files, and evidence. Underlined arrows open their backing capture, and the legend counts arrows backed by `cmd`, `git-diff`, or `git-blob` captures. Assign a `zone` to every node or omit `zone` on all of them. An arrow that carried something else before the change is `"modified"` with its old label in `before`; an old part with no arrow in the Before view usually means one is missing.
 - **SequenceDiagram** steps take messages (`{ from, to, label, reply?, refused?, detail?, refs? }`), control frames (`{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`), or notes (`{ note, over?: [actorId] }`). `reply` draws dashed, `refused` draws red, and any message with `detail` or `refs` opens an inspector.
-- **StateMachine** decision tables with many rows work best with `fold: true` so they start collapsed under their title.
+- **StateMachine** keeps what must hold (`guard`) apart from what follows (`effect`): `complete [ready] / revision + 1`. Decision tables with many rows work best with `fold: true` so they start collapsed under their title.
 - **SchemaView** expands changed tables and collapses unchanged ones. Put indexes, check constraints, and triggers in `rules` so migration-only invariants stay visible.
 
 ```mdx

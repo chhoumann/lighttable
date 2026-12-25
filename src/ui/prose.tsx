@@ -3,7 +3,7 @@ import { isValidElement, type ComponentProps, type ReactNode } from "react"
 import { nameOf, showValue } from "../model.ts"
 import { Chart } from "./Chart"
 import { Code, Diff, Highlighted, UndiscussedFiles } from "./code"
-import { act, fail, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
+import { act, fail, InlineCode, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
 import { ConceptCallout } from "./ConceptCallout"
 import { HtmlFrame } from "./HtmlFrame"
 import { OnePageModel } from "./OnePageModel"
@@ -69,4 +69,5 @@ export const components = {
   LtAnchor: located(Anchor), LtImage: located(Image),
   table: (props: ComponentProps<"table">) => <div className="lt-table" tabIndex={0}><table {...props} /></div>,
   pre: Pre,
+  code: InlineCode,
 }

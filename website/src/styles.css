@@ -300,28 +300,29 @@ pre {
   transition: opacity 250ms var(--ease-out), transform 400ms var(--ease-out);
 }
 
-.icon-moon {
+/* The icon shows the theme a click leads to, as it does in the atlas. */
+.icon-sun {
   opacity: 0;
   transform: rotate(-90deg) scale(0.5);
 }
 
-:root[data-theme="dark"] .icon-sun {
+:root[data-theme="dark"] .icon-moon {
   opacity: 0;
   transform: rotate(90deg) scale(0.5);
 }
 
-:root[data-theme="dark"] .icon-moon {
+:root[data-theme="dark"] .icon-sun {
   opacity: 1;
   transform: none;
 }
 
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .icon-sun {
+  :root:not([data-theme="light"]) .icon-moon {
     opacity: 0;
     transform: rotate(90deg) scale(0.5);
   }
 
-  :root:not([data-theme="light"]) .icon-moon {
+  :root:not([data-theme="light"]) .icon-sun {
     opacity: 1;
     transform: none;
   }
@@ -507,6 +508,12 @@ pre {
   box-shadow: var(--frame-shadow);
 }
 
+.frame-link {
+  position: relative;
+  z-index: 2;
+  grid-area: 1 / 1;
+}
+
 .frame-panel {
   grid-area: 1 / 1;
   min-width: 0;
@@ -622,7 +629,7 @@ pre {
 }
 
 .section {
-  margin-top: 152px;
+  margin-top: 112px;
 }
 
 .table + .section {
@@ -734,16 +741,49 @@ pre {
   justify-self: end;
 }
 
+.feature-shot-part {
+  max-width: 336px;
+}
+
 .feature-shot img {
   width: 100%;
   height: auto;
 }
 
+.concept {
+  min-width: 0;
+  padding: 26px 30px 16px;
+  border-radius: 12px;
+  background: var(--fill);
+}
+
+.concept h3 {
+  font-size: 19px;
+  line-height: 1.35;
+  letter-spacing: -0.018em;
+}
+
+.concept p {
+  margin-block: 10px 6px;
+  font-size: 16px;
+}
+
 .status-legend {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  margin-top: 6px;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  font-size: 15.5px;
+}
+
+.status-legend div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  align-items: baseline;
+}
+
+.status-legend dd {
+  margin: 0;
+  color: var(--ink-2);
 }
 
 .status-dot {
@@ -885,7 +925,7 @@ pre {
 /* Footer */
 
 .footer {
-  margin-top: 168px;
+  margin-top: 128px;
 }
 
 .footer-row {
@@ -1173,7 +1213,7 @@ pre {
   }
 
   .section {
-    margin-top: 100px;
+    margin-top: 80px;
   }
 
   .table + .section {
@@ -1195,6 +1235,10 @@ pre {
 
   .feature-shot-drawer {
     max-width: 100%;
+  }
+
+  .concept {
+    padding: 20px 20px 10px;
   }
 
   .code {

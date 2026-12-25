@@ -111,10 +111,10 @@
           <div class="tabs-wrap" data-tabs-wrap>
             <div class="tabs" role="tablist" aria-label="Demo views" data-tabs>
               <button type="button" class="tab" role="tab" id="tab-map" aria-controls="panel-map" aria-selected="true" data-tab="map" data-href="./demo/#the-system-before-and-after">System map</button>
-              <button type="button" class="tab" role="tab" id="tab-model" aria-controls="panel-model" aria-selected="false" tabindex="-1" data-tab="model" data-href="./demo/#the-mission-room-in-one-page">One page</button>
+              <button type="button" class="tab" role="tab" id="tab-model" aria-controls="panel-model" aria-selected="false" tabindex="-1" data-tab="model" data-href="./demo/#five-ideas-behind-it">Ideas</button>
               <button type="button" class="tab" role="tab" id="tab-trust" aria-controls="panel-trust" aria-selected="false" tabindex="-1" data-tab="trust" data-href="./demo/#who-trusts-whom">Trust</button>
-              <button type="button" class="tab" role="tab" id="tab-sequence" aria-controls="panel-sequence" aria-selected="false" tabindex="-1" data-tab="sequence" data-href="./demo/#three-flows-end-to-end">Sequences</button>
-              <button type="button" class="tab" role="tab" id="tab-states" aria-controls="panel-states" aria-selected="false" tabindex="-1" data-tab="states" data-href="./demo/#how-things-change-state">States</button>
+              <button type="button" class="tab" role="tab" id="tab-sequence" aria-controls="panel-sequence" aria-selected="false" tabindex="-1" data-tab="sequence" data-href="./demo/#the-owner-writes-to-the-lead">Sequences</button>
+              <button type="button" class="tab" role="tab" id="tab-states" aria-controls="panel-states" aria-selected="false" tabindex="-1" data-tab="states" data-href="./demo/#where-a-workstream-stands">States</button>
               <button type="button" class="tab" role="tab" id="tab-schema" aria-controls="panel-schema" aria-selected="false" tabindex="-1" data-tab="schema" data-href="./demo/#what-is-stored">Schema</button>
               <button type="button" class="tab" role="tab" id="tab-evidence" aria-controls="panel-evidence" aria-selected="false" tabindex="-1" data-tab="evidence" data-href="./demo/#what-is-stored">Evidence</button>
               <span class="tab-indicator" aria-hidden="true"></span>
@@ -122,14 +122,15 @@
           </div>
 
           <div class="frame-stage">
+            <a class="frame-link" href="./demo/#the-system-before-and-after" data-tab-link tabindex="-1" aria-hidden="true"></a>
             <div class="frame-panel" id="panel-map" role="tabpanel" aria-labelledby="tab-map" aria-describedby="caption-map" data-panel="map" data-active>
               <picture class="shot-light">
                 <source media="(max-width: 640px)" srcset="./shots/map-mobile-light.webp" width="780" height="1200" />
-                <img src="./shots/map-light.webp" alt="A map of the Dash #309 change with five zones, where new boxes are green, changed boxes amber and unchanged ones dimmed" width="2880" height="1800" fetchpriority="high" />
+                <img src="./shots/map-light.webp" alt="A map of the Dash #309 change with five zones, where new boxes are green, changed boxes amber and unchanged ones grey" width="2880" height="1800" fetchpriority="high" />
               </picture>
               <picture class="shot-dark">
                 <source media="(max-width: 640px)" srcset="./shots/map-mobile-dark.webp" width="780" height="1200" />
-                <img src="./shots/map-dark.webp" alt="A map of the Dash #309 change with five zones, where new boxes are green, changed boxes amber and unchanged ones dimmed, in dark mode" width="2880" height="1800" fetchpriority="high" />
+                <img src="./shots/map-dark.webp" alt="A map of the Dash #309 change with five zones, where new boxes are green, changed boxes amber and unchanged ones grey, in dark mode" width="2880" height="1800" fetchpriority="high" />
               </picture>
             </div>
             <div class="frame-panel" id="panel-model" role="tabpanel" aria-labelledby="tab-model" aria-describedby="caption-model" data-panel="model" hidden>
@@ -155,11 +156,11 @@
             <div class="frame-panel" id="panel-sequence" role="tabpanel" aria-labelledby="tab-sequence" aria-describedby="caption-sequence" data-panel="sequence" hidden>
               <picture class="shot-light">
                 <source media="(max-width: 640px)" srcset="./shots/sequence-mobile-light.webp" width="780" height="1200" />
-                <img src="./shots/sequence-light.webp" alt="A sequence diagram of a message from the owner to the lead bot, with a branch where it is refused" width="2880" height="1800" loading="lazy" />
+                <img src="./shots/sequence-light.webp" alt="The end of a sequence diagram: a message reaches the lead bot in one branch, and is refused and retried in the other" width="2880" height="1800" loading="lazy" />
               </picture>
               <picture class="shot-dark">
                 <source media="(max-width: 640px)" srcset="./shots/sequence-mobile-dark.webp" width="780" height="1200" />
-                <img src="./shots/sequence-dark.webp" alt="A sequence diagram of a message from the owner to the lead bot, with a branch where it is refused, in dark mode" width="2880" height="1800" loading="lazy" />
+                <img src="./shots/sequence-dark.webp" alt="The end of a sequence diagram: a message reaches the lead bot in one branch, and is refused and retried in the other, in dark mode" width="2880" height="1800" loading="lazy" />
               </picture>
             </div>
             <div class="frame-panel" id="panel-states" role="tabpanel" aria-labelledby="tab-states" aria-describedby="caption-states" data-panel="states" hidden>
@@ -196,13 +197,13 @@
 
           <div class="sheet-bar">
             <div class="captions">
-              <p id="caption-map" data-caption="map" data-active>Switch between Before, After, Changed, and Since last update. Click any box or underlined arrow to inspect it.</p>
+              <p id="caption-map" data-caption="map" data-active>The Changed view of the system map. In the demo, every box and underlined arrow opens its details.</p>
               <p id="caption-model" data-caption="model">Five core ideas behind the code, alongside what was decided, why, and what it costs.</p>
               <p id="caption-trust" data-caption="trust">Every trust hop: the credential shown, what is checked, and what happens on refusal.</p>
-              <p id="caption-sequence" data-caption="sequence">An owner's message traced from app to bot chat, including the failure branch.</p>
+              <p id="caption-sequence" data-caption="sequence">An owner's message on its way to a bot's chat, and the branch where it is refused.</p>
               <p id="caption-states" data-caption="states">A state lifecycle paired with the decision table that resolves competing conditions.</p>
-              <p id="caption-schema" data-caption="schema">Tables, columns, and migration-only rules, filtered to what changed.</p>
-              <p id="caption-evidence" data-caption="evidence">Click a number in prose to open the command that measured it before and after the change.</p>
+              <p id="caption-schema" data-caption="schema">Tables column by column, filtered to what the migration changed.</p>
+              <p id="caption-evidence" data-caption="evidence">A number from the text, opened: the command that measured it, before and after the change.</p>
             </div>
             <div class="sheet-foot">
               <div class="sheet-stepper" aria-label="Step through the views">
@@ -227,14 +228,14 @@
           <h2 id="pillars-heading">For changes too big to read as a diff</h2>
           <div class="prose">
             <p>
-              Nobody understands 10,000 changed lines by scrolling a diff. An atlas starts with the mental model, maps how the system moves, and keeps live proof one click away. The example above is real: <a href="./demo/">Dash #309</a>, 120 files across a server, a web app, and an iPhone app.
+              Nobody understands 10,000 changed lines by scrolling a diff. An atlas starts with the system before and after, explains the ideas behind it, and keeps the proof one click away. The example above is real: <a href="./demo/">Dash #309</a>, 120 files across a server, a web app, and an iPhone app.
             </p>
           </div>
         </div>
 
         <ol class="pillars">
-          <li><strong>One page first</strong>What changed in plain English, the core ideas behind the code, and the decisions that shaped it.</li>
           <li><strong>The system map</strong>Before, after, and what moved. Every component and arrow shows whether it is new, changed, or removed.</li>
+          <li><strong>Ideas and decisions</strong>The few ideas that explain most of the code, and what was decided, why, and at what cost.</li>
           <li><strong>How it runs</strong>Trust boundaries, end-to-end flows with failure branches, and state transitions.</li>
           <li><strong>What is stored</strong>Tables, columns, JSON payloads, and the indexes or triggers that live only in the migration.</li>
         </ol>
@@ -244,20 +245,25 @@
         <div class="feature-copy">
           <h2 id="part-heading">Click any part to see what changed</h2>
           <p>
-            Each component panel states its role, what it did before, what it does now, which files implement it, and what connects to it. The code and diffs behind it sit right at the bottom.
+            A component's panel says what it does, what it did before, what connects to it, and which files implement it. The code and diffs behind it are linked right there.
           </p>
         </div>
-        <figure class="feature-shot feature-shot-drawer">
-          <picture class="shot-light"><img src="./shots/detail-part-light.webp" alt="The panel for FeedHub: its role, what it did before and after, and links to its evidence" width="680" height="769" loading="lazy" /></picture>
-          <picture class="shot-dark"><img src="./shots/detail-part-dark.webp" alt="The panel for FeedHub: its role, what it did before and after, and links to its evidence, in dark mode" width="680" height="769" loading="lazy" /></picture>
+        <figure class="feature-shot feature-shot-drawer feature-shot-part">
+          <picture class="shot-light"><img src="./shots/detail-part-light.webp" alt="The panel for FeedHub: its role, what it did before and after, its evidence, connections and files" width="672" height="1352" loading="lazy" /></picture>
+          <picture class="shot-dark"><img src="./shots/detail-part-dark.webp" alt="The panel for FeedHub: its role, what it did before and after, its evidence, connections and files, in dark mode" width="672" height="1352" loading="lazy" /></picture>
         </figure>
       </section>
 
       <section class="wide section feature-split feature-split-flip" aria-labelledby="concept-heading">
-        <figure class="feature-shot">
-          <picture class="shot-light"><img src="./shots/detail-concept-light.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code" width="1480" height="387" loading="lazy" /></picture>
-          <picture class="shot-dark"><img src="./shots/detail-concept-dark.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code, in dark mode" width="1480" height="387" loading="lazy" /></picture>
-        </figure>
+        <aside class="concept" aria-labelledby="concept-example">
+          <h3 id="concept-example">Why bind a verdict to a revision?</h3>
+          <p>
+            Suppose a judge passes a five-step plan at revision 5, and an hour later someone adds a sixth step. A plain boolean "pass" flag would silently vouch for unreviewed work. Because each verdict stores the revision it judged, revision 6 automatically compares against 5 and renders "Passed, plan changed since" until a judge issues a new verdict.
+          </p>
+          <a class="text-link" href="./demo/#conceptcallout-why-bind-a-verdict-to-a-revision">
+            Read it in the demo<svg class="arrow arrow-out" aria-hidden="true"><use href="#arrow-out" /></svg>
+          </a>
+        </aside>
         <div class="feature-copy">
           <h2 id="concept-heading">Explain the why in place</h2>
           <p>
@@ -270,15 +276,12 @@
         <div class="feature-copy">
           <h2 id="evidence-heading">Every claim opens its proof</h2>
           <p>
-            Click any cited sentence, node, arrow, or table row and its source slides in beside the page: code at its exact commit, a git diff, or a command with its exit code and output, all sealed with SHA-256.
-          </p>
-          <p>
-            Press Escape to close the drawer without losing your place.
+            Click any underlined claim and its source opens: code at its exact commit, a git diff, or a command with its exit code and output, all sealed with SHA-256. Close it and you are back where you were reading.
           </p>
         </div>
         <figure class="feature-shot feature-shot-drawer">
-          <picture class="shot-light"><img src="./shots/detail-drawer-light.webp" alt="The evidence drawer showing Go code from fleet-ingress at its commit, with its SHA-256 digest" width="1000" height="1520" loading="lazy" /></picture>
-          <picture class="shot-dark"><img src="./shots/detail-drawer-dark.webp" alt="The evidence drawer showing Go code from fleet-ingress at its commit, with its SHA-256 digest, in dark mode" width="1000" height="1520" loading="lazy" /></picture>
+          <picture class="shot-light"><source media="(max-width: 640px)" srcset="./shots/detail-drawer-mobile-light.webp" width="780" height="1056" /><img src="./shots/detail-drawer-light.webp" alt="The evidence drawer showing Go code from fleet-ingress at its commit, with its SHA-256 digest" width="920" height="1520" loading="lazy" /></picture>
+          <picture class="shot-dark"><source media="(max-width: 640px)" srcset="./shots/detail-drawer-mobile-dark.webp" width="780" height="1056" /><img src="./shots/detail-drawer-dark.webp" alt="The evidence drawer showing Go code from fleet-ingress at its commit, with its SHA-256 digest, in dark mode" width="920" height="1520" loading="lazy" /></picture>
         </figure>
       </section>
 
@@ -286,7 +289,7 @@
         <h2 id="replay-heading">Numbers come from real runs</h2>
         <div class="prose">
           <p>
-            Record a command at the base commit and replay it at the head. Inline values update to <strong>5</strong> (from 3), and the drawer shows both runs side by side.
+            Record a command at the base commit and replay it at the head. Inline values update to <strong>5</strong> (from 3), and the drawer shows what moved between the two runs.
           </p>
           <p>
             Replay again after <code>main</code> moves forward to see which claims are still fresh, which values moved, and which checks went stale.
@@ -295,11 +298,11 @@
             <pre class="code" tabindex="0"><code><span class="line cmd"><span class="prompt">$ </span>npx lighttable capture --dir demo --id dash-facts --repo dash --ref 998aeb6a^1 -- node -e "$COUNT"</span><span class="line">Captured lt:dash-facts: exit 0 in 23 ms at chhoumann/dash@a51e6b965, JSON, sha256 3d75c9497648</span><span class="line"></span><span class="line cmd"><span class="prompt">$ </span>npx lighttable replay --dir demo --repo dash --ref 998aeb6a --ids dash-facts</span><span class="line"><span class="changed">changed</span> lt:dash-facts at 998aeb6a4: Same exit code 0, different output.</span></code></pre>
             <figcaption>Real output, recorded for the Dash atlas.</figcaption>
           </figure>
-          <div class="status-legend" aria-label="Replay statuses">
-            <span class="status-dot" data-status="fresh">fresh</span>
-            <span class="status-dot" data-status="changed">changed</span>
-            <span class="status-dot" data-status="stale">stale</span>
-          </div>
+          <dl class="status-legend">
+            <div><dt class="status-dot" data-status="fresh">fresh</dt><dd>The same result as when it was captured.</dd></div>
+            <div><dt class="status-dot" data-status="changed">changed</dt><dd>It still runs, and the output is different.</dd></div>
+            <div><dt class="status-dot" data-status="stale">stale</dt><dd>It held when captured, and does not any more.</dd></div>
+          </dl>
         </div>
       </section>
 
@@ -311,7 +314,7 @@
           </p>
           <figure class="transcript">
             <pre class="code" tabindex="0"><code><span class="line">Dash now keeps its Workstreams in <span class="tag">&lt;Cite</span> ref=<span class="str">"lt:dash-facts#/workstreamTables"</span> <span class="tag">/&gt;</span> tables.</span><span class="line"></span><span class="line"><span class="tag">&lt;SystemMap</span> zones={["Apps", "Worker", "State"]} nodes={nodes} edges={edges} <span class="tag">/&gt;</span></span><span class="line"></span><span class="line"><span class="tag">&lt;ConceptCallout</span> title=<span class="str">"Why bind a verdict to a revision?"</span> refs=<span class="str">"lt:plan-change"</span><span class="tag">&gt;</span></span><span class="line">  Suppose a judge passes a five-step plan at revision 5,</span><span class="line">  and an hour later someone adds a sixth step.</span><span class="line"><span class="tag">&lt;/ConceptCallout&gt;</span></span></code></pre>
-            <figcaption>Excerpt from <code>examples/demo/index.mdx</code>.</figcaption>
+            <figcaption>Shortened from <code>examples/demo/index.mdx</code>.</figcaption>
           </figure>
           <p>
             Charts, trace waterfalls, diffs, code blocks, and sandboxed HTML are built in with zero imports.

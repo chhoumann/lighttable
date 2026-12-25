@@ -85,6 +85,19 @@ describe("pages of their own", { concurrency: 4 }, () => {
     })
   })
 
+  test("a map too large to read whole moves and zooms", async () => {
+    const nodes = Array.from({ length: 24 }, (_, i) => ({ id: `service-${i}` }))
+    const edges = nodes.slice(1).map(({ id }, i) => ({ from: `service-${i % 3 ? i : Math.floor(i / 3)}`, to: id }))
+    await opened(session, page(`<SystemMap nodes={${JSON.stringify(nodes)}} edges={${JSON.stringify(edges)}} />`), async (tab) => {
+      const zoomed = () => tab.evaluate(() => document.querySelector(".lt-map svg g[transform]")!.getAttribute("transform"))
+      const home = await zoomed()
+      await tab.click('.lt-map-tools [aria-label="Zoom in"]')
+      assert.notEqual(await zoomed(), home)
+      await tab.click('.lt-map-tools [aria-label="Reset the view"]')
+      assert.equal(await zoomed(), home)
+    })
+  })
+
   test("a hash that is not an address leaves the page standing", async () => {
     await opened(session, page("# Here\n\n## There"), async (tab, address) => {
       await tab.load(`${address}#100%`)
@@ -141,7 +154,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
         const close = '.lt-drawer[data-open] [aria-label="Close"]'
         for (const motion of ["no-preference", "reduce"]) {
           await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: viewport.scheme }, { name: "prefers-reduced-motion", value: motion }] })
-          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="consumer to retry, sends through, verified"]', " .lt-hit"], ["claim", '.lt-cite[data-ref="lt:budget"]', " span"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
+          for (const [name, target, inside] of [viewport.mobile ? ["edge", 'button.lt-card-link[data-edge="verified"]', ""] : ["edge", '.lt-edge[aria-label="consumer to retry, sends through, verified"]', " .lt-hit"], ["claim", '.lt-cite[data-ref="lt:budget"]', " span"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
             const when = `${name}, motion ${motion}`
             await still(tab)
             await tab.click(target + inside)
@@ -269,13 +282,13 @@ describe("the page", { concurrency: CASES.length }, () => {
         await noOverflow("the page")
         await shot("page")
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map"])
-        // One left edge for all. Words keep to a column, and a wide figure takes the canvas.
+        // Words keep to a column down the middle, and a wide figure takes the canvas around it.
         const { lefts, words, wide, canvas } = await tab.evaluate(() => {
           const box = (item: Element) => item.getBoundingClientRect()
           const [article, parts] = [document.querySelector(".lt-article")!, [...document.querySelectorAll(".lt-article > *")]]
-          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left)), words: parts.filter((item) => !item.matches("[data-wide]")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
+          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left - (box(article).right - box(item).right))), words: parts.filter((item) => !item.matches("[data-wide]")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
         })
-        assert.deepEqual([...new Set(lefts)], [0])
+        assert.deepEqual([...new Set(lefts)], [0], "as much room to the left as to the right")
         assert.ok(words.every((width) => width <= 740), "words keep to a readable column")
         assert.deepEqual([...new Set(wide)], [canvas])
         assert.ok(viewport.mobile ? canvas === 354 : canvas >= 1240, `the canvas is ${canvas} wide`)
@@ -301,21 +314,23 @@ describe("the page", { concurrency: CASES.length }, () => {
         // A claim opens its source; Escape closes it with the page where it was and the claim in focus.
         const open = async (name: string, selector: string, expected: RegExp[], inside?: () => Promise<void>) => {
           await show(selector)
-          const place = () => tab.evaluate((sel) => [scrollY, document.querySelector(sel)!.getBoundingClientRect().top, document.querySelector(".lt-article")!.getBoundingClientRect().width], selector)
+          const place = () => tab.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().top, selector)
+          const inPlace = async (when: string) => until(`${selector} ${when}`, async () => Math.abs(await place() - before) < 2)
           const before = await place()
           await tab.click(selector)
           await until(`the drawer for ${selector}`, drawer)
           await still(tab)
           const text = (await drawer())!
           for (const pattern of expected) assert.match(text, pattern)
-          assert.deepEqual(await place(), before, "opening moves and rewraps no line")
+          await inPlace("to stay where it was clicked")
+          if (!viewport.mobile) assert.ok(await tab.evaluate(() => document.querySelector(".lt-article")!.getBoundingClientRect().right <= document.querySelector(".lt-drawer")!.getBoundingClientRect().left), "the drawer covers nothing")
           await noOverflow("the open drawer")
           await inside?.()
           await shot(name)
           await escape()
           await until("the drawer to close", async () => (await drawer()) === null)
           await still(tab)
-          assert.deepEqual(await place(), before, "Escape leaves the page where it was")
+          await inPlace("to stay as the drawer closes")
           assert.ok(await tab.evaluate((sel) => document.activeElement === document.querySelector(sel), selector), "focus returns to what opened it")
         }
         await open("drawer-stale", '.lt-cite[data-ref="lt:budget"]', [/node --input-type=module/, /[0-9a-f]{64}/, /stale/, /Original exit 0Replayed exit 1/, /over budget by 1000 ms/, /Setup, run in the export first/], async () => {
@@ -339,7 +354,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         await open("drawer-span", '.lt-span[data-span="c3"]', [/trace\.json/, /[0-9a-f]{64}/, /did not answer/])
         await open("drawer-bar", '.lt-mark[data-bar="third"]', [/latency\.json/, /"third": 6/])
         await open("drawer-hunk", ".lt-hunk-header", [/@@ -1,16 \+1,19 @@/, /jitter/])
-        await tab.click('.lt-node[data-node="retry"]')
+        await tab.click('[data-node="retry"]')
         await tab.click(".lt-inspector [data-part='Evidence'] .lt-ref")
         await until("the drawer from the panel", drawer)
         assert.match((await drawer())!, /src\/delivery\/policy\.ts#L1-L18.*worstCaseMs/)
@@ -350,8 +365,8 @@ describe("the page", { concurrency: CASES.length }, () => {
         assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute("data-node")), "retry", "a second Escape closes the panel, back at its box")
 
         // Edges: solid only with evidence, never behind a box, and each one can be clicked where it is drawn.
-        await show(".lt-map")
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-edge")].map((edge) => edge.getAttribute("data-edge")).sort()), [...Array(6).fill("author-drawn"), ...Array(3).fill("verified")])
+        await show('[data-kind="map"]')
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-edge, .lt-card-link")].map((edge) => edge.getAttribute("data-edge")).sort()), [...Array(6).fill("author-drawn"), ...Array(3).fill("verified")])
         const edges = await tab.evaluate(() => {
           const boxes = [...document.querySelectorAll(".lt-node")].map((node) => ({ id: node.getAttribute("data-node"), box: node.querySelector("rect")!.getBoundingClientRect() }))
           return [...document.querySelectorAll<SVGGElement>(".lt-edge")].map((edge) => {
@@ -369,12 +384,6 @@ describe("the page", { concurrency: CASES.length }, () => {
           assert.ok(edge.own >= 20, `${edge.name} answers at ${edge.own} of 41 points along it`)
         }
         await shot("map")
-        const zoomed = () => tab.evaluate(() => document.querySelector(".lt-map svg g[transform]")!.getAttribute("transform"))
-        const home = await zoomed()
-        await tab.click('.lt-map-tools [aria-label="Zoom in"]')
-        assert.notEqual(await zoomed(), home)
-        await tab.click('.lt-map-tools [aria-label="Reset the view"]')
-        assert.equal(await zoomed(), home)
 
         // The assumption: without time-matched logs there are fewer spans, and the count says so.
         const spans = () => tab.evaluate(() => [document.querySelectorAll(".lt-waterfall li:not([data-off])").length, parseInt(document.querySelector('[data-stat="spans"]')!.textContent!), document.querySelector(".lt-waterfall ol")!.getBoundingClientRect().height] as const)

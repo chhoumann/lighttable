@@ -48,7 +48,7 @@ const WIDEST = 300
 const BETWEEN = 20
 
 /** Who says what to whom, in order. Messages are numbered through every branch, and one with more to say opens. */
-export function SequenceDiagram({ title = "Sequence", actors: given, steps: listed }: { title?: string; actors: Actor[]; steps: Step[] }) {
+export function SequenceDiagram({ title, actors: given, steps: listed }: { title?: string; actors: Actor[]; steps: Step[] }) {
   const { bundle } = useLt()
   const [box, width] = useWidth<HTMLDivElement>(1200)
   const { picked, pick, close, trigger } = useInspected<number>()
@@ -84,7 +84,7 @@ export function SequenceDiagram({ title = "Sequence", actors: given, steps: list
   const props = { actors, steps, labelOf, opens, picked }
   return (
     <Figure kind="sequence" title={title} wide>
-      <div ref={box}>{column >= NARROWEST ? <Lanes {...props} width={width} column={column} name={title} /> : <Listed {...props} />}</div>
+      <div ref={box}>{column >= NARROWEST ? <Lanes {...props} width={width} column={column} name={title ?? "Sequence"} /> : <Listed {...props} />}</div>
       {message && (
         <Inspector title={`${message.number}. ${message.label}`} docked trigger={trigger} close={close} meta={<>{labelOf(message.from)} to {labelOf(message.to)}</>}>
           {message.detail && <p><Prose>{message.detail}</Prose></p>}
@@ -130,7 +130,7 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
 
   const frames: ReactNode[] = []
   const marks: ReactNode[] = []
-  let y = tall + 22
+  let y = 22
   const draw = (step: Checked, depth: number) => {
     const key = marks.length + frames.length
     if ("frame" in step) {
@@ -142,14 +142,15 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
       step.branches.forEach((branch, i) => {
         const start = low + 12 + (i ? 0 : kind + 8)
         const lines = wrapText(branch.when, high - start - 12, 12.5)
-        if (i) parts.push(<line key={`l${i}`} x1={low} x2={high} y1={y} y2={y} />)
-        parts.push(<rect key={`r${i}`} className="lt-chip" x={start - 4} y={y + 8} width={Math.max(...lines.map((line) => textWidth(line, 12.5))) + 10} height={lines.length * 16 + 3} />, <text key={`t${i}`} className="lt-when">{lines.map((line, k) => <tspan key={k} x={start} y={y + 21 + k * 16}>{line}</tspan>)}</text>)
-        y += 22 + lines.length * 16
+        const deep = lines.length * 16 + 15
+        // A bar of its own, so no lifeline runs through what it says.
+        parts.push(<path key={`b${i}`} className="lt-branch" d={i ? `M${low},${y} H${high} v${deep} H${low} z` : `M${low},${y + deep} v${10 - deep} a10,10 0 0 1 10,-10 H${high - 10} a10,10 0 0 1 10,10 v${deep - 10} z`} />, <text key={`t${i}`} className="lt-when">{lines.map((line, k) => <tspan key={k} x={start} y={y + 20 + k * 16}>{line}</tspan>)}</text>)
+        y += deep + 12
         for (const inner of branch.steps) draw(inner, depth + 1)
         y += 6
       })
       frames[slot] = <g key={key} className="lt-frame" data-depth={depth % 2}><rect x={low} y={top} width={high - low} height={y - top} rx="10" /></g>
-      marks.push(<g key={`f${key}`} className="lt-frame-text" data-depth={depth % 2}>{parts}<rect className="lt-kind" x={low + 8} y={top + 8} width={kind} height="19" rx="5" /><text className="lt-frame-kind" x={low + 8 + kind / 2} y={top + 21.5} textAnchor="middle">{step.frame}</text></g>)
+      marks.push(<g key={`f${key}`} className="lt-frame-text" data-depth={depth % 2}>{parts}<rect className="lt-kind" x={low + 8} y={top + 6} width={kind} height="19" rx="5" /><text className="lt-frame-kind" x={low + 8 + kind / 2} y={top + 19.5} textAnchor="middle">{step.frame}</text></g>)
       y += 16
       return
     }
@@ -185,16 +186,19 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
   steps.forEach((step) => draw(step, 0))
   const bottom = y
   return (
+    <>
+    {/* Who is who stays in view, however long the exchange. */}
+    <div className="lt-actors"><svg className="lt-sequence" width={width} height={tall + 8} role="group" aria-label={`Who takes part in ${name}`}>{heads.map(({ actor, lines, subs }) => {
+      const top = (tall - lines.length * 18 - subs.length * 16) / 2 + 13.5
+      return <g key={actor.id} className="lt-actor" data-actor={actor.id}><rect x={at(actor.id) - column / 2 + BETWEEN / 2} y="0.5" width={column - BETWEEN} height={tall - 1} rx="8" /><text textAnchor="middle">{lines.map((line, i) => <tspan key={i} x={at(actor.id)} y={top + i * 18}>{line}</tspan>)}{subs.map((line, i) => <tspan key={`s${i}`} className="lt-sub" x={at(actor.id)} y={top + lines.length * 18 + i * 16 - 1}>{line}</tspan>)}</text></g>
+    })}</svg></div>
     <svg className="lt-sequence" width={width} height={bottom} viewBox={`0 0 ${width} ${bottom}`} role="group" aria-label={name}>
       <defs><marker id={arrow} viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.8 L7.5,4 L0,7.2 z" fill="context-stroke" /></marker></defs>
       {frames}
-      {actors.map((actor) => <line key={actor.id} className="lt-lifeline" x1={at(actor.id)} x2={at(actor.id)} y1={tall} y2={bottom} />)}
+      {actors.map((actor) => <line key={actor.id} className="lt-lifeline" x1={at(actor.id)} x2={at(actor.id)} y1={0} y2={bottom} />)}
       {marks}
-      {heads.map(({ actor, lines, subs }) => {
-        const top = (tall - lines.length * 18 - subs.length * 16) / 2 + 13.5
-        return <g key={actor.id} className="lt-actor" data-actor={actor.id}><rect x={at(actor.id) - column / 2 + BETWEEN / 2} y="0.5" width={column - BETWEEN} height={tall - 1} rx="8" /><text textAnchor="middle">{lines.map((line, i) => <tspan key={i} x={at(actor.id)} y={top + i * 18}>{line}</tspan>)}{subs.map((line, i) => <tspan key={`s${i}`} className="lt-sub" x={at(actor.id)} y={top + lines.length * 18 + i * 16 - 1}>{line}</tspan>)}</text></g>
-      })}
     </svg>
+    </>
   )
 }
 

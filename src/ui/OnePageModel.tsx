@@ -1,5 +1,5 @@
 import type { ReactNode } from "react"
-import { claimsOf, listOf, Prose, Refs, type RefsProp } from "./atlas"
+import { Cell, claimsOf, listOf, Prose, Refs, type RefsProp } from "./atlas"
 import { Figure, fail, useLt } from "./context"
 
 interface Idea {
@@ -24,7 +24,7 @@ interface Updates {
 const COUNT = ["No", "One", "Two", "Three", "Four", "Five", "Six", "Seven"]
 
 /** A system on one page: what it is, the few ideas that explain it, and what was settled and why. */
-export function OnePageModel({ title = "In one page", summary, children, ideas: given, ideasTitle, decisions: settled, updates }: { title?: string; summary?: ReactNode; children?: ReactNode; ideas: Idea[]; ideasTitle?: string; decisions?: SettledDecision[]; updates?: Updates }) {
+export function OnePageModel({ title, summary, children, ideas: given, ideasTitle, decisions: settled, updates }: { title?: string; summary?: ReactNode; children?: ReactNode; ideas: Idea[]; ideasTitle?: string; decisions?: SettledDecision[]; updates?: Updates }) {
   const { bundle } = useLt()
   const claims = (where: string, refs: RefsProp | undefined) => claimsOf(bundle, "OnePageModel", where, refs)
   const ideas = listOf("OnePageModel", "ideas", given, ["title", "body"]).map((idea) => ({ ...idea, claims: claims(`idea "${idea.title}"`, idea.refs) }))
@@ -36,13 +36,7 @@ export function OnePageModel({ title = "In one page", summary, children, ideas: 
   return (
     <Figure kind="model" title={title} wide>
       {(summary || children) && <div className="lt-summary">{summary && <p><Prose>{summary}</Prose></p>}{children}</div>}
-      {news && news.length > 0 && (
-        <section className="lt-updates">
-          <h4>Changed since {updates!.since ?? "the last update"}</h4>
-          <ul>{news.map((item, i) => <li key={i}><Prose>{item.text}</Prose> <Refs claims={item.claims} /></li>)}</ul>
-        </section>
-      )}
-      <h4 className="lt-model-title">{ideasTitle ?? `${COUNT[ideas.length] ?? ideas.length} idea${ideas.length === 1 ? " that explains" : "s that explain"} most of it`}</h4>
+      {(ideasTitle || summary || children) && <h4 className="lt-model-title">{ideasTitle ?? `${COUNT[ideas.length] ?? ideas.length} idea${ideas.length === 1 ? " that explains" : "s that explain"} most of it`}</h4>}
       <ol className="lt-ideas">{ideas.map((idea, i) => <li key={i}><h5>{idea.title}</h5><p><Prose>{idea.body}</Prose></p><Refs claims={idea.claims} /></li>)}</ol>
       {decisions.length > 0 && (
         <table className="lt-grid-table lt-settled" role="table">
@@ -50,11 +44,17 @@ export function OnePageModel({ title = "In one page", summary, children, ideas: 
           <tbody role="rowgroup">{decisions.map((item, i) => (
             <tr key={i} role="row">
               <th role="rowheader" scope="row"><Prose>{item.choice}</Prose><Refs claims={item.claims} /></th>
-              <td role="cell" data-label="Why"><Prose>{item.why}</Prose></td>
-              {tradeoffs && <td role="cell" data-label="What it costs">{item.tradeoff && <Prose>{item.tradeoff}</Prose>}</td>}
+              <Cell label="Why"><Prose>{item.why}</Prose></Cell>
+              {tradeoffs && <Cell label="What it costs">{item.tradeoff && <Prose>{item.tradeoff}</Prose>}</Cell>}
             </tr>
           ))}</tbody>
         </table>
+      )}
+      {news && news.length > 0 && (
+        <section className="lt-updates">
+          <h4>Changed since <Prose>{updates!.since ?? "the last update"}</Prose></h4>
+          <ul>{news.map((item, i) => <li key={i}><Prose>{item.text}</Prose> <Refs claims={item.claims} /></li>)}</ul>
+        </section>
       )}
     </Figure>
   )

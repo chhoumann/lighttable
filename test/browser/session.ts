@@ -40,12 +40,18 @@ export function browser(): { cdp: Cdp } {
 const KEYS = { Tab: 9, Enter: 13, Escape: 27, " ": 32 }
 export const SHIFT = 8
 export async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
-  for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key], modifiers })
+  // A real button acts on the character, not the key.
+  const text = { Enter: "\r", " ": " " }[key as string]
+  for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key, ...(type === "keyDown" && text && { text }), code: key === " " ? "Space" : key, windowsVirtualKeyCode: KEYS[key], modifiers })
 }
 
-/** A click aims only once nothing is moving. An edge fade follows its scroller, not the clock, and never finishes. */
+/** A click aims only once nothing is moving. Making room for the drawer draws every figure again, which a busy machine takes its time over. An edge fade follows its scroller, not the clock, and never finishes. */
 export const still = (tab: Tab) => tab.evaluate(async () => {
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  const place = () => [scrollY, ...Object.values(document.querySelector(".lt-article")?.getBoundingClientRect().toJSON() ?? {})].join()
+  for (let quiet = 0, last = ""; quiet < 8; last = place()) {
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    quiet = place() === last ? quiet + 1 : 0
+  }
   await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
 })
 

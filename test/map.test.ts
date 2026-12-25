@@ -1,15 +1,17 @@
 import assert from "node:assert/strict"
 import { test } from "node:test"
-import { layoutGraph, onHop, PORT, rankByZone, spread, type GraphEdge, type Layout } from "../src/ui/graph.ts"
+import { cornersOf, layoutGraph, PORT, rankByZone, spread, type GraphEdge, type Layout } from "../src/ui/graph.ts"
 import { textWidth, wrapText } from "../src/ui/measure.ts"
 
 const LENGTH = 170
 
-/** Points all along an edge: its curves through the channels and its straight runs through the layers between. */
+/** Points all along an edge, a few pixels apart. */
 function pointsOf({ hops }: Layout["routes"][number]): [number, number][] {
-  return hops.flatMap((hop, i) => {
-    const next = hops[i + 1]
-    return [...Array.from({ length: 21 }, (_, k) => onHop(hop, k / 20)), ...(next ? Array.from({ length: 11 }, (_, k): [number, number] => [hop.to[0] + ((next.from[0] - hop.to[0]) * k) / 10, hop.to[1]]) : [])]
+  const corners = cornersOf(hops)
+  return corners.slice(1).flatMap((to, i) => {
+    const from = corners[i]!
+    const steps = Math.max(1, Math.ceil(Math.hypot(to[0] - from[0], to[1] - from[1]) / 4))
+    return Array.from({ length: steps + 1 }, (_, k): [number, number] => [from[0] + ((to[0] - from[0]) * k) / steps, from[1] + ((to[1] - from[1]) * k) / steps])
   })
 }
 
@@ -19,7 +21,7 @@ test("over 300 random graphs, cycles included, no edge or label touches a box it
   for (let round = 0; round < 300; round++) {
     const ids = Array.from({ length: 2 + random(14) }, (_, i) => `n${i}`)
     const edges: GraphEdge[] = Array.from({ length: random(ids.length * 2) }, () => ({ from: ids[random(ids.length)]!, to: ids[random(ids.length)]!, ...(random(2) && { label: { main: 60 + random(80), cross: 18 } }) }))
-    const layout = layoutGraph(ids.map((id) => ({ id, breadth: 56 })), edges, LENGTH, { slim: round % 2 === 1 })
+    const layout = layoutGraph(ids.map((id) => ({ id, breadth: 56 })), edges, LENGTH, { labels: round % 2 ? "along" : "across" })
     const boxes = [...layout.nodes]
     const away = `graph ${round}`
     for (const [i, [, a]] of boxes.entries()) for (const [, b] of boxes.slice(i + 1)) assert.ok(a.main !== b.main || a.cross + a.breadth < b.cross || b.cross + b.breadth < a.cross, `${away}: boxes overlap`)
@@ -43,7 +45,7 @@ test("over 300 random maps, zones stack in order and an arrow within a row joins
     const edges: GraphEdge[] = Array.from({ length: random(nodes.length * 2) }, () => ({ from: nodes[random(nodes.length)]!.id, to: nodes[random(nodes.length)]!.id, ...(random(2) && { label: { main: 18, cross: 40 + random(90) } }) }))
     const most = 1 + random(4)
     const { rank, blocks, bands } = rankByZone(nodes, edges, zones, most, (left, right) => (left.length + right.length < 4 ? 80 : undefined))
-    const layout = layoutGraph(nodes.map(({ id }) => ({ id, breadth: 160 })), edges, 56, { gap: 98, clear: () => [18, 32], slim: round % 2 === 1, rank, blocks })
+    const layout = layoutGraph(nodes.map(({ id }) => ({ id, breadth: 160 })), edges, 56, { clear: () => [18, 32], rank, blocks })
     const away = `map ${round}`
     bands.slice(1).forEach((band, i) => assert.equal(band.first, bands[i]!.last + 1, `${away}: zones share a row`))
     for (const { id, zone } of nodes) assert.ok(rank.get(id)! >= bands[zones.indexOf(zone)]!.first && rank.get(id)! <= bands[zones.indexOf(zone)]!.last, `${away}: ${id} left its zone`)
@@ -79,15 +81,33 @@ test("wrapped text keeps every letter and fits, whatever it is made of", () => {
   assert.deepEqual(wrapText("SettlementWorker", 80, 13), ["Settlement", "Worker"], "a long word breaks at its seams")
 })
 
-test("labels too many for one row stand in several, each on its own edge and none on another", () => {
-  const edges = ["a", "b", "c", "d"].flatMap((name) => [{ from: "top", to: name }, { from: name, to: "top" }]).map((edge) => ({ ...edge, label: { main: 34, cross: 96 } }))
-  const { routes, breadth } = layoutGraph(["top", "a", "b", "c", "d"].map((id) => ({ id, breadth: 60 })), edges, 48, { slim: true })
-  const labels = routes.map((route) => route.label!)
-  assert.ok(new Set(labels.map((label) => Math.round(label.main))).size > 1, "one row cannot hold eight")
-  for (const [i, a] of labels.entries()) {
-    assert.ok(a.cross - 48 >= -0.01 && a.cross + 48 <= breadth + 0.01, "a label leaves the drawing")
-    for (const b of labels.slice(i + 1)) assert.ok(Math.abs(a.main - b.main) >= 33.9 || Math.abs(a.cross - b.cross) >= 95.9, "two labels overlap")
+test("no label is crossed by an edge that is not its own, and no two edges run on top of each other", () => {
+  let seed = 23
+  const random = (below: number) => Math.floor(((seed = (seed * 16807) % 2147483647) / 2147483647) * below)
+  let labels = 0
+  let crowded = 0
+  for (let round = 0; round < 300; round++) {
+    // As many arrows as a readable diagram has: up to three for every two boxes.
+    const ids = Array.from({ length: 4 + random(8) }, (_, i) => `n${i}`)
+    const edges: GraphEdge[] = Array.from({ length: Math.floor(ids.length * 1.4) }, () => ({ from: ids[random(ids.length)]!, to: ids[random(ids.length)]! })).filter(({ from, to }) => from !== to)
+    for (const kind of ["across", "along"] as const) {
+      const labeled = edges.map((edge) => ({ ...edge, label: kind === "across" ? { main: 18, cross: 60 + random(50) } : { main: 60 + random(90), cross: 18 } }))
+      const layout = layoutGraph(ids.map((id) => ({ id, breadth: kind === "across" ? 180 : 56 })), labeled, kind === "across" ? 56 : 156, { labels: kind, port: kind === "across" ? 14 : 22 })
+      const { routes } = layout
+      if (layout.crowded) crowded++
+      routes.forEach((route, i) => {
+        const at = route.label!
+        const size = labeled[i]!.label
+        labels++
+        const own = pointsOf(route).some(([main, cross]) => Math.abs(main - at.main) <= size.main / 2 && Math.abs(cross - at.cross) <= size.cross / 2)
+        assert.ok(own, `${kind} ${round}: a label stands away from its edge`)
+        if (routes.some((other, k) => k !== i && pointsOf(other).some(([main, cross]) => Math.abs(main - at.main) < size.main / 2 - 1 && Math.abs(cross - at.cross) < size.cross / 2 - 1))) assert.ok(layout.crowded, `${kind} ${round}: a label is crossed, and the layout does not say so`)
+      })
+    }
   }
+  assert.ok(labels > 4000, `${labels} labels were checked`)
+  // A channel can be so full that no spot is left. That is rare, and the layout says so.
+  assert.ok(crowded < 30, `${crowded} of 600 layouts are crowded`)
 })
 
 test("edges from one box leave it far enough apart to click each one", () => {

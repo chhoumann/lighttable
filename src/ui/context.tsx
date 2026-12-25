@@ -1,4 +1,4 @@
-import { createContext, use, type ComponentType, type FunctionComponent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
+import { createContext, Fragment, use, type ComponentType, type FunctionComponent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { MessageSquarePlus } from "lucide-react"
 import { captureJson, claimStatus, resolveRef, TruthError, type Bundle, type Capture, type Json, type Status } from "../model.ts"
 
@@ -104,21 +104,27 @@ export function FilePath({ path }: { path: string }) {
   return <span className="lt-path"><span>{path.slice(0, at)}</span>{path.slice(at)}</span>
 }
 
-/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. A wide one takes the whole canvas and not only the column of text. */
-export function Figure({ kind, title, path = false, source, status, wide = false, children, tools }: { kind: string; title: string; path?: boolean; source?: string; status?: Status; wide?: boolean; children: ReactNode; tools?: ReactNode }) {
+/** Code in a sentence. A name stays on one line, and a long path breaks after what joins its parts. */
+export function InlineCode({ children }: { children?: ReactNode }) {
+  if (typeof children !== "string") return <code>{children}</code>
+  if (children.length <= 18) return <code data-short="">{children}</code>
+  return <code>{children.split(/(?<=[/._:-])(?=[^/._:\s-])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</code>
+}
+
+/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. One without a title follows a heading that already names it. A wide one takes the whole canvas and not only the column of text. */
+export function Figure({ kind, title, path = false, source, status, wide = false, children, tools }: { kind: string; title?: string; path?: boolean; source?: string; status?: Status; wide?: boolean; children: ReactNode; tools?: ReactNode }) {
   const { open } = useLt()
-  const id = useFigureId(kind, `${source ?? ""}-${title}`)
+  const id = useFigureId(kind, `${source ?? ""}-${title ?? ""}`)
   return (
     <figure className="lt-figure" id={id} data-kind={kind} data-wide={wide || undefined} data-claim={status}>
-      <figcaption>
-        <span className="lt-figure-title">{path ? <FilePath path={title} /> : title}</span>
-        <NoteButton anchor={{ id, label: title }} />
+      {(title || tools || status || source) && <figcaption>
+        {title && <><span className="lt-figure-title">{path ? <FilePath path={title} /> : title}</span><NoteButton anchor={{ id, label: title }} /></>}
         <span className="lt-figure-end">
           {tools}
           {status && <StatusBadge status={status} />}
           {source && <button type="button" className="lt-source" onClick={(event) => open(source, event.currentTarget)}>{source}</button>}
         </span>
-      </figcaption>
+      </figcaption>}
       {children}
     </figure>
   )

@@ -1,19 +1,20 @@
-import { Maximize2, Minus, Plus } from "lucide-react"
+import { ArrowRight, Maximize2, Minus, Plus } from "lucide-react"
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import type { Status } from "../model.ts"
 import { SIGNS, type Change } from "./atlas"
 import { act } from "./context"
-import { layoutGraph, pathOf, PORT, rankByZone, type Layout, type LayoutOptions } from "./graph.ts"
+import { cornersOf, layoutGraph, pathOf, PORT, rankByZone, type Layout, type LayoutOptions } from "./graph.ts"
 import { textWidth, wrapText } from "./measure.ts"
 import { useWidth } from "./scale"
 
 /*
   Draws boxes and the arrows between them. What a figure hides or dims still
   takes its place in the layout, so switching between two views of one
-  system moves nothing.
+  system moves nothing. Where a drawing would be too small to read, the same
+  parts are a list: each box with the arrows that leave it.
 */
 
-export interface GraphNode {
+interface GraphNode {
   id: string
   label: string
   /** A quieter line under the label. */
@@ -32,6 +33,8 @@ export interface GraphLink {
   from: string
   to: string
   label?: string
+  /** What it says in another view. Room is kept for the longer of the two. */
+  other?: string
   /** What a screen reader hears after the two ends. */
   name?: string
   /** Whether evidence backs it. Drawn in full ink with an underlined label, as a claim in prose is. */
@@ -43,24 +46,30 @@ export interface GraphLink {
 }
 
 const LINE = 18
+/** The most a label takes before it wraps, for an arrow that runs down the page and one that runs across it. */
+const ACROSS = 132
+const ALONG = 200
 const SUB_LINE = 16
 const LABEL_LINE = 16
 const PAD = 28
 const BAND = { head: 32, foot: 18, gap: 48 }
-/** On a phone an arrow into a band's first box passes under its name, and shows again below it. */
-const NARROW_BAND = { ...BAND, head: 42, foot: 26 }
 const LOOP = 30
 /** How far a drawing may shrink with its smallest text still over 10px. */
 const READABLE = 0.86
+/** Narrower than this, one row holds a box and little else. */
+const NARROW = 560
 
 /** An arrow's label with its size, or none. */
 function labelOf(link: GraphLink, most: number, signed: boolean) {
-  if (!link.label) return undefined
-  const lines = wrapText(link.label, most, 12)
-  return { lines, width: Math.max(...lines.map((line) => textWidth(line, 12))) + (signed ? 24 : 12), height: lines.length * LABEL_LINE + 2 }
+  const [lines, other] = [link.label, link.other].map((text) => (text ? wrapText(text, most, 12) : []))
+  if (!lines!.length && !other!.length) return undefined
+  return { lines: lines!, width: Math.max(...[...lines!, ...other!].map((line) => textWidth(line, 12))) + (signed ? 24 : 12), height: Math.max(lines!.length, other!.length) * LABEL_LINE + 2 }
 }
 
-export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, zones: allZones = [], signed, picked, onNode, onLink }: {
+/** How wide the plate behind a label is, for what the label says now. */
+const wordsOf = (link: GraphLink, lines: string[]) => Math.max(...lines.map((line, i) => textWidth(line, 12) + (!i && link.change ? 12 : 0))) + 10
+
+interface GraphProps {
   name: string
   shape?: "box" | "state"
   nodes: GraphNode[]
@@ -69,35 +78,33 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
   zones?: string[]
   /** Keeps room for a change's sign everywhere, since which parts have one depends on the view. */
   signed: boolean
+  /** Its width, when what holds it knows. Else it measures itself. */
+  width?: number
   picked?: string
   onNode: (id: string, from: Element) => void
   /** Undefined for an arrow with nothing more to say. */
   onLink: (index: number) => ((from: Element) => void) | undefined
-}) {
-  const [frame, width] = useWidth<HTMLDivElement>(900)
+}
+
+export function Graph(props: GraphProps) {
+  const { name, shape = "box", nodes, links, zones = [], signed, picked, onNode, onLink } = props
+  const [frame, own] = useWidth<HTMLDivElement>(900)
+  const width = props.width ?? own
   const arrow = useId()
-  const narrow = width < 560
-  const pad = narrow ? 12 : PAD
+  // A band already keeps its boxes off the edge.
+  const pad = zones.length ? 20 : PAD
   const room = width - 2 * pad
-  // On a phone a hidden part gives up its place: a hole there is most of a screen.
-  const nodes = allNodes.filter((node) => !narrow || !node.hidden)
-  const links = allLinks.map((link, index) => ({ ...link, index })).filter((link) => !narrow || !link.hidden)
-  const zones = allZones.filter((zone) => nodes.some((node) => node.zone === zone))
-  const band = narrow ? NARROW_BAND : BAND
-  const margin = narrow ? 20 : 28
   // A box is never narrower than its longest word, up to what a path or a name in code can take.
-  const words = nodes.flatMap((node) => node.label.split(/\s+/)).map((word) => textWidth(word, 13.5) + margin + (signed ? 16 : 0))
-  const box = Math.max(narrow ? (shape === "state" ? 104 : 128) : shape === "state" ? 156 : 180, Math.min(narrow ? 150 : 220, Math.ceil(Math.max(...words))))
-  const inner = box - margin
+  const words = nodes.flatMap((node) => node.label.split(/\s+/)).map((word) => textWidth(word, 13.5) + 28 + (signed ? 16 : 0))
+  const box = Math.max(shape === "state" ? 156 : 180, Math.min(220, Math.ceil(Math.max(...words))))
+  const inner = box - 28
   const drawn = nodes.map((node) => ({ ...node, lines: wrapText(node.label, inner - (signed ? 16 : 0), 13.5), subs: node.sub ? wrapText(node.sub, inner, 12) : [] }))
   const tall = Math.max(...drawn.map((node) => 22 + node.lines.length * LINE + node.subs.length * SUB_LINE))
   const loops = new Map(nodes.map((node) => [node.id, links.flatMap((link, i) => (link.from === node.id && link.to === node.id ? [i] : []))]))
-  // A phone lays each view out anew, so only a label with a sign needs the room.
-  const signsRoom = (link: GraphLink) => (narrow ? link.change !== undefined : signed)
-  const key = JSON.stringify([drawn.map((node) => [node.id, node.zone, node.lines, node.subs]), links.map((link) => [link.from, link.to, link.label, signsRoom(link)]), zones])
+  const key = JSON.stringify([drawn.map((node) => [node.id, node.zone, node.lines, node.subs]), links.map((link) => [link.from, link.to, [link.label, link.other].sort()]), zones, signed])
 
-  const { layout, down, bands, labels } = useMemo(() => {
-    const across = links.map((link) => labelOf(link, narrow ? 84 : 132, signsRoom(link)))
+  const { layout, down, bands } = useMemo(() => {
+    const across = links.map((link) => labelOf(link, ACROSS, signed))
     const beside = (id: string, down: boolean) => {
       const own = loops.get(id)!.map((i) => across[i])
       if (!own.length) return 0
@@ -120,26 +127,26 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
       // As many boxes to a row as stay readable. Fewer make a taller map, never a smaller one.
       for (let most = Math.max(...zones.map((zone) => placed.filter((node) => node.zone === zone).length)); most > 0; most--) {
         const { rank, blocks, bands } = rankByZone(placed, links, zones, most, roomFor)
-        const between = Math.max(band.gap, ...across.map((label) => (label?.height ?? 0) + 14))
-        const gap = (layer: number) => (bands.some(({ last }) => last === layer) ? band.foot + between + band.head : 58)
-        const clear = (layer: number) => (bands.some(({ last }) => last === layer) ? [band.foot - 6, band.head - 6] as const : [0, 0] as const)
-        for (const { apart, slim } of narrow ? [{ apart: 20, slim: true }] : [{ apart: 72, slim: false }, { apart: 26, slim: false }, { apart: 26, slim: true }]) {
-          const layout = lay(true, across, { gap, clear, apart, slim, rank, blocks })
+        const gap = (layer: number) => (bands.some(({ last }) => last === layer) ? BAND.foot + BAND.gap + BAND.head : 58)
+        // Edges turn in the white between two bands, and pass straight through the bands' own edges.
+        const clear = (layer: number) => (bands.some(({ last }) => last === layer) ? [BAND.foot, BAND.head] as const : [14, 20] as const)
+        for (const apart of [72, 26]) {
+          const layout = lay(true, across, { gap, clear, apart, rank, blocks })
           if (!best || (best.layout.breadth * READABLE > room && layout.breadth < best.layout.breadth)) best = { layout, bands }
         }
         if (best!.layout.breadth * READABLE <= room) break
       }
-      return { ...best!, down: true, labels: across }
+      return { ...best!, down: true }
     }
     // The flow runs across the page while the names stay readable, and down it when that would shrink them. Across it, a label has all its words on one line, and its arrow a line of that height to itself.
-    const level = links.map((link) => labelOf(link, 200, signsRoom(link)))
-    const flat = lay(false, level, { port: level.some(Boolean) ? LABEL_LINE + 4 : PORT })
-    return room / flat.length >= READABLE ? { layout: flat, down: false, bands: [], labels: level } : { layout: lay(true, across, { gap: 62, slim: narrow }), down: true, bands: [], labels: across }
+    const flat = lay(false, links.map((link) => labelOf(link, ALONG, signed)), { labels: "along", port: links.some((link) => link.label) ? LABEL_LINE + 8 : PORT })
+    return room / flat.length >= READABLE ? { layout: flat, down: false, bands: [] } : { layout: lay(true, across, {}), down: true, bands: [] }
   }, [key, width])
 
+  const labels = links.map((link) => labelOf(link, down ? ACROSS : ALONG, signed))
   const size = down ? { w: layout.breadth, h: layout.length } : { w: layout.length, h: layout.breadth }
   const fit = Math.max(0.6, Math.min(1, room / size.w))
-  const [head, foot] = zones.length ? [band.head, band.foot] : [PAD + 14, PAD]
+  const [head, foot] = zones.length ? [BAND.head, BAND.foot] : [PAD, PAD]
   const height = Math.ceil(size.h * fit + (head + foot) * (zones.length ? fit : 1))
   const across = size.w * fit
   const home = { k: fit, x: across > room ? pad : (width - across) / 2, y: head * (zones.length ? fit : 1) }
@@ -153,7 +160,7 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
   const drag = useRef<{ x: number; y: number; view: typeof home; far: boolean }>(undefined)
 
   // A map in bands always shows whole, at a size to read. Any other may be too large for that, and then moves and zooms.
-  const movable = !zones.length || fit < 0.7
+  const movable = !zones.length && fit < READABLE
 
   const [over, setOver] = useState<string>()
   const [overLink, setOverLink] = useState<number>()
@@ -195,11 +202,23 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
     return { d: `M${middle - 9},${from.y} c-10,-26 28,-26 18,0`, at: label && { x: middle, y: from.y - LOOP + 4 - label.height / 2 - nth * label.height } }
   }
   const end = `url(#${arrow})`
+  /** The surface a label stands on, which its plate has to match. */
+  const inBand = (y: number) => bands.some(({ zone }) => y > span(zone)[0] - BAND.head && y < span(zone)[1] + BAND.foot)
+  /** A band's name stands at its left, or at its right when an arrow comes down where it would be. */
+  const nameAt = (zone: string) => {
+    const y = span(zone)[0] - BAND.head + 20
+    const wide = textWidth(zone, 12.5)
+    const [left, right] = [-home.x / fit + 14, (width - home.x) / fit - 14 - wide]
+    const passed = (x: number) => layout.routes.some(({ hops }) => cornersOf(hops).some(([main, cross], i, all) => i > 0 && cross > x - 8 && cross < x + wide + 8 && Math.min(main, all[i - 1]![0]) < y + 5 && Math.max(main, all[i - 1]![0]) > y - 14))
+    return { x: passed(left) && !passed(right) ? right : left, y }
+  }
   /** What an arrow's line and its label both show. */
   const marks = (link: (typeof links)[number], i: number) => ({
-    "data-edge": link.proven ? "verified" : "author-drawn", "data-status": link.status, "data-change": link.change, "data-dim": link.dim || !near(link) || undefined, "data-picked": picked === `${link.index}` || undefined, "data-over": (overLink === i && onLink(link.index) !== undefined) || undefined,
+    "data-edge": link.proven ? "verified" : "author-drawn", "data-status": link.status, "data-change": link.change, "data-dim": link.dim || !near(link) || undefined, "data-near": (focus !== undefined && near(link)) || undefined, "data-picked": picked === `${i}` || undefined, "data-over": (overLink === i && onLink(i) !== undefined) || undefined,
   })
 
+  // Too small to read, or with words that would have to cover an arrow, it is no use as a drawing.
+  if (width < NARROW || layout.crowded || (zones.length > 0 && fit < READABLE)) return <div ref={frame} className="lt-cards">{Listed(props)}</div>
   return (
     <div ref={frame} className="lt-map" data-zoned={zones.length > 0 || undefined} data-changes={signed || undefined} data-shape={shape} style={{ height }}>
       <svg
@@ -221,7 +240,7 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
         <g transform={`translate(${view.x},${view.y}) scale(${view.k})`}>
           {bands.map(({ zone }) => {
             const [top, foot] = span(zone)
-            return <rect key={zone} className="lt-band" data-zone={zone} x={-home.x / fit} y={top - band.head} width={width / fit} height={foot + band.foot + band.head - top} rx="12" />
+            return <rect key={zone} className="lt-band" data-zone={zone} x={-home.x / fit} y={top - BAND.head} width={width / fit} height={foot + BAND.foot + BAND.head - top} rx="12" />
           })}
           {/* Every line before any label, so none runs through a word. */}
           {links.map((link, i) => {
@@ -232,29 +251,28 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
           {links.map((link, i) => {
             if (link.hidden) return null
             const [label, { d, at }] = [labels[i], trace(i)]
-            const run = onLink(link.index)
+            const run = onLink(i)
             return (
               <g
                 key={i} className="lt-edge" {...marks(link, i)} data-claim={link.status} onPointerEnter={() => setOverLink(i)} onPointerLeave={() => setOverLink(undefined)}
                 aria-label={`${link.from} to ${link.to}${link.label ? `, ${link.label}` : ""}${link.name ? `, ${link.name}` : ""}`} {...(run ? act(run) : { role: "img" })}
               >
                 <path className="lt-hit" d={d} />
-                {label && at && <g className="lt-edge-label">
-                  <rect x={at.x - label.width / 2} y={at.y - label.height / 2} width={label.width} height={label.height} rx="5" />
+                {label && label.lines.length > 0 && at && <g className="lt-edge-label" data-in-band={inBand(at.y) || undefined}>
+                  <rect x={at.x - wordsOf(link, label.lines) / 2} y={at.y - label.lines.length * LABEL_LINE / 2 - 1} width={wordsOf(link, label.lines)} height={label.lines.length * LABEL_LINE + 2} rx="5" />
                   <text textAnchor="middle">{label.lines.map((line, k) => <tspan key={k} x={at.x} y={at.y + 4 + (k - (label.lines.length - 1) / 2) * LABEL_LINE}>{k || !link.change ? line : `${SIGNS[link.change]} ${line}`}</tspan>)}</text>
                 </g>}
               </g>
             )
           })}
           {bands.map(({ zone }) => {
-            const [x, y] = [-home.x / fit + (narrow ? 10 : 14), span(zone)[0] - band.head + 20]
-            return <g key={zone} className="lt-band-name"><rect x={x - 4} y={y - 14} width={textWidth(zone, 12.5) + 10} height="19" rx="4" /><text x={x} y={y}>{zone}</text></g>
+            const { x, y } = nameAt(zone)
+            return <text key={zone} className="lt-band-name" x={x} y={y}>{zone}</text>
           })}
           {drawn.map((node) => {
             if (node.hidden) return null
             const { x, y, w, h } = place(node.id)
             const top = (h - node.lines.length * LINE - node.subs.length * SUB_LINE) / 2 + 13
-            const left = narrow ? 10 : 14
             const radius = shape === "state" ? Math.min(18, h / 2) : 8
             return (
               <g
@@ -264,10 +282,10 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
               >
                 <rect width={w} height={h} rx={radius} />
                 {node.end && <rect className="lt-inset" x="3.5" y="3.5" width={w - 7} height={h - 7} rx={radius - 3} />}
-                {node.lines.map((line, i) => <text key={i} x={shape === "state" ? w / 2 : left} y={top + i * LINE} textAnchor={shape === "state" ? "middle" : undefined}>{line}</text>)}
-                {node.subs.map((line, i) => <text key={i} className="lt-sub" x={shape === "state" ? w / 2 : left} y={top + node.lines.length * LINE + i * SUB_LINE - 1} textAnchor={shape === "state" ? "middle" : undefined}>{line}</text>)}
+                {node.lines.map((line, i) => <text key={i} x={shape === "state" ? w / 2 : 14} y={top + i * LINE} textAnchor={shape === "state" ? "middle" : undefined}>{line}</text>)}
+                {node.subs.map((line, i) => <text key={i} className="lt-sub" x={shape === "state" ? w / 2 : 14} y={top + node.lines.length * LINE + i * SUB_LINE - 1} textAnchor={shape === "state" ? "middle" : undefined}>{line}</text>)}
                 {node.start && <circle className="lt-start" cx={14} cy={h / 2} r="4" />}
-                {node.change && <text className="lt-sign" x={w - (narrow ? 10 : 13)} y={top} textAnchor="end" aria-hidden="true">{SIGNS[node.change]}</text>}
+                {node.change && <text className="lt-sign" x={w - 13} y={top} textAnchor="end" aria-hidden="true">{SIGNS[node.change]}</text>}
               </g>
             )
           })}
@@ -280,4 +298,30 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
       </div>}
     </div>
   )
+}
+
+/** Every box with the arrows that leave it, for a screen with no room to draw them. What a view dims is a name there and no more. */
+function Listed({ name, shape = "box", nodes, links, zones = [], picked, onNode, onLink }: GraphProps) {
+  const labelOf = (id: string) => nodes.find((node) => node.id === id)!.label
+  const sign = (change: Change | undefined) => change && <b className="lt-card-sign" aria-label={change}>{SIGNS[change]}</b>
+  const card = (node: GraphNode) => {
+    const leaving = links.map((link, index) => ({ ...link, index })).filter((link) => link.from === node.id && !link.hidden && !link.dim)
+    const from = links.filter((link) => link.to === node.id && link.from !== node.id && !link.hidden && !link.dim)
+    return (
+      <li key={node.id} className="lt-card" data-shape={shape} data-change={node.change} data-dim={node.dim || undefined} data-picked={picked === node.id || undefined}>
+        <button type="button" data-node={node.id} data-claim={node.status} aria-pressed={picked === node.id} onClick={(event) => onNode(node.id, event.currentTarget)}>
+          <strong>{node.label}</strong>{node.sub && <small>{node.sub}</small>}{!leaving.length && from.length > 0 && <small className="lt-card-from">From {[...new Set(from.map((link) => labelOf(link.from)))].join(", ")}</small>}{(node.start || node.end) && <small>{node.start ? "Start" : "End"}</small>}{sign(node.change)}
+        </button>
+        {leaving.length > 0 && <ul>{leaving.map((link) => {
+          const run = onLink(link.index)
+          const words = <><ArrowRight aria-label="to" /><span>{labelOf(link.to)}{link.label && <span className="lt-card-label">{link.label}</span>}</span>{sign(link.change)}</>
+          const marks = { className: "lt-card-link", "data-edge": link.proven ? "verified" : "author-drawn", "data-claim": link.status, "data-change": link.change, "data-picked": picked === `${link.index}` || undefined }
+          return <li key={link.index}>{run ? <button type="button" {...marks} onClick={(event) => run(event.currentTarget)}>{words}</button> : <div {...marks}>{words}</div>}</li>
+        })}</ul>}
+      </li>
+    )
+  }
+  const shown = nodes.filter((node) => !node.hidden)
+  if (!zones.length) return <ul aria-label={name}>{shown.map(card)}</ul>
+  return zones.filter((zone) => shown.some((node) => node.zone === zone)).map((zone) => <section key={zone} data-zone={zone}><h5>{zone}</h5><ul aria-label={zone}>{shown.filter((node) => node.zone === zone).map(card)}</ul></section>)
 }

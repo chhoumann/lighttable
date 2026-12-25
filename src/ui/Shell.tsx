@@ -1,5 +1,5 @@
 import { FileSearch, Menu, Moon, Sun } from "lucide-react"
-import { memo, useCallback, useEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
 import type { Bundle, Status } from "../model.ts"
 import { decodeText } from "../text.ts"
 import { LtContext, type Anchor, type Content } from "./context"
@@ -20,17 +20,19 @@ const Mark = () => (
   </svg>
 )
 
-/** Follows the reader: the section whose heading last passed under the top bar. */
+/** Follows the reader: the section whose heading a link brought to rest under the bar, else the last one to pass the upper third. */
 function useReading(bundle: Bundle) {
   const [active, setActive] = useState<string>()
   useEffect(() => {
     let frame = 0
     const read = () => {
       frame = 0
-      const line = document.querySelector(".lt-top")!.getBoundingClientRect().bottom + 48
+      const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
       const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2 && scrollY > 0
-      const passed = bundle.toc.filter((item) => item.depth > 1 && item.depth < 4 && (document.getElementById(item.id)?.getBoundingClientRect().top ?? Infinity) < (atEnd ? innerHeight : line))
-      setActive(passed.at(-1)?.id)
+      const heads = bundle.toc.filter((item) => item.depth === 2 || item.depth === 3).map(({ id }) => ({ id, top: document.getElementById(id)?.getBoundingClientRect().top ?? Infinity }))
+      const rested = heads.find(({ top }) => top >= bar && top < bar + 48)
+      const passed = heads.filter(({ top }) => top < (atEnd ? innerHeight : bar + innerHeight * 0.33))
+      setActive((!atEnd && rested ? rested : passed.at(-1) ?? heads[0])?.id)
     }
     const later = () => { frame ||= requestAnimationFrame(read) }
     read()
@@ -93,16 +95,46 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
   const [menu, setMenu] = useState(false)
   const active = useReading(bundle)
   const trigger = useRef<Element>(undefined)
+  // Beside the open drawer the page is narrower and wraps anew, so what the reader clicked is held where it was.
+  const held = useRef<{ from: Element; top: number }>(undefined)
+  const hold = () => {
+    // A panel floats, so from there it is the part the panel is about that has a place.
+    const from = trigger.current?.closest(".lt-inspector")?.closest("figure")?.querySelector("[data-picked]") ?? trigger.current
+    held.current = from && !from.closest(".lt-top") ? { from, top: from.getBoundingClientRect().top } : undefined
+  }
   const open = useCallback((ref: string, from: Element) => {
-    if (!from.closest(".lt-drawer")) trigger.current = from
+    if (!from.closest(".lt-drawer")) {
+      trigger.current = from
+      hold()
+    }
     setSource(ref)
   }, [])
   // One context value for the page's life, so opening the drawer re-renders no figure and moves nothing in one.
   const [context] = useState(() => ({ bundle, note: setDraft, open }))
   const close = useCallback(() => {
+    hold()
     setSource(undefined)
     ;(trigger.current as HTMLElement | undefined)?.focus({ preventScroll: true })
   }, [])
+  const isOpen = source !== undefined
+  useLayoutEffect(() => {
+    const { from, top } = held.current ?? {}
+    if (!from) return
+    const settle = () => { if (from.isConnected) scrollBy({ top: from.getBoundingClientRect().top - top!, behavior: "instant" }) }
+    settle()
+    // Drawings measure themselves and draw again, each when it gets to it. Until the reader moves on, every change of height is made up for.
+    const observer = new ResizeObserver(settle)
+    observer.observe(document.querySelector(".lt-article")!)
+    const release = () => observer.disconnect()
+    const timer = setTimeout(release, 1500)
+    const moves = ["wheel", "touchmove", "keydown", "pointerdown"]
+    for (const move of moves) window.addEventListener(move, release, { passive: true, capture: true })
+    return () => {
+      release()
+      clearTimeout(timer)
+      for (const move of moves) window.removeEventListener(move, release, { capture: true })
+    }
+  }, [isOpen])
   useEffect(() => {
     if (!source && !menu) return
     const pressed = (event: KeyboardEvent) => {
@@ -119,7 +151,7 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
   const captures = Object.keys(bundle.captures).length
   return (
     <LtContext value={context}>
-      <div className="lt-shell">
+      <div className="lt-shell" data-evidence={isOpen || undefined}>
         <header className="lt-top">
           <a className="lt-brand" href="#" onClick={() => setMenu(false)}><Mark /><span>{bundle.title}</span></a>
           {contents.length > 0 && <button type="button" className="lt-button lt-menu" aria-label="Contents" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu aria-hidden="true" /><span>{contents.find((item) => item.id === active)?.text ?? "Contents"}</span></button>}

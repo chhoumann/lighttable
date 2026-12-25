@@ -63,10 +63,12 @@ describe("the website", { concurrency: CASES.length }, () => {
           const images = [...document.querySelectorAll<HTMLImageElement>(".feature-shot img")].filter((item) => item.checkVisibility())
           for (const image of images) image.loading = "eager"
           await Promise.all(images.map((image) => image.decode()))
-          return images.map((image) => [image.src.split("/").at(-1), Math.abs(image.naturalWidth / image.naturalHeight - image.width / image.height) < 0.02, Math.abs(Number(image.getAttribute("width")) / Number(image.getAttribute("height")) - image.naturalWidth / image.naturalHeight) < 0.02])
+          return images.map((image) => [image.currentSrc.split("/").at(-1), Math.abs(image.naturalWidth / image.naturalHeight - image.width / image.height) < 0.02, (() => { const source = [...image.parentElement!.querySelectorAll("source")].find((item) => matchMedia(item.media).matches) ?? image; return Math.abs(Number(source.getAttribute("width")) / Number(source.getAttribute("height")) - image.naturalWidth / image.naturalHeight) < 0.02 })()])
         })
-        assert.equal(others.length, 3)
+        assert.equal(others.length, 2)
         for (const [name, drawn, declared] of others) assert.ok(drawn && declared, `${name} is ${drawn ? "declared" : "drawn"} at another shape than it has`)
+        // What the page teaches in place is text, at a size to read.
+        assert.ok(await tab.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".concept p")!).fontSize) >= 14 && document.querySelector(".concept")!.checkVisibility()))
         await whole("the landing page")
         if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-site.png`))
 
@@ -83,7 +85,7 @@ describe("the website", { concurrency: CASES.length }, () => {
         const map = '[data-kind="map"]'
         for (const [n, changed] of [[1, 0], [2, 10], [3, 10], [4, 3]] as const) {
           await tab.click(`${map} .lt-segments button:nth-child(${n})`)
-          assert.equal(await tab.evaluate((map) => document.querySelectorAll(`${map} .lt-node[data-change]`).length, map), changed)
+          assert.equal(await tab.evaluate((map) => document.querySelectorAll(`${map} .lt-node[data-change], ${map} .lt-card[data-change]`).length, map), changed)
         }
         await tab.click(`${map} [data-node="ingress"]`)
         await tab.click(`${map} section [data-part="Evidence"] .lt-ref`)

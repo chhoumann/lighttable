@@ -1,7 +1,7 @@
-import { FileSearch, X } from "lucide-react"
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react"
+import { ChevronDown, FileSearch, X } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { claimStatus, nameOf, resolveRef, TruthError, type Bundle, type Capture, type Status } from "../model.ts"
-import { asRef, fail, useLt } from "./context"
+import { asRef, fail, InlineCode, useLt } from "./context"
 
 /* What the atlas components share: evidence in their data, change marks, and the panel that says more about one part. */
 
@@ -54,7 +54,14 @@ export function listOf<T extends object>(component: string, name: string, value:
 /** Text from a prop. `code` in backticks reads as it does in Markdown; anything already drawn passes through. */
 export function Prose({ children }: { children: ReactNode }) {
   if (typeof children !== "string") return children
-  return children.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <code key={i}>{part}</code> : part))
+  return children.split(/`([^`]+)`/).map((part, i) => (i % 2 ? <InlineCode key={i}>{part}</InlineCode> : part))
+}
+
+const isBlank = (node: ReactNode): boolean => node === undefined || node === null || node === false || node === "" || (Array.isArray(node) && node.every(isBlank))
+
+/** One cell of a table that a phone shows as a list, where `label` names it. What it holds is one element there, so a sentence with code in it stays one sentence. */
+export function Cell({ label, quiet, children }: { label: string; quiet?: boolean; children?: ReactNode }) {
+  return <td role="cell" data-label={label} data-empty={isBlank(children) || undefined} data-quiet={quiet || undefined}><div>{children}</div></td>
 }
 
 export function ChangeTag({ change, label }: { change: Change; label?: string }) {
@@ -88,18 +95,41 @@ export function useInspected<T>() {
   return { picked, pick, close, trigger }
 }
 
-/** Says more about the picked part. Docked, it follows the foot of its figure, so it opens in view however tall the drawing is. */
+/** Whether there is more below what a scroller shows. */
+function useMore(box: RefObject<HTMLElement | null>) {
+  const [more, setMore] = useState(false)
+  useLayoutEffect(() => {
+    const element = box.current!
+    const read = () => setMore(element.scrollHeight - element.scrollTop - element.clientHeight > 4)
+    read()
+    const observer = new ResizeObserver(read)
+    for (const item of [element, ...element.children]) observer.observe(item)
+    element.addEventListener("scroll", read, { passive: true })
+    return () => {
+      observer.disconnect()
+      element.removeEventListener("scroll", read)
+    }
+  })
+  return more
+}
+
+/** Says more about the picked part. Docked, it follows the foot of its figure, so it opens in view however tall the drawing is, and scrolls when it holds more than fits. */
 export function Inspector({ title, meta, docked, trigger, close, children }: { title: string; meta?: ReactNode; docked: boolean; trigger: RefObject<Element | undefined>; close: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
+  const body = useRef<HTMLDivElement>(null)
+  const more = useMore(body)
   useEffect(() => {
     box.current!.focus({ preventScroll: true })
-    // A docked panel covers what is behind it, so the picked part moves up out of its way.
-    const covered = docked ? trigger.current!.getBoundingClientRect().bottom + 16 - box.current!.getBoundingClientRect().top : 0
+    body.current!.scrollTop = 0
+  }, [title])
+  useEffect(() => {
+    // A docked panel covers what is behind it, so the picked part moves up out of its way, with what comes next.
+    const covered = docked ? trigger.current!.getBoundingClientRect().bottom + 64 - box.current!.getBoundingClientRect().top : 0
     if (covered > 0) scrollBy({ top: covered, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   }, [title, docked, trigger])
   return (
     <section
-      ref={box} className="lt-inspector" data-docked={docked || undefined} tabIndex={-1} aria-label={title}
+      ref={box} className="lt-inspector" data-docked={docked || undefined} data-more={more || undefined} tabIndex={-1} aria-label={title}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return
         event.stopPropagation()
@@ -107,7 +137,8 @@ export function Inspector({ title, meta, docked, trigger, close, children }: { t
       }}
     >
       <header><div><h4>{title}</h4>{meta && <div className="lt-inspector-meta">{meta}</div>}</div><button type="button" className="lt-icon" aria-label="Close details" onClick={close}><X aria-hidden="true" /></button></header>
-      {children}
+      <div ref={body} className="lt-inspector-body" {...(docked && { tabIndex: 0, role: "group", "aria-label": `About ${title}` })}>{children}</div>
+      {more && <ChevronDown className="lt-more-below" aria-hidden="true" />}
     </section>
   )
 }

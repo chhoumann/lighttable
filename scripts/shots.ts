@@ -22,24 +22,26 @@ interface Scene {
   at: string
   /** Clicked in turn, once it is in view. */
   click?: string[]
-  /** Only this part, and only from the desktop. */
+  /** The end of it stands at the foot of the picture instead. */
+  end?: boolean
+  /** Only this part. */
   part?: string
-  /** Where in the part the picture ends, with some room around all of it. */
-  until?: string
+  /** Room around the part. */
+  around?: number
+  /** One picture serves every screen. */
+  once?: boolean
 }
 
 const map = '[data-kind="map"]'
-const CONCEPT = "#conceptcallout-why-bind-a-verdict-to-a-revision"
 const SCENES: Scene[] = [
   { name: "map", at: map, click: [`${map} .lt-segments button:nth-child(3)`] },
-  { name: "model", at: "#the-mission-room-in-one-page + figure .lt-model-title" },
+  { name: "model", at: '[data-kind="model"]' },
   { name: "trust", at: '[data-kind="trust"]' },
-  { name: "sequence", at: '[data-kind="sequence"]' },
+  { name: "sequence", at: '[data-kind="sequence"]', end: true },
   { name: "states", at: '[data-kind="states"]' },
   { name: "schema", at: '[data-kind="schema"]', click: ['[data-kind="schema"] .lt-segments button:nth-child(2)'] },
   { name: "evidence", at: "#what-is-stored", click: ['.lt-cite[data-ref="lt:dash-facts#/workstreamTables"]'] },
-  { name: "detail-part", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-inspector`, until: `${map} [data-part="Evidence"]` },
-  { name: "detail-concept", at: CONCEPT, part: CONCEPT },
+  { name: "detail-part", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-inspector`, around: 18, once: true },
   { name: "detail-drawer", at: '[data-kind="trust"]', click: ['[data-kind="trust"] [data-ref="lt:ingress-auth"]'], part: ".lt-drawer" },
 ]
 
@@ -60,19 +62,27 @@ async function take(scheme: "light" | "dark", mobile: boolean) {
   const [width, height] = mobile ? [390, 600] : [1440, 900]
   const tab = await Tab.open(cdp)
   await tab.configure({ id: "", width, height, mobile, scheme })
-  for (const scene of SCENES.filter(({ part }) => !part || !mobile)) {
+  for (const scene of SCENES.filter(({ once }) => !once || !mobile)) {
     await tab.load(pathToFileURL(path.join(work, "demo/index.html")).href)
     for (const selector of scene.click ?? []) await tab.click(selector)
     // Clicking scrolls, and takes the pointer along. Neither belongs in the picture.
-    const clip = await tab.evaluate(async (at, part, until) => {
-      const top = (selector: string) => document.querySelector(selector)!.getBoundingClientRect().top
-      scrollTo({ top: scrollY + top(at) - 80, behavior: "instant" })
+    const clip = await tab.evaluate(async (at, end, part, around) => {
+      // Room around a part shows the page behind it, and nothing else.
+      if (around) document.querySelector<HTMLElement>(`${at} > figcaption`)!.style.visibility = "hidden"
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect()
+      scrollTo({ top: scrollY + (end ? box(at).bottom + 20 - innerHeight : box(at).top - 80), behavior: "instant" })
       await new Promise((resolve) => setTimeout(resolve, 500))
-      if (!part) return { x: 0, y: scrollY, width: innerWidth, height: innerHeight }
-      const box = document.querySelector(part)!.getBoundingClientRect()
-      if (!until) return { x: box.x, y: box.y + scrollY, width: box.width, height: Math.min(box.height, 760) }
-      return { x: box.x - 10, y: box.y - 6 + scrollY, width: box.width + 20, height: document.querySelector(until)!.getBoundingClientRect().bottom - box.y + 26 }
-    }, scene.at, scene.part ?? null, scene.until ?? null)
+      const whole = part ? box(part) : { x: 0, y: 0, width: innerWidth, height: innerHeight }
+      const clip = { x: whole.x - around, y: whole.y - around, width: whole.width + 2 * around, height: Math.min(whole.height + 2 * around, 760 + (part ? 0 : innerHeight)) }
+      // The picture ends between two lines or rows, never through one.
+      const top = part ? 0 : Math.max(document.querySelector(".lt-top")!.getBoundingClientRect().bottom, ...[...document.querySelectorAll(".lt-actors")].map((item) => item.getBoundingClientRect()).filter((item) => item.top < 60).map((item) => item.bottom))
+      for (const item of document.querySelectorAll<HTMLElement | SVGElement>(".lt-article > :is(p, h2, h3, .lt-concept), .lt-grid-table tr, .lt-table tr, .lt-ideas > li, .lt-message, .lt-aside, .lt-step, .lt-step-when, .lt-card > button, .lt-card li, .lt-cards h5, .lt-table-note > *, .lt-legend, .lt-updates, .lt-rules > li, .lt-tables summary, .lt-standing > h4, .lt-row, .lt-rail li")) {
+        if (item.closest(".lt-actors, .lt-top")) continue
+        const { top: from, bottom: to } = item.getBoundingClientRect()
+        if ((from < clip.y + clip.height && to > clip.y + clip.height - 10) || (!item.closest(".lt-drawer, .lt-rail") && from < top && to > top)) item.style.visibility = "hidden"
+      }
+      return { ...clip, y: clip.y + scrollY }
+    }, scene.at, scene.end ?? false, scene.part ?? null, scene.around ?? 0)
     await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 })
     await tab.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)))
     await picture(tab, path.join(SHOTS, `${scene.name}-${mobile ? "mobile-" : ""}${scheme}.webp`), clip)

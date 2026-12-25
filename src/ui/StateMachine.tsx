@@ -1,6 +1,6 @@
 import { ChevronRight } from "lucide-react"
 import type { ReactNode } from "react"
-import { ChangeTag, claimsOf, Inspector, listOf, Part, Prose, Refs, useInspected, type Change, type RefsProp } from "./atlas"
+import { Cell, ChangeTag, claimsOf, Inspector, listOf, Part, Prose, Refs, useInspected, type Change, type RefsProp } from "./atlas"
 import { Figure, fail, useLt } from "./context"
 import { Graph } from "./Graph"
 
@@ -21,6 +21,8 @@ interface Transition {
   on: string
   /** What must hold for it to happen. */
   guard?: string
+  /** What else it does as it happens. */
+  effect?: string
   detail?: ReactNode
   refs?: RefsProp
   change?: Change
@@ -37,7 +39,7 @@ interface Matrix {
 }
 
 /** The states something moves through and what moves it, with a table for what no single path can show. */
-export function StateMachine({ title = "Lifecycle", states: given = [], transitions: moves = [], matrix }: { title?: string; states?: State[]; transitions?: Transition[]; matrix?: Matrix }) {
+export function StateMachine({ title, states: given = [], transitions: moves = [], matrix }: { title?: string; states?: State[]; transitions?: Transition[]; matrix?: Matrix }) {
   const { bundle } = useLt()
   const { picked, pick, close, trigger } = useInspected<string>()
   const states = listOf("StateMachine", "states", given, ["id"]).map((state) => ({ ...state, label: state.label ?? state.id, claims: claimsOf(bundle, "StateMachine", `state "${state.id}"`, state.refs) }))
@@ -54,21 +56,22 @@ export function StateMachine({ title = "Lifecycle", states: given = [], transiti
   return (
     <Figure kind="states" title={title} wide>
       {states.length > 0 && <Graph
-        name={title} shape="state" signed={[...states, ...transitions].some((item) => item.change)} picked={picked}
+        name={title ?? "Lifecycle"} shape="state" signed={[...states, ...transitions].some((item) => item.change)} picked={picked}
         nodes={states.map((item) => ({ id: item.id, label: item.label, change: item.change, status: item.claims[0]?.status, start: item.initial, end: item.terminal }))}
-        links={transitions.map((item) => ({ from: item.from, to: item.to, label: `${item.on}${item.guard ? ` [${item.guard}]` : ""}`, proven: item.claims.length > 0, change: item.change, status: item.claims[0]?.status }))}
+        links={transitions.map((item) => ({ from: item.from, to: item.to, label: `${item.on}${item.guard ? ` [${item.guard}]` : ""}${item.effect ? ` / ${item.effect}` : ""}`, proven: item.claims.length > 0, change: item.change, status: item.claims[0]?.status }))}
         onNode={pick} onLink={(i) => (from) => pick(`${i}`, from)}
       />}
       {state && (
         <Inspector title={state.label} docked trigger={trigger} close={close} meta={<>{[state.initial && "Start state", state.terminal && "End state"].filter(Boolean).join(", ")}{state.change && <ChangeTag change={state.change} />}</>}>
           {state.detail && <p><Prose>{state.detail}</Prose></p>}
-          {leaving!.length > 0 && <Part name="Leaves on"><ul className="lt-connections">{leaving!.map((item, i) => <li key={i}><span><b>{item.on}</b> to {labelOf(item.to)}{item.guard && <>, if <Prose>{item.guard}</Prose></>}</span></li>)}</ul></Part>}
+          {leaving!.length > 0 && <Part name="Leaves on"><ul className="lt-connections">{leaving!.map((item, i) => <li key={i}><span><b>{item.on}</b> to {labelOf(item.to)}{item.guard && <>, only when <Prose>{item.guard}</Prose></>}{item.effect && <small> <Prose>{item.effect}</Prose></small>}</span></li>)}</ul></Part>}
           <Refs claims={state.claims} />
         </Inspector>
       )}
       {move && (
         <Inspector title={move.on} docked trigger={trigger} close={close} meta={<>{labelOf(move.from)} to {labelOf(move.to)}{move.change && <ChangeTag change={move.change} />}</>}>
-          {move.guard && <Part name="Only if"><p><Prose>{move.guard}</Prose></p></Part>}
+          {move.guard && <Part name="Only when"><p><Prose>{move.guard}</Prose></p></Part>}
+          {move.effect && <Part name="Effect"><p><Prose>{move.effect}</Prose></p></Part>}
           {move.detail && <p><Prose>{move.detail}</Prose></p>}
           <Refs claims={move.claims} />
         </Inspector>
@@ -85,7 +88,7 @@ function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups 
     if (!Array.isArray(rule.when) || rule.when.length !== axes.length) fail("StateMachine", `matrix.groups[${g}].rules[${i}].when needs one value for each of ${axes.join(", ")}`)
     return { ...rule, claims: claimsOf(bundle, "StateMachine", `matrix.groups[${g}].rules[${i}]`, rule.refs) }
   }) }))
-  const last = checked.some((group) => group.rules.some((rule) => rule.why || rule.claims.length))
+  const last = checked.some((group) => group.rules.some((rule) => rule.why))
   const columns = [...axes, outcome, ...(last ? ["Why"] : [])]
   const table = (
       <table className="lt-grid-table" role="table">
@@ -95,9 +98,9 @@ function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups 
             {group.label && <tr className="lt-group" role="row"><th role="rowheader" colSpan={columns.length} scope="rowgroup">{group.label}</th></tr>}
             {group.rules.map((rule, i) => (
               <tr key={i} role="row">
-                {rule.when.map((value, k) => <td key={k} role="cell" data-label={axes[k]} data-any={value === "any" || undefined}><Prose>{value}</Prose></td>)}
-                <td role="cell" data-label={outcome}><b><Prose>{rule.then}</Prose></b> {rule.change && <ChangeTag change={rule.change} />}</td>
-                {last && <td role="cell" data-label="Why">{rule.why && <Prose>{rule.why}</Prose>}<Refs claims={rule.claims} /></td>}
+                {rule.when.map((value, k) => <Cell key={k} label={axes[k]!} quiet={value === "any"}><Prose>{value}</Prose></Cell>)}
+                <Cell label={outcome}><b><Prose>{rule.then}</Prose></b> {rule.change && <ChangeTag change={rule.change} />}{!last && <Refs claims={rule.claims} />}</Cell>
+                {last && <Cell label="Why">{rule.why && <Prose>{rule.why}</Prose>}{rule.claims.length > 0 && <Refs claims={rule.claims} />}</Cell>}
               </tr>
             ))}
           </tbody>
