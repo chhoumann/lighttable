@@ -1,6 +1,6 @@
 {
   "name": "@chhoumann/lighttable",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Write in Markdown and point at evidence. Lighttable turns MDX and captured commands, diffs and code into one static page where every claim opens its source.",
   "type": "module",
   "license": "MIT",
