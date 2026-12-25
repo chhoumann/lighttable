@@ -7,6 +7,7 @@ import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { ROOT } from "../fixture.ts"
 import { Tab, waitFor } from "./chrome.ts"
+import { frame, SCENES, SIZES } from "../../scripts/scenes.ts"
 import { browser, CASES, press, SHOTS } from "./session.ts"
 
 /* The website as it is deployed: the landing page, and the demo it leads to. */
@@ -55,7 +56,7 @@ describe("the website", { concurrency: CASES.length }, () => {
             return image?.complete && image.naturalWidth ? [image.currentSrc.split("/").at(-1), image.naturalWidth, image.naturalHeight] : null
           }, id)
           await until(`the picture of ${id}`, seen)
-          assert.deepEqual(await seen(), [`${id}-${viewport.mobile ? "mobile-" : ""}${viewport.scheme}.webp`, ...(viewport.mobile ? [780, 1200] : [2880, 1800])])
+          assert.deepEqual(await seen(), [`${id}-${viewport.mobile ? "mobile-" : ""}${viewport.scheme}.webp`, ...Object.values(SIZES[viewport.mobile ? "phone" : "wide"]).map((side) => side * 2)])
           assert.equal(await tab.evaluate((id) => document.querySelector(`[data-caption="${id}"]`)!.hasAttribute("data-active"), id), true)
         }
         // Every other picture has the size the page keeps for it, so nothing moves as it loads.
@@ -83,7 +84,7 @@ describe("the website", { concurrency: CASES.length }, () => {
         assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), viewport.scheme)
         for (const [id, href] of views) assert.ok(await tab.evaluate((id) => document.getElementById(id) !== null, href.split("#")[1]!), `the view ${id} leads to ${href}`)
         const map = '[data-kind="map"]'
-        for (const [n, changed] of [[1, 0], [2, 10], [3, 10], [4, 3]] as const) {
+        for (const [n, changed] of [[1, 0], [2, 0], [3, 10], [4, 3]] as const) {
           await tab.click(`${map} .lt-segments button:nth-child(${n})`)
           assert.equal(await tab.evaluate((map) => document.querySelectorAll(`${map} .lt-node[data-change], ${map} .lt-card[data-change]`).length, map), changed)
         }
@@ -93,6 +94,21 @@ describe("the website", { concurrency: CASES.length }, () => {
         await press(tab, "Escape")
         await until("the drawer to close", () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]") === null))
         await whole("the demo")
+      } finally {
+        await tab.close()
+      }
+    })
+  }
+
+  for (const size of ["wide", "phone"] as const) {
+    test(`every picture ends between two lines and shows what its caption says: ${size}`, { timeout: 60_000 }, async () => {
+      const tab = await Tab.open(session.cdp)
+      try {
+        await tab.configure({ id: size, ...SIZES[size], mobile: size === "phone", scheme: "light" })
+        for (const scene of SCENES.filter(({ only }) => !only || only === size)) {
+          await tab.load(`${url}demo/`)
+          await frame(tab, scene, size)
+        }
       } finally {
         await tab.close()
       }

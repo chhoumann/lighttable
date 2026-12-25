@@ -51,7 +51,8 @@ const GROUPS: Record<Change, string> = { added: "New", modified: "Changed", remo
 /** What a view makes of a part, from how it changed and how it changed since the last update. */
 function seen(view: View, { change, since }: { change?: Change; since?: Change }): { hidden: boolean; dim: boolean; change?: Change } {
   if (view === "before") return { hidden: change === "added", dim: false }
-  if (view === "after") return { hidden: change === "removed", dim: false, change }
+  // The system as it now is. What the change did to it is for the next view to say.
+  if (view === "after") return { hidden: change === "removed", dim: false }
   if (view === "changed") return { hidden: false, dim: !change, change }
   return { hidden: change === "removed" && since !== "removed", dim: !since, change: since }
 }
@@ -92,7 +93,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
   const parts = [...nodes, ...edges]
   const views = (parts.some((part) => part.change) ? ["before", "after", "changed"] : parts.some((part) => part.since) ? ["after"] : []).concat(parts.some((part) => part.since) ? ["since"] : []) as View[]
   if (first !== undefined && !views.includes(first)) fail("SystemMap", `view must be ${views.join(", ") || "left out, since nothing here has a change"}, not "${first}"`)
-  const [view, setView] = useState<View>(first ?? "after")
+  const [view, setView] = useState<View>(first ?? (views.includes("changed") ? "changed" : "after"))
   const { picked, pick, close, trigger } = useInspected<string>()
   const node = nodes.find((item) => item.id === picked && !seen(view, item).hidden)
   // Below this the map would have to shrink to make room for the panel.
@@ -112,6 +113,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
       tools={views.length > 0 && <span className="lt-segments" role="group" aria-label="Map view">{views.map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{VIEWS[item]}</button>)}</span>}
     >
       <div ref={box} className="lt-map-body" data-beside={beside || undefined}>
+        <div>
         <Graph
           name={name} zones={zones} signed={views.length > 0} width={beside ? width - PANEL : width} picked={node?.id}
           nodes={nodes.map((item) => ({ id: item.id, label: item.label, sub: item.group, zone: item.zone, status: item.claims[0]?.status, ...seen(view, item) }))}
@@ -119,8 +121,14 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
           onNode={(id, from) => pick(id, from)}
           onLink={(i) => (edges[i]!.claims.length ? (from) => open(edges[i]!.claims[0]!.ref, from) : undefined)}
         />
+      <ul className="lt-legend">
+        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{GROUPS[change]}</li>)}
+        {proven > 0 && <li><span><u>Underlined</u> arrows open the capture that backs them ({proven})</span></li>}
+        {proven < drawn.length && <li>{proven ? "The rest are drawn by the author" : "Arrows are drawn by the author"} ({drawn.length - proven})</li>}
+      </ul>
+        </div>
         {node ? (
-          <Inspector title={node.label} docked={!beside} trigger={trigger} close={close} meta={<>{[node.zone, node.group].filter(Boolean).join(", ")}{seen(view, node).change && <ChangeTag change={seen(view, node).change!} />}</>}>
+          <Inspector title={node.label} docked={!beside} trigger={trigger} close={close} meta={<>{[node.zone, node.group].filter(Boolean).join(", ")}{view !== "before" && node.change && <ChangeTag change={node.change} />}</>}>
             {node.what && <p><Prose>{node.what}</Prose></p>}
             {node.before && <Part name="Before"><p><Prose>{node.before}</Prose></p></Part>}
             {node.after && <Part name="After"><p><Prose>{node.after}</Prose></p></Part>}
@@ -135,11 +143,6 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
           </nav>
         )}
       </div>
-      <ul className="lt-legend">
-        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{GROUPS[change]}</li>)}
-        {proven > 0 && <li><span><u>Underlined</u> arrows open the capture that backs them ({proven})</span></li>}
-        {proven < drawn.length && <li>{proven ? "The rest are drawn by the author" : "Arrows are drawn by the author"} ({drawn.length - proven})</li>}
-      </ul>
     </Figure>
   )
 }

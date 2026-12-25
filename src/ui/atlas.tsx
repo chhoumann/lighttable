@@ -113,7 +113,10 @@ function useMore(box: RefObject<HTMLElement | null>) {
   return more
 }
 
-/** Says more about the picked part. Docked, it follows the foot of its figure, so it opens in view however tall the drawing is, and scrolls when it holds more than fits. */
+/**
+ * Says more about the picked part. Docked, it stands under the drawing, so it covers none of it. Under a list, which is
+ * many screens long, it follows the foot of the window instead, and scrolls when it holds more than fits.
+ */
 export function Inspector({ title, meta, docked, trigger, close, children }: { title: string; meta?: ReactNode; docked: boolean; trigger: RefObject<Element | undefined>; close: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
   const body = useRef<HTMLDivElement>(null)
@@ -123,10 +126,14 @@ export function Inspector({ title, meta, docked, trigger, close, children }: { t
     body.current!.scrollTop = 0
   }, [title])
   useEffect(() => {
-    // A docked panel covers what is behind it, so the picked part moves up out of its way, with what comes next.
-    const covered = docked ? trigger.current!.getBoundingClientRect().bottom + 64 - box.current!.getBoundingClientRect().top : 0
-    if (covered > 0) scrollBy({ top: covered, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
-  }, [title, docked, trigger])
+    if (!box.current!.hasAttribute("data-docked")) return
+    const [panel, part] = [box.current!.getBoundingClientRect(), trigger.current!.getBoundingClientRect()]
+    const floats = getComputedStyle(box.current!).position === "sticky"
+    // The part moves up out of the way of a panel that floats, with what comes next. One in its own place comes into view, as far as the part can stay there too.
+    const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
+    const by = floats ? part.bottom + 64 - panel.top : Math.min(panel.bottom + 16 - innerHeight, part.top - bar - 16)
+    if (by > 0) scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
+  }, [title, trigger])
   return (
     <section
       ref={box} className="lt-inspector" data-docked={docked || undefined} data-more={more || undefined} tabIndex={-1} aria-label={title}

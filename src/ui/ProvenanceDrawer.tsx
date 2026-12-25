@@ -1,5 +1,5 @@
 import { ArrowLeft, Check, ChevronRight, Copy, X } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { compareLines } from "../diff.ts"
 import { captureJson, captureText, nameOf, pointerKey, pointerParts, shortSha, showValue, type Capture, type CmdCapture, type Json, type ReplayResult } from "../model.ts"
 import { plainText } from "../text.ts"
@@ -130,9 +130,10 @@ function Source({ source }: { source: string }) {
   return (
     <>
       {cited && <div className="lt-claim" data-status={status}><code>{ref.pointer ?? `L${ref.lines!.join("-L")}`}</code><div><strong>{showValue(after ?? value)}</strong>{after !== undefined && <span>(from {showValue(value)})</span>}</div></div>}
+      {/* What moved is why the reader is here. How it was measured comes after. */}
+      {capture.kind === "cmd" && moved && <Replay capture={capture} replay={replay} />}
       {capture.kind === "cmd" && <Command name="Command" text={capture.command} />}
       <Facts capture={capture} />
-      {capture.kind === "cmd" && moved && <Replay capture={capture} replay={replay} />}
       <section className="lt-evidence"><h3>{moved ? "Original output" : capture.kind === "cmd" ? "Output" : "Evidence"}</h3><Evidence capture={capture} pointer={ref.pointer} lines={ref.lines} /></section>
       {capture.kind === "cmd" && capture.stderr && capture.stdout && <More title="Standard error"><Lines rows={textRows(plainText(capture.stderr))} wrap /></More>}
       {capture.kind === "cmd" && capture.setup && <More title="Setup, run in the export first"><pre className="lt-pre"><code>{capture.setup}</code></pre></More>}
@@ -150,9 +151,15 @@ function Title({ source }: { source: string }) {
 function Index({ open }: { open: (ref: string, from: Element) => void }) {
   const { bundle } = useLt()
   const replays = Object.values(bundle.replay)
+  /** Each commit with its repository, since two of them can be about two. */
+  const places = [...new Set(Object.entries(bundle.replay).map(([id, item]) => {
+    const capture = bundle.captures[id]
+    const repo = capture?.kind === "cmd" ? capture.repo?.split("/").at(-1) : undefined
+    return `${repo ? `${repo}@` : ""}${shortSha(item.targetSha)}`
+  }))]
   return (
     <>
-    {replays.length > 0 && <p className="lt-replayed"><span>Replayed {replays.length} of {Object.keys(bundle.captures).length} at {[...new Set(replays.map((item) => shortSha(item.targetSha)))].map((sha) => <code key={sha}>{sha}</code>)}</span>{(["fresh", "changed", "stale"] as const).filter((status) => replays.some((item) => item.status === status)).map((status) => <span key={status} className="lt-status" data-status={status}>{replays.filter((item) => item.status === status).length} {status}</span>)}</p>}
+    {replays.length > 0 && <p className="lt-replayed"><span>Replayed {replays.length} of {Object.keys(bundle.captures).length} captures at {places.map((place, i) => <Fragment key={place}>{i > 0 && ", "}<code>{place}</code></Fragment>)}</span>{(["fresh", "changed", "stale"] as const).filter((status) => replays.some((item) => item.status === status)).map((status) => <span key={status} className="lt-status" data-status={status}>{replays.filter((item) => item.status === status).length} {status}</span>)}</p>}
     <ul className="lt-index">{Object.values(bundle.captures).map((item) => (
       <li key={item.id}><button type="button" onClick={(event) => open(`lt:${item.id}`, event.currentTarget)}>
         <b>{nameOf(item)}</b>

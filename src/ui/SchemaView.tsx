@@ -9,6 +9,7 @@ interface Column {
   type: string
   /** Such as "primary key", "unique" or "references orders(id)". */
   constraints?: string | string[]
+  /** True reads "nullable" and false "not null". Say neither when the schema does not. */
   nullable?: boolean
   default?: string
   note?: ReactNode
@@ -102,7 +103,7 @@ export function SchemaView({ title, tables: given, enums: sets, payloads: shapes
                   <tr key={column.name} role="row" data-change={column.change}>
                     <th role="rowheader" scope="row"><code>{column.name}</code> {column.change && <ChangeTag change={column.change} />}</th>
                     <Cell label="Type"><code>{column.type}</code></Cell>
-                    <Cell label="Constraints">{[...[column.constraints ?? []].flat(), ...(column.nullable ? ["nullable"] : [])].join(", ")}</Cell>
+                    <Cell label="Constraints">{[...[column.constraints ?? []].flat(), ...(column.nullable === undefined ? [] : [column.nullable ? "nullable" : "not null"])].join(", ")}</Cell>
                     <Cell label="Default">{column.default !== undefined && <code>{column.default}</code>}</Cell>
                     <Cell label="Meaning">{column.note && <Prose>{column.note}</Prose>}</Cell>
                   </tr>

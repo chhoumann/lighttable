@@ -82,7 +82,7 @@ export function FeedbackBar({ bundle, draft, setDraft }: { bundle: Bundle; draft
                 <button type="button" className="lt-button" data-variant="sheet" onClick={() => void asJson.copy(JSON.stringify({ document: bundle.id, title: bundle.title, notes }, null, 2))}>{asJson.copied ? "Copied" : "Copy JSON"}</button>
               </div>
             </>
-          ) : !draft && <p>No notes yet. Select text, or use the icon beside a heading or figure.</p>}
+          ) : !draft && <p>No notes yet. Select any text to add one<span className="lt-hover-only">, or use the icon beside a heading or figure</span>.</p>}
         </section>
       )}
     </div>

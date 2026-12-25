@@ -81,6 +81,8 @@ main { padding: 36px calc(var(--lt-side) + 20px) 160px calc(var(--lt-side) + var
 .lt-article a:hover { text-decoration-color: currentColor; }
 .lt-article :is(p, li, td, th, h1, h2, h3, h4, blockquote) > code { padding: 2px 5px; border-radius: 4px; background: var(--secondary); font-size: 0.86em; overflow-wrap: anywhere; }
 code[data-short] { white-space: nowrap; }
+code[data-whole] { display: inline-block; max-width: 100%; }
+.lt-article > :is(h2, h3):has(+ [data-wide], + h3 + [data-wide]) { max-width: none; }
 .lt-article :is(img, video) { max-width: 100%; height: auto; border-radius: var(--radius); }
 .lt-article hr { margin: 56px 0; border: 0; border-top: 1px solid var(--border); }
 blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
@@ -93,6 +95,8 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 
 /* Claims */
 .lt-cite { cursor: pointer; border-radius: 3px; }
+/* In a sentence a ring this close leaves the words beside it alone. */
+.lt-cite:focus-visible { outline-offset: 0; }
 .lt-cite > span:first-child { font-weight: 550; text-decoration: underline; text-decoration-color: var(--primary); text-decoration-thickness: 1px; text-underline-offset: 4px; transition: background-color 0.12s; }
 .lt-cite:hover > span:first-child { border-radius: 3px; background: var(--lt-soft); box-shadow: 0 0 0 2px var(--lt-soft); }
 /* What a replay says about a claim reads on in the sentence. */
@@ -102,7 +106,7 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 :is(h1, h2, h3, h4, figcaption):hover .lt-note-button, .lt-note-button:focus-visible { opacity: 1; }
 .lt-note-button:hover { background: var(--accent); color: var(--foreground); }
 /* A finger selects the text it means, and notes that. */
-@media (hover: none) { .lt-note-button { display: none; } }
+@media (hover: none) { .lt-note-button, .lt-hover-only { display: none; } }
 
 /* Figures: a title line, then the drawing on one tinted surface with no border around or inside it. */
 .lt-figure { margin: 36px 0 44px; }
@@ -290,7 +294,7 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 .lt-drawer .lt-pre { margin: 8px 0 0; padding: 10px 12px; font-size: 12px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .lt-command { position: relative; }
 .lt-command pre { margin: 0; padding: 10px 40px 10px 14px; border-radius: 8px; background: var(--muted); font-size: 12px; line-height: 19px; white-space: pre-wrap; overflow-wrap: anywhere; }
-.lt-command pre[data-folded] { max-height: calc(var(--lines) * 19px + 20px); overflow: hidden; mask-image: linear-gradient(to bottom, #000 60%, transparent); }
+.lt-command pre[data-folded] { max-height: calc(var(--lines) * 19px + 10px); padding-bottom: 0; overflow: hidden; mask-image: linear-gradient(to bottom, #000 60%, transparent); }
 .lt-command > .lt-icon { position: absolute; top: 5px; right: 5px; }
 .lt-command > .lt-link { margin-top: 6px; font-size: 12px; }
 .lt-claim { display: grid; gap: 2px; }
@@ -362,6 +366,10 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 }
 @media (max-width: 760px), (pointer: coarse) {
   .lt-segments button { line-height: 38px; }
+  .lt-cite, .lt-hunk-header { padding-block: 4px; }
+  .lt-link { min-height: 32px; }
+  .lt-article .lt-ref, .lt-source { padding-block: 5px; }
+  .lt-article .lt-ref svg { top: 9px; }
 }
 @media (max-width: 640px) {
   .lt-figure-end:has(.lt-segments) { margin-left: 0; }

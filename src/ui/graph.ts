@@ -61,6 +61,10 @@ const ARRIVE = 20
 /** Between two tracks, and around the label of one. */
 const TRACK = 12
 const LABEL_AIR = 8
+/** What shows of a track on each side of a label on it, so the turns at its ends are seen. */
+const TURN = 16
+/** How near to a corner of its box an edge may leave it. */
+const CORNER = 20
 /** Closer than this, two edges read as one. */
 const TOUCH = 9
 /** Room between two edges on one side of a node, so each keeps its own target for a pointer. */
@@ -84,9 +88,11 @@ interface Item {
 interface Link {
   from: Item
   to: Item
-  /** How far from the middle of each item the edge's own node is. */
+  /** How far from the middle of each item the edge's own node is, and how wide that node is. */
   fromAt: number
   toAt: number
+  fromWide: number
+  toWide: number
   edge: number
   start: number
   end: number
@@ -248,21 +254,31 @@ const extent = (run: Run, at: number | undefined): [number, number] => {
   return [Math.min(run.a, run.b, (at ?? run.a) - half), Math.max(run.a, run.b, (at ?? run.b) + half)]
 }
 
-/** Where on its track a run's label stands clear of every other run, as near its middle as can be. `order` says which run turns first. */
-function clearSpot(run: Run, order: Run[]): number | undefined {
+/** Where a label stands: on the track itself, or on the straight stretch before or after it. */
+interface Spot { cross: number; on: "track" | "before" | "after" }
+
+/**
+ * Where a run's label stands clear of every other run. On its track, with both turns in view beside it, or when the track
+ * is too short for that, on the way to it or from it. `order` says which run turns first.
+ */
+function clearSpot(run: Run, order: Run[]): Spot | undefined {
   if (!run.label) return undefined
   const half = run.label.cross / 2
   const mine = order.indexOf(run)
   // Runs that turn later still go along where they entered, and those that turned before go where they leave.
   const passing = order.flatMap((other, i) => (i === mine ? [] : [i > mine ? other.a : other.b]))
-  const [low, high] = [Math.min(run.a, run.b), Math.max(run.a, run.b)]
-  const middle = (low + high) / 2
-  // It may reach past the ends of its track, as long as the edge still runs into it.
-  const reach = (high - low) / 2 + Math.max(0, half - 10)
-  for (let off = 0; off <= reach; off += 4) {
-    for (const at of off ? [middle - off, middle + off] : [middle]) {
-      if (passing.every((cross) => Math.abs(cross - at) > half + 4)) return at
-    }
+  /** The clear place nearest to `middle`, no further from it than `reach`. */
+  const near = (middle: number, reach: number) => {
+    for (let off = 0; off <= reach; off += 4) for (const at of off ? [middle - off, middle + off] : [middle]) if (passing.every((cross) => Math.abs(cross - at) > half + 4)) return at
+    return undefined
+  }
+  const [middle, track] = [(run.a + run.b) / 2, Math.abs(run.a - run.b) / 2]
+  // Its own edge still runs into it, if not through its middle.
+  const aside = Math.max(0, half - 10)
+  const places: [Spot["on"], number, number][] = bends(run) ? [["track", middle, track - half - TURN], ["after", run.b, aside], ["before", run.a, aside], ["track", middle, track + aside]] : [["track", middle, aside]]
+  for (const [on, at, reach] of places) {
+    const cross = near(at, reach)
+    if (cross !== undefined) return { cross, on }
   }
   return undefined
 }
@@ -302,18 +318,18 @@ function orderRuns(runs: Run[]): Run[] {
 }
 
 /** Runs that do not meet share a track. Returns each one's track, where its label stands, and how deep every track is. */
-function tracksOf(runs: Run[]): { track: Map<Run, number>; at: Map<Run, number>; depth: number[]; crowded: boolean } {
+function tracksOf(runs: Run[]): { track: Map<Run, number>; at: Map<Run, Spot>; depth: number[]; crowded: boolean } {
   const order = orderRuns(runs)
   const spots = order.flatMap((run) => (run.label ? [{ run, spot: clearSpot(run, order) }] : []))
-  const at = new Map(spots.map(({ run, spot }) => [run, spot ?? (run.a + run.b) / 2]))
+  const at = new Map(spots.map(({ run, spot }) => [run, spot ?? { cross: (run.a + run.b) / 2, on: "track" as const }]))
   const track = new Map<Run, number>()
   const depth: number[] = []
   // One that runs straight through needs no track, only that labels keep off it.
   order.filter((run) => bends(run) || run.label).forEach((run, i, turning) => {
-    const [low, high] = extent(run, at.get(run))
-    const mine = Math.max(0, ...turning.slice(0, i).flatMap((other) => { const [from, to] = extent(other, at.get(other)); return from < high + TOUCH && low < to + TOUCH ? [track.get(other)! + 1] : [] }))
+    const [low, high] = extent(run, at.get(run)?.cross)
+    const mine = Math.max(0, ...turning.slice(0, i).flatMap((other) => { const [from, to] = extent(other, at.get(other)?.cross); return from < high + TOUCH && low < to + TOUCH ? [track.get(other)! + 1] : [] }))
     track.set(run, mine)
-    depth[mine] = Math.max(depth[mine] ?? TRACK, run.label ? run.label.main + LABEL_AIR : TRACK)
+    depth[mine] = Math.max(depth[mine] ?? TRACK, run.label ? run.label.main + LABEL_AIR + (at.get(run)!.on === "track" ? 0 : TRACK) : TRACK)
   })
   return { track, at, depth, crowded: spots.some(({ spot }) => spot === undefined) }
 }
@@ -360,7 +376,7 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     for (let layer = start.layer + 1; layer <= end.layer; layer++) {
       const next: Item = layer === end.layer ? end : { layer, breadth: labels === "along" ? LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
       if (next !== end) layers[layer]!.push(next)
-      const link: Link = { from: at, to: next, fromAt: at === start ? offset.get(from)! : 0, toAt: next === end ? offset.get(to)! : 0, edge, start: 0, end: 0 }
+      const link: Link = { from: at, to: next, fromAt: at === start ? offset.get(from)! : 0, toAt: next === end ? offset.get(to)! : 0, fromWide: at === start ? breadth.get(from)! : 0, toWide: next === end ? breadth.get(to)! : 0, edge, start: 0, end: 0 }
       at.after.push(link)
       next.before.push(link)
       chain.push(link)
@@ -423,6 +439,15 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     }
   }
 
+  // Between two boxes that stand one above the other the straight way is best, where an edge has a side of a box to itself and can leave it anywhere.
+  for (const link of best.flat().flatMap((item) => item.after)) {
+    if (!link.from.block || !link.to.block) continue
+    const alone = { start: link.from.after.filter((other) => other.fromAt === link.fromAt).length === 1, end: link.to.before.filter((other) => other.toAt === link.toAt).length === 1 }
+    const fits = (at: number) => Math.abs(at - link.from.center - link.fromAt) <= link.fromWide / 2 - CORNER && Math.abs(at - link.to.center - link.toAt) <= link.toWide / 2 - CORNER
+    const at = alone.start && alone.end ? (link.start + link.end) / 2 : alone.end ? link.start : alone.start ? link.end : undefined
+    if (at !== undefined && fits(at)) link.start = link.end = at
+  }
+
   // A jog of a few pixels reads as a mistake, so an edge that nearly runs straight does: its lanes move to where it ends, and its end to where it comes from.
   for (const [i, layer] of [...best.entries()].reverse()) layer.forEach((item, k) => {
     const [before, after] = [item.before[0], item.after[0]]
@@ -454,11 +479,19 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     // What the tracks leave over goes to both sides of them, or to the words along the flow.
     const spare = size - after - words - used - before
     const first = after + words + (labels === "along" ? spare : spare / 2)
-    const middle = depth.map((own, i) => first + depth.slice(0, i).reduce((sum, value) => sum + value, 0) + own / 2)
-    return { runs, track, at, middle, size, crowded, words: after + (words + (labels === "along" ? spare : 0)) / 2 }
+    /** How far into the channel a run turns, and where its label is. */
+    const where = (run: Run): { turn: number; words: number } => {
+      const row = track.get(run)!
+      const start = first + depth.slice(0, row).reduce((sum, value) => sum + value, 0)
+      const [middle, words, on] = [start + depth[row]! / 2, (run.label?.main ?? 0) + LABEL_AIR, at.get(run)?.on ?? "track"]
+      if (on === "after") return { turn: start + TRACK / 2, words: start + TRACK + words / 2 }
+      if (on === "before") return { turn: start + words + TRACK / 2, words: start + words / 2 }
+      return { turn: middle, words: middle }
+    }
+    return { runs, track, at, where, size, crowded, words: after + (words + (labels === "along" ? spare : 0)) / 2 }
   })
   // A label beside the outermost edge makes the drawing wider.
-  const spans = [...best.flat().map((item) => [item.center, item.breadth / 2] as const), ...channels.flatMap(({ at }) => [...at].map(([run, center]) => [center, run.label!.cross / 2] as const))]
+  const spans = [...best.flat().map((item) => [item.center, item.breadth / 2] as const), ...channels.flatMap(({ at }) => [...at].map(([run, { cross }]) => [cross, run.label!.cross / 2] as const))]
   const top = Math.min(...spans.map(([center, half]) => center - half))
   const bottom = Math.max(...spans.map(([center, half]) => center + half))
   const starts: number[] = []
@@ -471,10 +504,10 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
       const channel = channels[link.from.layer]!
       const base = starts[link.from.layer]! + length
       const run = channel.runs.get(link)!
-      const turn = channel.track.has(run) ? base + channel.middle[channel.track.get(run)!]! : undefined
-      if (run.label) place = { main: turn!, cross: channel.at.get(run)! - top }
+      const at = channel.track.has(run) ? channel.where(run) : undefined
+      if (run.label) place = { main: base + at!.words, cross: channel.at.get(run)!.cross - top }
       else if (label && labels === "along" && k === 0) place = { main: base + channel.words, cross: link.start - top }
-      return { from: [base, link.start - top], to: [starts[link.to.layer]!, link.end - top], ...(bends(run) && { turn }) }
+      return { from: [base, link.start - top], to: [starts[link.to.layer]!, link.end - top], ...(bends(run) && { turn: base + at!.turn }) }
     })
     // Across the flow a long edge has room for its label in a lane, where nothing else is.
     if (label && !place) {

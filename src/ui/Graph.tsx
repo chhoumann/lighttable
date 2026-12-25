@@ -165,6 +165,7 @@ export function Graph(props: GraphProps) {
   const [over, setOver] = useState<string>()
   const [overLink, setOverLink] = useState<number>()
   const focus = over ?? (nodes.some((node) => node.id === picked && !node.hidden) ? picked : undefined)
+  // One part in focus decides what steps back: its neighbors are lit even where the view alone would dim them.
   const near = (link: GraphLink) => focus === undefined || link.from === focus || link.to === focus
   const lit = (id: string) => focus === undefined || id === focus || links.some((link) => !link.hidden && near(link) && (link.from === id || link.to === id))
   /** The box of a node, in the drawing's own x and y. */
@@ -214,7 +215,7 @@ export function Graph(props: GraphProps) {
   }
   /** What an arrow's line and its label both show. */
   const marks = (link: (typeof links)[number], i: number) => ({
-    "data-edge": link.proven ? "verified" : "author-drawn", "data-status": link.status, "data-change": link.change, "data-dim": link.dim || !near(link) || undefined, "data-near": (focus !== undefined && near(link)) || undefined, "data-picked": picked === `${i}` || undefined, "data-over": (overLink === i && onLink(i) !== undefined) || undefined,
+    "data-edge": link.proven ? "verified" : "author-drawn", "data-status": link.status, "data-change": link.change, "data-dim": (focus === undefined ? link.dim : !near(link)) || undefined, "data-near": (focus !== undefined && near(link)) || undefined, "data-picked": picked === `${i}` || undefined, "data-over": (overLink === i && onLink(i) !== undefined) || undefined,
   })
 
   // Too small to read, or with words that would have to cover an arrow, it is no use as a drawing.
@@ -276,7 +277,7 @@ export function Graph(props: GraphProps) {
             const radius = shape === "state" ? Math.min(18, h / 2) : 8
             return (
               <g
-                key={node.id} className="lt-node" data-node={node.id} data-claim={node.status} data-change={node.change} data-dim={node.dim || !lit(node.id) || undefined} data-picked={picked === node.id || undefined} transform={`translate(${x},${y})`}
+                key={node.id} className="lt-node" data-node={node.id} data-claim={node.status} data-change={node.change} data-dim={(focus === undefined ? node.dim : !lit(node.id)) || undefined} data-picked={picked === node.id || undefined} transform={`translate(${x},${y})`}
                 aria-label={`${node.label}${node.sub ? `, ${node.sub}` : ""}${node.start ? ", start" : ""}${node.end ? ", end" : ""}${node.change ? `, ${node.change}` : ""}`} aria-pressed={picked === node.id}
                 onPointerEnter={() => setOver(node.id)} onPointerLeave={() => setOver(undefined)} {...act((from) => onNode(node.id, from))}
               >
@@ -300,13 +301,13 @@ export function Graph(props: GraphProps) {
   )
 }
 
-/** Every box with the arrows that leave it, for a screen with no room to draw them. What a view dims is a name there and no more. */
+/** Every box with the arrows that leave it, for a screen with no room to draw them. */
 function Listed({ name, shape = "box", nodes, links, zones = [], picked, onNode, onLink }: GraphProps) {
   const labelOf = (id: string) => nodes.find((node) => node.id === id)!.label
   const sign = (change: Change | undefined) => change && <b className="lt-card-sign" aria-label={change}>{SIGNS[change]}</b>
   const card = (node: GraphNode) => {
-    const leaving = links.map((link, index) => ({ ...link, index })).filter((link) => link.from === node.id && !link.hidden && !link.dim)
-    const from = links.filter((link) => link.to === node.id && link.from !== node.id && !link.hidden && !link.dim)
+    const leaving = links.map((link, index) => ({ ...link, index })).filter((link) => link.from === node.id && !link.hidden)
+    const from = links.filter((link) => link.to === node.id && link.from !== node.id && !link.hidden)
     return (
       <li key={node.id} className="lt-card" data-shape={shape} data-change={node.change} data-dim={node.dim || undefined} data-picked={picked === node.id || undefined}>
         <button type="button" data-node={node.id} data-claim={node.status} aria-pressed={picked === node.id} onClick={(event) => onNode(node.id, event.currentTarget)}>
@@ -315,7 +316,7 @@ function Listed({ name, shape = "box", nodes, links, zones = [], picked, onNode,
         {leaving.length > 0 && <ul>{leaving.map((link) => {
           const run = onLink(link.index)
           const words = <><ArrowRight aria-label="to" /><span>{labelOf(link.to)}{link.label && <span className="lt-card-label">{link.label}</span>}</span>{sign(link.change)}</>
-          const marks = { className: "lt-card-link", "data-edge": link.proven ? "verified" : "author-drawn", "data-claim": link.status, "data-change": link.change, "data-picked": picked === `${link.index}` || undefined }
+          const marks = { className: "lt-card-link", "data-edge": link.proven ? "verified" : "author-drawn", "data-claim": link.status, "data-change": link.change, "data-dim": link.dim || undefined, "data-picked": picked === `${link.index}` || undefined }
           return <li key={link.index}>{run ? <button type="button" {...marks} onClick={(event) => run(event.currentTarget)}>{words}</button> : <div {...marks}>{words}</div>}</li>
         })}</ul>}
       </li>

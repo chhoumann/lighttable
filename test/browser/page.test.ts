@@ -286,7 +286,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         const { lefts, words, wide, canvas } = await tab.evaluate(() => {
           const box = (item: Element) => item.getBoundingClientRect()
           const [article, parts] = [document.querySelector(".lt-article")!, [...document.querySelectorAll(".lt-article > *")]]
-          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left - (box(article).right - box(item).right))), words: parts.filter((item) => !item.matches("[data-wide]")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
+          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left - (box(article).right - box(item).right))), words: parts.filter((item) => !item.matches("[data-wide], :is(h2, h3):has(+ [data-wide])")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
         })
         assert.deepEqual([...new Set(lefts)], [0], "as much room to the left as to the right")
         assert.ok(words.every((width) => width <= 740), "words keep to a readable column")
@@ -406,7 +406,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         assert.ok(await tab.evaluate(() => document.querySelectorAll('[data-kind="diff"] .lt-code mark').length > 3 && document.querySelectorAll('[data-kind="diff"] .hljs-keyword').length > 5))
 
         // The bar counts what moved, and each count walks its claims and wraps around.
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-top .lt-jump")].map((item) => item.getAttribute("aria-label"))), ["Next stale claim, 2 stale", "Next changed claim, 1 changed"])
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-top .lt-jump")].map((item) => item.getAttribute("aria-label"))), ["Next stale claim, 3 stale", "Next changed claim, 4 changed"])
         const jump = async (index: number, selector: string) => {
           await settled()
           await tab.evaluate(() => scrollTo(0, 1e6))

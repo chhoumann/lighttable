@@ -47,23 +47,37 @@ function useReading(bundle: Bundle) {
   return active
 }
 
-/** Shown only after a replay that moved something: how many claims no longer hold as captured, each a way to walk them. */
+/** Shown only after a replay that moved something: how many claims on the page no longer hold as captured, and a way to walk through exactly those. */
 function Moved({ bundle, open }: { bundle: Bundle; open: (ref: string, from: Element) => void }) {
-  const at = useRef<Record<string, number>>({})
-  const of = (status: Status) => Object.entries(bundle.replay).filter(([, item]) => item.status === status)
-  const jump = (status: Status, from: Element) => {
-    const claims = [...document.querySelectorAll<HTMLElement>(`.lt-article [data-claim="${status}"]`)]
-    const turn = at.current[status] ?? 0
-    at.current[status] = turn + 1
+  const cited = (status: Status) => [...document.querySelectorAll<HTMLElement>(`.lt-article [data-claim="${status}"]`)]
+  const [counts, setCounts] = useState<Partial<Record<Status, number>>>({})
+  const [turns, setTurns] = useState<Partial<Record<Status, number>>>({})
+  const lit = useRef<Animation>(undefined)
+  useLayoutEffect(() => setCounts({ stale: cited("stale").length, changed: cited("changed").length }), [])
+  const jump = (status: Status, captures: string[], from: Element) => {
+    const claims = cited(status)
+    const turn = turns[status] ?? 0
+    setCounts({ ...counts, [status]: claims.length })
+    setTurns({ ...turns, [status]: turn + 1 })
     // Nothing on the page cites the moved evidence, so show the evidence itself.
-    if (!claims.length) return open(`lt:${of(status)[turn % of(status).length]![0]}`, from)
+    if (!claims.length) return open(`lt:${captures[turn % captures.length]!}`, from)
     const claim = claims[turn % claims.length]!
+    for (let fold = claim.closest("details"); fold; fold = fold.parentElement!.closest("details")) fold.open = true
     claim.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
-    claim.animate([{ outline: "2px solid var(--ring)", outlineOffset: "4px" }, { outline: "2px solid transparent", outlineOffset: "4px" }], { duration: 1800, easing: "ease-in" })
+    const [bright, gone] = [{ background: "var(--lt-changed-soft)", outline: "2px solid var(--ring)" }, { background: "transparent", outline: "2px solid transparent" }]
+    // Two claims can share a line, so only the one meant is lit.
+    lit.current?.cancel()
+    lit.current = claim.animate([bright, { ...bright, offset: 0.6 }, gone], { duration: 2400 })
   }
-  return (["stale", "changed"] as const).map((status) => of(status).length > 0 && (
-    <button key={status} type="button" className="lt-button lt-jump" aria-label={`Next ${status} claim, ${of(status).length} ${status}`} onClick={(event) => jump(status, event.currentTarget)}><span className="lt-status" data-status={status}>{of(status).length} <span>{status}</span></span></button>
-  ))
+  return (["stale", "changed"] as const).map((status) => {
+    const captures = Object.entries(bundle.replay).filter(([, item]) => item.status === status).map(([id]) => id)
+    if (!captures.length) return null
+    const count = counts[status] || captures.length
+    const turn = turns[status]
+    return (
+      <button key={status} type="button" className="lt-button lt-jump" aria-label={`Next ${status} claim, ${turn ? `${((turn - 1) % count) + 1} of ` : ""}${count} ${status}`} onClick={(event) => jump(status, captures, event.currentTarget)}><span className="lt-status" data-status={status}>{turn ? `${((turn - 1) % count) + 1} of ${count}` : count} <span>{status}</span></span></button>
+    )
+  })
 }
 
 /** Offers a note on the text the reader has selected. */

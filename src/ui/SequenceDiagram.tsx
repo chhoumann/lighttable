@@ -173,7 +173,7 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
     const wide = Math.max(...lines.map((text) => textWidth(text, SIZE)))
     const act = opens(step)
     marks.push(
-      <g key={key} className="lt-message" data-step={step.number} data-reply={step.reply || undefined} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-picked={picked === step.number || undefined} data-depth={depth % 2} aria-label={`${step.number}. ${step.from} to ${step.to}: ${step.label}`} {...(act ?? { role: "img" })}>
+      <g key={key} className="lt-message" data-step={step.number} data-reply={step.reply || undefined} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-cited={step.claims.length > 0 || undefined} data-picked={picked === step.number || undefined} data-depth={depth % 2} aria-label={`${step.number}. ${step.from} to ${step.to}: ${step.label}`} {...(act ?? { role: "img" })}>
         <rect className="lt-hit" x={self ? Math.min(from, from + side * (52 + wide)) : Math.min(from, to)} y={top - 14} width={self ? 52 + wide : Math.abs(to - from)} height={Math.max(line + 11, top + (lines.length - 1) * LINE + 6) - top + 14} />
         <path className="lt-line" d={d} markerEnd={`url(#${arrow})`} />
         <rect className="lt-chip" x={anchor === "middle" ? x - wide / 2 - 4 : anchor === "end" ? x - wide - 4 : x - 4} y={top - 13} width={wide + 8} height={lines.length * LINE + 1} />
@@ -210,7 +210,7 @@ function Listed({ steps, labelOf, opens, picked }: Drawing) {
     const act = opens(step)
     return (
       <li key={key}>
-        <div className="lt-step" data-step={step.number} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-picked={picked === step.number || undefined} {...act}>
+        <div className="lt-step" data-step={step.number} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-cited={step.claims.length > 0 || undefined} data-picked={picked === step.number || undefined} {...act}>
           <span className="lt-step-number">{step.number}</span>
           <div><small>{labelOf(step.from)} {step.from === step.to ? "" : <>{step.reply ? "answers" : "to"} {labelOf(step.to)}</>}</small><div className="lt-step-label">{step.label}</div></div>
         </div>

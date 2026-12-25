@@ -35,6 +35,8 @@ interface Matrix {
   fold?: boolean
   axes: string[]
   outcome?: string
+  /** Evidence for the table as a whole. */
+  refs?: RefsProp
   groups: { label?: string; rules: { when: ReactNode[]; then: ReactNode; why?: ReactNode; refs?: RefsProp; change?: Change }[] }[]
 }
 
@@ -81,7 +83,7 @@ export function StateMachine({ title, states: given = [], transitions: moves = [
   )
 }
 
-function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups }: Matrix) {
+function StandingTable({ title, fold = false, axes, outcome = "Outcome", refs, groups }: Matrix) {
   const { bundle } = useLt()
   if (!Array.isArray(axes) || !axes.length) fail("StateMachine", "matrix.axes must name at least one column")
   const checked = listOf("StateMachine", "matrix.groups", groups).map((group, g) => ({ ...group, rules: listOf("StateMachine", `matrix.groups[${g}].rules`, group.rules, ["when", "then"]).map((rule, i) => {
@@ -89,8 +91,11 @@ function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups 
     return { ...rule, claims: claimsOf(bundle, "StateMachine", `matrix.groups[${g}].rules[${i}]`, rule.refs) }
   }) }))
   const last = checked.some((group) => group.rules.some((rule) => rule.why))
+  const whole = claimsOf(bundle, "StateMachine", "matrix.refs", refs)
   const columns = [...axes, outcome, ...(last ? ["Why"] : [])]
   const table = (
+    <>
+      {whole.length > 0 && <div className="lt-table-note"><Refs claims={whole} /></div>}
       <table className="lt-grid-table" role="table">
         <thead><tr role="row">{columns.map((name) => <th key={name} role="columnheader" scope="col">{name}</th>)}</tr></thead>
         {checked.map((group, g) => (
@@ -106,6 +111,7 @@ function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups 
           </tbody>
         ))}
       </table>
+    </>
   )
   if (!fold) return <div className="lt-standing">{title && <h4>{title}</h4>}{table}</div>
   return <details className="lt-standing"><summary><ChevronRight aria-hidden="true" /><h4>{title ?? `${checked.reduce((sum, group) => sum + group.rules.length, 0)} rules`}</h4></summary>{table}</details>

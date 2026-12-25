@@ -64,7 +64,7 @@ export const cases = [
   ] },
   { label: "Waiting", rules: [
     { when: ["1. Everything is done and nobody has judged it", "Not judged yet", "Not judged yet", "Complete without a pass"], then: "Waiting: for a judge" },
-    { when: ["6. A pass from before the last change is stale", "Passed, plan changed since", "The plan changed since it passed", "Complete on an older pass"], then: "Waiting: for a new check", refs: "lt:standing-fixture" },
+    { when: ["6. A pass from before the last change is stale", "Passed, plan changed since", "The plan changed since it passed", "Complete on an older pass"], then: "Waiting: for a new check" },
     { when: ["8. A failure from before the last change is no failure now", "Failed, plan changed since", "The plan changed since it failed", "Complete without a pass"], then: "Waiting: for a new check" },
     { when: ["14. A judge who began before the last change, or long ago, is not", "Not judged yet", "Not judged yet", "Complete without a pass"], then: "Waiting: for a judge" },
     { when: ["15. The lead is next", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Waiting: on LeadBot: Draw it" },
@@ -84,17 +84,17 @@ export const cases = [
 
 # Turning a shared checklist into a Mission Room
 
-Dash is a private control plane where one owner coordinates a fleet of AI bots. Bots post cards to an Inbox. A **Workstream** groups the cards and steps for a single goal under one lead bot.
+Dash is a private control plane where one owner coordinates a fleet of AI bots. A **Workstream** groups the cards and steps for a single goal under one lead bot.
 
-Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker, web app, and iPhone app: <Cite ref="lt:diff-scale#/dash/files" /> files, <Cite ref="lt:diff-scale#/dash/additions" /> lines added, and <Cite ref="lt:diff-scale#/dash/deletions" /> removed. A companion change, `fleet#394` (commit `fb563645`), updates the wake pipeline across <Cite ref="lt:diff-scale#/fleet/files" /> files so an owner's message reaches the lead bot directly.
-
-**Before**, a Workstream was a checklist of steps with a free-text final check. Nothing tracked whether anyone had verified the work, and messaging the lead bot meant routing through a card.
-
-**After**, a Workstream holds its Definition of Done, an independent judge's verdict tied to the current plan, in-room discoveries, collected artifacts, and a direct Mission Thread where every message tracks whether delivery succeeded or failed.
+Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker, web app, and iPhone app: <Cite ref="lt:diff-scale#/dash/files" /> files, <Cite ref="lt:diff-scale#/dash/additions" /> lines added, and <Cite ref="lt:diff-scale#/dash/deletions" /> removed. A companion change, `fleet#394` (commit `fb563645`), touches <Cite ref="lt:diff-scale#/fleet/files" /> files so an owner's message reaches the lead bot directly.
 
 ## The system, before and after
 
 <SystemMap zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
+
+**Before**, a Workstream was a checklist of steps with a free-text final check. Nothing tracked whether anyone had verified the work, and messaging the lead bot meant routing through a card.
+
+**After**, a Workstream holds its Definition of Done, an independent judge's verdict tied to the current plan, in-room discoveries, collected artifacts, and a direct Mission Thread where every message tracks whether delivery succeeded or failed.
 
 The lead bot posts replies back through the same authenticated API as every other bot (omitted from the map for clarity). [The Rouse route](lt:rouse-route) now accepts <Cite ref="lt:fleet-facts#/events" /> events and stores <Cite ref="lt:fleet-facts#/storedFields" /> fields per event.
 
@@ -268,7 +268,7 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
 
 Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-facts#/standingCases" /> shared cases hold the web and iPhone apps to the exact same gate outcomes and copy.
 
-<StateMachine matrix={{ title: "All 30 shared cases", fold: true, axes: ["Case", "Verdict", "Blockers", "Button"], outcome: "Status", groups: cases }} />
+<StateMachine matrix={{ title: "All 30 shared cases", fold: true, refs: ["lt:swift-parity-test", "lt:standing-fixture"], axes: ["Case", "Verdict", "Blockers", "Button"], outcome: "Status", groups: cases }} />
 
 <ConceptCallout title="Why do TypeScript and Swift share one fixture file?" refs={["lt:swift-parity-test", "lt:standing-fixture"]}>
   Web and iOS both compute Workstream standing locally so the UI updates without waiting on a round trip. Two independent implementations drift fast: the phone could show "Ready" while the web app says "Waiting for a new check". Both test suites assert against `fixtures/workstreams/standing.json`, so changing a rule breaks the other platform's tests until both match. The suite guarantees parity across these 30 cases, though edge cases outside the fixture can still diverge.
@@ -317,48 +317,48 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
 <SchemaView tables={[
   { name: "workstream_verdicts", change: "added", note: "Append-only record of independent judge verdicts, ordered newest last.", refs: { ref: "lt:migration-tables#L19-L33", label: "Migration 0024, lines 19 to 33" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
-    { name: "outcome", type: "TEXT", constraints: "check in ('pass', 'fail')" },
-    { name: "summary", type: "TEXT" },
-    { name: "criteria_json", type: "TEXT", default: "'[]'", note: "Per-criterion status: pass, fail, or unchecked." },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "outcome", type: "TEXT", constraints: "check in ('pass', 'fail')", nullable: false },
+    { name: "summary", type: "TEXT", nullable: false },
+    { name: "criteria_json", type: "TEXT", default: "'[]'", note: "Per-criterion status: pass, fail, or unchecked.", nullable: false },
     { name: "proof_url", type: "TEXT", nullable: true, note: "Required by the API when outcome is pass." },
     { name: "proof_label", type: "TEXT", nullable: true },
-    { name: "judge", type: "TEXT" },
+    { name: "judge", type: "TEXT", nullable: false },
     { name: "build_or_commit", type: "TEXT", nullable: true },
-    { name: "ledger_revision", type: "INTEGER", note: "Plan revision that was judged." },
-    { name: "judged_at", type: "TEXT" },
+    { name: "ledger_revision", type: "INTEGER", note: "Plan revision that was judged.", nullable: false },
+    { name: "judged_at", type: "TEXT", nullable: false },
   ], rules: [{ name: "idx_workstream_verdicts_workstream", rule: "Composite index on `workstream_id`, `judged_at`." }] },
   { name: "workstream_messages", change: "added", note: "Mission Thread entries: owner and bot comments interleaved with plan-change activity lines.", refs: { ref: "lt:migration-tables#L35-L51", label: "Migration 0024, lines 35 to 51" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key", note: "Shared with the webhook delivery ID for idempotency." },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
-    { name: "kind", type: "TEXT", constraints: "check in ('comment', 'activity')" },
-    { name: "author", type: "TEXT", constraints: "check in ('user', 'bot', 'system')" },
-    { name: "author_name", type: "TEXT" },
-    { name: "body", type: "TEXT" },
-    { name: "attachments_json", type: "TEXT", default: "'[]'" },
-    { name: "annotations_json", type: "TEXT", default: "'[]'" },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "kind", type: "TEXT", constraints: "check in ('comment', 'activity')", nullable: false },
+    { name: "author", type: "TEXT", constraints: "check in ('user', 'bot', 'system')", nullable: false },
+    { name: "author_name", type: "TEXT", nullable: false },
+    { name: "body", type: "TEXT", nullable: false },
+    { name: "attachments_json", type: "TEXT", default: "'[]'", nullable: false },
+    { name: "annotations_json", type: "TEXT", default: "'[]'", nullable: false },
     { name: "meta_json", type: "TEXT", nullable: true, note: "Structured metadata describing which plan change an activity row records." },
     { name: "delivery", type: "TEXT", constraints: "check in ('sending', 'delivered', 'failed')", nullable: true, note: "Populated only for owner messages (`sending`, `delivered`, or `failed`)." },
     { name: "delivery_error", type: "TEXT", nullable: true },
-    { name: "created_at", type: "TEXT" },
+    { name: "created_at", type: "TEXT", nullable: false },
   ], rules: [{ name: "idx_workstream_messages_workstream", rule: "Composite index on `workstream_id`, `created_at`." }] },
   { name: "workstreams", refs: { ref: "lt:migration-columns", label: "Migration 0024, lines 1 to 18" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
-    { name: "title", type: "TEXT" },
+    { name: "title", type: "TEXT", nullable: false },
     { name: "brief", type: "TEXT", nullable: true, note: "Goal statement and definition of done." },
     { name: "final_check", type: "TEXT", nullable: true, note: "Explicit criteria the judge verifies." },
     { name: "reason", type: "TEXT", nullable: true, note: "Why a bot proposed the Workstream." },
-    { name: "status", type: "TEXT", constraints: "check in ('proposed', 'active', 'paused', 'completed')" },
+    { name: "status", type: "TEXT", constraints: "check in ('proposed', 'active', 'paused', 'completed')", nullable: false },
     { name: "owner_bot", type: "TEXT", nullable: true, note: "Assigned lead bot." },
-    { name: "created_at", type: "TEXT" },
-    { name: "updated_at", type: "TEXT" },
+    { name: "created_at", type: "TEXT", nullable: false },
+    { name: "updated_at", type: "TEXT", nullable: false },
     { name: "memory_url", type: "TEXT", nullable: true },
     { name: "status_key", type: "TEXT", nullable: true },
     { name: "lease_until", type: "TEXT", nullable: true },
-    { name: "lease_gen", type: "INTEGER", default: "0" },
-    { name: "lapses", type: "INTEGER", default: "0" },
+    { name: "lease_gen", type: "INTEGER", default: "0", nullable: false },
+    { name: "lapses", type: "INTEGER", default: "0", nullable: false },
     { name: "progress_at", type: "TEXT", nullable: true },
-    { name: "ledger_revision", type: "INTEGER", default: "1", change: "added", note: "Monotonic version counter for the plan." },
+    { name: "ledger_revision", type: "INTEGER", default: "1", change: "added", note: "Monotonic version counter for the plan.", nullable: false },
     { name: "orca_item_uid", type: "TEXT", nullable: true, change: "added", note: "Active Orca work item owned by the lead bot, if any." },
     { name: "judging_json", type: "TEXT", nullable: true, change: "added", note: "Active judge claim and timestamp." },
     { name: "completion_json", type: "TEXT", nullable: true, change: "added", note: "Audit record of how the Workstream closed." },
@@ -366,19 +366,19 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
   ], rules: [{ name: "workstream_card_crossed", change: "added", rule: "Trigger on `feed_cards`. Whenever a linked card transitions to done or reopens, `ledger_revision` increments in SQL so updates from any code path invalidate stale verdicts.", refs: { ref: "lt:migration-tables#L53-L60", label: "The trigger" } }] },
   { name: "workstream_checklist_items", refs: { ref: "lt:migration-columns#L15-L17", label: "Migration 0024, lines 15 to 17" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
-    { name: "title", type: "TEXT" },
-    { name: "next_actor", type: "TEXT", constraints: "check in ('me', 'bot')" },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "title", type: "TEXT", nullable: false },
+    { name: "next_actor", type: "TEXT", constraints: "check in ('me', 'bot')", nullable: false },
     { name: "bot", type: "TEXT", nullable: true },
     { name: "card_id", type: "TEXT", nullable: true, note: "Linked card whose state drives completion." },
-    { name: "done", type: "INTEGER", constraints: "check in (0, 1)", default: "0" },
-    { name: "position", type: "INTEGER" },
+    { name: "done", type: "INTEGER", constraints: "check in (0, 1)", default: "0", nullable: false },
+    { name: "position", type: "INTEGER", nullable: false },
     { name: "aside", type: "TEXT", constraints: "check in ('found', 'dropped')", nullable: true, change: "added", note: "Null for normal open or done steps." },
     { name: "drop_reason", type: "TEXT", nullable: true, change: "added" },
   ] },
   { name: "workstream_cards", columns: [
-    { name: "workstream_id", type: "TEXT", constraints: ["primary key", "references workstreams(id), on delete cascade"] },
-    { name: "card_id", type: "TEXT", constraints: "primary key" },
+    { name: "workstream_id", type: "TEXT", constraints: ["primary key", "references workstreams(id), on delete cascade"], nullable: false },
+    { name: "card_id", type: "TEXT", constraints: "primary key", nullable: false },
   ] },
 ]} enums={[
   { name: "outcome", change: "added", values: ["pass", "fail"] },

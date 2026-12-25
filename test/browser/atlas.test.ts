@@ -16,6 +16,15 @@ const drawer = (tab: Tab) => tab.evaluate(() => document.querySelector(".lt-draw
 const inspector = (tab: Tab, kind: string) => tab.evaluate((kind) => document.querySelector(`[data-kind="${kind}"] section.lt-inspector`)?.textContent ?? null, kind)
 const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
 
+/** The boxes of the map that something else is drawn over, of those in the window. */
+const covered = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll('[data-kind="map"] .lt-node')].filter((node) => {
+  const { left, top, width, height } = node.getBoundingClientRect()
+  return [0.1, 0.5, 0.9].some((part) => {
+    const [x, y] = [left + width * part, top + height / 2]
+    return y > 56 && y < innerHeight && document.elementFromPoint(x, y)?.closest(".lt-node") !== node
+  })
+}).map((node) => node.getAttribute("data-node")))
+
 describe("the atlas", { concurrency: 4 }, () => {
   for (const viewport of CASES) {
     test(`${viewport.id}: every component draws, and no words are cut, covered or run together`, async () => {
@@ -46,6 +55,12 @@ describe("the atlas", { concurrency: 4 }, () => {
                 const at = box(words)
                 for (const { edge, points } of lines) if (edge !== words.parentElement && points.some(({ x, y }) => x > at.left && x < at.right && y > at.top && y < at.bottom)) problems.push(`"${at.name}" cuts ${edge.getAttribute("aria-label")}`)
               }
+              // An arrow that goes in behind its label at one place and comes out at another looks broken.
+              for (const label of svg.querySelectorAll(".lt-edge-label")) {
+                const [at, own] = [box(label.querySelector("rect")!), lines.find(({ edge }) => edge === label.parentElement)!.points]
+                const met = own.filter(({ x, y }) => x > at.left && x < at.right && y > at.top && y < at.bottom)
+                if (met.length && Math.min(Math.max(...met.map(({ x }) => x)) - Math.min(...met.map(({ x }) => x)), Math.max(...met.map(({ y }) => y)) - Math.min(...met.map(({ y }) => y))) > 2) problems.push(`"${at.name}" hides a bend of its arrow`)
+              }
               for (const label of svg.querySelectorAll(".lt-edge-label")) for (const node of nodes) if (!apart(box(label), node)) problems.push(`"${label.textContent}" covers ${node.name}`)
             }
             const small = [...document.querySelectorAll<SVGTextElement>(".lt-map text")].map((text) => parseFloat(getComputedStyle(text).fontSize) * text.getScreenCTM()!.a).filter((size) => size < 10)
@@ -58,6 +73,13 @@ describe("the atlas", { concurrency: 4 }, () => {
         for (const name of ["Before", "After", "Changed", "Since last update"]) {
           await view(tab, name)
           await check(`the map's ${name} view`)
+          assert.deepEqual(await tab.evaluate(() => {
+            const map = document.querySelector('[data-kind="map"]')!
+            const said = Object.fromEntries([...map.querySelectorAll(".lt-legend li")].flatMap((item) => { const [, count] = /\((\d+)\)$/.exec(item.textContent!) ?? []; return count ? [[item.querySelector("u") ? "verified" : "author-drawn", Number(count)]] : [] }))
+            const drawn = [...map.querySelectorAll(".lt-edge, .lt-card-link")].filter((item) => item.getBoundingClientRect().width > 0).map((item) => item.getAttribute("data-edge")!)
+            const counted = Object.fromEntries(["verified", "author-drawn"].map((kind) => [kind, drawn.filter((item) => item === kind).length]))
+            return JSON.stringify(said) === JSON.stringify(counted) ? [] : [said, counted]
+          }), [], `${name}: the legend counts the arrows on the page`)
           await tab.evaluate(() => document.querySelector('[data-kind="map"]')!.scrollIntoView())
           if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-atlas-${name.split(" ")[0]!.toLowerCase()}.png`))
         }
@@ -80,7 +102,10 @@ describe("the atlas", { concurrency: 4 }, () => {
       const same = Object.fromEntries(["web", "ios", "api", "standing", "artifacts", "d1", "hub", "outbox", "orca", "ingress", "rouse", "relay", "lead", "exec"].map((id) => [id, "same"]))
       const changed = { ...Object.fromEntries(["web", "ios", "api", "standing", "d1", "hub", "outbox", "ingress", "rouse"].map((id) => [id, "modified"])), artifacts: "added" }
       const arrows = () => tab.evaluate(() => document.querySelectorAll('[data-kind="map"] .lt-edge').length)
-      assert.deepEqual(await shown(tab), { ...same, ...changed })
+      assert.deepEqual(await shown(tab), { ...Object.fromEntries(Object.keys(same).map((id) => [id, "same, dim"])), ...changed }, "it opens on what the change did")
+      await view(tab, "After")
+      assert.deepEqual(await shown(tab), same, "after is the system as it is now, with nothing marked")
+      assert.equal(await tab.evaluate(() => document.querySelectorAll('[data-kind="map"] :is(.lt-edge, .lt-line)[data-change], [data-kind="map"] .lt-legend [data-change]').length), 0)
       assert.equal(await arrows(), 17)
       const after = await places()
       await view(tab, "Before")
@@ -179,6 +204,9 @@ describe("the atlas", { concurrency: 4 }, () => {
       assert.match((await inspector(tab, "states"))!, /^complete.*Active to Completed.*Only whenready, or override/)
       await opens('[data-kind="states"] section.lt-inspector .lt-ref', /function completing/)
       await press(tab, "Escape")
+      // Only what opens evidence is underlined.
+      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-message")].filter((step) => (getComputedStyle(step.querySelector("text")!).textDecorationLine === "underline") !== step.hasAttribute("data-cited")).length), 0)
+      assert.equal(await tab.evaluate(() => document.querySelector('.lt-message[data-step="8"]')!.hasAttribute("data-cited")), false)
       // What must hold and what follows are two things.
       await tab.click('[data-kind="states"] .lt-edge[aria-label^="open to done"]')
       assert.match((await inspector(tab, "states"))!, /^finish.*Open to Done.*Effectrevision \+ 1/)
@@ -198,6 +226,8 @@ describe("the atlas", { concurrency: 4 }, () => {
       await tab.click('[data-kind="schema"] .lt-segments button:nth-child(2)')
       assert.deepEqual(await tables(), { workstream_verdicts: all.workstream_verdicts, workstream_messages: all.workstream_messages, workstreams: ["ledger_revision", "orca_item_uid", "judging_json", "completion_json", "deleted_at"], workstream_checklist_items: ["aside", "drop_reason"] }, "a new table stays whole, and an altered one shows its changed columns")
       assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll("[data-table] summary small")].map((item) => item.textContent)), ["11 columns", "12 columns", "5 of 20 columns", "2 of 10 columns"], "a filtered table says how much of it is shown")
+      const constraint = (table: string, column: string) => tab.evaluate((table, column) => [...document.querySelectorAll(`[data-table="${table}"] tbody tr`)].find((row) => row.querySelector("code")!.textContent === column)!.querySelector('[data-label="Constraints"]')!.textContent, table, column)
+      assert.deepEqual([await constraint("workstream_verdicts", "summary"), await constraint("workstream_verdicts", "proof_url"), await constraint("workstream_verdicts", "id")], ["not null", "nullable", "primary key"])
       const cases = () => tab.evaluate(() => { const table = document.querySelector<HTMLDetailsElement>("details.lt-standing")!; return [table.open, [...table.querySelectorAll("tbody tr:not(.lt-group)")].filter((row) => row.checkVisibility()).length] })
       assert.deepEqual(await cases(), [false, 0])
       await tab.click("details.lt-standing > summary")
@@ -259,7 +289,7 @@ describe("the atlas", { concurrency: 4 }, () => {
   for (const viewport of CASES) {
     test(`the map comes early, and what steps back can still be read: ${viewport.id}`, async () => {
       await opened(session, demo(), async (tab) => {
-        if (!viewport.mobile) assert.ok(await tab.evaluate(() => document.querySelector('[data-kind="map"]')!.getBoundingClientRect().top <= innerHeight), "it starts on the first screen")
+        assert.ok(await tab.evaluate(() => document.querySelector('[data-kind="map"]')!.getBoundingClientRect().top <= innerHeight), "it starts on the first screen")
         for (const name of ["Before", "Changed", "Since last update"]) {
           await view(tab, name)
           await still(tab)
@@ -313,6 +343,54 @@ describe("the atlas", { concurrency: 4 }, () => {
     }, CASES[2])
   })
 
+  for (const [name, width, evidence] of [["beside the drawer", 1440, true], ["in a narrow window", 1024, false]] as const) {
+    test(`a picked part's panel covers nothing of the map: ${name}`, async () => {
+      await opened(session, demo(), async (tab) => {
+        for (const id of ["d1", "web", "rouse"]) {
+          await tab.click(`[data-node="${id}"]`)
+          await still(tab)
+          if (evidence) {
+            // Clicked where it is: scrolling to it first would move the map.
+            await tab.evaluate(() => document.querySelector<HTMLElement>("section.lt-inspector [data-part='Evidence'] .lt-ref")!.click())
+            await until("the drawer", () => drawer(tab))
+            await still(tab)
+          }
+          assert.deepEqual(await covered(tab), [], `${id} picked`)
+          assert.ok(await tab.evaluate((id) => { const { top, bottom } = document.querySelector(`[data-node="${id}"]`)!.getBoundingClientRect(); return top >= 52 && bottom <= innerHeight }, id), `${id} is in view`)
+          if (evidence) {
+            // Another part, picked while the drawer is open, brings its panel into view.
+            await tab.click('[data-node="ingress"]')
+            await still(tab)
+            assert.deepEqual(await covered(tab), [], "ingress picked beside the drawer")
+            await press(tab, "Escape")
+            await still(tab)
+            if (await drawer(tab)) await press(tab, "Escape")
+          }
+          for (let i = 0; i < 2 && await inspector(tab, "map"); i++) await press(tab, "Escape")
+          await until("the panel to close", async () => (await drawer(tab)) === null && (await inspector(tab, "map")) === null)
+          await still(tab)
+        }
+      }, { ...CASES[0], width } as unknown as (typeof CASES)[number])
+    })
+  }
+
+  test("the count of changed claims is the number of places it leads to", async () => {
+    await opened(session, demo(), async (tab) => {
+      const button = () => tab.evaluate(() => { const { textContent, ariaLabel } = document.querySelector<HTMLElement>(".lt-jump")!; return [textContent, ariaLabel] })
+      assert.deepEqual(await button(), ["4 changed", "Next changed claim, 4 changed"])
+      const lit = new Set<string>()
+      for (let turn = 1; turn <= 5; turn++) {
+        await tab.evaluate(() => document.querySelector<HTMLElement>(".lt-jump")!.click())
+        assert.equal((await button())[0], `${turn > 4 ? turn - 4 : turn} of 4 changed`)
+        lit.add(await tab.evaluate(() => [...document.querySelectorAll<HTMLElement>('.lt-article [data-claim="changed"]')].filter((item) => item.getAnimations().some((animation) => animation.playState === "running")).map((item) => item.getAttribute("data-ref")!).join()))
+      }
+      assert.deepEqual([...lit], ["lt:fleet-facts#/events", "lt:fleet-facts#/storedFields", "lt:dash-facts#/standingCases", "lt:dash-facts#/workstreamTables"], "one at a time, down the page")
+      // The index says what was replayed and where, a commit at a time.
+      await tab.click('.lt-top [aria-label^="Evidence"]')
+      assert.equal(await tab.evaluate(() => document.querySelector(".lt-replayed > span")!.textContent), "Replayed 2 of 32 captures at dash@998aeb6a4, fleet@fb5636456")
+    })
+  })
+
   test("on a wide window the page makes room beside the drawer, and the reader keeps their place", async () => {
     await opened(session, demo(), async (tab) => {
       const at = (selector: string) => tab.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().top, selector)
@@ -327,6 +405,7 @@ describe("the atlas", { concurrency: 4 }, () => {
         const { left, right } = await tab.evaluate(() => ({ left: document.querySelector(".lt-drawer")!.getBoundingClientRect().left, right: Math.max(...[...document.querySelectorAll(".lt-article > *")].map((item) => item.getBoundingClientRect().right)) }))
         assert.ok(right <= left, `the page ends at ${right}, and the drawer starts at ${left}`)
         assert.ok(await tab.evaluate(() => document.querySelector(".lt-map[data-zoned]") !== null), "the map is still a map")
+        assert.deepEqual(await covered(tab), [])
         await press(tab, "Escape")
         await until("the drawer to close", async () => (await drawer(tab)) === null)
         await still(tab)

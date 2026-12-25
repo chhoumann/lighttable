@@ -108,6 +108,8 @@ export function FilePath({ path }: { path: string }) {
 export function InlineCode({ children }: { children?: ReactNode }) {
   if (typeof children !== "string") return <code>{children}</code>
   if (children.length <= 18) return <code data-short="">{children}</code>
+  // An expression breaks only when a whole line is too short for it.
+  if (/[^\w/.:@#~+-]/.test(children)) return <code data-whole="">{children}</code>
   return <code>{children.split(/(?<=[/._:-])(?=[^/._:\s-])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</code>
 }
 

@@ -28,10 +28,11 @@
 .lt-grid-table .lt-group th { padding: 30px 0 9px; color: var(--foreground); font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
 .lt-grid-table thead + tbody .lt-group th { padding-top: 16px; }
 .lt-grid-table .lt-group + tr > * { border-top-color: var(--input); }
-.lt-trust :is(th, td) { width: 24%; }
-.lt-trust th:first-child { width: 28%; }
+.lt-trust :is(th, td) { width: 22%; }
+.lt-trust :is(th, td):nth-child(3) { width: 34%; }
 .lt-hop > span:first-child svg { width: 13px; height: 13px; margin: 0 2px; color: var(--muted-foreground); vertical-align: -2px; }
-.lt-hop .lt-tag { margin-left: 8px; }
+/* The room is on the words' side, so a tag that wraps starts where they do. */
+.lt-hop > span:first-child { margin-right: 8px; }
 .lt-settled :is(th, td) { width: 34%; }
 .lt-standing { margin-top: 32px; }
 .lt-figure > figcaption + .lt-standing { margin-top: 0; }
@@ -104,6 +105,7 @@
 .lt-card > button > small:not(.lt-card-from) { margin-left: 8px; }
 .lt-card-from { display: block; line-height: 17px; }
 .lt-card strong { font-weight: 600; letter-spacing: -0.01em; }
+.lt-card-link[data-dim] { color: var(--muted-foreground); }
 .lt-card[data-dim] strong { color: var(--muted-foreground); font-weight: 500; }
 .lt-card small { font-size: 12.5px; }
 .lt-card-sign { margin-left: auto; font: 600 14px/19px var(--font-mono); }
@@ -129,13 +131,19 @@ button.lt-card-link { padding-block: 9px; }
 .lt-inspector { min-width: 0; font-size: 14px; line-height: 1.55; }
 .lt-inspector:focus { outline: none; }
 .lt-map-body[data-beside] > .lt-inspector { position: sticky; top: calc(var(--lt-top) + 16px); }
-.lt-inspector[data-docked] { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; border-radius: 12px; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
-.lt-inspector[data-docked] > header { padding: 14px 18px 0; }
-.lt-inspector[data-docked] > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; overflow-y: auto; overscroll-behavior: contain; }
+/* Under the drawing, in a place of its own. */
+.lt-inspector[data-docked] { margin: 16px 0 0; padding: 16px 20px 20px; border-radius: 12px; background: var(--card); box-shadow: var(--lt-sheet); }
+.lt-map-body > .lt-inspector[data-docked] > .lt-inspector-body { columns: 2 320px; column-gap: 40px; margin-top: 12px; }
+.lt-map-body > .lt-inspector[data-docked] > .lt-inspector-body > :first-child { margin-top: 0 !important; }
+.lt-inspector[data-docked] :is(.lt-part, p) { break-inside: avoid; }
+/* A list is many screens long, so there it follows the foot of the window. */
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector[data-docked], [data-kind="sequence"] > .lt-inspector[data-docked] { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; padding: 0; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > header, [data-kind="sequence"] > .lt-inspector > header { padding: 14px 18px 0; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > .lt-inspector-body, [data-kind="sequence"] > .lt-inspector > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; columns: auto; overflow-y: auto; overscroll-behavior: contain; }
 .lt-inspector-body:focus-visible { outline-offset: -3px; }
-/* More waits below: the last lines fade, under an arrow. */
-.lt-inspector[data-docked][data-more]::after { content: ""; position: absolute; inset: auto 0 0; height: 64px; background: linear-gradient(to top, var(--popover) 22%, transparent); pointer-events: none; }
-.lt-more-below { position: absolute; bottom: 8px; left: calc(50% - 9px); z-index: 1; width: 18px !important; height: 18px !important; color: var(--primary); pointer-events: none; }
+/* More waits below: the last lines fade out above an arrow, never under it. */
+.lt-inspector[data-docked][data-more]::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(to top, var(--popover) 38px, transparent); pointer-events: none; }
+.lt-more-below { position: absolute; bottom: 10px; left: calc(50% - 9px); z-index: 1; width: 18px !important; height: 18px !important; color: var(--primary); pointer-events: none; }
 .lt-inspector:not([data-docked]) > .lt-more-below { display: none; }
 .lt-inspector > header { display: flex; align-items: flex-start; gap: 10px; }
 .lt-inspector > header > div { flex: 1; min-width: 0; }
@@ -180,7 +188,7 @@ button.lt-card-link { padding-block: 9px; }
 .lt-chip { fill: var(--lt-surface); }
 .lt-message .lt-hit { fill: transparent; }
 .lt-message[role="button"] { cursor: pointer; }
-.lt-message[role="button"] > text:not(.lt-number) { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
+.lt-message[data-cited] > text:not(.lt-number) { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
 .lt-message[data-reply] .lt-line { stroke-dasharray: 5 4; }
 .lt-message circle { fill: var(--background); stroke: var(--input); }
 .lt-sequence .lt-number { font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -198,7 +206,7 @@ button.lt-card-link { padding-block: 9px; }
 .lt-step small { font-size: 13px; }
 .lt-step-number { flex: none; width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--input); font-size: 11.5px; font-weight: 600; line-height: 22px; text-align: center; font-variant-numeric: tabular-nums; }
 .lt-step[role="button"] { cursor: pointer; }
-.lt-step[role="button"] .lt-step-label { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
+.lt-step[data-cited] .lt-step-label { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
 .lt-step[data-refused] .lt-step-label { color: var(--destructive); }
 .lt-step[data-picked] .lt-step-number { background: var(--primary); box-shadow: none; color: var(--primary-foreground); }
 .lt-steps .lt-step-frame { margin: 10px 0 !important; padding: 4px 14px; border-radius: 10px; background: var(--muted); }
@@ -226,10 +234,10 @@ button.lt-card-link { padding-block: 9px; }
 .lt-columns :is(th, td):nth-child(2) { width: 13%; }
 .lt-columns :is(th, td):nth-child(3) { width: 20%; }
 .lt-columns :is(th, td):nth-child(4) { width: 16%; }
-.lt-columns .lt-tag { margin-left: 4px; }
+.lt-columns th > code { margin-right: 4px; }
 .lt-rules { margin: 0 !important; padding: 0 !important; font-size: 14px; line-height: 1.5; list-style: none; }
 .lt-rules > li { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 7fr); align-items: baseline; gap: 2px 28px; margin: 0 !important; padding: 8px 0; border-top: 1px solid var(--border); }
-.lt-rules .lt-refs { margin-left: 10px; }
+.lt-rules .lt-refs { display: flex; margin-top: 2px; }
 .lt-values { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0 !important; padding: 0 !important; list-style: none; }
 .lt-values li { display: inline-flex; align-items: baseline; gap: 6px; margin: 0 !important; }
 .lt-payloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 22px 28px; }
@@ -261,7 +269,6 @@ button.lt-card-link { padding-block: 9px; }
   :is(.lt-columns, .lt-standing) tbody td:not([data-empty]) { display: grid; align-items: baseline; grid-template-columns: 92px minmax(0, 1fr); margin-top: 2px; }
   .lt-table-body { padding-left: 0; }
   .lt-rules > li { grid-template-columns: minmax(0, 1fr); }
-  .lt-rules .lt-refs { display: flex; margin: 2px 0 0; }
   .lt-tables > details > summary { padding-block: 9px; }
   .lt-tables > details > summary > small { flex-basis: 100%; margin: 0 0 0 25px; }
   /* The views of a map stay at hand while its list scrolls by. */

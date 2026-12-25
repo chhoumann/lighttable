@@ -741,10 +741,6 @@ pre {
   justify-self: end;
 }
 
-.feature-shot-part {
-  max-width: 336px;
-}
-
 .feature-shot img {
   width: 100%;
   height: auto;
@@ -1165,11 +1161,15 @@ pre {
   }
 
   .frame-stage {
-    aspect-ratio: 390 / 600;
+    aspect-ratio: 390 / 760;
   }
 
   .captions {
     margin-top: 16px;
+  }
+
+  .wide-only {
+    display: none;
   }
 
   .sheet-foot {
