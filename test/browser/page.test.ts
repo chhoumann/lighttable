@@ -73,13 +73,25 @@ const pageState = (names: string[]) => {
   return { theme: root.dataset.theme, tokens: Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()])), ink: getComputedStyle(document.body).color, overflow: root.scrollWidth - root.clientWidth, frames: [...document.querySelectorAll("iframe")].map((frame) => frame.getBoundingClientRect().height) }
 }
 
+const KEYS = { Tab: 9, Enter: 13, Escape: 27 }
+const SHIFT = 8
+async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
+  for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: KEYS[key], modifiers })
+}
+
+/** The article slides sideways as the drawer docks, so a click aims only once nothing is moving. An edge fade follows its scroller, not the clock, and never finishes. */
+const still = (tab: Tab) => tab.evaluate(async () => {
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
+})
+
 /** Builds a document and opens it from disk. */
-async function opened(doc: string, run: (tab: Tab, address: string) => Promise<void>) {
+async function opened(doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: (typeof CASES)[number] = CASES[0]) {
   ok(await lighttable(["build", "--dir", doc]))
   const address = pathToFileURL(path.join(doc, "dist/index.html")).href
   const tab = await Tab.open(cdp)
   try {
-    await tab.configure({ ...CASES[0] })
+    await tab.configure(viewport)
     await tab.load(address)
     await run(tab, address)
     assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
@@ -165,6 +177,43 @@ describe("pages of their own", { concurrency: 4 }, () => {
     })
   })
 
+  for (const viewport of CASES) {
+    test(`the drawer takes focus as it opens, and only the keyboard draws a ring: ${viewport.id}`, async () => {
+      await opened(demo(), async (tab) => {
+        const focused = (selector: string) => tab.evaluate((sel) => {
+          const [element, active] = [document.querySelector(sel)!, document.activeElement!]
+          const { outlineStyle, outlineWidth } = getComputedStyle(element)
+          return { active: active === element ? "it" : active.getAttribute("aria-label") ?? active.tagName, outline: outlineStyle === "none" ? "none" : `${outlineWidth} ${outlineStyle}` }
+        }, selector)
+        const [quiet, ring] = [{ active: "it", outline: "none" }, { active: "it", outline: "2px solid" }]
+        const close = '.lt-drawer[data-open] [aria-label="Close"]'
+        for (const motion of ["no-preference", "reduce"]) {
+          await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: viewport.scheme }, { name: "prefers-reduced-motion", value: motion }] })
+          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="checkout to retry, charges through, verified"]', " text"], ["node", '.lt-node[data-node="checkout"]', " rect"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
+            const when = `${name}, motion ${motion}`
+            await still(tab)
+            await tab.click(target + inside)
+            assert.deepEqual(await focused(close), quiet, `a click moves focus into the drawer: ${when}`)
+            await still(tab)
+            await closeDrawer(tab)
+            if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-closed-${name}-${motion}.png`))
+            assert.deepEqual(await focused(target), quiet, `closing by mouse leaves no outline: ${when}`)
+            await press(tab, "Tab")
+            assert.notEqual((await focused(target)).active, "it")
+            await press(tab, "Tab", SHIFT)
+            assert.deepEqual(await focused(target), ring, `Tab draws the ring: ${when}`)
+            await press(tab, "Enter")
+            await waitFor(() => tab.evaluate((sel) => document.querySelector(sel) !== null, close), { what: "the drawer" })
+            assert.deepEqual(await focused(close), ring, `Enter moves focus into the drawer: ${when}`)
+            await press(tab, "Escape")
+            await waitFor(() => tab.evaluate((sel) => document.querySelector(sel) === null, close), { what: "the drawer to close" })
+            assert.deepEqual(await focused(target), ring, `Escape gives the ring back: ${when}`)
+          }
+        }
+      }, viewport)
+    })
+  }
+
   test("every file the demo does not discuss opens on its lines, and its hunk in the drawer", async () => {
     await opened(demo(), async (tab) => {
       const [files, headings] = await tab.evaluate(() => [[...document.querySelectorAll('[data-kind="undiscussed"] summary')].map((item) => item.textContent!), document.querySelectorAll(".lt-article h1, .lt-article h2").length] as const)
@@ -240,14 +289,9 @@ describe("the page", { concurrency: CASES.length }, () => {
   for (const viewport of CASES) {
     test(viewport.id, { timeout: 60_000 }, async () => {
       const tab = await Tab.open(cdp)
-      const escape = async () => { for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }) }
-      // The article slides sideways as the drawer docks, so a click aims only once nothing is moving. An edge fade follows its scroller, not the clock, and never finishes.
-      const still = () => tab.evaluate(async () => {
-        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-        await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
-      })
+      const escape = () => press(tab, "Escape")
       const show = async (selector: string) => {
-        await still()
+        await still(tab)
         await tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
       }
       const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
@@ -255,7 +299,7 @@ describe("the page", { concurrency: CASES.length }, () => {
       const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
       const shot = async (name: string) => {
         if (!SHOTS) return
-        await still()
+        await still(tab)
         await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
       }
       try {
@@ -282,7 +326,7 @@ describe("the page", { concurrency: CASES.length }, () => {
           const before = await place()
           await tab.click(selector)
           await until(`the drawer for ${selector}`, drawer)
-          await still()
+          await still(tab)
           const text = (await drawer())!
           for (const pattern of expected) assert.match(text, pattern)
           assert.deepEqual(await place(), before, "opening moves and rewraps no line")
@@ -291,7 +335,7 @@ describe("the page", { concurrency: CASES.length }, () => {
           await shot(name)
           await escape()
           await until("the drawer to close", async () => (await drawer()) === null)
-          await still()
+          await still(tab)
           assert.deepEqual(await place(), before, "Escape leaves the page where it was")
           assert.ok(await tab.evaluate((sel) => document.activeElement === document.querySelector(sel), selector), "focus returns to what opened it")
         }
@@ -352,7 +396,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         await show('[data-kind="waterfall"]')
         await shot("waterfall")
         await tab.click(".lt-toggles input")
-        await still()
+        await still(tab)
         const fewer = await spans()
         assert.deepEqual(fewer.slice(0, 2), [6, 6])
         assert.ok(fewer[2] < all[2] - 40, "the removed rows fold away")
@@ -391,7 +435,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         // Every heading a link leads to stops in full view below the bars, however many rows they take.
         for (const drawerOpen of viewport.mobile ? [false] : [false, true]) {
           if (drawerOpen) await tab.evaluate(() => (document.querySelector('.lt-top [aria-label^="Evidence"]') as HTMLElement).click())
-          await still()
+          await still(tab)
           const ids = await tab.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>(".lt-rail li a")].map((link) => link.hash.slice(1)))
           assert.ok(ids.length > 4)
           for (const id of ids) {
@@ -401,7 +445,7 @@ describe("the page", { concurrency: CASES.length }, () => {
           }
           if (drawerOpen) await escape()
         }
-        await still()
+        await still(tab)
         await tab.evaluate(() => { document.getElementById("who-calls-whom")!.scrollIntoView() })
         assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector(".lt-top-title")!).opacity === "1" || document.querySelector("[data-hidden]") === null), true, "the title moves into the bar")
         const rail = () => tab.evaluate(() => { const { left } = document.querySelector(".lt-rail")!.getBoundingClientRect(); return left >= 0 })
