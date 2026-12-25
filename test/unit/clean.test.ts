@@ -26,6 +26,23 @@ test("check:clean catches a forbidden term in a file's path", () => {
   assert.deepEqual(scanDir(dir), [{ where: `${term}-notes.txt (path)`, line: 0 }])
 })
 
+test("check:clean screens private names, internal PRs and projects in shipped files", () => {
+  const dir = tempDir("clean-private")
+  const examples = Buffer.from("aGVubmluZwpQUiAjNjY2ClBSICM2NjEKUFIgIzU5OApQaSBtaWdyYXRpb24KQWdlbnQgTG9va3MKQ29ubmVjdCBIb29r", "base64").toString("utf8")
+  writeFileSync(path.join(dir, "index.js"), examples.toUpperCase())
+  assert.deepEqual(scanDir(dir).map((finding) => finding.line), [1, 2, 3, 4, 5, 6, 7])
+})
+
+test("check:clean screens new files before git add and respects ignore rules", () => {
+  const repo = tempDir("clean-new")
+  const init = run("git", ["init", "-q", repo])
+  assert.equal(init.code, 0, init.output)
+  writeFileSync(path.join(repo, ".gitignore"), "ignored.md\n")
+  writeFileSync(path.join(repo, "ignored.md"), term)
+  writeFileSync(path.join(repo, "new.md"), term)
+  assert.deepEqual(scanRepo(repo), [{ where: "new.md", line: 1 }])
+})
+
 test("check:clean checks tracked files and shipped trees without policing history or ordinary text", () => {
   const repo = tempDir("clean-history")
   const planned = `${term}-plan.md`

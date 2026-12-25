@@ -27,9 +27,7 @@ import type { FeedbackTransport } from "./feedback.js"
   shapes; test/types/parity.ts fails the typecheck when the two drift.
   A review is a change brief a reader with no context can judge from, the
   concepts they need first, a walkthrough that teaches the change, and the
-  decisions it made. Maps, screens, data examples, traces and visuals exist
-  only as views something cites, and `lighttable verify` fails one that
-  nothing cites.
+  decisions it made. `lighttable verify` checks that citations resolve.
 */
 
 /** `"<sha>:<path>:<start>-<end>"`, e.g. `"a1b2c3d4e:src/server/routes.ts:13-54"`. */
@@ -125,7 +123,7 @@ export type BriefExample =
   | {
       kind: "story"
       title?: string
-      /** Introduce one concrete case in a sentence. Let it add to the brief without repeating it. */
+      /** Introduce a concrete case that adds to the brief. */
       setup: string
       /** What happened to them before the change. */
       before: string
@@ -138,9 +136,9 @@ export type BriefExample =
   | { kind: "screens"; beforeScreenId: string; afterScreenId: string }
   | { kind: "receipts"; baseReceiptId: string; headReceiptId: string }
 
-/** Give a newcomer the change and the call in plain words, without code symbols. Aim for one sentence per field. */
+/** Explain the change and the decision to a newcomer. */
 export interface Brief {
-  /** What the product does, then which part changes. Use two sentences if needed. */
+  /** What the product does and which part changes. */
   touches: string
   /** What was broken or missing for users. */
   before: string
@@ -195,7 +193,7 @@ export interface ModelCheck {
   id: string
   kind: ModelCheckKind
   title?: string
-  /** A concrete scenario and question, in two or three sentences. */
+  /** A concrete scenario and question. */
   prompt: string
   choices?: ModelCheckChoice[]
   /** What actually happens, and why. */
@@ -213,13 +211,13 @@ export interface PrimerScenario {
 export interface ConceptPrimer {
   id: string
   title: string
-  /** The concept in one plain sentence. */
+  /** The concept in plain words. */
   summary: string
-  /** How it works, in one short paragraph. */
+  /** How it works. */
   explanation: string
   scenario?: PrimerScenario
   example?: SpecimenView
-  /** Why this matters to the call, in one sentence. */
+  /** Why this matters to the decision. */
   whyItMatters: string
   evidence?: ViewRef[]
   checks?: ModelCheck[]
@@ -231,7 +229,7 @@ export type DecisionKind = (typeof DECISION_KINDS)[number]
 export interface DecisionOption {
   id: string
   label: string
-  /** One sentence on what distinguishes this option. */
+  /** What distinguishes this option. */
   summary: string
   /** The option the author would pick. At most one per decision. */
   recommended?: boolean
@@ -243,7 +241,7 @@ export interface DecisionOption {
   specimenId?: string
 }
 
-/** Ground the choice in evidence. Give each field one sentence and a distinct job. */
+/** Ground the choice in evidence. */
 export interface DecisionItem {
   id: string
   title: string
@@ -365,7 +363,7 @@ export type WalkthroughBlock =
 export interface WalkthroughSection {
   id: string
   title: string
-  /** Orient the reader in one sentence. */
+  /** Introduce this part of the change. */
   lead?: string
   blocks: WalkthroughBlock[]
   /** Model checks shown after the section's blocks. */
@@ -425,9 +423,9 @@ export type Proof =
 export interface OpenQuestion {
   /** A stable slug. */
   id: string
-  /** Plain words, no code symbols, at most 90 characters. */
+  /** Name the unresolved issue. */
   title: string
-  /** State the relevant fact in one sentence. Symbols are fine here. */
+  /** State the relevant fact. */
   summary: string
   /** Ask what the reader should decide or check, once. */
   question?: string
@@ -464,7 +462,7 @@ export interface Receipt {
 export interface SubsystemEntry {
   id: string
   label: string
-  /** One sentence: what changed here. */
+  /** What changed here. */
   summary: string
   fileCount: number
   additions: number
@@ -528,7 +526,7 @@ export interface ArchitectureEdge {
   target: string
   label: string
   status: ChangeStatus
-  /** Why the source depends on the target, in one sentence. */
+  /** Why the source depends on the target. */
   why?: string
   /** What crosses from source to target. */
   dataFlow?: string
@@ -718,7 +716,7 @@ export interface CodeAnnotation {
   /** A diff's side, when the line number counts on the old side, as a replacement's removed line does. */
   side?: LineSide
   kind: AnnotationKind
-  /** Why the lines are as they are, in one or two plain sentences. */
+  /** Why the code works this way. */
   text: string
   /** The trace excerpt where the reason was said. */
   traceId?: string

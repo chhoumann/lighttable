@@ -3,9 +3,16 @@ import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
-// Encode the private organization name because this script scans itself.
-// The same name is embedded in the organization's domains and repository names.
-const privateName = Buffer.from("aGVub3NpYQ==", "base64").toString("utf8")
+// Encode the organization, person, PRs and projects because this script scans itself.
+const identifiers = Buffer.from(
+  "aGVub3NpYQpoZW5uaW5nClBSICM2NjYKUFIgIzY2MQpQUiAjNTk4ClBpIG1pZ3JhdGlvbgpBZ2VudCBMb29rcwpDb25uZWN0IEhvb2s=",
+  "base64",
+).toString("utf8").toLowerCase().split("\n")
+
+function containsIdentifier(text: string): boolean {
+  const lower = text.toLowerCase()
+  return identifiers.some((identifier) => lower.includes(identifier))
+}
 
 interface Finding {
   where: string
@@ -14,11 +21,11 @@ interface Finding {
 
 function scanFile(file: string, shown: string): Finding[] {
   const findings: Finding[] = []
-  if (shown.toLowerCase().includes(privateName)) findings.push({ where: shown + " (path)", line: 0 })
-  const text = readFileSync(file, "utf8").toLowerCase()
-  if (text.includes(privateName)) {
+  if (containsIdentifier(shown)) findings.push({ where: shown + " (path)", line: 0 })
+  const text = readFileSync(file, "utf8")
+  if (containsIdentifier(text)) {
     for (const [i, line] of text.split("\n").entries()) {
-      if (line.includes(privateName)) findings.push({ where: shown, line: i + 1 })
+      if (containsIdentifier(line)) findings.push({ where: shown, line: i + 1 })
     }
   }
   return findings
@@ -36,7 +43,9 @@ export function scanDir(dir: string): Finding[] {
 }
 
 export function scanRepo(repo: string): Finding[] {
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: repo, encoding: "utf8" }).split("\0").filter(Boolean)
+  const files = execFileSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+    cwd: repo, encoding: "utf8",
+  }).split("\0").filter(Boolean)
   return files.flatMap((file) => {
     try {
       return scanFile(path.join(repo, file), file)
