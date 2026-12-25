@@ -9,7 +9,7 @@
     <title>lighttable - Understand the whole change before you ship it.</title>
     <meta
       name="description"
-      content="Lighttable turns a big pull request into an architecture atlas: the system before and after, every flow, every trust boundary and every table, with the proof one click away."
+      content="Lighttable turns a large change into a shared architecture atlas: the system before and after, every flow, every trust boundary, and every table, with live proof one click away."
     />
     <link rel="canonical" href="https://lighttable.bagerbach.com/" />
     <meta property="og:type" content="website" />
@@ -18,12 +18,12 @@
     <meta property="og:title" content="lighttable - Understand the whole change before you ship it." />
     <meta
       property="og:description"
-      content="Lighttable turns a big pull request into an architecture atlas: the system before and after, every flow, every trust boundary and every table, with the proof one click away."
+      content="Lighttable turns a large change into a shared architecture atlas: the system before and after, every flow, every trust boundary, and every table, with live proof one click away."
     />
     <meta property="og:image" content="https://lighttable.bagerbach.com/og.png" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content="The lighttable mark and the headline Understand the whole change before you ship it. above an architecture map of a real pull request" />
+    <meta property="og:image:alt" content="The lighttable mark and the headline Understand the whole change before you ship it. above an architecture map of a real system change" />
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="./favicon.svg" type="image/svg+xml" />
     <link rel="preload" href="./fonts/inter-latin-opsz-normal.woff2" as="font" type="font/woff2" crossorigin />
@@ -88,7 +88,7 @@
         <h1>Understand the whole change before you ship&nbsp;it.</h1>
         <div class="hero-row">
           <p class="lede">
-            Lighttable turns a big pull request into an architecture atlas: the system before and after, every flow, every trust boundary and every table. Each claim opens the code, diff or test run behind it.
+            Lighttable turns a large change into a shared architecture atlas: the system before and after, every flow, every trust boundary, and every table. Every claim opens the code, diff, or test run behind it.
           </p>
           <div class="hero-actions">
             <a class="button" href="./demo/">
@@ -196,13 +196,13 @@
 
           <div class="sheet-bar">
             <div class="captions">
-              <p id="caption-map" data-caption="map" data-active>Switch between Before, After, Changed and Since last update. Click any box or arrow for more.</p>
-              <p id="caption-model" data-caption="model">Five ideas that explain most of the code, and what was decided, why and at what cost.</p>
-              <p id="caption-trust" data-caption="trust">Every hop: what the caller shows, what is checked, and what a refusal looks like.</p>
-              <p id="caption-sequence" data-caption="sequence">A message from the owner's app to a bot's chat, with the branch where it is refused.</p>
-              <p id="caption-states" data-caption="states">A lifecycle, and the decision table for what several facts settle together.</p>
-              <p id="caption-schema" data-caption="schema">Every table and column, filtered to what the migration changed.</p>
-              <p id="caption-evidence" data-caption="evidence">The number in the text opens the command that counted it, at the commit before and the commit after.</p>
+              <p id="caption-map" data-caption="map" data-active>Switch between Before, After, Changed, and Since last update. Click any box or underlined arrow to inspect it.</p>
+              <p id="caption-model" data-caption="model">Five core ideas behind the code, alongside what was decided, why, and what it costs.</p>
+              <p id="caption-trust" data-caption="trust">Every trust hop: the credential shown, what is checked, and what happens on refusal.</p>
+              <p id="caption-sequence" data-caption="sequence">An owner's message traced from app to bot chat, including the failure branch.</p>
+              <p id="caption-states" data-caption="states">A state lifecycle paired with the decision table that resolves competing conditions.</p>
+              <p id="caption-schema" data-caption="schema">Tables, columns, and migration-only rules, filtered to what changed.</p>
+              <p id="caption-evidence" data-caption="evidence">Click a number in prose to open the command that measured it before and after the change.</p>
             </div>
             <div class="sheet-foot">
               <div class="sheet-stepper" aria-label="Step through the views">
@@ -227,24 +227,24 @@
           <h2 id="pillars-heading">For changes too big to read as a diff</h2>
           <div class="prose">
             <p>
-              Nobody understands 10,000 changed lines by scrolling through them. An atlas starts with the model, shows you the parts, and keeps the proof one click away. The one above is real: <a href="./demo/">Dash pull request 309</a>, 120 files across a server, a web app and an iPhone app.
+              Nobody understands 10,000 changed lines by scrolling a diff. An atlas starts with the mental model, maps how the system moves, and keeps live proof one click away. The example above is real: <a href="./demo/">Dash #309</a>, 120 files across a server, a web app, and an iPhone app.
             </p>
           </div>
         </div>
 
         <ol class="pillars">
-          <li><strong>One page first</strong>What changed in plain words, the few ideas that explain most of the code, and what was decided and why.</li>
-          <li><strong>Then the system</strong>A map before and after the change. Every box and arrow says whether it is new, changed or gone.</li>
-          <li><strong>Then how it runs</strong>Who trusts whom, each flow step by step with its refusals, and how things change state.</li>
-          <li><strong>Then what is stored</strong>Tables, columns and JSON shapes, with the rules that only the migration knows.</li>
+          <li><strong>One page first</strong>What changed in plain English, the core ideas behind the code, and the decisions that shaped it.</li>
+          <li><strong>The system map</strong>Before, after, and what moved. Every component and arrow shows whether it is new, changed, or removed.</li>
+          <li><strong>How it runs</strong>Trust boundaries, end-to-end flows with failure branches, and state transitions.</li>
+          <li><strong>What is stored</strong>Tables, columns, JSON payloads, and the indexes or triggers that live only in the migration.</li>
         </ol>
       </section>
 
       <section class="wide section feature-split" aria-labelledby="part-heading">
         <div class="feature-copy">
-          <h2 id="part-heading">Click a box to learn what it does</h2>
+          <h2 id="part-heading">Click any part to see what changed</h2>
           <p>
-            Each part tells you its job, what it did before, what it does now, which files hold it and what it talks to. Its evidence is right there with it.
+            Each component panel states its role, what it did before, what it does now, which files implement it, and what connects to it. The code and diffs behind it sit right at the bottom.
           </p>
         </div>
         <figure class="feature-shot feature-shot-drawer">
@@ -255,13 +255,13 @@
 
       <section class="wide section feature-split feature-split-flip" aria-labelledby="concept-heading">
         <figure class="feature-shot">
-          <picture class="shot-light"><img src="./shots/detail-concept-light.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code" width="1480" height="338" loading="lazy" /></picture>
-          <picture class="shot-dark"><img src="./shots/detail-concept-dark.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code, in dark mode" width="1480" height="338" loading="lazy" /></picture>
+          <picture class="shot-light"><img src="./shots/detail-concept-light.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code" width="1480" height="387" loading="lazy" /></picture>
+          <picture class="shot-dark"><img src="./shots/detail-concept-dark.webp" alt="A short explainer titled Why bind a verdict to a revision, with two links to code, in dark mode" width="1480" height="387" loading="lazy" /></picture>
         </figure>
         <div class="feature-copy">
-          <h2 id="concept-heading">It teaches you the why</h2>
+          <h2 id="concept-heading">Explain the why in place</h2>
           <p>
-            A diagram shows that a number exists. It does not say what goes wrong without it. A short explainer does, right where the question comes up.
+            A diagram shows that a revision counter exists. An inline note explains what breaks without it, right where a reader would pause, linked straight to the code.
           </p>
         </div>
       </section>
@@ -270,10 +270,10 @@
         <div class="feature-copy">
           <h2 id="evidence-heading">Every claim opens its proof</h2>
           <p>
-            A sentence, a box, an arrow, a row in a table: click it, and the source slides in beside the page. That is code at its commit, a diff, or a command with its exit code and output, sealed with SHA-256.
+            Click any cited sentence, node, arrow, or table row and its source slides in beside the page: code at its exact commit, a git diff, or a command with its exit code and output, all sealed with SHA-256.
           </p>
           <p>
-            Press Escape and you are back where you were reading.
+            Press Escape to close the drawer without losing your place.
           </p>
         </div>
         <figure class="feature-shot feature-shot-drawer">
@@ -283,13 +283,13 @@
       </section>
 
       <section class="wide section" aria-labelledby="replay-heading">
-        <h2 id="replay-heading">Numbers are measured, not typed</h2>
+        <h2 id="replay-heading">Numbers come from real runs</h2>
         <div class="prose">
           <p>
-            Record a command at the commit before the change, and replay it at the commit after. The page then says <strong>5</strong> (from 3), and the drawer shows both runs.
+            Record a command at the base commit and replay it at the head. Inline values update to <strong>5</strong> (from 3), and the drawer shows both runs side by side.
           </p>
           <p>
-            Replay again when <code>main</code> has moved on, and the page tells you which of its claims still hold.
+            Replay again after <code>main</code> moves forward to see which claims are still fresh, which values moved, and which checks went stale.
           </p>
           <figure class="transcript">
             <pre class="code" tabindex="0"><code><span class="line cmd"><span class="prompt">$ </span>npx lighttable capture --dir demo --id dash-facts --repo dash --ref 998aeb6a^1 -- node -e "$COUNT"</span><span class="line">Captured lt:dash-facts: exit 0 in 23 ms at chhoumann/dash@a51e6b965, JSON, sha256 3d75c9497648</span><span class="line"></span><span class="line cmd"><span class="prompt">$ </span>npx lighttable replay --dir demo --repo dash --ref 998aeb6a --ids dash-facts</span><span class="line"><span class="changed">changed</span> lt:dash-facts at 998aeb6a4: Same exit code 0, different output.</span></code></pre>
@@ -307,30 +307,30 @@
         <h2 id="workflow-heading">Your agent writes it.<br />You read it.</h2>
         <div class="prose">
           <p>
-            An atlas is a folder with an <code>index.mdx</code> and the evidence it cites. The <a href="https://github.com/chhoumann/lighttable/blob/main/skills/lighttable/SKILL.md">agent skill</a> teaches the components, so you can ask for one after any large change.
+            An atlas is one folder: an <code>index.mdx</code> file and its sealed captures. Install the <a href="https://github.com/chhoumann/lighttable/blob/main/skills/lighttable/SKILL.md">agent skill</a> so your coding agent knows every atlas component and can build one for any large change.
           </p>
           <figure class="transcript">
-            <pre class="code" tabindex="0"><code><span class="line">Dash now keeps its Workstreams in <span class="tag">&lt;Cite</span> ref=<span class="str">"lt:dash-facts#/workstreamTables"</span> <span class="tag">/&gt;</span> tables.</span><span class="line"></span><span class="line"><span class="tag">&lt;SystemMap</span> zones={["Apps", "Worker", "State"]} nodes={nodes} edges={edges} <span class="tag">/&gt;</span></span><span class="line"></span><span class="line"><span class="tag">&lt;ConceptCallout</span> title=<span class="str">"Why bind a verdict to a revision?"</span> refs=<span class="str">"lt:plan-change"</span><span class="tag">&gt;</span></span><span class="line">  A judge passes a plan of five steps at revision 5.</span><span class="line">  An hour later someone adds a sixth.</span><span class="line"><span class="tag">&lt;/ConceptCallout&gt;</span></span></code></pre>
-            <figcaption>Shortened from <code>examples/demo/index.mdx</code>.</figcaption>
+            <pre class="code" tabindex="0"><code><span class="line">Dash now keeps its Workstreams in <span class="tag">&lt;Cite</span> ref=<span class="str">"lt:dash-facts#/workstreamTables"</span> <span class="tag">/&gt;</span> tables.</span><span class="line"></span><span class="line"><span class="tag">&lt;SystemMap</span> zones={["Apps", "Worker", "State"]} nodes={nodes} edges={edges} <span class="tag">/&gt;</span></span><span class="line"></span><span class="line"><span class="tag">&lt;ConceptCallout</span> title=<span class="str">"Why bind a verdict to a revision?"</span> refs=<span class="str">"lt:plan-change"</span><span class="tag">&gt;</span></span><span class="line">  Suppose a judge passes a five-step plan at revision 5,</span><span class="line">  and an hour later someone adds a sixth step.</span><span class="line"><span class="tag">&lt;/ConceptCallout&gt;</span></span></code></pre>
+            <figcaption>Excerpt from <code>examples/demo/index.mdx</code>.</figcaption>
           </figure>
           <p>
-            Charts, trace waterfalls, diffs, code and sandboxed HTML are built in too, and none of it needs an import.
+            Charts, trace waterfalls, diffs, code blocks, and sandboxed HTML are built in with zero imports.
           </p>
         </div>
       </section>
 
       <section class="wide section" aria-labelledby="gates-heading">
-        <h2 id="gates-heading">A page that is wrong does not build</h2>
+        <h2 id="gates-heading">Broken proof fails the build</h2>
         <div class="prose">
           <p>
-            <code>lighttable build</code> checks five things, and names the file, line and column of whatever fails.
+            <code>lighttable build</code> verifies five invariants and reports the exact file, line, and column of any failure.
           </p>
           <ol class="gate-list">
-            <li><strong>Every <code>lt:</code> reference resolves.</strong> A missing capture, a bad pointer or a line that is not there fails, also inside a panel nobody has opened.</li>
-            <li><strong>No capture was edited after recording.</strong> Every <code>captures/*.json</code>, <code>.raw</code> payload, and <code>replay.json</code> must match its SHA-256 digest.</li>
-            <li><strong>The page renders cleanly.</strong> Broken MDX syntax, unknown components, and invalid props fail before any HTML is written.</li>
-            <li><strong>Nothing escapes the document folder.</strong> Images, local imports, CSS assets, and symlinks outside the folder are refused.</li>
-            <li><strong>No leaked secrets or private emails.</strong> Credentials, URL passwords, and non-example email addresses in prose, captures, replay output, or assets fail the build.</li>
+            <li><strong>Every <code>lt:</code> reference resolves.</strong> Missing captures, bad JSON pointers, and out-of-range lines fail the build, even inside panels nobody has opened.</li>
+            <li><strong>No capture was altered after recording.</strong> Every <code>captures/*.json</code>, <code>.raw</code> payload, and <code>replay.json</code> must match its SHA-256 digest.</li>
+            <li><strong>Every view renders cleanly.</strong> Syntax errors, unknown components, and invalid props fail before any HTML is written.</li>
+            <li><strong>Nothing escapes the document folder.</strong> Images, local imports, stylesheets, and symlinks outside the folder are blocked.</li>
+            <li><strong>No secrets or private emails leak.</strong> Credentials, URL passwords, and non-example email addresses in prose, captures, replay output, or assets fail the build.</li>
           </ol>
         </div>
       </section>
@@ -339,11 +339,11 @@
         <h2 id="start-heading">Get started</h2>
         <div class="prose">
           <p>
-            You need Node.js 22 or newer. The page is static HTML that you can host anywhere or open from disk.
+            Requires Node.js 22 or newer. Each build emits a standalone static HTML page you can host anywhere or open straight from disk.
           </p>
           <div class="commands">
             <div class="command-group">
-              <p class="command-label">Teach your agent</p>
+              <p class="command-label">Install the agent skill</p>
               <div class="command">
                 <code>npx skills add chhoumann/lighttable --skill lighttable</code>
                 <button type="button" class="copy" data-copy="npx skills add chhoumann/lighttable --skill lighttable" aria-label="Copy agent skill command">
@@ -353,7 +353,7 @@
               </div>
             </div>
             <div class="command-group">
-              <p class="command-label">Install in a repository</p>
+              <p class="command-label">Install in a repo</p>
               <div class="command">
                 <code>npm i -D @chhoumann/lighttable</code>
                 <button type="button" class="copy" data-copy="npm i -D @chhoumann/lighttable" aria-label="Copy install command">
@@ -363,7 +363,7 @@
               </div>
             </div>
             <div class="command-group">
-              <p class="command-label">Start a document without installing</p>
+              <p class="command-label">Start an atlas without installing</p>
               <div class="command">
                 <code>npx @chhoumann/lighttable init doc</code>
                 <button type="button" class="copy" data-copy="npx @chhoumann/lighttable init doc" aria-label="Copy init command">
@@ -374,7 +374,7 @@
             </div>
           </div>
           <p>
-            Read <a href="./demo/">the Dash atlas</a>, or the full command reference on <a href="https://github.com/chhoumann/lighttable#readme">GitHub</a>.
+            Explore <a href="./demo/">the Dash #309 atlas</a>, or read the CLI reference on <a href="https://github.com/chhoumann/lighttable#readme">GitHub</a>.
           </p>
         </div>
       </section>

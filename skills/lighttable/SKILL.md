@@ -1,31 +1,31 @@
 ---
 name: lighttable
-description: Write or replay a @chhoumann/lighttable architecture atlas, one page that explains a large change or a system (map before and after, trust boundaries, flows, states, schema) where every claim opens a SHA-256 sealed command, diff, or code capture. Use for big pull requests, system explainers, and incident or telemetry deep dives. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs.
+description: Write or replay a @chhoumann/lighttable architecture atlas: one standalone page explaining a large change or subsystem (before/after map, trust boundaries, flows, states, schema) where every claim opens a SHA-256 sealed command, diff, or code capture. Use for large changes, system explainers, and incident or telemetry deep dives. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs.
 ---
 
 # Lighttable
 
-A Lighttable document is a folder with an `index.mdx` (or `index.md`) and immutable SHA-256 evidence in `captures/`.
-Any Markdown builds: there are no word-count budgets, no required sections, and no multi-agent rituals.
+A Lighttable atlas is a folder containing `index.mdx` (or `index.md`) and immutable SHA-256 sealed evidence in `captures/`.
+Any valid Markdown or MDX builds: there are no word-count rules, required templates, or multi-agent rituals.
 Run commands via `npx lighttable` after `npm i -D @chhoumann/lighttable`, or standalone with `npx @chhoumann/lighttable` (never bare `npx lighttable` without a local install).
 
 ## When to use it
 
-- **Atlases of a change:** help somebody understand a pull request too big to read as a diff, before it ships.
-- **System explainers:** trace how a subsystem behaves using captured outputs, code slices, and interactive visuals.
+- **Atlases of large changes:** help someone deeply understand a multi-subsystem change before it ships.
+- **System explainers:** trace how a subsystem works using captured outputs, code slices, and interactive diagrams.
 - **Incident and telemetry deep dives:** lay out traces, latency splits, and failing commands where every number opens the raw capture.
-- **`base..head` change walkthroughs:** explain a meaningful diff, show verified runs, and expose undiscussed changed files mechanically with `<UndiscussedFiles>`.
+- **`base..head` change walkthroughs:** explain a substantial diff, attach verified runs, and surface uncovered changed files mechanically with `<UndiscussedFiles>`.
 
 ## Building an atlas
 
-1. **Read the change first,** at its commit. Note what each part did before, what it does now, and what the author decided. Treat the pull request text as a claim to check.
-2. **Capture as you read.** Take the ten to thirty pieces of code, diff and output that carry the explanation, each as small as it can be. `git-diff --path <file>` keeps one file of a large change. Everything captured is published with the page, so mind a private repo.
-3. **Measure what moved.** Capture a command that prints JSON at the base commit with `--repo` and `--ref`, then `replay` it at the head. `<Cite>` then reads `5 (from 3)` and the drawer shows both runs.
-4. **Write it in the order a reader needs it:** what the system is in two sentences, `<OnePageModel>`, `<SystemMap>`, `<TrustMatrix>`, a `<SequenceDiagram>` for each flow that matters, `<StateMachine>`, `<SchemaView>`. Leave out what the change does not touch.
-5. **Teach the why** in a `<ConceptCallout>` at the point where a newcomer would stop.
-6. **End with what was checked and what was not,** citing the runs. Say what is merged but not live.
+1. **Read the change at its exact commits first.** Map what each component did before, what it does now, and which tradeoffs were chosen. Treat descriptions and commit messages as claims to verify against code.
+2. **Capture minimal evidence as you go.** Record the 10 to 30 code slices, single-file diffs (`git-diff --path <file>`), and command runs that carry the explanation. Everything captured ships inside the built HTML, so omit sensitive internals from private repos.
+3. **Measure deltas by replay.** Capture a JSON-printing command at the base commit (`--repo` and `--ref`), then `replay` it at the head commit. `<Cite>` renders `5 (from 3)` and the drawer shows both runs side by side.
+4. **Order the page for comprehension:** two-sentence system framing, `<OnePageModel>`, `<SystemMap>`, `<TrustMatrix>`, a `<SequenceDiagram>` per key flow, `<StateMachine>`, and `<SchemaView>`. Omit views the change does not touch.
+5. **Explain the why in place.** Add a short, first-principles `<ConceptCallout>` right where a reader would pause and ask why a mechanism exists.
+6. **Close with verification and rollout boundaries.** Cite what actually ran, list what was not verified, and call out anything merged but not yet live.
 
-[The demo](https://lighttable.bagerbach.com/demo/) is an atlas of a 120-file pull request built this way. Its source is `examples/demo/index.mdx` in the repo.
+[The live demo](https://lighttable.bagerbach.com/demo/) (`examples/demo/index.mdx`) is a complete atlas of a 120-file change built with this workflow.
 
 ## Commands
 
@@ -96,14 +96,14 @@ Pick the smallest set of views that makes the key point clear; you will rarely u
 
 ### Atlas components
 
-For explaining how a system is built and what a change does to it. Each takes its data as props, spans the wide canvas, and works in light, dark, desktop and phone.
+For explaining how a system is built and what a change does to it. Each component takes its data as props, spans the wide canvas, and works across light, dark, desktop, and mobile views.
 
 Shared by all of them:
 
-- `refs`: evidence for one item. Takes `"lt:policy#/retries"`, `{ ref: "lt:policy", label: "The policy" }`, or a list of either. Every one is checked at build time, also in a panel nobody opens.
-- `change`: `"added"`, `"modified"` or `"removed"`, compared with before. Leave it out for what did not change.
-- Text props take a string, where backticks mark `code`, or JSX.
-- Long data reads best in an `export const nodes = [...]` above the component.
+- `refs`: evidence for one item. Takes `"lt:policy#/retries"`, `{ ref: "lt:policy", label: "The policy" }`, or a list of either. Every reference is checked at build time, even inside closed panels.
+- `change`: `"added"`, `"modified"`, or `"removed"`, compared with before. Omit it for unchanged items.
+- Text props take a string (backticks mark `code`) or JSX.
+- Long arrays read cleanest in an `export const nodes = [...]` block above the component.
 
 | Component | Props |
 | --- | --- |
@@ -111,14 +111,14 @@ Shared by all of them:
 | `<SystemMap>` | `zones?: ["Client", "Edge"]` (bands, top to bottom), `nodes: [{ id, label?, group?, zone?, what?, before?, after?, update?, files?, refs?, change?, since? }]`, `edges: [{ from, to, label?, detail?, refs?, change?, since? }]`, `view?`, `title?`. Or `capture="<id>"` holding `{ nodes, edges }`. |
 | `<TrustMatrix>` | `hops: [{ from, to, boundary?, credential, enforces: text or [text], rejects, refs?, change? }]`, `title?` |
 | `<SequenceDiagram>` | `actors: [{ id, label?, sub? }]`, `steps` (see below), `title?` |
-| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, detail?, refs?, change? }]`, `matrix?: { title?, fold?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix or both. |
+| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, detail?, refs?, change? }]`, `matrix?: { title?, fold?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix, or both. |
 | `<SchemaView>` | `tables: [{ name, note?, columns: [{ name, type, constraints?, nullable?, default?, note?, change? }], rules?: [{ name, rule, refs?, change? }], refs?, change? }]`, `enums?: [{ name, values: [text or { value, change? }], refs?, change? }]`, `payloads?: [{ name, shape: object or text, note?, refs?, change? }]`, `title?` |
-| `<ConceptCallout title refs? collapsible? open?>` | Children explain one idea in two to four sentences. Title it with the reader's question, such as "Why bind a verdict to a revision?" |
+| `<ConceptCallout title refs? collapsible? open?>` | Children explain one idea in two to four sentences. Title it with the reader's question, such as `"Why bind a verdict to a revision?"`. |
 
-- **SystemMap** offers Before, After and Changed once something has a `change`, and Since last update once something has a `since` (the same three values, compared with the last version of the document). Clicking a node shows its role, before and after, connections, files and evidence. An arrow with `refs` is underlined and opens its evidence; the legend counts those a `cmd`, `git-diff` or `git-blob` capture backs. Give every node a `zone` or none.
-- **SequenceDiagram** steps are, in order: a message `{ from, to, label, reply?, refused?, detail?, refs? }`, a frame `{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`, or a note `{ note, over?: [actorId] }`. `reply` draws dashed, `refused` in red. A message with `detail` or `refs` opens.
-- **StateMachine** tables of many rows read best with `fold: true`, which starts them closed under their title.
-- **SchemaView** opens changed tables and folds the rest. Put indexes, checks and triggers in `rules`, since those often exist only in the migration.
+- **SystemMap** adds Before, After, and Changed views once any item sets `change`, plus Since last update once any item sets `since`. Clicking a node inspects its role, before/after state, connections, files, and evidence. Underlined arrows open their backing capture, and the legend counts arrows backed by `cmd`, `git-diff`, or `git-blob` captures. Assign a `zone` to every node or omit `zone` on all of them.
+- **SequenceDiagram** steps take messages (`{ from, to, label, reply?, refused?, detail?, refs? }`), control frames (`{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`), or notes (`{ note, over?: [actorId] }`). `reply` draws dashed, `refused` draws red, and any message with `detail` or `refs` opens an inspector.
+- **StateMachine** decision tables with many rows work best with `fold: true` so they start collapsed under their title.
+- **SchemaView** expands changed tables and collapses unchanged ones. Put indexes, check constraints, and triggers in `rules` so migration-only invariants stay visible.
 
 ```mdx
 <SystemMap title="Orders" zones={["Client", "API", "State"]}
@@ -167,9 +167,9 @@ Each block runs in a sandboxed null-origin iframe (`sandbox="allow-scripts"`, au
 
 ## Craft habits
 
-- **Zero reader context:** open with the conclusion, name the system, and explain mechanics directly instead of metaphors.
-- **Draw it once:** if a reader would have to read a flow, timing, or formula twice, draw it in `<SystemMap>`, `<SequenceDiagram>`, `<StateMachine>`, `<Waterfall>`, `<Chart>`, or `<Html>`.
-- **Teach where it comes up:** when a mechanism needs a "why", answer it in a `<ConceptCallout>` right there.
-- **Never hand-type evidence:** bind numbers with `<Cite ref="lt:...#/path" />` so values cannot drift and `replay` flags changes inline.
-- **Keep failing runs and uncovered files visible:** record failing commands as-is, and place `<UndiscussedFiles capture="..." />` near the end of change walkthroughs.
-- **Inspect before sharing:** serve the built page and check desktop (`1440x900`) and mobile (`390x844`) in light and dark themes with muted headless Chromium (`--mute-audio`), confirming zero console errors and zero horizontal overflow.
+- **Zero reader context:** lead with what changed, name the system plainly, and explain mechanics directly instead of leaning on metaphors.
+- **Draw it once:** whenever a flow, timing split, or state rule takes two reads in prose, draw it with `<SystemMap>`, `<SequenceDiagram>`, `<StateMachine>`, `<Waterfall>`, `<Chart>`, or `<Html>`.
+- **Teach the why in place:** answer "why does this exist?" in a calm, concise `<ConceptCallout>` right where the question arises, without textbook tone.
+- **Measure numbers instead of typing them:** bind counts with `<Cite ref="lt:...#/path" />` so values cannot drift and `replay` renders deltas as `5 (from 3)`.
+- **Show failures and blind spots:** keep failing runs intact, state what was not verified, and place `<UndiscussedFiles capture="..." />` near the end of diff walkthroughs.
+- **Verify visually before sharing:** serve the built page and check desktop (`1440x900`) and mobile (`390x844`) in both light and dark themes with muted headless Chromium (`--mute-audio`), confirming zero console errors and zero horizontal overflow.

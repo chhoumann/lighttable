@@ -2,10 +2,10 @@
 
 Understand the whole change before you ship it.
 
-Lighttable turns a big pull request into an architecture atlas: one static page with the system before and after, every flow, every trust boundary and every table.
-Each claim opens the code, diff or test run behind it.
+Lighttable turns a large change into a shared architecture atlas: one standalone page showing the system before and after, every flow, every trust boundary, and every table.
+Every claim opens the code, diff, or test run behind it, sealed with SHA-256.
 
-[Website](https://lighttable.bagerbach.com) | [A real atlas](https://lighttable.bagerbach.com/demo/) | [Agent skill](skills/lighttable/SKILL.md) | [MIT license](LICENSE)
+[Website](https://lighttable.bagerbach.com) | [Live atlas (Dash #309)](https://lighttable.bagerbach.com/demo/) | [Agent skill](skills/lighttable/SKILL.md) | [MIT license](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/demo-hero-dark.png">
@@ -14,20 +14,20 @@ Each claim opens the code, diff or test run behind it.
 
 ## What is in an atlas
 
-- **One page first.** What changed in plain words, the few ideas that explain most of the code, and what was decided and why.
-- **The system, before and after.** A map that switches between Before, After, Changed and Since last update. Click a box to read its role, its files and its evidence.
-- **How it runs.** Who trusts whom, each flow step by step with its refusals, and how things change state.
-- **What is stored.** Tables, columns and JSON shapes, with the rules that only the migration knows.
-- **The why.** Short explainers where a new reader would stop and ask.
+- **One page first.** What changed in plain English, the core ideas behind the code, and the decisions with their tradeoffs.
+- **The system map.** Switches between Before, After, Changed, and Since last update. Click any component to inspect its role, files, connections, and evidence.
+- **How it runs.** Trust boundaries, end-to-end flows with refusal paths, and state lifecycles paired with decision tables.
+- **What is stored.** Tables, columns, enums, and JSON payloads, including indexes and triggers that exist only in migrations.
+- **The why, in place.** Short first-principles notes placed right where a reader would pause to ask why a mechanism exists.
 
-Every claim points at a capture: a command that ran, a git diff, or a piece of code at a commit, sealed with SHA-256.
-Clicking one slides the evidence in beside the page, and Escape puts you back where you were.
+Every claim binds to a SHA-256 sealed capture: a command run, a git diff, or a code slice at an exact commit.
+Clicking any citation slides the evidence drawer open beside the page, and pressing Escape returns focus to where you were reading.
 
-Record a command before the change and `lighttable replay` it after, and the page reads `5 (from 3)`.
-Replay it again when `main` has moved on, and claims that no longer hold say `(stale)`, including a test run that silently ran no tests.
+Capture a command at the base commit and run `lighttable replay` at the head, and inline values read `5 (from 3)` with both runs in the drawer.
+Replay again after `main` moves forward, and broken claims mark themselves `(stale)`, including test runs that exited 0 while running zero tests.
 
-The build fails when a reference leads nowhere, a capture was edited, a component cannot draw, a file lies outside the folder, or a secret would be published.
-It has no opinion on your prose.
+`lighttable build` fails if a reference does not resolve, a capture was modified, a component fails to render, an asset escapes the document folder, or a secret would be published.
+It never polices your prose.
 
 ## Quick start
 
@@ -40,7 +40,7 @@ npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
-Then ask your agent for an atlas of a pull request. By hand, it goes like this:
+Then ask your agent to build an atlas of any large change. By hand:
 
 ```sh
 npx lighttable init doc
@@ -62,7 +62,7 @@ npx lighttable replay --dir doc --ref main
 npx lighttable build --dir doc
 ```
 
-Write standard Markdown and point at captures by id, JSON pointer, or line range:
+Write standard MDX and bind claims to captures by ID, JSON pointer, or line range:
 
 ````mdx
 # Orders settle in the background
@@ -83,42 +83,42 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 <Diff capture="retry" view="split" />
 ````
 
-`lighttable build` outputs `doc/dist/index.html`, a self-contained static page that hosts anywhere and also opens straight from disk.
+`lighttable build` writes `doc/dist/index.html`, a single self-contained page you can host anywhere or open straight from disk.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
 | `init <docDir>` | Create `<docDir>/index.mdx` to start from. |
-| `capture` | Record `cmd`, `git-diff`, `git-blob`, or `file` evidence once into `captures/<id>.json` (spills past 64 KB to `.raw`, hashed together). Supports `--repo`, `--ref`, `--base`, `--head`, `--path`, `--lines`, `--setup`, `--env`, `--expect-exit`, `--label`, and `--replace`. |
+| `capture` | Record `cmd`, `git-diff`, `git-blob`, or `file` evidence once into `captures/<id>.json` (outputs past 64 KB spill to `.raw`, hashed together). Supports `--repo`, `--ref`, `--base`, `--head`, `--path`, `--lines`, `--setup`, `--env`, `--expect-exit`, `--label`, and `--replace`. |
 | `replay` | Re-run `--repo` command captures in fresh per-command `git archive` exports at `--ref` (default `HEAD`) and write `captures/replay.json` with a SHA-256 digest. Marks each capture `fresh`, `changed`, or `stale` (including zero-test silent passes). |
-| `build` | Verify all truth gates, render the document once in Node, and write a static page to `--out` (default `<docDir>/dist`). |
+| `build` | Verify all five build gates, render the document once in Node, and write a standalone static page to `--out` (default `<docDir>/dist`). |
 | `dev` | Serve from a temp directory with SSE live reload, inline error messages, and the dev-only [Agentation](https://www.agentation.com/) critique toolbar (`0` bytes in `build` or `serve`). |
-| `serve` | Build `<docDir>/dist` and serve it on `127.0.0.1`. |
+| `serve` | Build `<docDir>/dist` and serve it locally on `127.0.0.1`. |
 
 Run `lighttable <command> --help` for the full flag list.
 
 ## Built-in components
 
-All components are registered in MDX with zero imports.
+All components are auto-registered in MDX with zero imports.
 The exact prop shapes are in the [agent skill](skills/lighttable/SKILL.md#atlas-components).
 Documents can also import local `./component.tsx` modules (with plain CSS) and local images inside the document folder.
 
 | Component | Draws |
 | --- | --- |
-| `<Cite ref label? />` | Clickable inline value or claim bound to `lt:<id>`, `#/json/pointer`, or `#L10-L20` (`#L` is refused on `git-diff`; use `#/files/0/hunks/0`). Reads `5 (from 3)` or `(stale)` after replay. |
+| `<Cite ref label? />` | Clickable inline value or claim bound to `lt:<id>`, `#/json/pointer`, or `#L10-L20` (`#L` is refused on `git-diff`; use `#/files/0/hunks/0`). Renders `5 (from 3)` or `(stale)` after replay. |
 | `<Waterfall capture title? toggles? pointer? />` | Trace timeline over spans (`name`, `service`, `startMs`, `durationMs`, `status`, `matchKind`). Spans with `matchKind: "heuristic"` get striped bars and a live switch that recalculates totals. |
 | `<Chart capture xKey yKey type? title? pointer? />` | Bar (`"bar"`) or stacked (`"stacked"`) SVG chart over captured JSON rows. Clicking a bar opens its exact row and key. |
 | `<Diff capture file? view? title? />` | Syntax-highlighted `git-diff` with word-level change marks, clickable hunk headers, and live Unified / Split switching. |
 | `<Code capture highlight={[start, end]} title? />` | Syntax-highlighted `git-blob`, `file`, or `cmd` output with optional line range highlight. |
-| `<OnePageModel ideas summary? decisions? updates? />` | A system on one page: what it is, the few ideas that explain it, what was settled and why, and what changed since the last update. |
-| `<SystemMap nodes edges zones? />` or `<SystemMap capture />` | Zoned architecture map that switches between Before, After, Changed, and Since last update. Clicking a node shows its role, before and after, files, connections, and evidence. An underlined arrow opens the capture behind it. |
-| `<TrustMatrix hops />` | Every trust hop: caller, target, credential, what is checked, and what a refusal looks like. |
-| `<SequenceDiagram actors steps />` | Numbered messages between lifelines, with `alt`, `opt`, and `loop` frames, notes, and steps that open. A numbered list on a phone. |
-| `<StateMachine states transitions matrix? />` | Lifecycle diagram with guards and an inspector, plus a decision table for what several facts settle together. A long table can start folded. |
-| `<SchemaView tables enums? payloads? />` | Tables, columns, migration-only rules, enums, and JSON shapes, with a Changed only filter. |
-| `<ConceptCallout title refs? collapsible?>` | Teaches one idea where the reader needs it. |
-| `<UndiscussedFiles capture title? />` | Changed files in a `git-diff` that the document never mentions or shows, collapsible by file. |
+| `<OnePageModel ideas summary? decisions? updates? />` | A system on one page: plain-English summary, 3 to 5 core ideas, decisions with tradeoffs, and what changed since the last update. |
+| `<SystemMap nodes edges zones? />` or `<SystemMap capture />` | Zoned architecture map switching between Before, After, Changed, and Since last update. Clicking a node inspects its role, before/after state, files, connections, and evidence. Underlined arrows open their backing capture. |
+| `<TrustMatrix hops />` | Every trust hop: caller, target, credential, enforced checks, and refusal behavior. |
+| `<SequenceDiagram actors steps />` | Numbered message flows across lifelines, with `alt`, `opt`, and `loop` frames, notes, and inspectable steps. Collapses to a numbered list on mobile. |
+| `<StateMachine states transitions matrix? />` | Lifecycle graph with guards and an inspector, plus an optional decision table (foldable for long tables). |
+| `<SchemaView tables enums? payloads? />` | Tables, columns, migration-only rules, enums, and JSON payloads, with a Changed only filter. |
+| `<ConceptCallout title refs? collapsible?>` | Short first-principles explanation placed inline where a design question comes up. |
+| `<UndiscussedFiles capture title? />` | Lists changed files from a `git-diff` that the atlas never mentions or displays, collapsible per file. |
 | `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |
 | `<Html title? caption?>` / ```` ```html live ```` | Raw HTML, SVG, CSS, and JavaScript inside a sandboxed null-origin iframe (no JSX escaping) that inherits the page's live light/dark CSS tokens and fonts, labeled `Author HTML`. |
 
@@ -135,11 +135,11 @@ Every failure reports its exact `file:line:column`:
 ## Bundled agent skill
 
 `npx skills add chhoumann/lighttable --skill lighttable` installs [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for coding agents.
-It teaches how to build an atlas of a change, the props of every component, the `lt:` reference syntax and the CLI.
+It covers the atlas workflow, component props, `lt:` reference syntax, and CLI commands.
 
 ## Run the demo
 
-The demo is an atlas of a real pull request: 120 files across a server, a web app and an iPhone app. Read it at [lighttable.bagerbach.com/demo/](https://lighttable.bagerbach.com/demo/), or run it locally:
+The demo is an atlas of Dash #309: 120 files across a server, a web app, and an iPhone app, plus its 6-file fleet companion change. Read it at [lighttable.bagerbach.com/demo/](https://lighttable.bagerbach.com/demo/), or run it locally:
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable
