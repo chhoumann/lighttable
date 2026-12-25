@@ -21,7 +21,10 @@ const covered = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll('
   const { left, top, width, height } = node.getBoundingClientRect()
   return [0.1, 0.5, 0.9].some((part) => {
     const [x, y] = [left + width * part, top + height / 2]
-    return y > 56 && y < innerHeight && document.elementFromPoint(x, y)?.closest(".lt-node") !== node
+    const drawer = document.querySelector<HTMLElement>(".lt-drawer[data-open]")
+    // Along the foot of a medium window the drawer ends the page there, as the window's own edge does.
+    const foot = drawer && drawer.offsetLeft === 0 ? drawer.offsetTop : innerHeight
+    return y > 56 && y < foot && document.elementFromPoint(x, y)?.closest(".lt-node") !== node
   })
 }).map((node) => node.getAttribute("data-node")))
 
@@ -217,6 +220,33 @@ describe("the atlas", { concurrency: 4 }, () => {
     })
   })
 
+  for (const viewport of [CASES[0], CASES[2]]) {
+    test(`a step opens in its place, and covers no other: ${viewport.id}`, async () => {
+      await opened(session, demo(), async (tab) => {
+        const step = viewport.mobile ? ".lt-step" : ".lt-message"
+        for (const number of [1, 6, 12, 13]) {
+          await tab.click(`${step}[data-step="${number}"]`)
+          await still(tab)
+          const seen = await tab.evaluate((step, number) => {
+            const figure = document.querySelector('[data-kind="sequence"]')!
+            const box = (item: Element) => item.getBoundingClientRect()
+            const panel = box(figure.querySelector("section.lt-inspector")!)
+            const covered = [...figure.querySelectorAll(step)].filter((item) => [...item.querySelectorAll("text, .lt-step-label")].some((words) => box(words).bottom > panel.top + 1 && box(words).top < panel.bottom - 1 && box(words).right > panel.left && box(words).left < panel.right)).map((item) => item.getAttribute("data-step"))
+            const picked = box(figure.querySelector(`${step}[data-step="${number}"]`)!)
+            return { covered, gap: panel.top - picked.bottom, inView: panel.bottom <= innerHeight && picked.top >= 52, inside: panel.left >= box(figure).left - 1 && panel.right <= box(figure).right + 1 }
+          }, step, number)
+          assert.deepEqual({ ...seen, gap: seen.gap > -1 && seen.gap < 40 }, { covered: [], gap: true, inView: true, inside: true }, `step ${number}`)
+        }
+      }, viewport)
+    })
+  }
+
+  test("every heading starts at one edge, the edge of the figures", async () => {
+    await opened(session, demo(), async (tab) => {
+      assert.equal(await tab.evaluate(() => new Set([...document.querySelectorAll(".lt-article > :is(h1, h2, h3, [data-wide], .lt-table)")].map((item) => Math.round(item.getBoundingClientRect().left))).size), 1)
+    })
+  })
+
   test("a schema can show only what changed, and the 30 cases unfold", async () => {
     await opened(session, demo(), async (tab) => {
       const tables = () => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.dataset.table!, [...table.querySelectorAll(".lt-columns tbody th code")].map((name) => name.textContent)])))
@@ -343,7 +373,7 @@ describe("the atlas", { concurrency: 4 }, () => {
     }, CASES[2])
   })
 
-  for (const [name, width, evidence] of [["beside the drawer", 1440, true], ["in a narrow window", 1024, false]] as const) {
+  for (const [name, width, evidence] of [["beside the drawer", 1440, true], ["beside the drawer in a smaller window", 1280, true], ["over the drawer in a medium window", 1100, true], ["in a narrow window", 1024, false]] as const) {
     test(`a picked part's panel covers nothing of the map: ${name}`, async () => {
       await opened(session, demo(), async (tab) => {
         for (const id of ["d1", "web", "rouse"]) {
@@ -357,6 +387,12 @@ describe("the atlas", { concurrency: 4 }, () => {
           }
           assert.deepEqual(await covered(tab), [], `${id} picked`)
           assert.ok(await tab.evaluate((id) => { const { top, bottom } = document.querySelector(`[data-node="${id}"]`)!.getBoundingClientRect(); return top >= 52 && bottom <= innerHeight }, id), `${id} is in view`)
+          if (evidence) {
+            assert.equal(await tab.evaluate(() => document.querySelector(".lt-map-body .lt-map") !== null), true, "it is still a map")
+            assert.equal(await tab.evaluate(() => [...document.querySelectorAll(".lt-scrim")].some((item) => getComputedStyle(item).opacity !== "0")), false, "and the page is not dimmed")
+          }
+          // As much of the panel as there is room for, once the map itself has its place.
+          if (width === 1440) assert.ok(await tab.evaluate(() => innerHeight - document.querySelector("section.lt-inspector")!.getBoundingClientRect().top >= 80), "the panel's name is in view")
           if (evidence) {
             // Another part, picked while the drawer is open, brings its panel into view.
             await tab.click('[data-node="ingress"]')

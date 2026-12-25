@@ -114,8 +114,8 @@ function useMore(box: RefObject<HTMLElement | null>) {
 }
 
 /**
- * Says more about the picked part. Docked, it stands under the drawing, so it covers none of it. Under a list, which is
- * many screens long, it follows the foot of the window instead, and scrolls when it holds more than fits.
+ * Says more about the picked part. Docked, it stands under the drawing, or within it where a step is, so it covers none
+ * of it. Under a list of parts, which is many screens long, it follows the foot of the window instead, and scrolls when it holds more than fits.
  */
 export function Inspector({ title, meta, docked, trigger, close, children }: { title: string; meta?: ReactNode; docked: boolean; trigger: RefObject<Element | undefined>; close: () => void; children: ReactNode }) {
   const box = useRef<HTMLElement>(null)
@@ -130,7 +130,7 @@ export function Inspector({ title, meta, docked, trigger, close, children }: { t
     const [panel, part] = [box.current!.getBoundingClientRect(), trigger.current!.getBoundingClientRect()]
     const floats = getComputedStyle(box.current!).position === "sticky"
     // The part moves up out of the way of a panel that floats, with what comes next. One in its own place comes into view, as far as the part can stay there too.
-    const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
+    const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom + (box.current!.closest("figure")!.querySelector<HTMLElement>(".lt-actors")?.offsetHeight ?? 0)
     const by = floats ? part.bottom + 64 - panel.top : Math.min(panel.bottom + 16 - innerHeight, part.top - bar - 16)
     if (by > 0) scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   }, [title, trigger])

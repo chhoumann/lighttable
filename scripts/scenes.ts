@@ -6,17 +6,13 @@ import type { Tab } from "../test/browser/chrome.ts"
   hole at its foot, or lacks what its caption says.
 */
 
-/** The two sizes a picture of the page is taken at. A phone's is one screen of the page, less the browser's own bars. */
-export const SIZES = { wide: { width: 1440, height: 900 }, phone: { width: 390, height: 760 } }
+/** The two sizes a picture of the page is taken at. A phone's is one screen of it. */
+export const SIZES = { wide: { width: 1440, height: 900 }, phone: { width: 390, height: 844 } }
 
 export interface Scene {
   name: string
   /** What stands at the top of the picture. */
   at: string
-  /** On a phone, the part of it that says most in one screen. */
-  phoneAt?: string
-  /** The end of it stands at the foot of the picture instead. */
-  end?: boolean
   /** Clicked in turn, once it is in view. */
   click?: string[]
   /** Only this part, with this much room around it. */
@@ -31,15 +27,15 @@ export interface Scene {
 const map = '[data-kind="map"]'
 const states = '[data-kind="states"]'
 const sequence = '[data-kind="sequence"]'
-const refused: [string, number] = [`:is(${sequence} .lt-message, ${sequence} .lt-step)[data-refused]`, 2]
+const steps = `#a-judge-decides-and-the-plan-moves-on + ${sequence} :is(.lt-message, .lt-step)`
 const run = ".lt-drawer[data-open] :is(.lt-claim, .lt-command, .lt-replay)"
 
 export const SCENES: Scene[] = [
   { name: "map", at: map, shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-legend`, 1]], phone: [[`${map} .lt-segments`, 1], [`${map} .lt-card`, 3]] } },
   { name: "model", at: '[data-kind="model"]', shows: { wide: [[".lt-ideas > li", 5], [".lt-settled tbody tr", 5]], phone: [[".lt-ideas > li", 3]] } },
   { name: "trust", at: '[data-kind="trust"]', shows: { wide: [[".lt-trust tbody tr:not(.lt-group)", 5]], phone: [[".lt-trust tbody tr:not(.lt-group)", 2]] } },
-  { name: "sequence", at: sequence, end: true, shows: { wide: [refused], phone: [refused] } },
-  { name: "states", at: states, phoneAt: `${states} .lt-card:nth-child(2)`, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 3], [".lt-standing tbody tr", 1]] } },
+  { name: "sequence", at: `#a-judge-decides-and-the-plan-moves-on + ${sequence}`, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
+  { name: "states", at: states, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 4], [".lt-standing tbody tr", 1]] } },
   { name: "schema", at: '[data-kind="schema"]', click: ['[data-kind="schema"] .lt-segments button:nth-child(2)'], shows: { wide: [[".lt-columns tbody tr", 11]], phone: [[".lt-columns tbody tr", 3]] } },
   { name: "evidence", at: "#what-is-stored", click: ['.lt-cite[data-ref="lt:dash-facts#/workstreamTables"]'], shows: { wide: [[run, 3]], phone: [[run, 3]] } },
   { name: "detail-part", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-map-body`, around: 16, only: "wide", shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-part`, 5]] } },
@@ -52,11 +48,11 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
   for (const selector of scene.click ?? []) await tab.click(selector)
   // Clicking takes the pointer along, and what is under it lights up.
   await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 })
-  const { clip, problems } = await tab.evaluate(async (at, end, part, around, shows) => {
+  const { clip, problems } = await tab.evaluate(async (at, part, around, shows) => {
     // Room around a part shows the page behind it, and nothing else.
     if (around) document.querySelector<HTMLElement>(`${at} > figcaption`)!.style.visibility = "hidden"
     const box = (item: Element | string) => (typeof item === "string" ? document.querySelector(item)! : item).getBoundingClientRect()
-    scrollTo({ top: scrollY + (end ? box(at).bottom + 20 - innerHeight : box(at).top - 72), behavior: "instant" })
+    scrollTo({ top: scrollY + box(at).top - 72, behavior: "instant" })
     await new Promise((resolve) => setTimeout(resolve, 700))
     const whole = part ? box(part) : { x: 0, y: 0, width: innerWidth, height: innerHeight }
     const clip = { x: whole.x - around, y: whole.y - around, width: whole.width + 2 * around, height: Math.min(whole.height + 2 * around, part === ".lt-drawer" ? 640 : Infinity) }
@@ -77,6 +73,8 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
       }
     }
 
+    // A band none of whose cards made it goes too, name and all.
+    for (const band of document.querySelectorAll<HTMLElement>(".lt-cards section")) if (box(band).top < foot && ![...band.querySelectorAll<HTMLElement>(".lt-card")].some((card) => card.style.visibility !== "hidden" && box(card).top < foot)) band.style.visibility = "hidden"
     // Nor does it start on the last strip of a card.
     for (const card of document.querySelectorAll<HTMLElement>(".lt-card")) if (box(card).top < head - 1 && box(card).bottom > head) card.style.visibility = "hidden"
 
@@ -99,7 +97,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
         else if (!parent.closest(".lt-rail")) last = Math.max(last, line.bottom)
       }
     }
-    if (foot - last > 110) problems.push(`ends in ${Math.round(foot - last)}px of nothing`)
+    if (foot - last > 96) problems.push(`ends in ${Math.round(foot - last)}px of nothing`)
     for (const [selector, count] of shows) {
       const there = [...document.querySelectorAll(selector)].filter((item) => {
         const { top, bottom, width } = box(item)
@@ -108,7 +106,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
       if (there < count) problems.push(`shows ${there} of ${count} ${selector}`)
     }
     return { clip: { ...clip, y: clip.y + scrollY }, problems }
-  }, (size === "phone" ? scene.phoneAt : undefined) ?? scene.at, scene.end ?? false, scene.part ?? null, scene.around ?? 0, scene.shows[size] ?? [])
+  }, scene.at, scene.part ?? null, scene.around ?? 0, scene.shows[size] ?? [])
   if (problems.length) throw new Error(`The ${size} picture of ${scene.name}:\n  ${problems.join("\n  ")}`)
   return clip
 }

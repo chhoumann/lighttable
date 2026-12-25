@@ -737,6 +737,7 @@ pre {
 }
 
 .feature-shot-drawer {
+  width: 100%;
   max-width: 440px;
   justify-self: end;
 }
@@ -1161,7 +1162,7 @@ pre {
   }
 
   .frame-stage {
-    aspect-ratio: 390 / 760;
+    aspect-ratio: 390 / 844;
   }
 
   .captions {
@@ -1170,6 +1171,11 @@ pre {
 
   .wide-only {
     display: none;
+  }
+
+  /* The size a <source> states counts only once its picture is asked for, and a lazy one is asked for late. */
+  .feature-shot img {
+    aspect-ratio: var(--phone);
   }
 
   .sheet-foot {

@@ -100,6 +100,59 @@ describe("the website", { concurrency: CASES.length }, () => {
     })
   }
 
+  for (const viewport of [CASES[0], CASES[2]]) {
+    test(`a link into the demo lands on its target from a cold start: ${viewport.id}`, { timeout: 60_000 }, async () => {
+      const tab = await Tab.open(session.cdp)
+      try {
+        await tab.configure(viewport)
+        await tab.send("Page.navigate", { url })
+        await waitFor(() => tab.evaluate(() => document.querySelector("[data-tabs][data-ready]") !== null), { what: "the landing page" })
+        const links = await tab.evaluate(() => [...new Set([...document.querySelectorAll<HTMLElement>('a[href*="demo/#"], [data-href*="demo/#"]')].map((item) => (item.getAttribute("href") ?? item.dataset.href)!))])
+        assert.ok(links.length >= 7, links.join())
+        await tab.load(`${url}demo/`)
+        const sections = await tab.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>(".lt-rail a")].map((item) => `./demo/${item.hash}`))
+        const landed: Record<string, number> = {}
+        for (const link of new Set([...links, ...sections])) {
+          await tab.load(new URL(link, url).href)
+          for (const when of ["", " after a reload"]) {
+            if (when) await tab.reload()
+            const at = await tab.evaluate((id) => {
+              const { top } = document.getElementById(id)!.getBoundingClientRect()
+              return { top, bar: document.querySelector(".lt-top")!.getBoundingClientRect().bottom, end: innerHeight + scrollY >= document.documentElement.scrollHeight - 2 }
+            }, link.split("#")[1]!)
+            landed[link + when] = Math.round(at.top * 10) / 10
+            // A section at the foot of the page can rise no further.
+            assert.ok(Math.abs(at.top - at.bar - 24) <= 2 || (at.end && at.top > at.bar && !links.includes(link)), `${link}${when} rests at ${at.top}, and the bar ends at ${at.bar}`)
+          }
+        }
+        if (SHOTS) console.log(viewport.id, JSON.stringify(landed))
+      } finally {
+        await tab.close()
+      }
+    })
+  }
+
+  for (const viewport of [CASES[0], CASES[2]]) {
+    test(`the page keeps room for a picture that is not asked for yet: ${viewport.id}`, async () => {
+      const tab = await Tab.open(session.cdp)
+      try {
+        await tab.configure(viewport)
+        await tab.send("Page.navigate", { url })
+        await waitFor(() => tab.evaluate(() => document.querySelector("[data-tabs][data-ready]") !== null), { what: "the landing page" })
+        const pictures = () => tab.evaluate(() => [...document.querySelectorAll<HTMLImageElement>(".feature-shot img")].filter((item) => item.checkVisibility()).map((item) => ({ loaded: item.complete && item.naturalWidth > 0, height: Math.round(item.getBoundingClientRect().height) })))
+        const before = await pictures()
+        assert.deepEqual(before.map(({ loaded }) => loaded).at(-1), false, "the last one waits until the reader is near")
+        const height = await tab.evaluate(() => document.documentElement.scrollHeight)
+        await tab.evaluate(() => document.querySelector(".feature-shot-drawer")!.scrollIntoView())
+        await waitFor(async () => (await pictures()).every(({ loaded }) => loaded), { what: "the pictures" })
+        assert.deepEqual((await pictures()).map((item) => item.height), before.map((item) => item.height))
+        assert.equal(await tab.evaluate(() => document.documentElement.scrollHeight), height, "nothing moves as they load")
+      } finally {
+        await tab.close()
+      }
+    })
+  }
+
   for (const size of ["wide", "phone"] as const) {
     test(`every picture ends between two lines and shows what its caption says: ${size}`, { timeout: 60_000 }, async () => {
       const tab = await Tab.open(session.cdp)

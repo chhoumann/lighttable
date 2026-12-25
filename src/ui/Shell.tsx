@@ -102,6 +102,42 @@ function SelectionNote({ note }: { note: (anchor: Anchor) => void }) {
   return <button type="button" className="lt-button lt-selection-note" style={{ left: at.x, top: at.y }} onMouseDown={(event) => event.preventDefault()} onClick={() => { note(at.anchor); getSelection()?.removeAllRanges() }}>Add note</button>
 }
 
+const topOf = (item: Element) => item.getBoundingClientRect().top
+
+/**
+ * Keeps an element where `at` says, and again after every change of height until the reader moves on: drawings measure
+ * themselves and draw again, each when it gets to it, and fonts and frames come later still. Returns the way to let go.
+ */
+function keepAt(element: Element, at: () => number): () => void {
+  const settle = () => { if (element.isConnected) scrollBy({ top: topOf(element) - at(), behavior: "instant" }) }
+  settle()
+  const observer = new ResizeObserver(settle)
+  observer.observe(document.querySelector(".lt-article")!)
+  const moves = ["wheel", "touchmove", "keydown", "pointerdown"]
+  const release = () => {
+    observer.disconnect()
+    for (const move of moves) window.removeEventListener(move, release, { capture: true })
+  }
+  for (const move of moves) window.addEventListener(move, release, { passive: true, capture: true })
+  return release
+}
+
+/** Where what the reader clicked comes to rest once the drawer is open: where it was, unless the drawer is there, or its panel would be out of sight with room above the drawing to spare. */
+function besideDrawer(from: Element, top: number): number {
+  const drawer = document.querySelector<HTMLElement>(".lt-drawer")!
+  // On a phone the drawer covers the page until it is closed.
+  const scrim = document.querySelector(".lt-scrim[data-open]")
+  if (scrim && getComputedStyle(scrim).pointerEvents === "auto") return top
+  const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
+  const foot = drawer.offsetLeft === 0 ? drawer.offsetTop : innerHeight
+  const box = from.getBoundingClientRect()
+  let rest = Math.min(top, foot - box.height - 16)
+  const figure = from.closest(".lt-map-body")
+  const panel = figure?.querySelector("section.lt-inspector[data-docked]")
+  if (figure && panel) rest -= Math.max(0, Math.min(panel.getBoundingClientRect().bottom + rest - box.top + 16 - foot, topOf(figure) + rest - box.top - bar - 8))
+  return Math.max(rest, Math.min(top, bar + 16))
+}
+
 export function Shell({ bundle, document: Document }: { bundle: Bundle; document: Content }) {
   const [theme, setTheme] = useTheme()
   const [source, setSource] = useState<string>()
@@ -110,44 +146,29 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
   const active = useReading(bundle)
   const trigger = useRef<Element>(undefined)
   // Beside the open drawer the page is narrower and wraps anew, so what the reader clicked is held where it was.
-  const held = useRef<{ from: Element; top: number }>(undefined)
-  const hold = () => {
-    // A panel floats, so from there it is the part the panel is about that has a place.
-    const from = trigger.current?.closest(".lt-inspector")?.closest("figure")?.querySelector("[data-picked]") ?? trigger.current
-    held.current = from && !from.closest(".lt-top") ? { from, top: from.getBoundingClientRect().top } : undefined
-  }
+  const held = useRef<{ from: Element; top: number; rest: number }>(undefined)
   const open = useCallback((ref: string, from: Element) => {
     if (!from.closest(".lt-drawer")) {
       trigger.current = from
-      hold()
+      // A panel moves with the window, so from there it is the part the panel is about that has a place.
+      const placed = from.closest(".lt-inspector")?.closest("figure")?.querySelector("[data-picked]") ?? from
+      held.current = placed.closest(".lt-top") ? undefined : { from: placed, top: topOf(placed), rest: topOf(placed) }
     }
     setSource(ref)
   }, [])
   // One context value for the page's life, so opening the drawer re-renders no figure and moves nothing in one.
   const [context] = useState(() => ({ bundle, note: setDraft, open }))
   const close = useCallback(() => {
-    hold()
+    // Back to where it was before, or to where the reader has moved it since.
+    if (held.current && Math.abs(topOf(held.current.from) - held.current.rest) > 4) held.current.top = topOf(held.current.from)
     setSource(undefined)
     ;(trigger.current as HTMLElement | undefined)?.focus({ preventScroll: true })
   }, [])
   const isOpen = source !== undefined
   useLayoutEffect(() => {
-    const { from, top } = held.current ?? {}
-    if (!from) return
-    const settle = () => { if (from.isConnected) scrollBy({ top: from.getBoundingClientRect().top - top!, behavior: "instant" }) }
-    settle()
-    // Drawings measure themselves and draw again, each when it gets to it. Until the reader moves on, every change of height is made up for.
-    const observer = new ResizeObserver(settle)
-    observer.observe(document.querySelector(".lt-article")!)
-    const release = () => observer.disconnect()
-    const timer = setTimeout(release, 1500)
-    const moves = ["wheel", "touchmove", "keydown", "pointerdown"]
-    for (const move of moves) window.addEventListener(move, release, { passive: true, capture: true })
-    return () => {
-      release()
-      clearTimeout(timer)
-      for (const move of moves) window.removeEventListener(move, release, { capture: true })
-    }
+    const place = held.current
+    if (!place) return
+    return keepAt(place.from, () => (place.rest = isOpen ? besideDrawer(place.from, place.top) : place.top))
   }, [isOpen])
   useEffect(() => {
     if (!source && !menu) return
@@ -159,8 +180,11 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
     window.addEventListener("keydown", pressed)
     return () => window.removeEventListener("keydown", pressed)
   }, [source, menu, close])
-  // The browser looked for the hash's target before this page had one.
-  useEffect(() => document.getElementById(decodeText(location.hash.slice(1)))?.scrollIntoView(), [])
+  // The browser looked for the hash's target before this page had one, and the drawings above it have yet to find their height.
+  useEffect(() => {
+    const target = document.getElementById(decodeText(location.hash.slice(1)))
+    if (target) return keepAt(target, () => parseFloat(getComputedStyle(target).scrollMarginTop))
+  }, [])
   const contents = bundle.toc.filter((item) => item.depth === 2 || item.depth === 3)
   const captures = Object.keys(bundle.captures).length
   return (

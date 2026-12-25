@@ -286,6 +286,13 @@ export class Tab {
     await this.settle()
   }
 
+  async reload() {
+    this.loaded = false
+    await this.send("Page.reload")
+    await waitFor(async () => this.loaded, { interval: 10, what: "the reload" })
+    await this.settle()
+  }
+
   /** Fonts loaded and the app mounted, then two frames and a beat for transitions. */
   async settle() {
     await waitFor(() => this.evaluate(() => document.fonts.status === "loaded" && document.querySelector(".lt-article") !== null), { interval: 25, what: "the page to settle" })

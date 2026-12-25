@@ -60,7 +60,7 @@ export function StateMachine({ title, states: given = [], transitions: moves = [
       {states.length > 0 && <Graph
         name={title ?? "Lifecycle"} shape="state" signed={[...states, ...transitions].some((item) => item.change)} picked={picked}
         nodes={states.map((item) => ({ id: item.id, label: item.label, change: item.change, status: item.claims[0]?.status, start: item.initial, end: item.terminal }))}
-        links={transitions.map((item) => ({ from: item.from, to: item.to, label: `${item.on}${item.guard ? ` [${item.guard}]` : ""}${item.effect ? ` / ${item.effect}` : ""}`, proven: item.claims.length > 0, change: item.change, status: item.claims[0]?.status }))}
+        links={transitions.map((item) => ({ from: item.from, to: item.to, marked: item.change !== undefined, label: `${item.on}${item.guard ? ` [${item.guard}]` : ""}${item.effect ? ` / ${item.effect}` : ""}`, proven: item.claims.length > 0, change: item.change, status: item.claims[0]?.status }))}
         onNode={pick} onLink={(i) => (from) => pick(`${i}`, from)}
       />}
       {state && (

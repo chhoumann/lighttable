@@ -33,6 +33,8 @@ export interface GraphLink {
   from: string
   to: string
   label?: string
+  /** It carries a change's sign in some view, which its label keeps room for. */
+  marked?: boolean
   /** What it says in another view. Room is kept for the longer of the two. */
   other?: string
   /** What a screen reader hears after the two ends. */
@@ -60,10 +62,10 @@ const READABLE = 0.86
 const NARROW = 560
 
 /** An arrow's label with its size, or none. */
-function labelOf(link: GraphLink, most: number, signed: boolean) {
+function labelOf(link: GraphLink, most: number) {
   const [lines, other] = [link.label, link.other].map((text) => (text ? wrapText(text, most, 12) : []))
   if (!lines!.length && !other!.length) return undefined
-  return { lines: lines!, width: Math.max(...[...lines!, ...other!].map((line) => textWidth(line, 12))) + (signed ? 24 : 12), height: Math.max(lines!.length, other!.length) * LABEL_LINE + 2 }
+  return { lines: lines!, width: Math.max(...[...lines!, ...other!].map((line) => textWidth(line, 12))) + (link.marked ? 24 : 12), height: Math.max(lines!.length, other!.length) * LABEL_LINE + 2 }
 }
 
 /** How wide the plate behind a label is, for what the label says now. */
@@ -101,10 +103,10 @@ export function Graph(props: GraphProps) {
   const drawn = nodes.map((node) => ({ ...node, lines: wrapText(node.label, inner - (signed ? 16 : 0), 13.5), subs: node.sub ? wrapText(node.sub, inner, 12) : [] }))
   const tall = Math.max(...drawn.map((node) => 22 + node.lines.length * LINE + node.subs.length * SUB_LINE))
   const loops = new Map(nodes.map((node) => [node.id, links.flatMap((link, i) => (link.from === node.id && link.to === node.id ? [i] : []))]))
-  const key = JSON.stringify([drawn.map((node) => [node.id, node.zone, node.lines, node.subs]), links.map((link) => [link.from, link.to, [link.label, link.other].sort()]), zones, signed])
+  const key = JSON.stringify([drawn.map((node) => [node.id, node.zone, node.lines, node.subs]), links.map((link) => [link.from, link.to, [link.label, link.other].sort(), link.marked]), zones, signed])
 
   const { layout, down, bands } = useMemo(() => {
-    const across = links.map((link) => labelOf(link, ACROSS, signed))
+    const across = links.map((link) => labelOf(link, ACROSS))
     const beside = (id: string, down: boolean) => {
       const own = loops.get(id)!.map((i) => across[i])
       if (!own.length) return 0
@@ -121,7 +123,7 @@ export function Graph(props: GraphProps) {
       // Two neighbors have a label's width between them, and never more than an arrow each way.
       const roomFor = (left: string[], right: string[]) => {
         const own = links.flatMap((link, i) => ((link.from === left.at(-1) && link.to === right[0]) || (link.to === left.at(-1) && link.from === right[0]) ? [across[i]?.width ?? 0] : []))
-        const gap = Math.max(56, ...own.map((width) => width + 18))
+        const gap = Math.max(56, ...own.map((width) => width + 14))
         return own.length <= 2 && (left.length + right.length) * box + (left.length + right.length - 2) * 56 + gap <= room ? gap : undefined
       }
       // As many boxes to a row as stay readable. Fewer make a taller map, never a smaller one.
@@ -139,11 +141,11 @@ export function Graph(props: GraphProps) {
       return { ...best!, down: true }
     }
     // The flow runs across the page while the names stay readable, and down it when that would shrink them. Across it, a label has all its words on one line, and its arrow a line of that height to itself.
-    const flat = lay(false, links.map((link) => labelOf(link, ALONG, signed)), { labels: "along", port: links.some((link) => link.label) ? LABEL_LINE + 8 : PORT })
+    const flat = lay(false, links.map((link) => labelOf(link, ALONG)), { labels: "along", port: links.some((link) => link.label) ? LABEL_LINE + 8 : PORT })
     return room / flat.length >= READABLE ? { layout: flat, down: false, bands: [] } : { layout: lay(true, across, {}), down: true, bands: [] }
   }, [key, width])
 
-  const labels = links.map((link) => labelOf(link, down ? ACROSS : ALONG, signed))
+  const labels = links.map((link) => labelOf(link, down ? ACROSS : ALONG))
   const size = down ? { w: layout.breadth, h: layout.length } : { w: layout.length, h: layout.breadth }
   const fit = Math.max(0.6, Math.min(1, room / size.w))
   const [head, foot] = zones.length ? [BAND.head, BAND.foot] : [PAD, PAD]
@@ -209,7 +211,7 @@ export function Graph(props: GraphProps) {
   const nameAt = (zone: string) => {
     const y = span(zone)[0] - BAND.head + 20
     const wide = textWidth(zone, 12.5)
-    const [left, right] = [-home.x / fit + 14, (width - home.x) / fit - 14 - wide]
+    const [left, right] = [-home.x / fit + 10, (width - home.x) / fit - 10 - wide]
     const passed = (x: number) => layout.routes.some(({ hops }) => cornersOf(hops).some(([main, cross], i, all) => i > 0 && cross > x - 8 && cross < x + wide + 8 && Math.min(main, all[i - 1]![0]) < y + 5 && Math.max(main, all[i - 1]![0]) > y - 14))
     return { x: passed(left) && !passed(right) ? right : left, y }
   }

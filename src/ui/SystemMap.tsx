@@ -117,7 +117,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
         <Graph
           name={name} zones={zones} signed={views.length > 0} width={beside ? width - PANEL : width} picked={node?.id}
           nodes={nodes.map((item) => ({ id: item.id, label: item.label, sub: item.group, zone: item.zone, status: item.claims[0]?.status, ...seen(view, item) }))}
-          links={edges.map((edge) => ({ from: edge.from, to: edge.to, label: saysIn(view, edge), other: edge.before === undefined ? undefined : view === "before" ? edge.label : edge.before, name: edge.proven ? "verified" : "author-drawn", proven: edge.proven, status: edge.claims[0]?.status, ...seenEdge(view, edge, nodes) }))}
+          links={edges.map((edge) => ({ from: edge.from, to: edge.to, marked: Boolean(edge.change || edge.since), label: saysIn(view, edge), other: edge.before === undefined ? undefined : view === "before" ? edge.label : edge.before, name: edge.proven ? "verified" : "author-drawn", proven: edge.proven, status: edge.claims[0]?.status, ...seenEdge(view, edge, nodes) }))}
           onNode={(id, from) => pick(id, from)}
           onLink={(i) => (edges[i]!.claims.length ? (from) => open(edges[i]!.claims[0]!.ref, from) : undefined)}
         />

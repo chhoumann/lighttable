@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react"
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
 import { claimsOf, Inspector, listOf, Prose, Refs, useInspected, type Claim, type RefsProp } from "./atlas"
 import { act, Figure, fail, useLt } from "./context"
 import { textWidth, wrapText } from "./measure.ts"
@@ -81,16 +81,16 @@ export function SequenceDiagram({ title, actors: given, steps: listed }: { title
   const column = Math.min(WIDEST, (width + BETWEEN) / actors.length)
   /** What makes a message a button, when it has more to say. */
   const opens = (item: Sent) => (item.detail || item.claims.length ? act((from) => pick(item.number, from)) : undefined)
-  const props = { actors, steps, labelOf, opens, picked }
+  const panel = message && (
+    <Inspector title={`${message.number}. ${message.label}`} docked trigger={trigger} close={close} meta={<>{labelOf(message.from)} to {labelOf(message.to)}</>}>
+      {message.detail && <p><Prose>{message.detail}</Prose></p>}
+      <Refs claims={message.claims} />
+    </Inspector>
+  )
+  const props = { actors, steps, labelOf, opens, picked, panel }
   return (
     <Figure kind="sequence" title={title} wide>
       <div ref={box}>{column >= NARROWEST ? <Lanes {...props} width={width} column={column} name={title ?? "Sequence"} /> : <Listed {...props} />}</div>
-      {message && (
-        <Inspector title={`${message.number}. ${message.label}`} docked trigger={trigger} close={close} meta={<>{labelOf(message.from)} to {labelOf(message.to)}</>}>
-          {message.detail && <p><Prose>{message.detail}</Prose></p>}
-          <Refs claims={message.claims} />
-        </Inspector>
-      )}
     </Figure>
   )
 }
@@ -101,10 +101,24 @@ interface Drawing {
   labelOf: (id: string) => string
   opens: (item: Sent) => ReturnType<typeof act> | undefined
   picked: number | undefined
+  /** More about the picked step. It opens right under it, and the steps after it make room. */
+  panel: ReactNode
 }
 
-function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & { width: number; column: number; name: string }) {
+const PANEL = 620
+
+function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Drawing & { width: number; column: number; name: string }) {
   const arrow = useId()
+  const slot = useRef<HTMLDivElement>(null)
+  const [room, setRoom] = useState(0)
+  useLayoutEffect(() => {
+    if (!slot.current) return
+    const observer = new ResizeObserver(() => slot.current && setRoom(slot.current.offsetHeight))
+    setRoom(slot.current.offsetHeight)
+    observer.observe(slot.current)
+    return () => observer.disconnect()
+  }, [picked])
+  let opened: { top: number; left: number } | undefined
   const left = (width - column * actors.length) / 2
   const at = (id: string) => left + column * (actors.findIndex((actor) => actor.id === id) + 0.5)
   const edge = actors.at(-1)!.id
@@ -182,11 +196,14 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
       </g>,
     )
     y = self ? Math.max(line + 20, top + (lines.length - 1) * LINE + 6) + 16 : line + 20
+    if (picked !== step.number || !panel) return
+    opened = { top: y, left: Math.max(0, Math.min(width - PANEL, (from + to - PANEL) / 2)) }
+    y += room + 20
   }
   steps.forEach((step) => draw(step, 0))
   const bottom = y
   return (
-    <>
+    <div className="lt-lanes">
     {/* Who is who stays in view, however long the exchange. */}
     <div className="lt-actors"><svg className="lt-sequence" width={width} height={tall + 8} role="group" aria-label={`Who takes part in ${name}`}>{heads.map(({ actor, lines, subs }) => {
       const top = (tall - lines.length * 18 - subs.length * 16) / 2 + 13.5
@@ -198,12 +215,13 @@ function Lanes({ actors, steps, opens, picked, width, column, name }: Drawing & 
       {actors.map((actor) => <line key={actor.id} className="lt-lifeline" x1={at(actor.id)} x2={at(actor.id)} y1={0} y2={bottom} />)}
       {marks}
     </svg>
-    </>
+    {opened && <div ref={slot} className="lt-step-panel" style={{ top: opened.top + tall + 16, left: opened.left, width: PANEL }}>{panel}</div>}
+    </div>
   )
 }
 
 /** The same steps where lifelines have no room: each says who speaks to whom. */
-function Listed({ steps, labelOf, opens, picked }: Drawing) {
+function Listed({ steps, labelOf, opens, picked, panel }: Drawing) {
   const draw = (step: Checked, key: number): ReactNode => {
     if ("frame" in step) return <li key={key} className="lt-step-frame">{step.branches.map((branch, i) => <div key={i}><div className="lt-step-when">{!i && <b>{step.frame}</b>}{branch.when}</div><ol>{branch.steps.map(draw)}</ol></div>)}</li>
     if ("note" in step) return <li key={key} className="lt-step-note">{step.note}</li>
@@ -214,6 +232,7 @@ function Listed({ steps, labelOf, opens, picked }: Drawing) {
           <span className="lt-step-number">{step.number}</span>
           <div><small>{labelOf(step.from)} {step.from === step.to ? "" : <>{step.reply ? "answers" : "to"} {labelOf(step.to)}</>}</small><div className="lt-step-label">{step.label}</div></div>
         </div>
+        {picked === step.number && panel}
       </li>
     )
   }

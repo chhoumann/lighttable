@@ -137,9 +137,9 @@ button.lt-card-link { padding-block: 9px; }
 .lt-map-body > .lt-inspector[data-docked] > .lt-inspector-body > :first-child { margin-top: 0 !important; }
 .lt-inspector[data-docked] :is(.lt-part, p) { break-inside: avoid; }
 /* A list is many screens long, so there it follows the foot of the window. */
-:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector[data-docked], [data-kind="sequence"] > .lt-inspector[data-docked] { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; padding: 0; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
-:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > header, [data-kind="sequence"] > .lt-inspector > header { padding: 14px 18px 0; }
-:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > .lt-inspector-body, [data-kind="sequence"] > .lt-inspector > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; columns: auto; overflow-y: auto; overscroll-behavior: contain; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector[data-docked] { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; padding: 0; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > header { padding: 14px 18px 0; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; columns: auto; overflow-y: auto; overscroll-behavior: contain; }
 .lt-inspector-body:focus-visible { outline-offset: -3px; }
 /* More waits below: the last lines fade out above an arrow, never under it. */
 .lt-inspector[data-docked][data-more]::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(to top, var(--popover) 38px, transparent); pointer-events: none; }
@@ -174,6 +174,10 @@ button.lt-card-link { padding-block: 9px; }
 .lt-sequence .lt-actor text { font-size: 13.5px; font-weight: 600; }
 .lt-sequence .lt-actor .lt-sub { fill: var(--muted-foreground); font-size: 12px; font-weight: 400; }
 .lt-actors { position: sticky; top: var(--lt-top); z-index: 2; padding-top: 8px; background: var(--background); }
+.lt-lanes { position: relative; }
+.lt-step-panel { position: absolute; z-index: 1; }
+.lt-step-panel > .lt-inspector[data-docked] { margin: 0; }
+.lt-steps .lt-inspector[data-docked] { margin: 2px 0 12px; padding: 12px 14px 14px; }
 .lt-lifeline { stroke: var(--input); }
 .lt-frame rect { fill: var(--muted); }
 .lt-frame[data-depth="1"] rect { fill: var(--background); }
