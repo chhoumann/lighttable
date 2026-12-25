@@ -57,6 +57,8 @@ export interface DiffCapture extends CaptureBase {
   repo: string
   base: string
   head: string
+  /** The one file or folder it was narrowed to. The commits can change more. */
+  path?: string
   files: DiffFile[]
 }
 

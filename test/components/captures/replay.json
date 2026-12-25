@@ -1,0 +1,67 @@
+{
+  "v": 1,
+  "replayedAt": "2026-12-25T14:14:51.487Z",
+  "targetRef": "79ca458969040df0a49bdaa908006540d04e42ee",
+  "results": {
+    "budget": {
+      "status": "stale",
+      "reason": "It held when captured and fails now: exit 0 before, exit 1 now.",
+      "originalSha256": "8933acc7d634724514351ce6ec70d8db838d8075a89c3a9f718a4152f0476faf",
+      "replayedAt": "2026-12-25T14:14:51.487Z",
+      "targetRef": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "targetSha": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "original": {
+        "ref": "3ca36844cced850720812b369196dc234ac31c6a",
+        "exitCode": 0
+      },
+      "replayed": {
+        "exitCode": 1,
+        "durationMs": 63,
+        "stdout": "5 attempts wait 3000 ms at most\nbudget: 2000 ms\n",
+        "stderr": "over budget by 1000 ms\n"
+      }
+    },
+    "policy": {
+      "status": "changed",
+      "reason": "Same exit code 0, different output.",
+      "originalSha256": "e21c315f8ccdbf4bf8a9764e3aabf2925a1afedaf87b88264dd27653d1c4a2e9",
+      "replayedAt": "2026-12-25T14:14:51.487Z",
+      "targetRef": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "targetSha": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "original": {
+        "ref": "3ca36844cced850720812b369196dc234ac31c6a",
+        "exitCode": 0
+      },
+      "replayed": {
+        "exitCode": 0,
+        "durationMs": 53,
+        "stdout": "{\"retries\":5,\"baseMs\":200,\"worstCaseMs\":3000}\n",
+        "stderr": "",
+        "json": {
+          "retries": 5,
+          "baseMs": 200,
+          "worstCaseMs": 3000
+        }
+      }
+    },
+    "tests": {
+      "status": "stale",
+      "reason": "It exits 0 but ran no tests, so it proves nothing: \"No test files found, exiting with code 0\".",
+      "originalSha256": "d246796d9a4ebe232e05cdddac52a21998b0da8e6c6add22547546996d9988af",
+      "replayedAt": "2026-12-25T14:14:51.487Z",
+      "targetRef": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "targetSha": "79ca458969040df0a49bdaa908006540d04e42ee",
+      "original": {
+        "ref": "3ca36844cced850720812b369196dc234ac31c6a",
+        "exitCode": 0
+      },
+      "replayed": {
+        "exitCode": 0,
+        "durationMs": 25,
+        "stdout": "No test files found, exiting with code 0\n",
+        "stderr": ""
+      }
+    }
+  },
+  "sha256": "0af09f35f10e99218ec998bf3177cf3d011ac5ed2c35431c78c676fa8f63652d"
+}

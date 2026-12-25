@@ -1,0 +1,56 @@
+{
+  "v": 1,
+  "id": "ci-receipt",
+  "label": "CI statuses on the two PR heads",
+  "kind": "cmd",
+  "command": "gh api graphql --jq .data -f 'query={ dash: repository(owner: \"chhoumann\", name: \"dash\") { object(expression: \"59902f67\") { ... on Commit { status { contexts { context state description } } } } } fleet: repository(owner: \"chhoumann\", name: \"fleet\") { object(expression: \"473a2435\") { ... on Commit { status { contexts { context state description } } } } } }'",
+  "argv": [
+    "gh",
+    "api",
+    "graphql",
+    "--jq",
+    ".data",
+    "-f",
+    "query={ dash: repository(owner: \"chhoumann\", name: \"dash\") { object(expression: \"59902f67\") { ... on Commit { status { contexts { context state description } } } } } fleet: repository(owner: \"chhoumann\", name: \"fleet\") { object(expression: \"473a2435\") { ... on Commit { status { contexts { context state description } } } } } }"
+  ],
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 528,
+  "stdout": "{\"dash\":{\"object\":{\"status\":{\"contexts\":[{\"context\":\"boat-ci/check\",\"description\":\"Types, lint, knip, 3363 unit, 19 fleet, 13/13 push, 758 UI E2E in 6m56s\",\"state\":\"SUCCESS\"},{\"context\":\"boat-ci/fuzz\",\"description\":\"Bombadil 4m, no property violations in 5m10s\",\"state\":\"SUCCESS\"}]}}},\"fleet\":{\"object\":{\"status\":{\"contexts\":[{\"context\":\"boat-ci/gitleaks\",\"description\":\"gitleaks: 0 findings\",\"state\":\"SUCCESS\"}]}}}}\n",
+  "stderr": "",
+  "json": {
+    "dash": {
+      "object": {
+        "status": {
+          "contexts": [
+            {
+              "context": "boat-ci/check",
+              "description": "Types, lint, knip, 3363 unit, 19 fleet, 13/13 push, 758 UI E2E in 6m56s",
+              "state": "SUCCESS"
+            },
+            {
+              "context": "boat-ci/fuzz",
+              "description": "Bombadil 4m, no property violations in 5m10s",
+              "state": "SUCCESS"
+            }
+          ]
+        }
+      }
+    },
+    "fleet": {
+      "object": {
+        "status": {
+          "contexts": [
+            {
+              "context": "boat-ci/gitleaks",
+              "description": "gitleaks: 0 findings",
+              "state": "SUCCESS"
+            }
+          ]
+        }
+      }
+    }
+  },
+  "capturedAt": "2026-12-25T14:14:15.992Z",
+  "sha256": "3ddc301523a359c2e0503da2f985a765429025103fa2c1527713f3e9ccd1cde0"
+}

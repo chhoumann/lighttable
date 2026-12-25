@@ -34,7 +34,11 @@
 .lt-hop .lt-tag { margin-left: 8px; }
 .lt-settled :is(th, td) { width: 34%; }
 .lt-standing { margin-top: 32px; }
+.lt-figure > figcaption + .lt-standing { margin-top: 0; }
+.lt-standing > summary { display: flex; align-items: center; gap: 8px; }
+.lt-standing[open] > summary { margin-bottom: 16px; }
 .lt-article .lt-standing > h4 { margin-bottom: 14px; }
+.lt-standing thead th { white-space: nowrap; }
 .lt-standing td[data-any] { color: var(--muted-foreground); }
 .lt-standing b { font-weight: 600; }
 

@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "swift-parity-test",
+  "label": "The Swift test that runs all 30 cases",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "ios/Packages/DashKit/Tests/DashKitTests/WorkstreamTests.swift",
+  "startLine": 109,
+  "endLine": 139,
+  "text": "    private nonisolated static let fixture: Data = {\n        var root = URL(fileURLWithPath: #filePath)\n        for _ in 0..<6 { root.deleteLastPathComponent() }\n        return try! Data(contentsOf: root.appendingPathComponent(\"fixtures/workstreams/standing.json\"))\n    }()\n    private nonisolated static let standing = try! JSONDecoder().decode(Standing.self, from: fixture)\n\n    /// The base of the fixture with the fields of this case in place of its own, as the Worker would send it.\n    private static func workstream(of name: String) throws -> Workstream {\n        let all = try #require(JSONSerialization.jsonObject(with: fixture) as? [String: Any])\n        let one = try #require((all[\"cases\"] as? [[String: Any]])?.first { $0[\"name\"] as? String == name })\n        var whole = try #require(all[\"base\"] as? [String: Any])\n        whole.merge(try #require(one[\"change\"] as? [String: Any])) { $1 }\n        // The Worker works out how each criterion stands, and sends that along.\n        let checks = (one[\"expected\"] as? [String: Any])?[\"checks\"] as? [String] ?? []\n        whole[\"checks\"] = checks.enumerated().map { [\"criterion\": \"Criterion \\($0)\", \"status\": $1] }\n        return try JSONDecoder().decode(Workstream.self, from: JSONSerialization.data(withJSONObject: whole))\n    }\n\n    @Test(\"Says what the web says of the same workstream\", arguments: standing.cases)\n    private func stands(_ one: Standing.Case) throws {\n        let workstream = try Self.workstream(of: one.name).asItStands\n        let now = try #require(InboxClassifier.parseISODate(Self.standing.now))\n        let standing = workstream.standing(at: now)\n        #expect(Standing.Case.Expected(\n            status: workstream.status, pulse: standing.pulse.map { .init(state: $0.state.rawValue, what: $0.what) }, verdict: standing.verdict,\n            blockers: standing.blockers.map(\\.message), complete: standing.complete, checks: workstream.checks.map(\\.status),\n            done: workstream.progress.done, total: workstream.progress.total\n        ) == one.expected)\n        #expect(standing.completed.hasPrefix(\"Completed\") && standing.completed.hasSuffix(standing.complete.dropFirst(8)))\n    }",
+  "capturedAt": "2026-12-25T14:14:13.721Z",
+  "sha256": "7049a1ed7bcb1e9981a51585be727d6cc28a61a6572d2b0fa6a94d6ae2775a4b"
+}

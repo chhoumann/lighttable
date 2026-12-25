@@ -1,94 +1,419 @@
 ---
-title: Why checkout waits on retries
+title: "Dash #309: the Mission Room"
 ---
 
-# Why checkout waits on retries
+export const nodes = [
+  { id: "web", zone: "Apps", label: "Web app", group: "React", change: "modified", since: "modified", what: "Where the owner reads a Workstream, decides on what was found and writes to its lead.", before: "A page with a brief, a checklist and the linked pull requests.", after: "The Mission Room: what needs you, the final check, the checklist, what was made, and the thread.", update: "\"1 reply\" now leads to the reply itself, and open tabs reload for the new version.", files: ["apps/control-plane/src/workstreams/detail.tsx", "apps/control-plane/src/workstreams/found.tsx", "apps/control-plane/src/workstreams/final-check.tsx", "apps/control-plane/src/workstreams/thread.tsx", "apps/control-plane/src/workstreams/artifacts.tsx"], refs: { ref: "lt:toast-once#/files/0/hunks/1", label: "A toast action runs once" } },
+  { id: "ios", zone: "Apps", label: "iPhone app", group: "SwiftUI, DashKit", change: "modified", since: "modified", what: "The same room with the same words.", before: "A page with a status, steps and links.", after: "A rebuilt page, with drafts and an outbox for the thread. DashKit works out where a Workstream stands on the phone.", update: "Pictures opened from a comment keep their own names.", files: ["ios/DashApp/Views/WorkstreamDetailView.swift", "ios/DashApp/Controllers/WorkstreamStore.swift", "ios/Packages/DashKit/Sources/DashKitCore/Models/Workstream.swift"], refs: ["lt:swift-standing", "lt:swift-parity-test"] },
+  { id: "api", zone: "Worker", label: "Workstreams API", group: "/api/feed", change: "modified", since: "modified", what: "The one place that writes a Workstream. It checks who is calling, counts changes of plan and refuses what does not hold.", before: "Create, edit, delete, link cards and tick steps.", after: "Also takes verdicts, discoveries and messages, and answers `409` with reasons when a Workstream is not ready to be completed.", update: "The id of a deleted Workstream stays taken. Using it again is a `409`, where it used to erase the old thread.", files: ["src/workstreams.ts", "src/proactive-feed.ts", "src/feed-auth.ts"], refs: ["lt:complete-gate", "lt:verdict-write", "lt:discovery-edit", "lt:steer-say", "lt:feed-auth"] },
+  { id: "standing", zone: "Worker", label: "Standing rules", group: "shared TypeScript", change: "modified", what: "Works out where a Workstream stands: its gate, what blocks it, what the button says and what is going on.", before: "One question: is every row done?", after: "Seven gates and eight kinds of news, in one function that the Worker and the web app both call.", files: ["src/shared/workstreams.ts", "fixtures/workstreams/standing.json"], refs: ["lt:standing-gates", "lt:standing-pulse", "lt:plan-change"] },
+  { id: "artifacts", zone: "Worker", label: "Artifacts", group: "worked out on read", change: "added", what: "Collects films, pictures, previews, pull requests and documents from the verdicts, the thread and the cards. Each shows once.", files: ["src/shared/workstream-artifacts.ts"], refs: "lt:artifacts-derived" },
+  { id: "d1", zone: "State", label: "D1", group: "SQL database", change: "modified", what: "Keeps the facts: steps, verdicts and messages.", before: "Three Workstream tables.", after: "Five, with a revision number on each Workstream and a trigger that raises it.", files: ["migrations/0024_workstream_mission_room.sql"], refs: ["lt:migration-columns", "lt:migration-tables"] },
+  { id: "hub", zone: "State", label: "FeedHub", group: "Durable Object", change: "modified", what: "Holds every open WebSocket and tells them all that something changed. It sends the signal, and the apps then read the data.", before: "Did that for cards, lists and changes of status.", after: "Also writes down whether a message reached the lead, and says so to every open app.", files: ["src/feed-hub.ts"], refs: { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" } },
+  { id: "outbox", zone: "State", label: "Webhook outbox", group: "inside FeedHub", change: "modified", what: "Signs each outgoing wake, sends it, and tries again when it has to. It survives a restart.", before: "Carried cards and changes of status.", after: "Also carries `workstream.steer`, and reports how that ended.", files: ["src/feed-webhooks.ts"], refs: "lt:outbox-delivery" },
+  { id: "orca", zone: "Fleet", label: "Orca gateway", group: "to an open work item", what: "Passes a message to the work item a lead has open. A Workstream with such an item is steered there, with no signed wake.", files: ["src/orca.ts"], refs: "lt:steer-deliver" },
+  { id: "ingress", zone: "Fleet", label: "fleet-ingress", group: "Go", change: "modified", what: "The only door from Dash to the bots. It checks the signature and the payload, then passes the event on.", before: "Answered `400` to a steer, an event it did not know.", after: "Knows what a valid steer looks like and forwards it to Rouse.", files: ["revos-nixos/fleet-ingress/main.go"], refs: ["lt:ingress-auth", { ref: "lt:ingress-validator#/files/0/hunks/1", label: "What makes a steer valid" }] },
+  { id: "rouse", zone: "Fleet", label: "Rouse", group: "wake router", change: "modified", what: "Stores the event once by its id, and decides who to wake.", before: "Six events and nine stored fields.", after: "Seven events and sixteen fields, with the message and the address to answer.", files: ["revos-nixos/dash-workstream-route.yaml", "revos-nixos/rouse-dash-feed-wake.py"], refs: ["lt:rouse-route", "lt:wake-router"] },
+  { id: "relay", zone: "Lead's Mac", label: "Mac relay", group: "SSH forced command", what: "Accepts one kind of command: send this message to that chat.", files: ["mac/rouse-orca-wake"] },
+  { id: "lead", zone: "Lead's Mac", label: "Lead bot", group: "owns the Workstream", what: "Runs the goal. It now also wakes when the owner writes, and answers in the thread.", refs: "lt:wake-router" },
+  { id: "exec", zone: "Lead's Mac", label: "ExecBot", group: "when nobody owns it", what: "Woken when a Workstream has no lead, or one nobody knows." },
+]
 
-Checkout asks the payment provider up to <Cite ref="lt:policy#/retries" /> times before it gives up, and waits <Cite ref="lt:policy#/worstCaseMs" /> ms in the worst case. [The budget check](lt:budget) holds that under two seconds, and [the retry tests](lt:tests) cover both the last attempt and the first.
+export const edges = [
+  { from: "web", to: "api", label: "owner session", change: "modified", refs: "lt:feed-auth" },
+  { from: "ios", to: "api", label: "bearer token", change: "modified", refs: "lt:feed-auth" },
+  { from: "api", to: "standing", label: "ready?", change: "added", detail: "Asked before a Workstream is completed.", refs: "lt:complete-gate" },
+  { from: "api", to: "artifacts", label: "what was made", change: "added", refs: "lt:artifacts-derived" },
+  { from: "api", to: "d1", label: "read, write", change: "modified", refs: "lt:migration-tables" },
+  { from: "api", to: "hub", label: "it changed" },
+  { from: "api", to: "outbox", label: "steer", change: "added", refs: "lt:steer-deliver" },
+  { from: "api", to: "orca", label: "steer the item", change: "added", refs: "lt:steer-deliver" },
+  { from: "outbox", to: "hub", label: "outcome", change: "added", detail: "Delivered after a 2xx. Failed after a final refusal or the third failed attempt.", refs: "lt:outbox-delivery" },
+  { from: "hub", to: "d1", label: "delivery", change: "added", refs: { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" } },
+  { from: "hub", to: "web", label: "WebSocket" },
+  { from: "hub", to: "ios", label: "WebSocket" },
+  { from: "outbox", to: "ingress", label: "signed POST", change: "modified", detail: "To `/hooks/dash-feed`, with an HMAC over the exact body.", refs: "lt:outbox-delivery" },
+  { from: "ingress", to: "rouse", label: "same body", change: "modified", detail: "To `/hooks/dash-workstream`, which checks the signature again.", refs: "lt:ingress-auth" },
+  { from: "rouse", to: "relay", label: "wake one chat" },
+  { from: "relay", to: "lead", label: "message" },
+  { from: "relay", to: "exec", label: "no lead" },
+]
 
-<Callout title="Every number here opens its source">
-  Click one to see the command that printed it, the commit it ran at, and its exit code. After a replay at a newer commit, the ones that moved say so.
-</Callout>
+export const cases = [
+  { label: "Something needs the owner", rules: [
+    { when: ["2. Everything is done, and the owner has to say what to judge it by", "No Definition of Done", "No Definition of Done", "Complete without a pass"], then: "Needs you: Add a final check" },
+    { when: ["3. Without a final check it needs one before it waits for a bot", "No Definition of Done", "No Definition of Done, 1 step open", "Complete without a pass"], then: "Needs you: Add a final check" },
+    { when: ["4. Without a final check, what the owner is asked and the work come first", "No Definition of Done", "No Definition of Done, 2 steps open", "Complete without a pass"], then: "Needs you: Mine; Working: CraftBot: Build" },
+    { when: ["9. A discovery needs the owner and holds up a pass", "Passed", "1 undecided", "Complete with 1 undecided"], then: "Needs you: 1 discovery to decide" },
+    { when: ["10. A discovery needs the owner whoever it names", "Passed", "1 undecided", "Complete with 1 undecided"], then: "Needs you: 1 discovery to decide" },
+    { when: ["12. What the owner is asked, the failure and the work stand side by side", "Failed", "The final check failed, 3 steps open", "Complete without a pass"], then: "Needs you: 1 question to answer, 1 step to do; Failed check: by ProofBot; Working: CraftBot: The build" },
+    { when: ["21. Completed, and a card came back that was over then", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Needs you: Back" },
+    { when: ["24. One thing to do goes by its name, and more by how many there are of each kind", "Passed", "2 undecided, 1 step open", "Complete with 2 undecided"], then: "Needs you: 2 discoveries to decide, 1 step to do" },
+    { when: ["25. A pass with a step left names how many", "Passed", "1 step open", "Complete with 1 open"], then: "Needs you: Mine" },
+  ] },
+  { label: "A judge or a bot is at it", rules: [
+    { when: ["7. A fresh failure without a criterion names its judge, and that nobody is at it", "Failed", "The final check failed", "Complete without a pass"], then: "Failed check: by ProofBot, nothing is being fixed" },
+    { when: ["13. A judge is at it", "Being judged", "Still being judged", "Complete without a pass"], then: "Being judged: by ProofBot" },
+    { when: ["22. The marks of a judge go by the words of the criterion", "Failed", "The final check failed", "Complete without a pass"], then: "Failed check: 1 criterion failed, nothing is being fixed" },
+    { when: ["26. Several bots at work are one line", "Not judged yet", "Not judged yet, 3 steps open", "Complete without a pass"], then: "Working: CraftBot: Build, 2 more" },
+  ] },
+  { label: "Nothing is in the way", rules: [
+    { when: ["5. A fresh pass with nothing left is ready", "Passed", "nothing", "Complete"], then: "Ready: to complete" },
+    { when: ["11. What was dropped counts nowhere", "Passed", "nothing", "Complete"], then: "Ready: to complete" },
+    { when: ["27. A pass stands while it is judged once more", "Passed", "nothing", "Complete"], then: "Ready: to complete" },
+  ] },
+  { label: "It waits", rules: [
+    { when: ["1. Everything is done and nobody has judged it", "Not judged yet", "Not judged yet", "Complete without a pass"], then: "Waiting: for a judge" },
+    { when: ["6. A pass from before the last change is stale", "Passed, plan changed since", "The plan changed since it passed", "Complete on an older pass"], then: "Waiting: for a new check", refs: "lt:standing-fixture" },
+    { when: ["8. A failure from before the last change is no failure now", "Failed, plan changed since", "The plan changed since it failed", "Complete without a pass"], then: "Waiting: for a new check" },
+    { when: ["14. A judge who began before the last change, or long ago, is not", "Not judged yet", "Not judged yet", "Complete without a pass"], then: "Waiting: for a judge" },
+    { when: ["15. The lead is next", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Waiting: on LeadBot: Draw it" },
+    { when: ["16. Nobody was at it for a day", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Stalled: waiting on LeadBot: Draw it" },
+    { when: ["17. A card that waits for somebody is no standstill", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Waiting: on CraftBot: Quiet" },
+    { when: ["18. Nothing is in it", "Not judged yet", "Not judged yet", "Complete without a pass"], then: "Waiting: for its first step" },
+    { when: ["23. A pass from before says on which build it was", "Passed on Build 281, plan changed since", "The plan changed since it passed", "Complete on an older pass"], then: "Waiting: for a new check" },
+  ] },
+  { label: "It stands still, or is over", rules: [
+    { when: ["19. A paused one stands still", "Not judged yet", "Not judged yet, 1 step open", "Complete without a pass"], then: "Nothing, since it is paused" },
+    { when: ["20. Completed without a pass, with a step that was let be", "Not judged", "Not judged yet, 1 step open", "Complete without a pass"], then: "Completed: without a pass" },
+    { when: ["28. Completed on an older pass while a bot still works says only that", "Passed on Build 281, plan changed since", "The plan changed since it passed, 1 step open", "Complete on an older pass"], then: "Completed: on an older pass" },
+    { when: ["29. Completed while the step that was left open is being worked on", "Not judged", "Not judged yet, 1 step open", "Complete without a pass"], then: "Completed: without a pass" },
+    { when: ["30. Completed with a pass", "Passed", "nothing", "Complete"], then: "Completed: passed by ProofBot" },
+  ] },
+]
 
-## Where one slow checkout spent its time
+# A shared to-do list becomes a room to run a goal from
 
-The provider timed out once, and that first attempt is most of the wait. Two log lines carry no trace id. They were matched by their timestamps, and the switch takes them out.
+Dash is a private app where one person runs the work of many AI bots. Bots post cards to an Inbox. A **Workstream** groups the cards and steps that serve one goal, and one bot leads it.
 
-<Waterfall capture="trace" title="One checkout, 14:02 on Tuesday" />
+Pull request 309 rebuilt the Workstream across the server, the web app and the iPhone app: <Cite ref="lt:diff-scale#/dash/files" /> files, <Cite ref="lt:diff-scale#/dash/additions" /> lines added and <Cite ref="lt:diff-scale#/dash/deletions" /> removed. A second change, `fleet#394`, taught the machines that wake the bots to carry the owner's words. It touches <Cite ref="lt:diff-scale#/fleet/files" /> files.
 
-## How often it happens
+## The Mission Room in one page
 
-<Chart capture="latency" type="stacked" xKey="day" yKey={["first", "second", "third"]} title="Checkouts by the attempt that succeeded" />
+<OnePageModel
+  title="Before and after"
+  ideasTitle="Five ideas that explain most of the code"
+  ideas={[
+    { title: "One number versions the plan", body: "`ledger_revision` goes up when the plan changes. A verdict stores the number it was given for, so fresh or stale is a comparison and nobody clears a flag.", refs: "lt:plan-change" },
+    { title: "One table says where it stands", body: "One function returns the gate, the blockers, the button label and the news. The server uses it to refuse, and the page to explain.", refs: "lt:standing-gates" },
+    { title: "Store facts, work out views", body: "The database keeps steps, verdicts and messages. A stale verdict, a reopened status and every artifact are worked out on read.", refs: "lt:artifacts-derived" },
+    { title: "A message ends somewhere", body: "It starts as `sending` and ends as `delivered` or `failed`. One id follows it from the browser to the bot, so a retry is recognized.", refs: "lt:steer-say" },
+    { title: "Both apps answer alike", body: "The web rules are TypeScript and the iPhone rules are Swift. The same 30 cases grade both.", refs: "lt:swift-parity-test" },
+  ]}
+  decisions={[
+    { choice: "A verdict belongs to one revision", why: "A judge judged one plan. Whatever changes afterwards was not looked at.", tradeoff: "Renaming a step is a change of plan, and asks for a new check.", refs: "lt:verdict-write" },
+    { choice: "Discoveries stay in the room", why: "What a bot finds on the way matters to this goal. As Inbox cards, the finds of one busy goal would bury everything else.", tradeoff: "The room has to say \"Needs you\" loudly enough. An undecided find also blocks a clean completion.", refs: "lt:discovery-edit" },
+    { choice: "A message to the lead makes no card", why: "It belongs in the thread of the goal it is about.", tradeoff: "The thread needs its own delivery status and its own Retry.", refs: "lt:steer-say" },
+    { choice: "Artifacts are never stored", why: "Nothing is kept twice, so a film or a pull request cannot fall out of step with the card it came from.", tradeoff: "Every read collects them again.", refs: "lt:artifacts-derived" },
+    { choice: "Completing is refused, and can be overridden", why: "The refusal lists what is in the way. The owner can go past it, and the record says so afterwards.", tradeoff: "Both apps ask the owner themselves and then always send the override. The `409` is for everyone else.", refs: "lt:complete-gate" },
+  ]}
+  updates={{ since: "commit 40bc343d, the last review round", items: [
+    "A deleted Workstream keeps its id. Creating another with that id is refused, where it used to erase the thread and verdicts for good.",
+    "Of two creates with one id at the same moment, the second is refused.",
+    "\"1 reply\" at the top of the page leads to the reply itself.",
+  ] }}
+>
 
-Weekends are quiet, so the share matters more than the count.
+**Before**, a Workstream was a list of steps, ticked or not, with a final check written as text. Nothing recorded whether anybody had checked it. To say something to the lead you went through a card.
 
-<Chart capture="latency" xKey="day" yKey="third" title="Checkouts that needed a third attempt" />
+**After**, it says what finished means, whether an independent judge agrees, what was found on the way, what was made and who is on it. You write to the lead there, and each message says whether it arrived.
 
-## What the change does
+</OnePageModel>
 
-Before, every retry waited the same 200 ms. Now the wait doubles each time, and `src/payments/retry.ts` adds up to a quarter of it at random so that clients do not return in step.
+## Its five parts
 
-<Diff capture="change" file="src/payments/retry.ts" />
-
-The cap sits in one place, which the budget check reads too:
-
-<Code capture="backoff" highlight={[8, 11]} />
-
-<UndiscussedFiles capture="change" />
-
-## Who calls whom
-
-<SystemMap capture="map" title="From the cart to the provider" />
-
-An underlined arrow opens the capture that backs it. The paler ones are how I understand the system, and nothing here proves them.
-
-## What a wait feels like
-
-The same policy, drawn. Move the slider to see how the worst case grows.
-
-<Html title="Backoff, attempt by attempt" caption="Waits double from 200 ms; the shaded end is the random part.">
-  <style>
-    .rows { display: grid; gap: 10px; padding: 20px 22px; border-radius: 12px; background: var(--muted); }
-    .row { display: grid; grid-template-columns: 72px 1fr 64px; align-items: center; gap: 12px; font-size: 13px; }
-    .bar { display: flex; height: 12px; }
-    .bar i { background: var(--chart-1); border-radius: 3px 0 0 3px; transition: width .2s; }
-    .bar b { background: color-mix(in oklch, var(--chart-1) 35%, transparent); border-radius: 0 3px 3px 0; transition: width .2s; }
-    .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
-    label { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted-foreground); }
-    input { flex: 1; accent-color: var(--primary); }
-  </style>
-  <div class="rows">
-    <div id="rows" class="rows" style="padding: 0"></div>
-    <label>Attempts <input id="n" type="range" min="2" max="5" value="3"> <span id="total"></span></label>
-  </div>
-  <script>
-    const n = document.getElementById("n")
-    const draw = () => {
-      const waits = Array.from({ length: +n.value - 1 }, (_, i) => 200 * 2 ** i)
-      const most = 200 * 2 ** 3 * 1.25
-      document.getElementById("rows").innerHTML = waits.map((ms, i) => `<div class="row"><span>After ${i + 1}</span><div class="bar"><i style="width:${(ms / most) * 100}%"></i><b style="width:${(ms / 4 / most) * 100}%"></b></div><span>${ms} ms</span></div>`).join("")
-      document.getElementById("total").textContent = `${waits.reduce((a, b) => a + b, 0)} ms`
-    }
-    n.addEventListener("input", draw)
-    draw()
-  </script>
-</Html>
-
-A fence works too, and needs no closing tag:
-
-```html live caption="Three attempts inside the two-second budget"
-<svg viewBox="0 0 640 56" role="img" aria-label="Attempts on a time line">
-  <line x1="0" x2="640" y1="28" y2="28" stroke="var(--border)" />
-  <g fill="var(--chart-3)"><circle cx="8" cy="28" r="7" /><circle cx="70" cy="28" r="7" /><circle cx="195" cy="28" r="7" /></g>
-  <g fill="var(--muted-foreground)" font-size="12"><text x="0" y="52">0 ms</text><text x="52" y="52">200 ms</text><text x="177" y="52">600 ms</text></g>
-  <line x1="632" x2="632" y1="12" y2="44" stroke="var(--destructive)" stroke-width="2" />
-  <text x="640" y="52" text-anchor="end" fill="var(--destructive)" font-size="12">2,000 ms budget</text>
-</svg>
-```
-
-## What is left
-
-| Question | Where it stands |
+| Part | What it is |
 | --- | --- |
-| Refunds | They call the provider directly and never retry |
-| Alerts | They count failed checkouts, so a slow success is invisible |
+| North star and final check | The goal, and criteria that can be checked one by one. Without them the page says "No Definition of Done". |
+| Verdict and completion gate | A judge's pass or fail with proof, bound to [one revision of the plan](lt:verdict-write). |
+| Mission thread | Direct words to the lead, with [a delivery status](lt:migration-tables#L47) and Retry. |
+| Checklist with discoveries | Steps are found, open, done or dropped. A discovery waits for [Accept or Drop](lt:discovery-edit). |
+| Artifacts | Films, pictures, previews, pull requests and documents, [collected on every read](lt:artifacts-derived). |
+
+## The system, before and after
+
+<SystemMap title="From the owner's words to the lead's chat" zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
+
+The lead answers over the same API as every other bot, which the map leaves out. [The Rouse route](lt:rouse-route) now takes <Cite ref="lt:fleet-facts#/events" /> events and stores <Cite ref="lt:fleet-facts#/storedFields" /> fields of each.
+
+<ConceptCallout title="Why split the database and the FeedHub?" refs={["lt:migration-tables", { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" }]}>
+  D1 is the notebook, where steps, verdicts and messages are written down. FeedHub is the doorbell: it holds the open connections and rings when a page changed. The ring carries no Workstream data, only a kind and a number that grows. A phone that slept through ten rings reads the notebook once and is right.
+</ConceptCallout>
+
+## Who trusts whom
+
+<TrustMatrix title="Every hop, what is shown and what is checked" hops={[
+  { boundary: "Into Dash", from: "Browser", to: "Worker", credential: "Cloudflare Access token", enforces: ["Signature, audience, issuer and expiry", "A write comes from the same origin"], rejects: "`401` without a valid token, `403` from another origin.", refs: "lt:feed-auth" },
+  { boundary: "Into Dash", from: "iPhone or bot", to: "Worker", credential: "`Authorization: Bearer`, the feed token", enforces: ["Digests compared in constant time", "A bot cannot start, pause or complete a Workstream"], rejects: "`401`. A bad header never falls back to the cookie.", refs: "lt:feed-auth" },
+  { boundary: "Into Dash", from: "Any app", to: "FeedHub", credential: "The same as for reads", enforces: "The request upgrades to a WebSocket, and an owner's has the same `Origin`", rejects: "`426` without the upgrade, `403` from another origin." },
+  { boundary: "Inside Cloudflare", from: "Worker", to: "D1 and FeedHub", credential: "Platform bindings", enforces: "Neither has a public address", rejects: "The message is kept and marked `failed`.", refs: "lt:steer-deliver" },
+  { boundary: "Dash to the fleet", from: "FeedHub", to: "fleet-ingress", credential: "`X-Dash-Feed-Signature`, HMAC-SHA256 of the exact body", enforces: ["Signature header first, then at most 256 KiB of body, then the HMAC", "`message_id` matches `^[A-Za-z0-9._-]{1,128}$`", "Each count equals the length of its list", "`callback_url` is HTTPS", "An empty prompt only beside a file or annotation"], rejects: "`401` for the signature, `413` for the size, `400` for the payload. After a `400` the message is `failed` and not tried again.", refs: ["lt:ingress-auth", { ref: "lt:ingress-validator#/files/0/hunks/1", label: "What makes a steer valid" }], change: "modified" },
+  { boundary: "Dash to the fleet", from: "fleet-ingress", to: "Rouse", credential: "The same signature and body, passed on", enforces: ["The HMAC again", "The event is one of seven", "An id it had before is not stored twice"], rejects: "A redirect or a `5xx` becomes `502`, which Dash tries again.", refs: "lt:rouse-route", change: "modified" },
+  { boundary: "To the lead and back", from: "Rouse", to: "Mac relay", credential: "SSH key, with the host key pinned", enforces: "A forced command that takes one chat id and one message", rejects: "Refused, reported as gone, or tried again." },
+  { boundary: "To the lead and back", from: "Lead bot", to: "Worker", credential: "`Authorization: Bearer`, at the `callback_url` it was given", enforces: "The message says something and the Workstream exists", rejects: "`400` or `404`. The reply is stored as the bot's words and wakes nobody.", refs: "lt:wake-router", change: "added" },
+]} />
+
+<ConceptCallout title="Why does a signed webhook need a delivery status?" refs={["lt:outbox-delivery", "lt:migration-tables"]}>
+  A signature proves who sent a letter, not that anybody got it. With several bots, silence could mean the lead is busy or that it never heard you. So the answer is written back onto the message, which ends as Delivered or as "could not be reached", with Retry. Delivered means the wake system took it. It does not mean the lead has read it.
+</ConceptCallout>
+
+## Three flows, end to end
+
+### The owner writes to the lead
+
+<SequenceDiagram title="From the thread to the lead's chat" actors={[
+  { id: "app", label: "Owner's app", sub: "web or iPhone" }, { id: "worker", label: "Worker" }, { id: "hub", label: "FeedHub", sub: "and its outbox" }, { id: "ingress", label: "fleet-ingress" }, { id: "rouse", label: "Rouse" }, { id: "lead", label: "Lead bot" },
+]} steps={[
+  { from: "app", to: "worker", label: "POST the message, with an idempotency key", refs: "lt:steer-say", detail: "The web app already shows the line as Sending. Sending the same key again adds nothing." },
+  { from: "worker", to: "worker", label: "Store it in D1 as sending", refs: "lt:migration-tables" },
+  { frame: "opt", branches: [{ when: "the lead has an Orca item open", steps: [{ from: "worker", to: "lead", label: "Steer that item, and stop here", refs: "lt:steer-deliver" }] }] },
+  { from: "worker", to: "hub", label: "Queue workstream.steer", refs: "lt:steer-deliver", detail: "The id of the message is the id of the delivery." },
+  { from: "worker", to: "app", label: "201, still sending", reply: true },
+  { from: "hub", to: "ingress", label: "POST /hooks/dash-feed, signed", refs: "lt:outbox-delivery" },
+  { frame: "alt", branches: [
+    { when: "ingress knows the event", steps: [
+      { from: "ingress", to: "rouse", label: "POST /hooks/dash-workstream", refs: "lt:ingress-auth", detail: "The same body and the same signature, after its own checks." },
+      { from: "rouse", to: "hub", label: "202, or 200 for one it had", reply: true, detail: "It passes back through ingress." },
+      { from: "hub", to: "app", label: "Delivered, to every open app", refs: { ref: "lt:hub-receipt#/files/0/hunks/1", label: "FeedHub writes the outcome back" } },
+      { from: "rouse", to: "lead", label: "Wake, over the Mac relay", refs: "lt:wake-router", detail: "The wake names the Workstream, the command that shows the whole message, and where to answer." },
+      { from: "lead", to: "worker", label: "POST the reply to callback_url" },
+    ] },
+    { when: "ingress refuses it, or the revos host is not switched yet", steps: [
+      { from: "ingress", to: "hub", label: "400", reply: true, refused: true, refs: { ref: "lt:ingress-validator#/files/0/hunks/1", label: "What makes a steer valid" } },
+      { from: "hub", to: "app", label: "Failed: the lead could not be reached", refused: true, refs: "lt:outbox-delivery", detail: "A 400 is final after one attempt. After a timeout or a 5xx it says so at the third attempt and keeps trying." },
+      { from: "app", to: "worker", label: "Retry, with the same id" },
+    ] },
+  ] },
+]} />
+
+### A judge decides, and the plan moves on
+
+<SequenceDiagram title="From a verdict to a completed Workstream" actors={[
+  { id: "judge", label: "Judge", sub: "an independent bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "app", label: "Owner's app" }, { id: "caller", label: "Owner, by API", sub: "a script, no app" },
+]} steps={[
+  { from: "judge", to: "worker", label: "Read the Workstream at revision 12" },
+  { from: "judge", to: "worker", label: "POST the verdict: pass, for revision 12", refs: "lt:verdict-write", detail: "A pass needs proof and no failed criterion. A revision from the future is a 400, and no final check at all is a 409." },
+  { from: "worker", to: "d1", label: "Add a verdict row, and leave the revision at 12", refs: "lt:migration-tables" },
+  { from: "app", to: "worker", label: "Accept a discovery", refs: "lt:discovery-edit" },
+  { from: "worker", to: "d1", label: "ledger_revision + 1, now 13", refs: "lt:revision-test" },
+  { note: "12 is less than 13, so the next read says \"Passed, plan changed since\".", over: ["worker", "app"] },
+  { frame: "alt", branches: [
+    { when: "a caller completes it with no override", steps: [
+      { from: "caller", to: "worker", label: "POST /complete" },
+      { from: "worker", to: "caller", label: "409, with every blocker by name", reply: true, refused: true, refs: ["lt:complete-gate", "lt:complete-test"] },
+    ] },
+    { when: "the owner confirms in the app", steps: [
+      { from: "app", to: "app", label: "Show what is in the way, ask once" },
+      { from: "app", to: "worker", label: "Complete, override: true", refs: "lt:complete-test" },
+      { from: "worker", to: "d1", label: "Completed, has_passed: false, and what was left", refs: "lt:complete-gate" },
+      { from: "worker", to: "app", label: "Completed on an older pass", reply: true, refs: "lt:standing-gates" },
+    ] },
+  ] },
+]} />
+
+<ConceptCallout title="Why does the refusal allow an override?" refs="lt:complete-gate">
+  A lock without a key gets picked. People would tick steps that are not done, and the list would lie from then on. Here the owner can complete a Workstream past anything, and the record keeps the truth: `has_passed` is false, and the open steps are listed.
+</ConceptCallout>
+
+### A bot finds something on the way
+
+<SequenceDiagram title="From found to decided" actors={[
+  { id: "bot", label: "Bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "hub", label: "FeedHub" }, { id: "app", label: "Web and iPhone" },
+]} steps={[
+  { from: "bot", to: "worker", label: "POST a step, state: found" },
+  { from: "worker", to: "d1", label: "aside = 'found', revision unchanged", refs: ["lt:migration-columns", "lt:revision-test"] },
+  { from: "worker", to: "hub", label: "Something changed" },
+  { from: "hub", to: "app", label: "WebSocket: workstream.updated" },
+  { from: "app", to: "worker", label: "Read it again" },
+  { note: "Needs you: 1 discovery to decide", over: ["app"] },
+  { frame: "alt", branches: [
+    { when: "Accept", steps: [
+      { from: "app", to: "worker", label: "PATCH state: open", refs: "lt:discovery-edit" },
+      { from: "worker", to: "d1", label: "It joins the plan, revision + 1", refs: "lt:plan-change", detail: "An older pass turns stale. Undo raises the number again, so it stays stale." },
+    ] },
+    { when: "Drop", steps: [
+      { from: "app", to: "worker", label: "PATCH state: dropped, with a reason", refs: "lt:discovery-edit" },
+      { from: "worker", to: "d1", label: "Set aside, revision unchanged", refs: "lt:revision-test", detail: "It never was in the plan, so a pass still holds." },
+    ] },
+  ] },
+  { from: "hub", to: "app", label: "The other app hears of it too" },
+]} />
+
+Undo had a bug of its own. A toast stayed pressable while it faded out, so a second press put a deleted step back twice. [An action now runs once](lt:toast-once#/files/0/hunks/1).
+
+<ConceptCallout title="Why do discoveries stay inside the Workstream?" refs="lt:discovery-edit">
+  A find is not an interruption. If each one were an Inbox card, one busy goal would bury the rest of your day. In the room it sits beside the goal it affects, and it still cannot be missed: the Workstream says "Needs you" and will not complete cleanly until you decide.
+</ConceptCallout>
+
+## How things change state
+
+### Where a Workstream stands
+
+<StateMachine title="Status, and the gate that guards the end" states={[
+  { id: "proposed", label: "Proposed", initial: true, detail: "A bot can propose a Workstream. Only the owner starts one." },
+  { id: "active", label: "Active" },
+  { id: "paused", label: "Paused", detail: "It says nothing about what is going on, since nothing is." },
+  { id: "completed", label: "Completed", terminal: true, change: "modified", detail: "Keeps `completion_json`: when, whether it had passed, and which rows were left open.", refs: "lt:migration-columns" },
+]} transitions={[
+  { from: "proposed", to: "active", on: "start" },
+  { from: "active", to: "paused", on: "pause" },
+  { from: "paused", to: "active", on: "resume" },
+  { from: "active", to: "completed", on: "complete", guard: "ready, or override", change: "modified", refs: ["lt:complete-gate", "lt:complete-test"] },
+  { from: "completed", to: "active", on: "something new opens", change: "modified", refs: "lt:plan-change" },
+]} matrix={{ title: "The gate: the first row that matches wins", axes: ["Final check", "Verdict", "Judge at it"], outcome: "It says", groups: [{ rules: [
+  { when: ["missing", "any", "any"], then: "No Definition of Done", why: "Nobody can judge it. The button says \"Complete without a pass\".", refs: "lt:standing-gates" },
+  { when: ["written", "fresh pass", "any"], then: "Passed", why: "Nothing from the gate is in the way. A second judge at work does not take the pass away." },
+  { when: ["written", "any other", "yes, for this revision, under 2 hours"], then: "Being judged", why: "A judge who began before the last change does not count." },
+  { when: ["written", "none", "no"], then: "Not judged yet" },
+  { when: ["written", "fresh fail", "no"], then: "Failed" },
+  { when: ["written", "older pass", "no"], then: "Passed, plan changed since", why: "The button says \"Complete on an older pass\"." },
+  { when: ["written", "older fail", "no"], then: "Failed, plan changed since" },
+] }] }} />
+
+Dash had no shared cases before. Now <Cite ref="lt:dash-facts#/standingCases" /> of them hold the web and the iPhone to the same words.
+
+<StateMachine title="What a Workstream says, case by case" matrix={{ title: "All 30 shared cases", fold: true, axes: ["Case", "Verdict", "In the way", "Button"], outcome: "What is going on", groups: cases }} />
+
+<ConceptCallout title="Why do TypeScript and Swift share one list of cases?" refs={["lt:swift-parity-test", "lt:standing-fixture"]}>
+  The web and the iPhone each work out where a Workstream stands, in two languages. Left alone, the phone could say "Ready" while the web says "Waiting for a new check". Both test suites read the same file of situations and expected words. Change a rule, and you change the file, and the other app fails until it follows. It proves these 30 cases, not every input.
+</ConceptCallout>
+
+### A step, from found to done
+
+<StateMachine title="Step and discovery" states={[
+  { id: "found", label: "Found", initial: true, change: "added", detail: "A discovery nobody has decided on. It blocks a clean completion, and is no part of the plan.", refs: "lt:migration-columns" },
+  { id: "open", label: "Open", initial: true, detail: "In the plan, and in the way of completing it." },
+  { id: "done", label: "Done", terminal: true, detail: "To drop it, reopen it first. Otherwise the answer is `409`. If the step has a card, the card decides when it is done.", refs: "lt:discovery-edit" },
+  { id: "dropped", label: "Dropped", terminal: true, change: "added", detail: "Set aside with a reason. It counts nowhere.", refs: "lt:migration-columns" },
+]} transitions={[
+  { from: "found", to: "open", on: "accept", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
+  { from: "found", to: "dropped", on: "drop", guard: "revision + 0", change: "added", refs: "lt:revision-test" },
+  { from: "open", to: "done", on: "finish", guard: "revision + 1", refs: "lt:revision-test" },
+  { from: "done", to: "open", on: "reopen", guard: "revision + 1" },
+  { from: "open", to: "dropped", on: "drop", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
+  { from: "dropped", to: "open", on: "reopen", guard: "revision + 1", change: "added", refs: "lt:revision-test" },
+]} />
+
+### A verdict, fresh and stale
+
+<StateMachine title="How long a verdict holds" states={[
+  { id: "none", label: "No verdict", initial: true },
+  { id: "pass", label: "Pass", change: "added", detail: "Fresh while its revision is the one the Workstream has.", refs: "lt:verdict-write" },
+  { id: "fail", label: "Fail", change: "added", refs: "lt:verdict-write" },
+  { id: "stale", label: "Stale", change: "added", detail: "Never stored. It is a verdict whose number is lower than the Workstream's.", refs: "lt:plan-change" },
+]} transitions={[
+  { from: "none", to: "pass", on: "judge passes it", guard: "with proof", change: "added", refs: "lt:verdict-write" },
+  { from: "none", to: "fail", on: "judge fails it", change: "added", refs: "lt:verdict-write" },
+  { from: "pass", to: "stale", on: "plan changes", change: "added", refs: ["lt:plan-change", "lt:migration-tables"] },
+  { from: "fail", to: "stale", on: "plan changes", change: "added", refs: "lt:plan-change" },
+  { from: "stale", to: "pass", on: "new pass", change: "added" },
+  { from: "stale", to: "fail", on: "new fail", change: "added" },
+]} />
+
+<ConceptCallout title="Why bind a verdict to a revision?" refs={["lt:plan-change", "lt:standing-fixture"]}>
+  A judge passes a plan of five steps at revision 5. An hour later someone adds a sixth. A stored "PASS" would now vouch for work nobody has looked at. Here the count is 6, the verdict says 5, and the page reads "Passed, plan changed since". A new verdict is the only way back.
+</ConceptCallout>
+
+## What is stored
+
+Migration `0024` adds two tables, seven columns, two indexes and a trigger. Dash now keeps its Workstreams in <Cite ref="lt:dash-facts#/workstreamTables" /> tables. Every new column is empty or has a default, so the version of the Worker from before can keep writing.
+
+<SchemaView title="The Workstream tables" tables={[
+  { name: "workstream_verdicts", change: "added", note: "What independent judges said, the latest last. Rows are never edited.", refs: { ref: "lt:migration-tables#L19-L33", label: "Migration 0024, lines 19 to 33" }, columns: [
+    { name: "id", type: "TEXT", constraints: "primary key" },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
+    { name: "outcome", type: "TEXT", constraints: "check in ('pass', 'fail')" },
+    { name: "summary", type: "TEXT" },
+    { name: "criteria_json", type: "TEXT", default: "'[]'", note: "Each criterion with pass, fail or unchecked." },
+    { name: "proof_url", type: "TEXT", nullable: true, note: "The API asks for it on a pass." },
+    { name: "proof_label", type: "TEXT", nullable: true },
+    { name: "judge", type: "TEXT" },
+    { name: "build_or_commit", type: "TEXT", nullable: true },
+    { name: "ledger_revision", type: "INTEGER", note: "The revision that was judged." },
+    { name: "judged_at", type: "TEXT" },
+  ], rules: [{ name: "idx_workstream_verdicts_workstream", rule: "Index on `workstream_id`, `judged_at`." }] },
+  { name: "workstream_messages", change: "added", note: "The thread: what was said, and between that what became of the plan.", refs: { ref: "lt:migration-tables#L35-L51", label: "Migration 0024, lines 35 to 51" }, columns: [
+    { name: "id", type: "TEXT", constraints: "primary key", note: "Also the id of the delivery." },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
+    { name: "kind", type: "TEXT", constraints: "check in ('comment', 'activity')" },
+    { name: "author", type: "TEXT", constraints: "check in ('user', 'bot', 'system')" },
+    { name: "author_name", type: "TEXT" },
+    { name: "body", type: "TEXT" },
+    { name: "attachments_json", type: "TEXT", default: "'[]'" },
+    { name: "annotations_json", type: "TEXT", default: "'[]'" },
+    { name: "meta_json", type: "TEXT", nullable: true, note: "Which change of plan an activity line tells of." },
+    { name: "delivery", type: "TEXT", constraints: "check in ('sending', 'delivered', 'failed')", nullable: true, note: "Only on what the owner said." },
+    { name: "delivery_error", type: "TEXT", nullable: true },
+    { name: "created_at", type: "TEXT" },
+  ], rules: [{ name: "idx_workstream_messages_workstream", rule: "Index on `workstream_id`, `created_at`." }] },
+  { name: "workstreams", refs: { ref: "lt:migration-columns", label: "Migration 0024, lines 1 to 18" }, columns: [
+    { name: "id", type: "TEXT", constraints: "primary key" },
+    { name: "title", type: "TEXT" },
+    { name: "brief", type: "TEXT", nullable: true, note: "What finished means." },
+    { name: "final_check", type: "TEXT", nullable: true, note: "How to tell." },
+    { name: "reason", type: "TEXT", nullable: true, note: "Why a bot proposed it." },
+    { name: "status", type: "TEXT", constraints: "check in ('proposed', 'active', 'paused', 'completed')" },
+    { name: "owner_bot", type: "TEXT", nullable: true, note: "The lead." },
+    { name: "created_at", type: "TEXT" },
+    { name: "updated_at", type: "TEXT" },
+    { name: "memory_url", type: "TEXT", nullable: true },
+    { name: "status_key", type: "TEXT", nullable: true },
+    { name: "lease_until", type: "TEXT", nullable: true },
+    { name: "lease_gen", type: "INTEGER", default: "0" },
+    { name: "lapses", type: "INTEGER", default: "0" },
+    { name: "progress_at", type: "TEXT", nullable: true },
+    { name: "ledger_revision", type: "INTEGER", default: "1", change: "added", note: "The version of the plan." },
+    { name: "orca_item_uid", type: "TEXT", nullable: true, change: "added", note: "The work item its lead has open." },
+    { name: "judging_json", type: "TEXT", nullable: true, change: "added", note: "Who is judging it now." },
+    { name: "completion_json", type: "TEXT", nullable: true, change: "added", note: "How it was completed." },
+    { name: "deleted_at", type: "TEXT", nullable: true, change: "added", note: "A deleted one keeps its thread, so Undo brings back all of it." },
+  ], rules: [{ name: "workstream_card_crossed", change: "added", rule: "A trigger on `feed_cards`. When a linked card is finished or opens again, `ledger_revision` goes up by one. Cards change in many places, so the count is kept here and not in the code.", refs: { ref: "lt:migration-tables#L53-L60", label: "The trigger" } }] },
+  { name: "workstream_checklist_items", refs: { ref: "lt:migration-columns#L15-L17", label: "Migration 0024, lines 15 to 17" }, columns: [
+    { name: "id", type: "TEXT", constraints: "primary key" },
+    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade" },
+    { name: "title", type: "TEXT" },
+    { name: "next_actor", type: "TEXT", constraints: "check in ('me', 'bot')" },
+    { name: "bot", type: "TEXT", nullable: true },
+    { name: "card_id", type: "TEXT", nullable: true, note: "The card that decides when it is done." },
+    { name: "done", type: "INTEGER", constraints: "check in (0, 1)", default: "0" },
+    { name: "position", type: "INTEGER" },
+    { name: "aside", type: "TEXT", constraints: "check in ('found', 'dropped')", nullable: true, change: "added", note: "Empty for a step that is open or done." },
+    { name: "drop_reason", type: "TEXT", nullable: true, change: "added" },
+  ] },
+  { name: "workstream_cards", columns: [
+    { name: "workstream_id", type: "TEXT", constraints: ["primary key", "references workstreams(id), on delete cascade"] },
+    { name: "card_id", type: "TEXT", constraints: "primary key" },
+  ] },
+]} enums={[
+  { name: "outcome", change: "added", values: ["pass", "fail"] },
+  { name: "delivery", change: "added", values: ["sending", "delivered", "failed"] },
+  { name: "aside", change: "added", values: ["found", "dropped"] },
+  { name: "status", values: ["proposed", "active", "paused", "completed"] },
+]} payloads={[
+  { name: "judging_json", change: "added", shape: "{ judge: string; ledger_revision: number; started_at: string }" },
+  { name: "completion_json", change: "added", shape: "{\n  at: string\n  has_passed: boolean\n  left: string[] // open steps and cards that were let be\n}" },
+  { name: "criteria_json", change: "added", shape: "{\n  criterion: string\n  status: 'pass' | 'fail' | 'unchecked'\n  evidence?: string\n}[]" },
+  { name: "meta_json", change: "added", shape: "{\n  type: 'plan'\n  change: string // added, found, accepted, dropped, passed, ...\n  title: string | null\n  detail: string | null\n  step_id?: string\n} | { type: 'orca' } | null" },
+]} />
+
+## What was checked, and what was not
+
+| Check | Result |
+| --- | --- |
+| Dash's own gate, on the same files that were merged | <Cite ref="lt:ci-receipt#/dash/object/status/contexts/0/description" /> |
+| Random use of the app | <Cite ref="lt:ci-receipt#/dash/object/status/contexts/1/description" /> |
+| Secrets in the fleet change | <Cite ref="lt:ci-receipt#/fleet/object/status/contexts/0/description" /> |
+| The four nearest Dash suites, run again for this page | [186 tests passed](lt:local-run) |
+| The ingress table, run again for this page | [60 cases passed](lt:ingress-run) |
+| The wake router, run again for this page | [20 tests passed](lt:router-run) |
+
+The pull request also reports 612 iPhone tests on cloud simulators with none failed, and 592 trials of its iPhone layout gate. That gate had been failing buttons of exactly 44 points over a rounding error, which [this change fixes](lt:ios-gate-rounding#/files/0/hunks/1).
+
+**Merged is not live.** `fleet#394` is merged, but its author wrote that the `revos` host still needs a switch. Until then `fleet-ingress` answers `400`, and a message to a lead with no Orca item open ends as "could not be reached".
+
+Not checked for this page:
+
+- whether that switch has happened since
+- a steer against the live Rouse
+- a real iPhone
+- the migration in production, which the pull request says is applied

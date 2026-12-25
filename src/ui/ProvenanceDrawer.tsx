@@ -74,6 +74,7 @@ function Facts({ capture }: { capture: Capture }) {
         <Fact name="Captured"><time dateTime={capture.capturedAt} title={capture.capturedAt}>{new Date(capture.capturedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</time></Fact>
       </dl>
       <dl className="lt-facts" data-wide="">
+        {capture.kind === "git-diff" && capture.path && <Fact name="Only"><code>{capture.path}</code></Fact>}
         {capture.kind === "file" && <Fact name="File"><code>{capture.sourcePath}</code></Fact>}
         {capture.kind === "git-blob" && <Fact name="File"><code>{capture.path}#L{capture.startLine}-L{capture.endLine}</code></Fact>}
         {place && <Fact name="Source" copy={full}><code title={full}>{place}</code></Fact>}

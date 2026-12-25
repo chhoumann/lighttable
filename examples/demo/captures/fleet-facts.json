@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "id": "fleet-facts",
+  "label": "The Rouse route before and after, counted",
+  "kind": "cmd",
+  "command": "node -e 'const { readFileSync } = require(\"node:fs\")\nconst route = readFileSync(\"revos-nixos/dash-workstream-route.yaml\", \"utf8\")\nconsole.log(JSON.stringify({\n  events: route.match(/in: \\[(.*)\\]/)[1].split(\",\").length,\n  storedFields: route.match(/ fields:\\n((?: {6}.*\\n)+)/)[1].trim().split(\"\\n\").length,\n}))'",
+  "argv": [
+    "node",
+    "-e",
+    "const { readFileSync } = require(\"node:fs\")\nconst route = readFileSync(\"revos-nixos/dash-workstream-route.yaml\", \"utf8\")\nconsole.log(JSON.stringify({\n  events: route.match(/in: \\[(.*)\\]/)[1].split(\",\").length,\n  storedFields: route.match(/ fields:\\n((?: {6}.*\\n)+)/)[1].trim().split(\"\\n\").length,\n}))"
+  ],
+  "repo": "chhoumann/fleet",
+  "repoPath": "../fleet",
+  "ref": "13df588a349ee5dfe9c8137f6486f3c133fd9191",
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 21,
+  "stdout": "{\"events\":6,\"storedFields\":9}\n",
+  "stderr": "",
+  "json": {
+    "events": 6,
+    "storedFields": 9
+  },
+  "capturedAt": "2026-12-25T14:14:16.409Z",
+  "sha256": "bbe6bbc7e6e67189394aa799c7dccf191de6e4c9676e6c699bfaee5cb5eace9f"
+}

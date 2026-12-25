@@ -7,7 +7,7 @@ import { before, describe, test } from "node:test"
 import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
 import { ranNoTests } from "../src/tests.ts"
 import { scales } from "./scales.ts"
-import { bundleOf, commit, demo, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
+import { bundleOf, commit, components, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
 
 /* The built command, end to end. Tests run side by side: each waits on processes of its own. */
 
@@ -158,6 +158,21 @@ describe("lighttable", { concurrency: 4 }, () => {
       const inline = await lighttable(["capture", "--dir", doc, "--id", "inline", "--repo", repo, "--env", `SHOP_TOKEN=${secret}`, "--", "true"])
       assert.equal(inline.code, 2)
       assert.ok(!inline.output.includes(secret))
+    })
+
+    test("a git diff can keep one file of a large change, says so, and refuses one that did not change", async () => {
+      const { repo, first } = newRepo({ "src/a.ts": "1\n", "src/[b].ts": "1\n", "c.ts": "1\n" })
+      commit(repo, { "src/a.ts": "2\n", "src/[b].ts": "2\n" })
+      const doc = document("[One](lt:one#/files/0) of [them](lt:folder)")
+      const diff = (id: string, only: string) => lighttable(["capture", "--dir", doc, "--id", id, "--kind", "git-diff", "--repo", repo, "--base", first, "--path", only])
+      ok(await diff("one", "src/[b].ts"))
+      ok(await diff("folder", "src"))
+      const kept = (id: string) => { const { path, files } = readCaptureFile(doc, id, "git-diff"); return [path, files.map((file) => file.path)] }
+      assert.deepEqual([kept("one"), kept("folder")], [["src/[b].ts", ["src/[b].ts"]], ["src", ["src/[b].ts", "src/a.ts"]]])
+      const refused = await diff("none", "c.ts")
+      assert.equal(refused.code, 2)
+      assert.match(refused.stderr, /does not change "c\.ts"/)
+      ok(await build(doc))
     })
 
     test("a git diff keeps every file's status, counts and verbatim hunks, whatever the user's git config", async () => {
@@ -580,7 +595,7 @@ describe("lighttable", { concurrency: 4 }, () => {
   })
 
   test("a static build holds nothing of the dev toolbar, and dev serves it with live reload", async () => {
-    const doc = demo()
+    const doc = components()
     ok(await build(doc))
     const files = readdirSync(path.join(doc, "dist"), { recursive: true, withFileTypes: true }).filter((item) => item.isFile()).map((item) => path.join(item.parentPath, item.name))
     for (const file of files) assert.doesNotMatch(readFileSync(file, "latin1"), /agentation|__events/i, file)
@@ -610,7 +625,7 @@ describe("lighttable", { concurrency: 4 }, () => {
       const source = readFileSync(index, "utf8")
       writeFileSync(index, `${source}\n[x](lt:missing)\n`)
       await until(/event: problem[\s\S]*index\.mdx:\d+:1: lt:missing/)
-      writeFileSync(index, source.replace("Why checkout waits on retries", "Renamed"))
+      writeFileSync(index, source.replace("Every other component", "Renamed"))
       await until(/event: reload/)
       assert.match(await (await fetch(url)).text(), /<title>Renamed<\/title>/)
       for (const path of ["..%2f..%2fpackage.json", "fonts", "fonts/", "%"]) assert.equal((await fetch(`${url}${path}`)).status, 404, path)

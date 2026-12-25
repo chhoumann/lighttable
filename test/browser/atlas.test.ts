@@ -1,19 +1,13 @@
 import assert from "node:assert/strict"
-import { copyFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { demo, ROOT } from "../fixture.ts"
+import { demo, document as page } from "../fixture.ts"
 import { waitFor, type Tab } from "./chrome.ts"
 import { browser, CASES, opened, press, SHOTS, still } from "./session.ts"
 
-/* A document that uses every atlas component, over the demo's captures. */
+/* The demo: the atlas of a real pull request, which uses every atlas component. */
 
 const session = browser()
-function atlas(): string {
-  const doc = demo()
-  copyFileSync(path.join(ROOT, "test/atlas.mdx"), path.join(doc, "index.mdx"))
-  return doc
-}
 
 const view = (tab: Tab, name: string) => tab.evaluate((name) => [...document.querySelectorAll<HTMLElement>('[data-kind="map"] .lt-segments button')].find((item) => item.textContent === name)!.click(), name)
 const shown = (tab: Tab) => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-kind="map"] .lt-node')].map((node) => [node.getAttribute("data-node")!, `${node.getAttribute("data-change") ?? "same"}${node.hasAttribute("data-dim") ? ", dim" : ""}`])))
@@ -24,10 +18,10 @@ const until = (what: string, check: () => Promise<unknown>) => waitFor(async () 
 describe("the atlas", { concurrency: 4 }, () => {
   for (const viewport of CASES) {
     test(`${viewport.id}: every component draws, and no words are cut, covered or run together`, async () => {
-      await opened(session, atlas(), async (tab) => {
+      await opened(session, demo(), async (tab) => {
         assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), viewport.scheme)
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-article > figure")].map((item) => item.getAttribute("data-kind"))), ["model", "map", "trust", "sequence", "states", "schema", "diff", "waterfall"])
-        assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-article > .lt-concept").length), 2)
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-article > figure")].map((item) => item.getAttribute("data-kind"))), ["model", "map", "trust", "sequence", "sequence", "sequence", "states", "states", "states", "states", "schema"])
+        assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-article > .lt-concept").length), 6)
         const check = async (when: string) => {
           await still(tab)
           const seen = await tab.evaluate(() => {
@@ -69,57 +63,63 @@ describe("the atlas", { concurrency: 4 }, () => {
   }
 
   test("the map shows before, after, what changed, and what moved since the last update", async () => {
-    await opened(session, atlas(), async (tab) => {
+    await opened(session, demo(), async (tab) => {
       const places = () => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-kind="map"] .lt-node')].map((node) => [node.getAttribute("data-node")!, node.getAttribute("transform")])))
-      assert.deepEqual(await shown(tab), { browser: "modified", admin: "same", api: "modified", stream: "added", orders: "modified", jobs: "added", worker: "added", provider: "same" })
+      const same = Object.fromEntries(["web", "ios", "api", "standing", "artifacts", "d1", "hub", "outbox", "orca", "ingress", "rouse", "relay", "lead", "exec"].map((id) => [id, "same"]))
+      const changed = { ...Object.fromEntries(["web", "ios", "api", "standing", "d1", "hub", "outbox", "ingress", "rouse"].map((id) => [id, "modified"])), artifacts: "added" }
+      const arrows = () => tab.evaluate(() => document.querySelectorAll('[data-kind="map"] .lt-edge').length)
+      assert.deepEqual(await shown(tab), { ...same, ...changed })
+      assert.equal(await arrows(), 17)
       const after = await places()
       await view(tab, "Before")
-      assert.deepEqual(await shown(tab), { browser: "same", admin: "same", api: "same", inline: "same", orders: "same", provider: "same" })
+      const { artifacts: _, ...older } = same
+      assert.deepEqual(await shown(tab), older)
       const before = await places()
-      for (const id of ["browser", "admin", "api", "orders", "provider"]) assert.equal(before[id], after[id], `${id} stays where it was`)
-      assert.equal(await tab.evaluate(() => document.querySelectorAll('[data-kind="map"] .lt-edge').length), 5, "an arrow goes with its ends")
+      for (const id of Object.keys(older)) assert.equal(before[id], after[id], `${id} stays where it was`)
+      assert.equal(await arrows(), 11, "an arrow goes with its ends")
+      const dim = Object.fromEntries(Object.keys(same).map((id) => [id, "same, dim"]))
       await view(tab, "Changed")
-      assert.deepEqual(await shown(tab), { browser: "modified", admin: "same, dim", api: "modified", stream: "added", inline: "removed", orders: "modified", jobs: "added", worker: "added", provider: "same, dim" })
+      assert.deepEqual(await shown(tab), { ...dim, ...changed })
       await view(tab, "Since last update")
-      assert.deepEqual(await shown(tab), { browser: "same, dim", admin: "same, dim", api: "modified", stream: "added", orders: "same, dim", jobs: "modified", worker: "same, dim", provider: "same, dim" })
+      assert.deepEqual(await shown(tab), { ...dim, web: "modified", ios: "modified", api: "modified" })
     })
   })
 
   for (const viewport of [CASES[0], CASES[2]]) {
     test(`a box opens its panel by pointer and by key, and evidence from there: ${viewport.id}`, async () => {
-      await opened(session, atlas(), async (tab) => {
+      await opened(session, demo(), async (tab) => {
         const height = () => tab.evaluate(() => document.querySelector('[data-kind="map"] .lt-map-body')!.getBoundingClientRect().height)
         const before = await height()
         await tab.click('[data-node="api"]')
         await still(tab)
         const text = (await inspector(tab, "map"))!
-        for (const part of ["Checkout API", "Changed", "Validates the cart", "BeforeCalled the provider inside the request", "AfterNever talks to the provider", "Rejects a second submit", "From Storefront POST /checkout", "src/cart/checkout.ts", "What changed in checkout"]) assert.ok(text.includes(part), `the panel says "${part}"`)
+        for (const part of ["Workstreams API", "Changed", "The one place that writes a Workstream", "BeforeCreate, edit, delete", "AfterAlso takes verdicts", "The id of a deleted Workstream stays taken", "From Web app owner session", "src/workstreams.ts", "Recording a verdict"]) assert.ok(text.includes(part), `the panel says "${part}"`)
         // The picked box, its arrows and their far ends stand out.
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll('[data-kind="map"] .lt-node:not([data-dim])')].map((node) => node.getAttribute("data-node"))), ["browser", "admin", "api", "orders", "jobs"])
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll('[data-kind="map"] .lt-node:not([data-dim])')].map((node) => node.getAttribute("data-node"))), ["web", "ios", "api", "standing", "artifacts", "d1", "hub", "outbox", "orca"])
         if (viewport.mobile) assert.ok(await tab.evaluate(() => document.querySelector('[data-node="api"]')!.getBoundingClientRect().bottom <= document.querySelector("section.lt-inspector")!.getBoundingClientRect().top), "the panel leaves its box in view")
         else assert.equal(await height(), before, "opening a part moves nothing on the page")
         if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-atlas-inspector.png`))
 
-        await tab.click('section.lt-inspector [data-ref="lt:change#/files/3"]')
+        await tab.click('section.lt-inspector [data-ref="lt:verdict-write"]')
         await until("the drawer", () => drawer(tab))
-        assert.match((await drawer(tab))!, /src\/cart\/checkout\.ts/)
+        assert.match((await drawer(tab))!, /src\/workstreams\.ts#L760-L786.*INSERT OR IGNORE INTO workstream_verdicts/s)
         await press(tab, "Escape")
         await until("the drawer to close", async () => (await drawer(tab)) === null)
-        assert.ok((await inspector(tab, "map"))!.includes("Checkout API"), "the first Escape closes only the drawer")
-        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute("data-ref")), "lt:change#/files/3")
+        assert.ok((await inspector(tab, "map"))!.includes("Workstreams API"), "the first Escape closes only the drawer")
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute("data-ref")), "lt:verdict-write")
         await press(tab, "Escape")
         assert.equal(await inspector(tab, "map"), null)
         assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute("data-node")), "api")
 
         for (const key of ["Enter", " "] as const) {
-          await tab.evaluate(() => document.querySelector<SVGElement>('[data-node="orders"]')!.focus())
+          await tab.evaluate(() => document.querySelector<SVGElement>('[data-node="d1"]')!.focus())
           await press(tab, key)
           await until("the panel", () => inspector(tab, "map"))
-          assert.match((await inspector(tab, "map"))!, /^Orders/)
+          assert.match((await inspector(tab, "map"))!, /^D1/)
           await press(tab, "Escape")
         }
         // A part the next view leaves out takes its panel with it.
-        await tab.click('[data-node="worker"]')
+        await tab.click('[data-node="artifacts"]')
         await view(tab, "Before")
         assert.equal(await inspector(tab, "map"), null)
       }, viewport)
@@ -127,7 +127,7 @@ describe("the atlas", { concurrency: 4 }, () => {
   }
 
   test("evidence opens from every component, and Escape gives focus back", async () => {
-    await opened(session, atlas(), async (tab) => {
+    await opened(session, demo(), async (tab) => {
       const opens = async (selector: string, expected: RegExp) => {
         await tab.click(selector)
         await until(`the drawer for ${selector}`, () => drawer(tab))
@@ -137,50 +137,59 @@ describe("the atlas", { concurrency: 4 }, () => {
         assert.ok(await tab.evaluate((sel) => document.activeElement === document.querySelector(sel), selector), `focus returns to ${selector}`)
         await still(tab)
       }
-      await opens('.lt-article p .lt-cite[data-ref="lt:policy#/retries"]', /\/retries5\(from 3\)/)
-      await opens('[data-kind="model"] .lt-ideas [data-ref="lt:backoff"]', /policy\.ts#L1-L18/)
-      await opens('[data-kind="map"] .lt-edge[aria-label^="browser to api"]', /checkout\.ts/)
-      await opens('.lt-concept [data-ref="lt:backoff#L8-L11"]', /policy\.ts/)
-      await opens('[data-kind="trust"] [data-ref="lt:tests"]', /ran no tests/)
-      await opens('[data-kind="states"] .lt-standing [data-ref="lt:tests"]', /ran no tests/)
-      await opens('[data-kind="schema"] .lt-rules [data-ref="lt:change"]', /Git diff/)
+      await opens('.lt-article p .lt-cite[data-ref="lt:dash-facts#/workstreamTables"]', /\/workstreamTables5\(from 3\).*Replayed at 998aeb6a4/s)
+      await opens('[data-kind="model"] .lt-ideas [data-ref="lt:plan-change"]', /workstreams\.ts#L72-L109/)
+      await opens('[data-kind="map"] .lt-edge[aria-label^="outbox to ingress"]', /X-Dash-Feed-Signature/)
+      await opens('.lt-concept [data-ref="lt:standing-fixture"]', /a pass from before the last change is stale/)
+      await opens('[data-kind="trust"] [data-ref="lt:ingress-auth"]', /hmac\.Equal/)
+      await opens('[data-kind="states"] .lt-standing [data-ref="lt:standing-gates"]', /No Definition of Done/)
+      await opens('[data-kind="schema"] .lt-rules [data-ref="lt:migration-tables#L53-L60"]', /CREATE TRIGGER workstream_card_crossed/)
       // A step and a transition say more first, and cite from their panel.
-      await tab.click('.lt-message[data-step="3"]')
-      assert.match((await inspector(tab, "sequence"))!, /^3\. Insert the order and its job.*Checkout API to Postgres.*One transaction/)
-      await opens('[data-kind="sequence"] section .lt-ref', /policy\.mjs/)
+      await tab.click('.lt-message[data-step="4"]')
+      assert.match((await inspector(tab, "sequence"))!, /^4\. Queue workstream\.steer.*Worker to FeedHub.*The id of the message is the id of the delivery/)
+      await opens('[data-kind="sequence"] section .lt-ref', /event: 'workstream\.steer'/)
       await press(tab, "Escape")
-      await tab.click('[data-kind="states"] .lt-edge[aria-label^="accepted to settling"]')
-      assert.match((await inspector(tab, "states"))!, /^claim.*Accepted to Settling.*Only iflease is free.*Raises the fence/)
-      await opens('[data-kind="states"] section.lt-inspector .lt-ref', /policy\.ts/)
+      await tab.click('[data-kind="states"] .lt-edge[aria-label^="active to completed"]')
+      assert.match((await inspector(tab, "states"))!, /^complete.*Active to Completed.*Only ifready, or override/)
+      await opens('[data-kind="states"] section.lt-inspector .lt-ref', /function completing/)
       await press(tab, "Escape")
-      await tab.click('[data-kind="states"] [data-node="settling"]')
-      assert.match((await inspector(tab, "states"))!, /^Settling.*Leaves onretry to Settling, if attempts left/)
+      await tab.click('[data-kind="states"] [data-node="active"]')
+      assert.match((await inspector(tab, "states"))!, /^Active.*Leaves onpause to Paused/)
     })
   })
 
-  test("a schema can show only what changed, and a concept can fold", async () => {
-    await opened(session, atlas(), async (tab) => {
+  test("a schema can show only what changed, and the 30 cases unfold", async () => {
+    await opened(session, demo(), async (tab) => {
       const tables = () => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.dataset.table!, [...table.querySelectorAll(".lt-columns tbody th code")].map((name) => name.textContent)])))
       const all = await tables()
-      assert.deepEqual(Object.keys(all), ["settlement_jobs", "orders", "carts", "sessions"])
-      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.open, table.querySelector("summary .lt-tag")!.textContent])), [[true, "New table"], [true, "Altered"], [false, "Unchanged"], [false, "Unchanged"]])
+      assert.deepEqual(Object.entries(all).map(([name, columns]) => [name, columns.length]), [["workstream_verdicts", 11], ["workstream_messages", 12], ["workstreams", 20], ["workstream_checklist_items", 10], ["workstream_cards", 2]])
+      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.open, table.querySelector("summary .lt-tag")!.textContent])), [[true, "New table"], [true, "New table"], [true, "Altered"], [true, "Altered"], [false, "Unchanged"]])
       await tab.click('[data-kind="schema"] .lt-segments button:nth-child(2)')
-      assert.deepEqual(await tables(), { settlement_jobs: all.settlement_jobs, orders: ["status", "revision"] }, "a new table stays whole, and an altered one shows its changed columns")
-      const open = () => tab.evaluate(() => document.querySelector<HTMLDetailsElement>("details.lt-concept")!.open)
-      assert.equal(await open(), false)
-      await tab.click("details.lt-concept summary")
-      assert.equal(await open(), true)
+      assert.deepEqual(await tables(), { workstream_verdicts: all.workstream_verdicts, workstream_messages: all.workstream_messages, workstreams: ["ledger_revision", "orca_item_uid", "judging_json", "completion_json", "deleted_at"], workstream_checklist_items: ["aside", "drop_reason"] }, "a new table stays whole, and an altered one shows its changed columns")
+      const cases = () => tab.evaluate(() => { const table = document.querySelector<HTMLDetailsElement>("details.lt-standing")!; return [table.open, [...table.querySelectorAll("tbody tr:not(.lt-group)")].filter((row) => row.checkVisibility()).length] })
+      assert.deepEqual(await cases(), [false, 0])
+      await tab.click("details.lt-standing > summary")
+      assert.deepEqual(await cases(), [true, 30])
     })
   })
 
   test("on a phone a sequence is a list, and says who speaks to whom", async () => {
-    await opened(session, atlas(), async (tab) => {
+    await opened(session, demo(), async (tab) => {
       assert.equal(await tab.evaluate(() => document.querySelector(".lt-sequence")), null)
-      const steps = await tab.evaluate(() => [...document.querySelectorAll(".lt-step")].map((step) => step.textContent))
-      assert.equal(steps.length, 13)
-      assert.deepEqual([steps[0], steps[1], steps[10]], ["1Storefront to Checkout APIPOST /checkout with the cart", "2Checkout API Check the cart and the stock", "11Postgres answers Settlement worker409, revision is 2"])
-      await tab.click('.lt-step[data-step="11"]')
-      assert.match((await inspector(tab, "sequence"))!, /Support cancelled the order/)
+      const steps = await tab.evaluate(() => [...document.querySelector('[data-kind="sequence"]')!.querySelectorAll(".lt-step")].map((step) => step.textContent))
+      assert.equal(steps.length, 14)
+      assert.deepEqual([steps[0], steps[1], steps[11]], ["1Owner's app to WorkerPOST the message, with an idempotency key", "2Worker Store it in D1 as sending", "12fleet-ingress answers FeedHub400"])
+      await tab.click('.lt-step[data-step="13"]')
+      assert.match((await inspector(tab, "sequence"))!, /A 400 is final after one attempt/)
     }, CASES[2])
+  })
+
+  test("a concept can fold", async () => {
+    await opened(session, page('<ConceptCallout title="What is a fence?" collapsible>\n  A number that only goes up.\n</ConceptCallout>'), async (tab) => {
+      const open = () => tab.evaluate(() => document.querySelector<HTMLDetailsElement>("details#conceptcallout-what-is-a-fence")!.open)
+      assert.equal(await open(), false)
+      await tab.click("details.lt-concept summary")
+      assert.equal(await open(), true)
+    })
   })
 })

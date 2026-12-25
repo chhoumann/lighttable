@@ -3,18 +3,18 @@ import { spawn, type ChildProcess } from "node:child_process"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { commit, demo, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
+import { commit, components, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
 import { Tab, waitFor } from "./chrome.ts"
 import { browser, CASES, opened, press, SHIFT, SHOTS, still } from "./session.ts"
 
-/* The built demo in headless Chrome. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
+/* The page with every component but the atlas ones, in headless Chrome. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
 
 const session = browser()
 let url: string
 let server: ChildProcess
 
 before(async () => {
-  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", demo()])
+  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", components()])
   url = await new Promise((resolve, reject) => {
     let output = ""
     server.stdout!.on("data", (chunk) => {
@@ -52,7 +52,7 @@ const pageState = (names: string[]) => {
 
 describe("pages of their own", { concurrency: 4 }, () => {
   test("a page opened straight from disk works, with no server and no errors", async () => {
-    const built = demo()
+    const built = components()
     ok(await lighttable(["build", "--dir", built]))
     const tab = await Tab.open(session.cdp)
     try {
@@ -103,15 +103,15 @@ describe("pages of their own", { concurrency: 4 }, () => {
     assert.equal(await tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")), null)
   }
 
-  test("every verified edge and every node of the demo's map opens its evidence", async () => {
-    await opened(session, demo(), async (tab) => {
+  test("every verified edge and every node of a captured map opens its evidence", async () => {
+    await opened(session, components(), async (tab) => {
       const { edges, nodes, headings } = await tab.evaluate(() => ({
         edges: [...document.querySelectorAll('.lt-edge[data-edge="verified"]')].map((edge) => edge.getAttribute("aria-label")!),
         nodes: [...document.querySelectorAll(".lt-node")].map((node) => node.getAttribute("data-node")!),
         headings: document.querySelectorAll(".lt-article h1, .lt-article h2").length,
       }))
       assert.deepEqual([edges.length, nodes.length], [3, 8])
-      assert.ok(edges.includes("checkout to retry, charges through, verified") && nodes.includes("checkout"))
+      assert.ok(edges.includes("consumer to retry, sends through, verified") && nodes.includes("consumer"))
       for (const selector of [...edges.map((label) => `.lt-edge[aria-label="${label}"] .lt-hit`), ...nodes.map((id) => `.lt-node[data-node="${id}"] rect`)]) {
         await tab.click(selector)
         // An arrow is its evidence. A box says what it is first, and cites from there.
@@ -120,8 +120,8 @@ describe("pages of their own", { concurrency: 4 }, () => {
         assert.deepEqual(tab.problems, { consoleErrors: [], exceptions: [], failedRequests: [] }, selector)
         assert.deepEqual([seen.page, seen.hidden], [headings, 0], `${selector} leaves the page standing`)
         assert.ok(seen.rows > 0 && seen.text.trim(), `${selector} shows its evidence`)
-        if (/checkout to retry|"checkout"/.test(selector)) {
-          assert.match(await tab.evaluate((sel) => document.querySelector(sel)!.textContent!, DRAWER), /src\/cart\/checkout\.ts/, `${selector} cites the checkout's own code`)
+        if (/consumer to retry|"consumer"/.test(selector)) {
+          assert.match(await tab.evaluate((sel) => document.querySelector(sel)!.textContent!, DRAWER), /src\/queue\/consume\.ts/, `${selector} cites the consumer's own code`)
           assert.ok(seen.colors > 0, `${selector} shows it highlighted`)
         }
         await closeDrawer(tab)
@@ -131,7 +131,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
 
   for (const viewport of CASES) {
     test(`the drawer takes focus as it opens, and only the keyboard draws a ring: ${viewport.id}`, async () => {
-      await opened(session, demo(), async (tab) => {
+      await opened(session, components(), async (tab) => {
         const focused = (selector: string) => tab.evaluate((sel) => {
           const [element, active] = [document.querySelector(sel)!, document.activeElement!]
           const { outlineStyle, outlineWidth } = getComputedStyle(element)
@@ -141,7 +141,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
         const close = '.lt-drawer[data-open] [aria-label="Close"]'
         for (const motion of ["no-preference", "reduce"]) {
           await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: viewport.scheme }, { name: "prefers-reduced-motion", value: motion }] })
-          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="checkout to retry, charges through, verified"]', " .lt-hit"], ["claim", '.lt-cite[data-ref="lt:budget"]', " span"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
+          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="consumer to retry, sends through, verified"]', " .lt-hit"], ["claim", '.lt-cite[data-ref="lt:budget"]', " span"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
             const when = `${name}, motion ${motion}`
             await still(tab)
             await tab.click(target + inside)
@@ -166,8 +166,8 @@ describe("pages of their own", { concurrency: 4 }, () => {
     })
   }
 
-  test("every file the demo does not discuss opens on its lines, and its hunk in the drawer", async () => {
-    await opened(session, demo(), async (tab) => {
+  test("every file a page does not discuss opens on its lines, and its hunk in the drawer", async () => {
+    await opened(session, components(), async (tab) => {
       const [files, headings] = await tab.evaluate(() => [[...document.querySelectorAll('[data-kind="undiscussed"] summary')].map((item) => item.textContent!), document.querySelectorAll(".lt-article h1, .lt-article h2").length] as const)
       assert.equal(files.length, 5)
       assert.ok(files.includes("run-tests.mjs+6-0"), "one of them is a file the change adds")
@@ -290,13 +290,13 @@ describe("the page", { concurrency: CASES.length }, () => {
           })
           const named = [...document.querySelectorAll(".lt-shell *")].filter((item) => !item.closest(".lt-article") && !item.children.length && item.textContent === title)
           return [bars.map((item) => item.className), named.length]
-        }, "Why checkout waits on retries"), [["lt-top"], 1])
+        }, "Every other component"), [["lt-top"], 1])
         await tab.evaluate(() => scrollTo(0, 0))
 
         // A value that moved reads as a sentence does. Nothing is struck out, and no widget asks for a decision.
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-article p:first-of-type .lt-cite")].map((item) => item.textContent)), ["5 (from 3)", "3,000 (from 600)", "The budget check (stale)", "the retry tests (stale)"])
         assert.equal(await tab.evaluate(() => [...document.querySelectorAll(".lt-article *")].filter((item) => getComputedStyle(item).textDecorationLine.includes("line-through")).length), 0)
-        assert.doesNotMatch(await tab.evaluate(() => document.querySelector("main")!.textContent!), /Should a third attempt|Decision/)
+        assert.doesNotMatch(await tab.evaluate(() => document.querySelector("main")!.textContent!), /Decision/)
 
         // A claim opens its source; Escape closes it with the page where it was and the claim in focus.
         const open = async (name: string, selector: string, expected: RegExp[], inside?: () => Promise<void>) => {
@@ -342,7 +342,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         await tab.click('.lt-node[data-node="retry"]')
         await tab.click(".lt-inspector [data-part='Evidence'] .lt-ref")
         await until("the drawer from the panel", drawer)
-        assert.match((await drawer())!, /src\/payments\/policy\.ts#L1-L18.*worstCaseMs/)
+        assert.match((await drawer())!, /src\/delivery\/policy\.ts#L1-L18.*worstCaseMs/)
         await shot("drawer-node")
         await escape()
         await until("the drawer to close", async () => (await drawer()) === null)
@@ -411,7 +411,7 @@ describe("the page", { concurrency: CASES.length }, () => {
 
         // The contents follow the reader. On a phone they wait behind a button.
         const current = () => tab.evaluate(() => document.querySelector('.lt-rail [aria-current="location"]')?.textContent)
-        for (const [id, text] of [["how-often-it-happens", "How often it happens"], ["who-calls-whom", "Who calls whom"]] as const) {
+        for (const [id, text] of [["charts", "Charts"], ["a-captured-map", "A captured map"]] as const) {
           await tab.evaluate((at) => { document.getElementById(at)!.scrollIntoView() }, id)
           await until(`"${text}" to be current`, async () => (await current()) === text)
         }
@@ -466,15 +466,15 @@ describe("the page", { concurrency: CASES.length }, () => {
         // A note on a heading lands in this browser's list and leaves as Markdown.
         await tab.evaluate(() => (document.querySelector("h2 .lt-note-button") as HTMLElement).click())
         await until("the note field", () => tab.evaluate(() => document.activeElement?.id === "lt-note"))
-        await tab.send("Input.insertText", { text: "Say which provider was slow" })
+        await tab.send("Input.insertText", { text: "Say which receiver was slow" })
         await tab.click('.lt-feedback [type="submit"]')
-        await until("the note to be saved", () => tab.evaluate(() => Object.entries(localStorage).some(([key, value]) => key.startsWith("lighttable:notes:") && value.includes("where-one-slow-checkout-spent-its-time") && value.includes("Say which provider was slow"))))
+        await until("the note to be saved", () => tab.evaluate(() => Object.entries(localStorage).some(([key, value]) => key.startsWith("lighttable:notes:") && value.includes("a-trace") && value.includes("Say which receiver was slow"))))
         // And one on selected text.
         await escape()
         await tab.evaluate(() => { document.querySelector(".lt-article p")!.scrollIntoView({ block: "center" }); getSelection()!.selectAllChildren(document.querySelector(".lt-article p")!) })
         await until("the offer to note the selection", () => tab.evaluate(() => document.querySelector(".lt-selection-note") !== null))
         await tab.click(".lt-selection-note")
-        await until("the quote", () => tab.evaluate(() => document.querySelector(".lt-feedback form blockquote")?.textContent?.startsWith("Checkout asks the payment provider up to 5 (from 3) times before") ?? false))
+        await until("the quote", () => tab.evaluate(() => document.querySelector(".lt-feedback form blockquote")?.textContent?.startsWith("A delivery is attempted up to 5 (from 3) times before") ?? false))
         await tab.click('.lt-feedback [type="submit"]')
         await until("both notes", () => tab.evaluate(() => document.querySelectorAll(".lt-feedback li").length === 2))
         assert.equal((await tab.evaluate(pageState, [])).theme, viewport.scheme)
@@ -482,7 +482,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         await noOverflow("the notes")
         await tab.evaluate(() => { document.execCommand = () => true; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void (document.body.dataset.copied = text) } }) })
         await tab.evaluate(() => ([...document.querySelectorAll(".lt-feedback .lt-button")].find((item) => item.textContent === "Copy Markdown") as HTMLElement).click())
-        await until("the Markdown", () => tab.evaluate(() => /^## Critique: Why checkout waits on retries\n\n- \*\*Where one slow[^\n]*\(#where-one-slow/.test(document.body.dataset.copied ?? "")))
+        await until("the Markdown", () => tab.evaluate(() => /^## Critique: Every other component\n\n- \*\*A trace\*\* \(#a-trace\)/.test(document.body.dataset.copied ?? "")))
         await tab.load(url)
         assert.equal(await tab.evaluate(() => document.querySelector(".lt-feedback small")?.textContent), "2", "notes outlive a reload")
 

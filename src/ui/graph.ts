@@ -49,6 +49,8 @@ const NODE_GAP = 26
 const WIDE_PORT = 44
 const LANE_GAP = 14
 const LANE = 14
+/** With the gap beside it, as far from the next lane as two edges are where they leave a box. */
+const SLIM_LANE = 0
 /** Room between two edges on one side of a node, so each keeps its own target for a pointer. */
 export const PORT = 14
 
@@ -170,8 +172,12 @@ export function rankByZone(nodes: { id: string; zone: string }[], edges: Pick<Gr
     const own = edges.filter((edge) => edge.from !== edge.to && ids.includes(edge.from) && ids.includes(edge.to))
     const blockOf = new Map(ids.map((id) => [id, { ids: [id], gaps: [] } as Block]))
     for (const { from, to } of own) {
-      const [left, right] = [blockOf.get(from)!, blockOf.get(to)!]
-      if (left === right || left.ids.at(-1) !== from || right.ids[0] !== to || left.ids.length + right.ids.length > most) continue
+      const [start, end] = [blockOf.get(from)!, blockOf.get(to)!]
+      if (start === end || start.ids.length + end.ids.length > most) continue
+      // To the right of where it starts, as one reads, or to the left when that side is taken.
+      const isRight = start.ids.at(-1) === from && end.ids[0] === to
+      if (!isRight && (start.ids[0] !== from || end.ids.at(-1) !== to)) continue
+      const [left, right] = isRight ? [start, end] : [end, start]
       // Every other edge between the two would have to cross a box.
       if (own.some((edge) => (edge.from !== from || edge.to !== to) && (edge.from !== to || edge.to !== from) && ((left.ids.includes(edge.from) && right.ids.includes(edge.to)) || (right.ids.includes(edge.from) && left.ids.includes(edge.to))))) continue
       const gap = roomFor(left.ids, right.ids)
@@ -258,7 +264,7 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     const chain: Link[] = []
     let at = start
     for (let layer = start.layer + 1; layer <= end.layer; layer++) {
-      const next: Item = layer === end.layer ? end : { layer, breadth: slim ? LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
+      const next: Item = layer === end.layer ? end : { layer, breadth: slim ? SLIM_LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
       if (next !== end) layers[layer]!.push(next)
       const link: Link = { from: at, to: next, fromAt: at === start ? offset.get(from)! : 0, toAt: next === end ? offset.get(to)! : 0, edge, start: 0, end: 0 }
       at.after.push(link)
@@ -323,6 +329,8 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     }
   }
 
+  const top = Math.min(...best.flat().map((item) => item.center - item.breadth / 2))
+  const bottom = Math.max(...best.flat().map((item) => item.center + item.breadth / 2))
   // The channel that carries each label. A long edge has room for its own in a lane, unless lanes are thin.
   const carried = new Map<number, number[]>()
   const crowd = (layer: number) => (carried.get(layer) ?? []).reduce((sum, i) => sum + real[i]!.label!.cross, 0)
@@ -331,11 +339,15 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     const layer = chain.map((link) => link.from.layer).reduce((a, b) => (crowd(b) < crowd(a) ? b : a))
     carried.set(layer, [...(carried.get(layer) ?? []), i])
   }
-  const channel = best.map((_, i) => Math.max(typeof gap === "number" ? gap : gap(i), ...(carried.get(i) ?? []).map((edge) => real[edge]!.label!.main + 44)))
+  // Labels too many for the breadth of the drawing stand in several rows, each still on its own edge.
+  const rowsIn = (layer: number) => Math.max(1, Math.min(carried.get(layer)?.length ?? 1, Math.ceil((crowd(layer) + 2 * (carried.get(layer)?.length ?? 0)) / (bottom - top))))
+  const tallest = (layer: number) => Math.max(0, ...(carried.get(layer) ?? []).map((edge) => real[edge]!.label!.main))
+  const channel = best.map((_, i) => {
+    const [after, before] = clear(i)
+    return Math.max(typeof gap === "number" ? gap : gap(i), ...(carried.has(i) ? [rowsIn(i) * tallest(i) + Math.max(44, after + before + 12)] : []))
+  })
   const starts: number[] = []
   best.forEach((_, i) => starts.push(i === 0 ? 0 : starts[i - 1]! + length + channel[i - 1]!))
-  const top = Math.min(...best.flat().map((item) => item.center - item.breadth / 2))
-  const bottom = Math.max(...best.flat().map((item) => item.center + item.breadth / 2))
 
   const routed = chains.map((chain, i): Route => ({
     hops: chain.map((link) => ({ from: [starts[link.from.layer]! + length, link.start - top], to: [starts[link.to.layer]!, link.end - top] })),
@@ -346,23 +358,29 @@ export function layoutGraph(nodes: { id: string; breadth: number; before?: numbe
     const lane = chain[Math.floor((chain.length - 1) / 2)]!.to
     routed[i]!.label = { main: starts[lane.layer]! + length / 2, cross: lane.center - top }
   })
-  // Labels that share a channel are spaced apart along their curves, and stay within the drawing.
-  for (const [layer, group] of carried) {
+  // Labels that share a row are spaced apart along their curves, and stay within the drawing.
+  for (const [layer, all] of carried) {
     const [after, before] = clear(layer)
     const hopOf = (i: number) => routed[i]!.hops[chains[i]!.findIndex((link) => link.from.layer === layer)]!
     const middle = (i: number) => (hopOf(i).from[1] + hopOf(i).to[1]) / 2
     const across = (i: number) => real[i]!.label!.cross
-    group.sort((a, b) => middle(a) - middle(b))
-    const between = group.slice(1).map((i, k) => (across(i) + across(group[k]!)) / 2 + 2)
-    const at = spread(group.map(middle), between)
-    group.forEach((i, k) => (at[k] = Math.max(at[k]!, k ? at[k - 1]! + between[k - 1]! : across(i) / 2)))
-    for (let k = group.length - 1; k >= 0; k--) at[k] = Math.min(at[k]!, k < group.length - 1 ? at[k + 1]! - between[k]! : bottom - top - across(group[k]!) / 2)
-    group.forEach((i, k) => {
-      const hop = hopOf(i)
-      const half = real[i]!.label!.main / 2 + 6
-      const main = pointAtCross(hop, at[k]!)
-      routed[i]!.label = { main: Math.min(hop.to[0] - half - Math.max(8, before), Math.max(hop.from[0] + half + after, main)), cross: at[k]! }
-    })
+    all.sort((a, b) => middle(a) - middle(b))
+    const rows = rowsIn(layer)
+    for (let row = 0; row < rows; row++) {
+      const group = all.filter((_, k) => k % rows === row)
+      const [from, to] = [starts[layer]! + length + after, starts[layer + 1]! - before]
+      const line = (from + to) / 2 + (row - (rows - 1) / 2) * tallest(layer)
+      const between = group.slice(1).map((i, k) => (across(i) + across(group[k]!)) / 2 + 2)
+      const at = spread(group.map((i) => (rows > 1 ? pointAt(hopOf(i), 0, line)[1] : middle(i))), between)
+      group.forEach((i, k) => (at[k] = Math.max(at[k]!, k ? at[k - 1]! + between[k - 1]! : across(i) / 2)))
+      for (let k = group.length - 1; k >= 0; k--) at[k] = Math.min(at[k]!, k < group.length - 1 ? at[k + 1]! - between[k]! : bottom - top - across(group[k]!) / 2)
+      group.forEach((i, k) => {
+        const hop = hopOf(i)
+        const half = real[i]!.label!.main / 2 + 6
+        const main = rows > 1 ? line : Math.min(hop.to[0] - half - Math.max(8, before), Math.max(hop.from[0] + half + after, pointAtCross(hop, at[k]!)))
+        routed[i]!.label = { main, cross: at[k]! }
+      })
+    }
   }
   let next = 0
   return {
@@ -380,16 +398,20 @@ export function onHop({ from, to }: Hop, t: number): [number, number] {
   return [a * from[0] + (b + c) * middle + d * to[0], (a + b) * from[1] + (c + d) * to[1]]
 }
 
-function pointAtCross(hop: Hop, cross: number): number {
-  const [low, high] = [Math.min(hop.from[1], hop.to[1]), Math.max(hop.from[1], hop.to[1])]
-  if (high - low < 1 || cross <= low || cross >= high) return (hop.from[0] + hop.to[0]) / 2
+/** Where a hop's curve reaches `value` along the flow (axis 0) or across it (axis 1). It runs one way along both. */
+function pointAt(hop: Hop, axis: 0 | 1, value: number): [number, number] {
   let [a, b] = [0, 1]
   for (let i = 0; i < 20; i++) {
     const t = (a + b) / 2
-    if (onHop(hop, t)[1] < cross === hop.from[1] < hop.to[1]) a = t
+    if (onHop(hop, t)[axis] < value === hop.from[axis] < hop.to[axis]) a = t
     else b = t
   }
-  return onHop(hop, a)[0]
+  return onHop(hop, a)
+}
+
+function pointAtCross(hop: Hop, cross: number): number {
+  const [low, high] = [Math.min(hop.from[1], hop.to[1]), Math.max(hop.from[1], hop.to[1])]
+  return high - low < 1 || cross <= low || cross >= high ? (hop.from[0] + hop.to[0]) / 2 : pointAt(hop, 1, cross)[0]
 }
 
 /** An SVG path. `down` lays the flow down the page. */

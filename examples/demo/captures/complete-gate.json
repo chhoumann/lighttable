@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "complete-gate",
+  "label": "Complete: 409 with blockers, or an override",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/workstreams.ts",
+  "startLine": 458,
+  "endLine": 466,
+  "text": "/** How it is completed now, or 409 with everything that is in the way. The owner can complete it all the same, and then it says that it did not pass. */\nfunction completing(workstream: Workstream, now: string, isOverridden: boolean): { completion: WorkstreamCompletion; mark: Mark } {\n  const { blockers, completed, gate } = standingOf(workstream, Date.parse(now));\n  if (blockers.length > 0 && !isOverridden) throw conflict(blockers.map(({ message }) => message).join(', '), { blockers });\n  return {\n    completion: { at: now, has_passed: gate === 'passed', left: openRows(workstream) },\n    mark: blockers.length === 0 ? { change: 'completed', title: null } : { change: 'overridden', title: completed.slice(VERB.overridden.length + 1) },\n  };\n}",
+  "capturedAt": "2026-12-25T14:14:13.792Z",
+  "sha256": "c7872b7839e07b51871394e6408dff582ba4af1d1c0bed162bbbd7e580d4dc83"
+}

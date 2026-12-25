@@ -54,10 +54,7 @@
   --fresh-mark: oklch(0.62 0.14 158);
   --changed: oklch(0.51 0.112 66);
   --changed-mark: oklch(0.7 0.145 72);
-  --changed-soft: oklch(0.96 0.035 80);
-  --stale: oklch(0.505 0.18 27);
   --stale-mark: oklch(0.61 0.19 27);
-  --stale-soft: oklch(0.957 0.02 27);
   --code-tag: oklch(0.47 0.112 248);
   --code-str: oklch(0.47 0.1 158);
   --frame-shadow: 0 0 0 1px oklch(0.21 0.02 248 / 0.1), 0 1px 2px oklch(0.21 0.02 248 / 0.05), 0 24px 48px -24px oklch(0.21 0.02 248 / 0.16);
@@ -89,10 +86,7 @@
     --fresh-mark: oklch(0.66 0.135 158);
     --changed: oklch(0.82 0.115 76);
     --changed-mark: oklch(0.73 0.135 72);
-    --changed-soft: oklch(0.27 0.035 76);
-    --stale: oklch(0.755 0.125 25);
     --stale-mark: oklch(0.64 0.17 25);
-    --stale-soft: oklch(0.255 0.045 25);
     --code-tag: oklch(0.8 0.098 248);
     --code-str: oklch(0.81 0.105 158);
     --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.72);
@@ -116,10 +110,7 @@
   --fresh-mark: oklch(0.66 0.135 158);
   --changed: oklch(0.82 0.115 76);
   --changed-mark: oklch(0.73 0.135 72);
-  --changed-soft: oklch(0.27 0.035 76);
-  --stale: oklch(0.755 0.125 25);
   --stale-mark: oklch(0.64 0.17 25);
-  --stale-soft: oklch(0.255 0.045 25);
   --code-tag: oklch(0.8 0.098 248);
   --code-str: oklch(0.81 0.105 158);
   --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.72);
@@ -509,7 +500,7 @@ pre {
 
 .frame-stage {
   display: grid;
-  aspect-ratio: 1360 / 850;
+  aspect-ratio: 1440 / 900;
   overflow: hidden;
   border-radius: 12px;
   background: var(--bg);
@@ -748,29 +739,6 @@ pre {
   height: auto;
 }
 
-/* Status chips matching reader UI tokens */
-
-.pill {
-  display: inline-block;
-  padding: 1px 7px;
-  border-radius: 5px;
-  font-size: 13px;
-  font-weight: 550;
-  font-variant-numeric: tabular-nums;
-  vertical-align: 1px;
-  white-space: nowrap;
-}
-
-.pill-changed {
-  background: var(--changed-soft);
-  color: var(--changed);
-}
-
-.pill-stale {
-  background: var(--stale-soft);
-  color: var(--stale);
-}
-
 .status-legend {
   display: flex;
   flex-wrap: wrap;
@@ -847,18 +815,8 @@ pre {
   user-select: none;
 }
 
-.pass {
-  color: var(--added);
-  font-weight: 600;
-}
-
 .changed {
   color: var(--changed);
-  font-weight: 600;
-}
-
-.stale {
-  color: var(--stale);
   font-weight: 600;
 }
 

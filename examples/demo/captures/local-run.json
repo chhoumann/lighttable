@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "id": "local-run",
+  "label": "The four nearest Dash suites",
+  "kind": "cmd",
+  "command": "bash -c 'set -o pipefail; NO_COLOR=1 node scripts/test.mjs test/mission-room.test.ts apps/control-plane/test/workstreams.test.ts test/workstreams.test.ts test/workstream-wakes.test.ts 2>&1 | grep -E \"^ +(Test Files|Tests) \"'",
+  "argv": [
+    "bash",
+    "-c",
+    "set -o pipefail; NO_COLOR=1 node scripts/test.mjs test/mission-room.test.ts apps/control-plane/test/workstreams.test.ts test/workstreams.test.ts test/workstream-wakes.test.ts 2>&1 | grep -E \"^ +(Test Files|Tests) \""
+  ],
+  "setup": "pnpm install --frozen-lockfile --prefer-offline",
+  "repo": "chhoumann/dash",
+  "repoPath": "../dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "envNames": [],
+  "expectExit": 0,
+  "exitCode": 0,
+  "durationMs": 20342,
+  "stdout": " Test Files  4 passed (4)\n      Tests  186 passed (186)\n",
+  "stderr": "",
+  "capturedAt": "2026-12-25T14:14:49.164Z",
+  "sha256": "65012ce8c85be307e60b95e953b17ab1605d4b8b44ea07620c26833acce411ac"
+}

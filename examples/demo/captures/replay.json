@@ -1,67 +1,53 @@
 {
   "v": 1,
-  "replayedAt": "2026-12-25T02:58:35.377Z",
-  "targetRef": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
+  "replayedAt": "2026-12-25T14:14:49.688Z",
+  "targetRef": "fb5636456176e1016c72b3290038278835c43282",
   "results": {
-    "budget": {
-      "status": "stale",
-      "reason": "It held when captured and fails now: exit 0 before, exit 1 now.",
-      "originalSha256": "1c66fe52b85668ff03046602b755c0a86d7525ce650d9bc40ea43c45a661c3da",
-      "replayedAt": "2026-12-25T02:58:35.377Z",
-      "targetRef": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
-      "targetSha": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
-      "original": {
-        "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
-        "exitCode": 0
-      },
-      "replayed": {
-        "exitCode": 1,
-        "durationMs": 50,
-        "stdout": "5 attempts wait 3000 ms at most\nbudget: 2000 ms\n",
-        "stderr": "over budget by 1000 ms\n"
-      }
-    },
-    "policy": {
+    "dash-facts": {
       "status": "changed",
       "reason": "Same exit code 0, different output.",
-      "originalSha256": "684a4dd28588fe29bf1cc0133e476c8f297fb1aa97dd6eaa3e14d25fea4b39d2",
-      "replayedAt": "2026-12-25T02:58:35.377Z",
-      "targetRef": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
-      "targetSha": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
+      "originalSha256": "3d75c949764846c0ac4ac5d66e8cc7c420649c826e2d220fb25470424938cd13",
+      "replayedAt": "2026-12-25T14:14:49.287Z",
+      "targetRef": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+      "targetSha": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
       "original": {
-        "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+        "ref": "a51e6b965f583d61079cb1fe030028969b363829",
         "exitCode": 0
       },
       "replayed": {
         "exitCode": 0,
-        "durationMs": 51,
-        "stdout": "{\"retries\":5,\"baseMs\":200,\"worstCaseMs\":3000}\n",
+        "durationMs": 34,
+        "stdout": "{\"migrations\":24,\"workstreamTables\":5,\"standingCases\":30}\n",
         "stderr": "",
         "json": {
-          "retries": 5,
-          "baseMs": 200,
-          "worstCaseMs": 3000
+          "migrations": 24,
+          "workstreamTables": 5,
+          "standingCases": 30
         }
       }
     },
-    "tests": {
-      "status": "stale",
-      "reason": "It exits 0 but ran no tests, so it proves nothing: \"No test files found, exiting with code 0\".",
-      "originalSha256": "5aa7bdc7d0dbbeb4a4449f583556e611f65f586e94c13561ddea4df1ba69e5dd",
-      "replayedAt": "2026-12-25T02:58:35.377Z",
-      "targetRef": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
-      "targetSha": "7d0dec8240e23ceaac6d210c6be07b5e84fa1295",
+    "fleet-facts": {
+      "status": "changed",
+      "reason": "Same exit code 0, different output.",
+      "originalSha256": "bbe6bbc7e6e67189394aa799c7dccf191de6e4c9676e6c699bfaee5cb5eace9f",
+      "replayedAt": "2026-12-25T14:14:49.688Z",
+      "targetRef": "fb5636456176e1016c72b3290038278835c43282",
+      "targetSha": "fb5636456176e1016c72b3290038278835c43282",
       "original": {
-        "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+        "ref": "13df588a349ee5dfe9c8137f6486f3c133fd9191",
         "exitCode": 0
       },
       "replayed": {
         "exitCode": 0,
-        "durationMs": 22,
-        "stdout": "No test files found, exiting with code 0\n",
-        "stderr": ""
+        "durationMs": 21,
+        "stdout": "{\"events\":7,\"storedFields\":16}\n",
+        "stderr": "",
+        "json": {
+          "events": 7,
+          "storedFields": 16
+        }
       }
     }
   },
-  "sha256": "fc25c04b4a6633c658f4e6cdedba4783ad0ea98242598d844553ec9efe836a5c"
+  "sha256": "fa3ca17d826acd51fff5c7b0f1b7e13330db59b667369c456534224cf36628a9"
 }

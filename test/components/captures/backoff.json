@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "backoff",
+  "kind": "git-blob",
+  "repo": "acme/courier",
+  "ref": "3ca36844cced850720812b369196dc234ac31c6a",
+  "path": "src/delivery/policy.ts",
+  "startLine": 1,
+  "endLine": 18,
+  "text": "/** How often a delivery is attempted, and how long it waits between. */\nexport const policy = {\n  retries: 3,\n  baseMs: 200,\n  factor: 2,\n}\n\n/** The wait before attempt `n`, counting from the second. Never more than the cap. */\nexport function backoff(n: number, capMs = 1600): number {\n  return Math.min(capMs, policy.baseMs * policy.factor ** n)\n}\n\n/** Every wait there can be. Nothing waits after the last attempt. */\nexport function worstCaseMs(): number {\n  let total = 0\n  for (let n = 0; n < policy.retries - 1; n++) total += backoff(n)\n  return total\n}",
+  "capturedAt": "2026-12-25T14:14:51.120Z",
+  "sha256": "a8088c5d41374f3767604f323bde585bffc6831fe026a7380f3923630832e57a"
+}

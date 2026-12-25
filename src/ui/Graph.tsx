@@ -123,8 +123,8 @@ export function Graph({ name, shape = "box", nodes: allNodes, links: allLinks, z
         const between = Math.max(band.gap, ...across.map((label) => (label?.height ?? 0) + 14))
         const gap = (layer: number) => (bands.some(({ last }) => last === layer) ? band.foot + between + band.head : 58)
         const clear = (layer: number) => (bands.some(({ last }) => last === layer) ? [band.foot - 6, band.head - 6] as const : [0, 0] as const)
-        for (const apart of narrow ? [20] : [72, 26]) {
-          const layout = lay(true, across, { gap, clear, apart, slim: narrow, rank, blocks })
+        for (const { apart, slim } of narrow ? [{ apart: 20, slim: true }] : [{ apart: 72, slim: false }, { apart: 26, slim: false }, { apart: 26, slim: true }]) {
+          const layout = lay(true, across, { gap, clear, apart, slim, rank, blocks })
           if (!best || (best.layout.breadth * READABLE > room && layout.breadth < best.layout.breadth)) best = { layout, bands }
         }
         if (best!.layout.breadth * READABLE <= room) break

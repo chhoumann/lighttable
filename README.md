@@ -1,29 +1,33 @@
 # lighttable
 
-Write in Markdown and point at evidence.
-Lighttable compiles freeform MDX, raw `<Html>` visuals, and immutable SHA-256 captures into one static page where every claim opens its source.
+Understand the whole change before you ship it.
 
-[Website](https://lighttable.bagerbach.com) | [Live demo](https://lighttable.bagerbach.com/demo/) | [Agent skill](skills/lighttable/SKILL.md) | [MIT license](LICENSE)
+Lighttable turns a big pull request into an architecture atlas: one static page with the system before and after, every flow, every trust boundary and every table.
+Each claim opens the code, diff or test run behind it.
+
+[Website](https://lighttable.bagerbach.com) | [A real atlas](https://lighttable.bagerbach.com/demo/) | [Agent skill](skills/lighttable/SKILL.md) | [MIT license](LICENSE)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/media/demo-hero-dark.png">
-  <img alt="A Lighttable document showing inline replay badges beside cited numbers and the Provenance Drawer docked open with a command, its SHA-256 digest, and a side-by-side original versus replayed diff" src="docs/media/demo-hero-light.png">
+  <img alt="The system map of the Dash #309 atlas in its Changed view: five zones of boxes and arrows, with new parts in green, changed parts in amber and the rest dimmed" src="docs/media/demo-hero-light.png">
 </picture>
 
-## What it does
+## What is in an atlas
 
-A Lighttable document is a folder containing `index.mdx` (or `index.md`) and a `captures/` directory.
-Each capture records a command run, a git diff, a file slice at a commit, or a local text snapshot once, pinned with a SHA-256 digest.
+- **One page first.** What changed in plain words, the few ideas that explain most of the code, and what was decided and why.
+- **The system, before and after.** A map that switches between Before, After, Changed and Since last update. Click a box to read its role, its files and its evidence.
+- **How it runs.** Who trusts whom, each flow step by step with its refusals, and how things change state.
+- **What is stored.** Tables, columns and JSON shapes, with the rules that only the migration knows.
+- **The why.** Short explainers where a new reader would stop and ask.
 
-Inside the document, every inline `<Cite>` value, chart bar, waterfall span, diff hunk, and verified map edge links back to its capture.
-Clicking one opens the Provenance Drawer beside the page without losing your reading position, showing the exact command, commit SHA, exit code, digest, and highlighted output.
+Every claim points at a capture: a command that ran, a git diff, or a piece of code at a commit, sealed with SHA-256.
+Clicking one slides the evidence in beside the page, and Escape puts you back where you were.
 
-When the codebase moves on, `lighttable replay` re-runs every repository-bound command in a fresh `git archive` export of a newer commit without editing the original captures.
-Values that moved read `5 (from 3)` in the sentence that cites them, broken checks or test runners that silently ran zero tests flip to `stale`, and the drawer diffs the original output against the new run side by side.
+Record a command before the change and `lighttable replay` it after, and the page reads `5 (from 3)`.
+Replay it again when `main` has moved on, and claims that no longer hold say `(stale)`, including a test run that silently ran no tests.
 
-For `base..head` walkthroughs, `<UndiscussedFiles capture="change" />` mechanically lists every changed file from the diff that the document never names or displays.
-`lighttable build` enforces truth only: unresolved `lt:` references, tampered SHA-256 captures, invalid MDX, files outside the document folder, or leaked credentials and private emails fail the build.
-Nothing counts words, enforces templates, or polices prose.
+The build fails when a reference leads nowhere, a capture was edited, a component cannot draw, a file lies outside the folder, or a secret would be published.
+It has no opinion on your prose.
 
 ## Quick start
 
@@ -36,7 +40,7 @@ npm install --save-dev @chhoumann/lighttable
 npx skills add chhoumann/lighttable --skill lighttable
 ```
 
-Create a document, record evidence, and build or preview:
+Then ask your agent for an atlas of a pull request. By hand, it goes like this:
 
 ```sh
 npx lighttable init doc
@@ -48,6 +52,7 @@ npx lighttable capture --dir doc --id tests --repo ../shop --ref v1.2 \
 
 # Record a git diff, a file slice at a commit, or a local text file
 npx lighttable capture --dir doc --id change --kind git-diff --repo ../shop --base v1.1 --head v1.2
+npx lighttable capture --dir doc --id retry --kind git-diff --repo ../shop --base v1.1 --head v1.2 --path src/retry.ts
 npx lighttable capture --dir doc --id policy --kind git-blob --repo ../shop --ref v1.2 --path src/policy.ts --lines 1-20
 npx lighttable capture --dir doc --id trace  --kind file --path ./trace.json
 
@@ -60,23 +65,22 @@ npx lighttable build --dir doc
 Write standard Markdown and point at captures by id, JSON pointer, or line range:
 
 ````mdx
-# Why checkout waits on retries
+# Orders settle in the background
 
-Checkout tries the payment provider up to <Cite ref="lt:stats#/retries" /> times and waits
-<Cite ref="lt:stats#/worstCaseMs" /> ms at most. [The retry tests](lt:tests) cover the first and last attempt.
+The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry tests](lt:tests) cover the first and last attempt.
 
-<Diff capture="change" file="src/payments/retry.ts" view="split" />
+<SystemMap title="From the cart to the bank" zones={["App", "Worker"]}
+  nodes={[
+    { id: "app", zone: "App", label: "Web app", what: "Sends the order." },
+    { id: "api", zone: "Worker", label: "Orders API", change: "modified", before: "Charged in the request.", after: "Queues a job.", refs: "lt:change#/files/0" },
+  ]}
+  edges={[{ from: "app", to: "api", label: "POST /orders" }]} />
 
-<UndiscussedFiles capture="change" />
+<ConceptCallout title="Why queue the charge?" refs="lt:policy">
+  The bank can take seconds. A job survives a closed tab, and a request does not.
+</ConceptCallout>
 
-```html live caption="Backoff schedule inside the 2,000 ms budget"
-<svg viewBox="0 0 640 56">
-  <line x1="0" x2="640" y1="28" y2="28" stroke="var(--border)" />
-  <circle cx="8" cy="28" r="7" fill="var(--chart-3)" />
-  <circle cx="70" cy="28" r="7" fill="var(--chart-3)" />
-  <circle cx="195" cy="28" r="7" fill="var(--chart-3)" />
-</svg>
-```
+<Diff capture="retry" view="split" />
 ````
 
 `lighttable build` outputs `doc/dist/index.html`, a self-contained static page that hosts anywhere and also opens straight from disk.
@@ -111,7 +115,7 @@ Documents can also import local `./component.tsx` modules (with plain CSS) and l
 | `<SystemMap nodes edges zones? />` or `<SystemMap capture />` | Zoned architecture map that switches between Before, After, Changed, and Since last update. Clicking a node shows its role, before and after, files, connections, and evidence. An underlined arrow opens the capture behind it. |
 | `<TrustMatrix hops />` | Every trust hop: caller, target, credential, what is checked, and what a refusal looks like. |
 | `<SequenceDiagram actors steps />` | Numbered messages between lifelines, with `alt`, `opt`, and `loop` frames, notes, and steps that open. A numbered list on a phone. |
-| `<StateMachine states transitions matrix? />` | Lifecycle diagram with guards and an inspector, plus a decision table for what several facts settle together. |
+| `<StateMachine states transitions matrix? />` | Lifecycle diagram with guards and an inspector, plus a decision table for what several facts settle together. A long table can start folded. |
 | `<SchemaView tables enums? payloads? />` | Tables, columns, migration-only rules, enums, and JSON shapes, with a Changed only filter. |
 | `<ConceptCallout title refs? collapsible?>` | Teaches one idea where the reader needs it. |
 | `<UndiscussedFiles capture title? />` | Changed files in a `git-diff` that the document never mentions or shows, collapsible by file. |
@@ -131,11 +135,11 @@ Every failure reports its exact `file:line:column`:
 ## Bundled agent skill
 
 `npx skills add chhoumann/lighttable --skill lighttable` installs [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) for coding agents.
-It teaches the CLI flags, `lt:` reference syntax, component contracts, `<Html>` theme variables, and a lean authoring approach: pick the smallest set of views that makes the point clear, bind numbers with `<Cite>` instead of retyping them, and check desktop and mobile builds in muted headless Chromium before sharing.
+It teaches how to build an atlas of a change, the props of every component, the `lt:` reference syntax and the CLI.
 
 ## Run the demo
 
-Browse the hosted interactive demo at [lighttable.bagerbach.com/demo/](https://lighttable.bagerbach.com/demo/), or run `examples/demo` locally:
+The demo is an atlas of a real pull request: 120 files across a server, a web app and an iPhone app. Read it at [lighttable.bagerbach.com/demo/](https://lighttable.bagerbach.com/demo/), or run it locally:
 
 ```sh
 git clone https://github.com/chhoumann/lighttable && cd lighttable

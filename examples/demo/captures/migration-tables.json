@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "migration-tables",
+  "label": "Migration 0024: verdicts, messages and the card trigger",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "migrations/0024_workstream_mission_room.sql",
+  "startLine": 19,
+  "endLine": 60,
+  "text": "-- What independent judges said, the latest last. It holds for `ledger_revision` alone.\nCREATE TABLE workstream_verdicts (\n  id TEXT PRIMARY KEY,\n  workstream_id TEXT NOT NULL REFERENCES workstreams (id) ON DELETE CASCADE,\n  outcome TEXT NOT NULL CHECK (outcome IN ('pass', 'fail')),\n  summary TEXT NOT NULL,\n  criteria_json TEXT NOT NULL DEFAULT '[]',\n  proof_url TEXT,\n  proof_label TEXT,\n  judge TEXT NOT NULL,\n  build_or_commit TEXT,\n  ledger_revision INTEGER NOT NULL,\n  judged_at TEXT NOT NULL\n);\nCREATE INDEX idx_workstream_verdicts_workstream ON workstream_verdicts (workstream_id, judged_at);\n\n-- What was said to the lead and by it, and between that what became of the plan (`kind = 'activity'`).\n-- `delivery` is only on what the owner said: whether the lead was told.\nCREATE TABLE workstream_messages (\n  id TEXT PRIMARY KEY,\n  workstream_id TEXT NOT NULL REFERENCES workstreams (id) ON DELETE CASCADE,\n  kind TEXT NOT NULL CHECK (kind IN ('comment', 'activity')),\n  author TEXT NOT NULL CHECK (author IN ('user', 'bot', 'system')),\n  author_name TEXT NOT NULL,\n  body TEXT NOT NULL,\n  attachments_json TEXT NOT NULL DEFAULT '[]',\n  annotations_json TEXT NOT NULL DEFAULT '[]',\n  meta_json TEXT,\n  delivery TEXT CHECK (delivery IN ('sending', 'delivered', 'failed')),\n  delivery_error TEXT,\n  created_at TEXT NOT NULL\n);\nCREATE INDEX idx_workstream_messages_workstream ON workstream_messages (workstream_id, created_at);\n\n-- A linked card that is finished, or opens again, changes the list as much as a tick does. It happens in many places, an\n-- alarm among them, so it is counted here. Finished is what `isCardOpen` says, and settling what is finished changes nothing.\nCREATE TRIGGER workstream_card_crossed AFTER UPDATE OF status, intent ON feed_cards\nWHEN (OLD.status IN ('done', 'dismissed') OR (OLD.status = 'active' AND OLD.intent IS 'done'))\n  <> (NEW.status IN ('done', 'dismissed') OR (NEW.status = 'active' AND NEW.intent IS 'done'))\nBEGIN\n  UPDATE workstreams SET ledger_revision = ledger_revision + 1 WHERE id IN (SELECT workstream_id FROM workstream_cards WHERE card_id = NEW.id);\nEND;",
+  "capturedAt": "2026-12-25T14:14:13.248Z",
+  "sha256": "8d5b3ff92df9d5e1546aee39c1a4151ed4211e4dcbed993d01100daddedb3c7a"
+}

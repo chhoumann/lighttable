@@ -79,6 +79,17 @@ test("wrapped text keeps every letter and fits, whatever it is made of", () => {
   assert.deepEqual(wrapText("SettlementWorker", 80, 13), ["Settlement", "Worker"], "a long word breaks at its seams")
 })
 
+test("labels too many for one row stand in several, each on its own edge and none on another", () => {
+  const edges = ["a", "b", "c", "d"].flatMap((name) => [{ from: "top", to: name }, { from: name, to: "top" }]).map((edge) => ({ ...edge, label: { main: 34, cross: 96 } }))
+  const { routes, breadth } = layoutGraph(["top", "a", "b", "c", "d"].map((id) => ({ id, breadth: 60 })), edges, 48, { slim: true })
+  const labels = routes.map((route) => route.label!)
+  assert.ok(new Set(labels.map((label) => Math.round(label.main))).size > 1, "one row cannot hold eight")
+  for (const [i, a] of labels.entries()) {
+    assert.ok(a.cross - 48 >= -0.01 && a.cross + 48 <= breadth + 0.01, "a label leaves the drawing")
+    for (const b of labels.slice(i + 1)) assert.ok(Math.abs(a.main - b.main) >= 33.9 || Math.abs(a.cross - b.cross) >= 95.9, "two labels overlap")
+  }
+})
+
 test("edges from one box leave it far enough apart to click each one", () => {
   const edges = Array.from({ length: 7 }, (_, i) => ({ from: "hub", to: `n${i}` }))
   const { routes, nodes } = layoutGraph(["hub", ...edges.map((edge) => edge.to)].map((id) => ({ id, breadth: 56 })), edges, LENGTH)

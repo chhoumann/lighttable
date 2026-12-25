@@ -249,7 +249,7 @@ export interface CaptureOptions {
   // git-diff
   base?: string
   head?: string
-  // git-blob and file
+  // git-diff, git-blob and file
   path?: string
   lines?: string
 }
@@ -312,9 +312,12 @@ export async function capture(options: CaptureOptions, note?: (text: string) => 
   if (kind === "git-diff") {
     const repo = repoAt(options.repo, kind)
     const [from, to] = [commitAt(repo, required(options.base, "--base <ref>", kind)), commitAt(repo, options.head ?? "HEAD")]
-    const output = git(repo, [...DIFF_ARGS, from, to])
+    const only = options.path
+    const output = git(repo, [...DIFF_ARGS, from, to, ...(only === undefined ? [] : ["--", `:(literal)${only}`])])
     if (output === null) throw new Error(`git diff ${from} ${to} failed in ${repo}`)
-    return writeCapture(doc, { ...base, kind, repo: repoName(repo), base: from, head: to, files: parseDiff(output) })
+    const files = parseDiff(output)
+    if (only !== undefined && !files.length) throw new UsageError(`${shortSha(from)}..${shortSha(to)} does not change "${only}".`)
+    return writeCapture(doc, { ...base, kind, repo: repoName(repo), base: from, head: to, ...(only !== undefined && { path: only }), files })
   }
   if (kind === "git-blob") {
     const repo = repoAt(options.repo, kind)

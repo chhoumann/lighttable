@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react"
 import type { ReactNode } from "react"
 import { ChangeTag, claimsOf, Inspector, listOf, Part, Prose, Refs, useInspected, type Change, type RefsProp } from "./atlas"
 import { Figure, fail, useLt } from "./context"
@@ -28,6 +29,8 @@ interface Transition {
 /** What several facts decide together: one row per rule, the first that matches wins unless the document says otherwise. */
 interface Matrix {
   title?: string
+  /** Starts folded under its title, for a table to look things up in. */
+  fold?: boolean
   axes: string[]
   outcome?: string
   groups: { label?: string; rules: { when: ReactNode[]; then: ReactNode; why?: ReactNode; refs?: RefsProp; change?: Change }[] }[]
@@ -75,7 +78,7 @@ export function StateMachine({ title = "Lifecycle", states: given = [], transiti
   )
 }
 
-function StandingTable({ title, axes, outcome = "Outcome", groups }: Matrix) {
+function StandingTable({ title, fold = false, axes, outcome = "Outcome", groups }: Matrix) {
   const { bundle } = useLt()
   if (!Array.isArray(axes) || !axes.length) fail("StateMachine", "matrix.axes must name at least one column")
   const checked = listOf("StateMachine", "matrix.groups", groups).map((group, g) => ({ ...group, rules: listOf("StateMachine", `matrix.groups[${g}].rules`, group.rules, ["when", "then"]).map((rule, i) => {
@@ -84,9 +87,7 @@ function StandingTable({ title, axes, outcome = "Outcome", groups }: Matrix) {
   }) }))
   const last = checked.some((group) => group.rules.some((rule) => rule.why || rule.claims.length))
   const columns = [...axes, outcome, ...(last ? ["Why"] : [])]
-  return (
-    <div className="lt-standing">
-      {title && <h4>{title}</h4>}
+  const table = (
       <table className="lt-grid-table" role="table">
         <thead><tr role="row">{columns.map((name) => <th key={name} role="columnheader" scope="col">{name}</th>)}</tr></thead>
         {checked.map((group, g) => (
@@ -102,6 +103,7 @@ function StandingTable({ title, axes, outcome = "Outcome", groups }: Matrix) {
           </tbody>
         ))}
       </table>
-    </div>
   )
+  if (!fold) return <div className="lt-standing">{title && <h4>{title}</h4>}{table}</div>
+  return <details className="lt-standing"><summary><ChevronRight aria-hidden="true" /><h4>{title ?? `${checked.reduce((sum, group) => sum + group.rules.length, 0)} rules`}</h4></summary>{table}</details>
 }

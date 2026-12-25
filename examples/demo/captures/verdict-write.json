@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "verdict-write",
+  "label": "Recording a verdict",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/workstreams.ts",
+  "startLine": 760,
+  "endLine": 786,
+  "text": "/**\n * Keeps what a judge said. It holds for the revision they read before they judged, which they have to name: whatever changed\n * while they were at it makes the verdict stale from the start. It changes nothing of what was judged, so the revision stays.\n */\nasync function decide(context: Context, before: Workstream): Promise<Response> {\n  const { db, now, request } = context;\n  const { criteria = [], proof_url = null, proof_label = null, build_or_commit = null, ...given } = await read(request, VERDICT);\n  requireFinalCheck(before);\n  requireKnownRevision(before, given.ledger_revision);\n  if (given.outcome === 'pass' && criteria.some(({ status }) => status === 'fail')) throw invalid('outcome', 'a pass has no failed criterion');\n  if (given.outcome === 'pass' && !proof_url) throw invalid('proof_url', 'a pass needs its proof');\n  const id = await context.receiptId(`verdict:${before.id}`);\n  const isKnown = (await db.prepare('SELECT 1 FROM workstream_verdicts WHERE id = ?').bind(id).first()) !== null;\n  if (!isKnown) {\n    const { outcome, summary, judge: who, ledger_revision } = given;\n    await change(context, before, {\n      stmts: [\n        db.prepare('INSERT OR IGNORE INTO workstream_verdicts (id, workstream_id, outcome, summary, criteria_json, proof_url, proof_label, judge, build_or_commit, ledger_revision, judged_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')\n          .bind(id, before.id, outcome, summary, JSON.stringify(criteria), proof_url && ownPath(proof_url, new URL(request.url).origin), proof_label, who, build_or_commit, ledger_revision, now),\n        db.prepare('UPDATE workstreams SET judging_json = NULL WHERE id = ?').bind(before.id),\n      ],\n      isProgress: true,\n      marks: [markMessage(context, { author: 'bot', author_name: who }, { change: outcome === 'pass' ? 'passed' : 'failed', title: null })],\n    });\n  }\n  return json({ workstream: await readDetail(context, before.id) }, isKnown ? 200 : 201);\n}",
+  "capturedAt": "2026-12-25T14:14:14.062Z",
+  "sha256": "56cca6b3fb7cee279393403ef112f2989e0ee3b61723e8a1be878c06a8b243b5"
+}

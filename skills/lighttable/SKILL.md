@@ -1,6 +1,6 @@
 ---
 name: lighttable
-description: Write or replay a @chhoumann/lighttable document, a freeform MDX page backed by immutable SHA-256 command, diff, and code captures. Use for system explainers, incident or telemetry deep dives, and base..head change walkthroughs where claims should open their proof. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs.
+description: Write or replay a @chhoumann/lighttable architecture atlas, one page that explains a large change or a system (map before and after, trust boundaries, flows, states, schema) where every claim opens a SHA-256 sealed command, diff, or code capture. Use for big pull requests, system explainers, and incident or telemetry deep dives. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs.
 ---
 
 # Lighttable
@@ -11,9 +11,21 @@ Run commands via `npx lighttable` after `npm i -D @chhoumann/lighttable`, or sta
 
 ## When to use it
 
+- **Atlases of a change:** help somebody understand a pull request too big to read as a diff, before it ships.
 - **System explainers:** trace how a subsystem behaves using captured outputs, code slices, and interactive visuals.
 - **Incident and telemetry deep dives:** lay out traces, latency splits, and failing commands where every number opens the raw capture.
 - **`base..head` change walkthroughs:** explain a meaningful diff, show verified runs, and expose undiscussed changed files mechanically with `<UndiscussedFiles>`.
+
+## Building an atlas
+
+1. **Read the change first,** at its commit. Note what each part did before, what it does now, and what the author decided. Treat the pull request text as a claim to check.
+2. **Capture as you read.** Take the ten to thirty pieces of code, diff and output that carry the explanation, each as small as it can be. `git-diff --path <file>` keeps one file of a large change. Everything captured is published with the page, so mind a private repo.
+3. **Measure what moved.** Capture a command that prints JSON at the base commit with `--repo` and `--ref`, then `replay` it at the head. `<Cite>` then reads `5 (from 3)` and the drawer shows both runs.
+4. **Write it in the order a reader needs it:** what the system is in two sentences, `<OnePageModel>`, `<SystemMap>`, `<TrustMatrix>`, a `<SequenceDiagram>` for each flow that matters, `<StateMachine>`, `<SchemaView>`. Leave out what the change does not touch.
+5. **Teach the why** in a `<ConceptCallout>` at the point where a newcomer would stop.
+6. **End with what was checked and what was not,** citing the runs. Say what is merged but not live.
+
+[The demo](https://lighttable.bagerbach.com/demo/) is an atlas of a 120-file pull request built this way. Its source is `examples/demo/index.mdx` in the repo.
 
 ## Commands
 
@@ -40,6 +52,7 @@ lighttable capture --dir doc --id check --repo ../app --env API_TOKEN --env BUDG
 
 # Git diff, git blob, or local text file
 lighttable capture --dir doc --id change --kind git-diff --repo ../app --base v1.1 --head v1.2
+lighttable capture --dir doc --id toast  --kind git-diff --repo ../app --base v1.1 --head v1.2 --path src/toast.ts
 lighttable capture --dir doc --id policy --kind git-blob --repo ../app --ref v1.2 --path src/policy.ts --lines 1-20
 lighttable capture --dir doc --id trace  --kind file --path ./trace.json
 ```
@@ -98,23 +111,24 @@ Shared by all of them:
 | `<SystemMap>` | `zones?: ["Client", "Edge"]` (bands, top to bottom), `nodes: [{ id, label?, group?, zone?, what?, before?, after?, update?, files?, refs?, change?, since? }]`, `edges: [{ from, to, label?, detail?, refs?, change?, since? }]`, `view?`, `title?`. Or `capture="<id>"` holding `{ nodes, edges }`. |
 | `<TrustMatrix>` | `hops: [{ from, to, boundary?, credential, enforces: text or [text], rejects, refs?, change? }]`, `title?` |
 | `<SequenceDiagram>` | `actors: [{ id, label?, sub? }]`, `steps` (see below), `title?` |
-| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, detail?, refs?, change? }]`, `matrix?: { title?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix or both. |
+| `<StateMachine>` | `states: [{ id, label?, initial?, terminal?, detail?, refs?, change? }]`, `transitions: [{ from, to, on, guard?, detail?, refs?, change? }]`, `matrix?: { title?, fold?, axes: [name], outcome?, groups: [{ label?, rules: [{ when: [one per axis], then, why?, refs?, change? }] }] }`, `title?`. Give states, a matrix or both. |
 | `<SchemaView>` | `tables: [{ name, note?, columns: [{ name, type, constraints?, nullable?, default?, note?, change? }], rules?: [{ name, rule, refs?, change? }], refs?, change? }]`, `enums?: [{ name, values: [text or { value, change? }], refs?, change? }]`, `payloads?: [{ name, shape: object or text, note?, refs?, change? }]`, `title?` |
 | `<ConceptCallout title refs? collapsible? open?>` | Children explain one idea in two to four sentences. Title it with the reader's question, such as "Why bind a verdict to a revision?" |
 
 - **SystemMap** offers Before, After and Changed once something has a `change`, and Since last update once something has a `since` (the same three values, compared with the last version of the document). Clicking a node shows its role, before and after, connections, files and evidence. An arrow with `refs` is underlined and opens its evidence; the legend counts those a `cmd`, `git-diff` or `git-blob` capture backs. Give every node a `zone` or none.
 - **SequenceDiagram** steps are, in order: a message `{ from, to, label, reply?, refused?, detail?, refs? }`, a frame `{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`, or a note `{ note, over?: [actorId] }`. `reply` draws dashed, `refused` in red. A message with `detail` or `refs` opens.
+- **StateMachine** tables of many rows read best with `fold: true`, which starts them closed under their title.
 - **SchemaView** opens changed tables and folds the rest. Put indexes, checks and triggers in `rules`, since those often exist only in the migration.
 
 ```mdx
-<SystemMap title="Checkout" zones={["Client", "API", "State"]}
+<SystemMap title="Orders" zones={["Client", "API", "State"]}
   nodes={[
     { id: "web", zone: "Client", label: "Storefront", what: "Sends the cart." },
-    { id: "api", zone: "API", label: "Checkout API", change: "modified", before: "Charged in the request.", after: "Queues a job.", files: ["src/checkout.ts"], refs: "lt:change#/files/0" },
+    { id: "api", zone: "API", label: "Orders API", change: "modified", before: "Charged in the request.", after: "Queues a job.", files: ["src/orders.ts"], refs: "lt:change#/files/0" },
     { id: "jobs", zone: "State", label: "Jobs", change: "added", what: "One row per charge owed." },
   ]}
   edges={[
-    { from: "web", to: "api", label: "POST /checkout" },
+    { from: "web", to: "api", label: "POST /orders" },
     { from: "api", to: "jobs", label: "enqueue", change: "added", refs: "lt:change#/files/0" },
   ]} />
 ```

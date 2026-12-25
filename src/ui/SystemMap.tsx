@@ -89,7 +89,8 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
   const [view, setView] = useState<View>(first ?? "after")
   const { picked, pick, close, trigger } = useInspected<string>()
   const node = nodes.find((item) => item.id === picked && !seen(view, item).hidden)
-  const beside = width >= 940
+  // Below this the map would have to shrink to make room for the panel.
+  const beside = width >= 1180
   const labelOf = (id: string) => nodes.find((item) => item.id === id)!.label
   const shown = nodes.map((item) => ({ ...item, now: seen(view, item) })).filter(({ now }) => !now.hidden)
   const changed = shown.filter(({ now }) => now.change)
