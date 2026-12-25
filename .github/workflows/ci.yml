@@ -67,6 +67,15 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: npm run check:dead
       - run: npm run typecheck
+      # A test runs Go for real, and compiling Go's standard library is a quarter of the CPU time of npm test.
+      - if: ${{ !inputs.release }}
+        id: go
+        run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - if: ${{ !inputs.release }}
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: go-build-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}
       # npm test starts with npm run build and npm run check:clean.
       - run: npm test | tee "$RUNNER_TEMP/unit.log"
       - name: Unit results
