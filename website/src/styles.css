@@ -768,36 +768,6 @@ pre {
   gap: 40px 24px;
 }
 
-/* Four passes, in order, under one rule. */
-.passes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px;
-  margin: 0;
-  padding: 24px 0 0;
-  border-top: 1px solid var(--line-strong);
-  counter-reset: pass;
-  list-style: none;
-}
-
-.passes li {
-  font-size: 16px;
-  line-height: 1.55;
-  counter-increment: pass;
-}
-
-.passes li::before {
-  content: counter(pass);
-  color: var(--ink-3);
-  font-variant-numeric: tabular-nums;
-}
-
-.passes strong {
-  display: block;
-  margin: 4px 0 6px;
-  font-size: 17px;
-}
-
 /*
   The loupe. Two captures of one map lie on top of each other and differ only
   in the references the map folds; the lens clips the upper one to a circle,
@@ -1035,10 +1005,6 @@ figcaption {
   .asks > .ask {
     grid-column: auto;
   }
-
-  .passes {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 /* Phone */
@@ -1228,11 +1194,6 @@ figcaption {
     aspect-ratio: 380 / 264;
     object-fit: cover;
     object-position: 0 0;
-  }
-
-  .passes {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
   }
 
   [data-loupe-stage] {

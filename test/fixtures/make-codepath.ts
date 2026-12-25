@@ -16,7 +16,7 @@ import { fileURLToPath } from "node:url"
 */
 
 const SHOP = path.join(path.dirname(fileURLToPath(import.meta.url)), "reviews", "acme-shop-pr42", "screens")
-export const CODEPATH_SLUG = "acme-refunds-pr3"
+export const CODEPATH_SLUG = "acme-refunds"
 
 const BASE: Record<string, string> = {
   "web/refund.js": `export function refundButton(order) {
@@ -133,7 +133,7 @@ function write(root: string, file: string, content: string | Buffer) {
   writeFileSync(path.join(root, file), content)
 }
 
-/** Writes the repo at `<dir>/repo` and the packet at `<dir>/reviews/acme-refunds-pr3`. */
+/** Writes the repo at `<dir>/repo` and the packet at `<dir>/reviews/acme-refunds`. */
 export function makeCodepathPacket(dir: string) {
   const repo = path.join(dir, "repo")
   mkdirSync(repo, { recursive: true })
@@ -167,7 +167,7 @@ export function makeCodepathPacket(dir: string) {
   write(packet, "traces/why-clamp.jsonl", TRACE)
 
   json("review-core", {
-    meta: { repository: "acme/refunds", pullRequest: 3, title: "Refund only what is left on an order", base, head, fileCount: 4, additions: 56, deletions: 2 },
+    meta: { repository: "acme/refunds", title: "Refund only what is left on an order", base, head, fileCount: 4, additions: 56, deletions: 2 },
     brief: {
       touches: "The refund button on an order and the handler that records each refund.",
       before: "A refund retried after a timeout was recorded twice, and the customer got back more than they paid.",

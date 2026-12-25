@@ -37,7 +37,7 @@ export function parseAnchor(anchor: CodeAnchor): ParsedAnchor {
   return parsed
 }
 
-export function anchorOverlaps(a: ParsedAnchor, b: ParsedAnchor): boolean {
+function anchorOverlaps(a: ParsedAnchor, b: ParsedAnchor): boolean {
   return a.path === b.path && a.start <= b.end && b.start <= a.end
 }
 

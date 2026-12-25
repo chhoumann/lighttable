@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs"
 import { test } from "node:test"
 import { evidenceKey, evidenceStore } from "../../src/kit/evidenceStore.ts"
 import type { ViewRef } from "../../src/types/review.ts"
-import { resolveTarget } from "../../src/kit/viewRefs.ts"
+import { evidenceCount, resolveTarget } from "../../src/kit/viewRefs.ts"
 
 test("the shell uses explicit triggers and evidence components leave requests to the cache", () => {
   const component = (name: string) => readFileSync(new URL(`../../src/kit/${name}.tsx`, import.meta.url), "utf8")
@@ -11,6 +11,10 @@ test("the shell uses explicit triggers and evidence components leave requests to
   for (const name of ["EvidenceDrawer", "ProjectionEvidence"]) {
     assert.doesNotMatch(component(name), /\bfetch\(|\buseEffect\(/)
   }
+})
+
+test("the evidence drawer remains reachable when its only item is an uncited comparison", () => {
+  assert.equal(evidenceCount({ projectionFiles: { services: "projections/services.json" } }), 1)
 })
 
 test("go resolves citations and forwards direct routes, anchors on the brief and explicit evidence", () => {

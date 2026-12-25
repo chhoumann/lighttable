@@ -98,7 +98,9 @@ const hunk: Schema<AuthoredCodeHunk> = (v, p, issue) => {
   return invalid(issue, p + " needs exactly one of code or diff")
 }
 const meta = object({
-  repository: text, pullRequest: num, title: text, base: text, head: text, ...counts, pullRequestUrl: optText,
+  repository: text, pullRequest: optional(integerFrom(1)), title: text, base: text, head: text, ...counts,
+  pullRequestUrl: optional((v, p, issue) =>
+    typeof v === "string" && /^https:\/\/\S+$/i.test(v) && URL.canParse(v) ? v : invalid(issue, p + " must be an https URL")),
   stackContext: optional(object({ stackName: optText, position: num, total: num })),
 })
 const subsystem = object({ id: text, label: text, summary: text, ...counts, skim: optBool, structuralBreakdown: optional(breakdown) })

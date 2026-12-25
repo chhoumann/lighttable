@@ -14,7 +14,6 @@ import { CLI, ROOT, qaFailure, run, runAsync, tempDir, type Run } from "../helpe
 
 const BROKEN_DIAGRAM = { sections: [{ id: "flow", title: "Flow", blocks: [{ kind: "diagram", source: "flowchart LR\n  A[Client] -->", caption: "A broken diagram." }] }] }
 
-/** A brief near its 130-word cap, in whole sentences. */
 const FULL_BRIEF = {
   touches:
     "Acme's ledger records the money a business receives and pays out. This change lets treasury clerks correct a mistaken journal entry from the console.",
@@ -150,9 +149,6 @@ test("a diagram pele cannot draw fails verify with its line, and with verify ski
 })
 
 test("the fold gate takes a full brief on a phone, and fails one whose opening or call starts below the first screen", () => {
-  const words = (text: string) => text.split(/\s+/).length
-  const briefWords = ["touches", "before", "after", "judgment"].reduce((sum, key) => sum + words(FULL_BRIEF[key as keyof typeof FULL_BRIEF] as string), 0)
-  assert.ok(briefWords > 115 && briefWords <= 130, `the full brief is ${briefWords} words, near its cap`)
   const briefs = (slug: string) => pages(slug).filter((page) => page.route === `#/r/${slug}`) as (Page & { fold: Fold })[]
 
   // This brief fits its call on the first screen even on phones, where only the opening is required.

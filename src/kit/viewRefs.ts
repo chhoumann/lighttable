@@ -35,9 +35,9 @@ export function resolveTarget(target: GoTarget, resolve: (ref: ViewRef) => RefTa
   return resolve(target)
 }
 
-/** How many things the evidence drawer lists: code, runs, data examples and trace excerpts. */
-export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens" | "traces">): number {
-  return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0) + (review.traces?.length ?? 0)
+/** Each projection file has one drawer entry, even when a proof also cites it. */
+export function evidenceCount(review: Pick<LoadedReview, "hunks" | "receipts" | "specimens" | "traces" | "projectionFiles">): number {
+  return (review.hunks?.length ?? 0) + (review.receipts?.length ?? 0) + (review.specimens?.length ?? 0) + (review.traces?.length ?? 0) + Object.keys(review.projectionFiles).length
 }
 
 function byId<T extends { id: string }>(items: readonly T[] | undefined): Map<string, T> {

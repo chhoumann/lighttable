@@ -67,7 +67,7 @@ export interface FeedbackBundle {
   /** The review packet's folder name. */
   reviewId: string
   repository: string
-  pullRequest: number
+  pullRequest?: number
   head: string
   /** The host's revision of the published review, when it has one. */
   revisionId?: string
@@ -93,7 +93,7 @@ export interface FeedbackSubmissionResult {
 export interface AskAgentRequest {
   reviewId: string
   repository: string
-  pullRequest: number
+  pullRequest?: number
   head: string
   revisionId?: string
   path?: string

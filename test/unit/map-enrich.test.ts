@@ -338,7 +338,6 @@ test("the file is strict: an unknown field, an overlong line, a local path or pr
       'concepts[0].id must be a lowercase slug, such as "map-shell"',
       "concepts[0].summary is 161 characters; keep it within 160",
       "edges[0].why names a local path; keep paths relative to the repo",
-      "flows[0].steps[0].label holds an em dash; use a plain dash",
       "flows[0].steps[0].data holds a real-looking email address (...@gmail.com)",
       "flows[0].steps[1].label names a local path; keep paths relative to the repo",
       "modules.src/cli.summary names a local path; keep paths relative to the repo",

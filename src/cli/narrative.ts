@@ -2,23 +2,10 @@ import type { CodepathBlock, JourneyScreen, ModelCheck, WalkthroughBlock } from 
 import { ltAnchor } from "../kit/anchors"
 import { failed, locate, readLines } from "../kit/code/lines"
 import { countOf } from "../kit/count"
-import { narrativeTexts, proseOf, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
+import { narrativeTexts, REF_GRAMMAR, tokenize } from "../kit/narrative/inline"
 import { filled, list, type Report } from "./check"
 import { diagramNodeIds } from "./diagram"
-import { checkScope, CODE, isSlug, mapTexts, narrativeOf, TALLY, type Index, type ReviewData } from "./gates"
-
-/*
-  The gates of the reading flow's prose: the walkthrough, the primers, the
-  decisions and the open questions. Every walkthrough block holds what its
-  kind needs; pele can draw every diagram, and each node a diagram links is
-  one it draws; every visual slot is one the packet registers; every inline
-  map has the data it draws; each model check has a prompt, a reveal and at
-  most one right answer; the prose is specific.
-*/
-
-/** Phrases that fill space instead of saying something. */
-const BOILERPLATE =
-  /\b(let'?s (?:dive|explore|take a (?:closer )?look)|dive (?:deep )?into|delves?|it(?:'s| is) worth (?:noting|mentioning)|in conclusion|in summary|to summari[sz]e|needless to say|as (?:we|you) can see|at the end of the day|game[- ]?changer|seamless(?:ly)?|cutting[- ]edge|state[- ]of[- ]the[- ]art)\b/i
+import { checkScope, isSlug, mapTexts, narrativeOf, type Index, type ReviewData } from "./gates"
 
 export interface WalkthroughSpend {
   sections: number
@@ -194,18 +181,10 @@ function checkModelChecks(r: Report, review: ReviewData): number {
   return count
 }
 
-/** The prose of the whole reading flow and of the system map: refs that parse, no boilerplate, codes or tallies. */
 export function checkNarrative(r: Report, review: ReviewData): number {
-  const texts = [...narrativeTexts(narrativeOf(review)).filter((item) => !item.plain), ...mapTexts(review.architecture)]
+  const texts = [...narrativeTexts(narrativeOf(review)), ...mapTexts(review.architecture)]
   for (const { where, text } of texts) {
     for (const token of tokenize(text)) if (token.kind === "bad-ref") r.fail(`${where} cites "${token.raw}", which is not a ref; write ${REF_GRAMMAR}`)
-    const words = proseOf(text)
-    const boilerplate = BOILERPLATE.exec(words)
-    if (boilerplate) r.fail(`${where} is boilerplate ("${boilerplate[0]}"); say the specific thing`)
-    const code = CODE.exec(words)
-    if (code) r.fail(`${where} names an internal code ("${code[0]}"); say what it is in words`)
-    const tallied = TALLY.exec(words)
-    if (tallied) r.fail(`${where} holds a process tally ("${tallied[0]}"); counts belong in a receipt`)
   }
   return checkModelChecks(r, review)
 }

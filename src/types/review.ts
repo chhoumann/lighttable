@@ -102,14 +102,14 @@ export interface StackContext {
 
 export interface ReviewMeta {
   repository: string
-  pullRequest: number
+  pullRequest?: number
   title: string
   base: string
   head: string
   fileCount: number
   additions: number
   deletions: number
-  /** Links the PR number in the review's header. */
+  /** Links to the PR from the review header. */
   pullRequestUrl?: string
   stackContext?: StackContext
   /** The PR-wide mechanical vs behavioral breakdown, loaded from data/structural.json. */

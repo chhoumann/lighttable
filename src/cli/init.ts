@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises"
 import path from "node:path"
 import { isCommitSha, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
-import { PACKET_DATA_FILES } from "../kit/packet"
+import { PACKET_DATA_FILES, repositoryLabel } from "../kit/packet"
 import type { SubsystemEntry } from "../types/review"
 import { UsageError, type ParsedArgs } from "./args"
 import { diffCounts, git, numstat, resolveCommit, type DiffCounts, type NumstatRow } from "../git.ts"
@@ -38,21 +38,20 @@ function gitHome(dir: string): { root: string; ignored: boolean } | null {
   return root === null ? null : { root: root.trim(), ignored: git(dir, ["check-ignore", "-q", "."]) !== null }
 }
 
-function readme({ slug, repo, pr, cli, dirFlag, target }: {
+function readme({ slug, label, cli, dirFlag, target }: {
   slug: string
-  repo: string
-  pr: number
+  label: string
   cli: string
   dirFlag: string
   target: string
 }): string {
-  return `# ${repo} #${pr}
+  return `# ${label}
 
 A lighttable review packet.
 
 | File | Holds |
 | --- | --- |
-| \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, PR, pinned \`base\` and \`head\`, counts), the \`brief\` (\`touches\`, \`before\`, \`after\`, a before-and-after \`example\`, and the \`judgment\` the reader makes), \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`, and \`openQuestions\` when the review could not settle something. |
+| \`data/${PACKET_DATA_FILES.core}\` | \`meta\` (repository, optional PR, pinned \`base\` and \`head\`, counts), the \`brief\` (\`touches\`, \`before\`, \`after\`, a before-and-after \`example\`, and the \`judgment\` the reader makes), \`unchecked\`, \`subsystems\` (where the files went), cited \`hunks\`, and \`openQuestions\` when the review could not settle something. |
 | \`data/${PACKET_DATA_FILES.receipts}\` | What \`${cli} prove\` ran. Never typed by hand. |
 | \`data/${PACKET_DATA_FILES.primers}\` | Optional: key concepts (a crisp zero-context TLDR right before How it works), each in plain words. |
 | \`data/${PACKET_DATA_FILES.decisions}\` | Optional: the choices the change made, \`judgment\` calls to weigh and \`routine\` ones on record, each citing what shows it. |
@@ -62,7 +61,7 @@ A lighttable review packet.
 | \`visuals/*.tsx\` | Interactive components a walkthrough \`visual\` block places, registered in \`index.tsx\`'s \`visuals\`. |
 | \`receipts/<id>.log\`, \`traces/<id>.<ext>\` | Each receipt's whole output, and each trace excerpt as recorded. |
 
-Every map, data example, screen and visual must be shown by the brief or the reading flow. Cite at least one of the code hunks, runs and trace excerpts each; the evidence drawer lists the rest.
+Cite the evidence that supports your claims. List anything you did not check in \`unchecked\`.
 
 \`\`\`sh
 ${cli} prove ${slug}${dirFlag} --target-repo ${target} --id tests-head --sha head -- npm test
@@ -126,9 +125,9 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   const repo = args.get("repo") ?? (targetRepo && githubRepo(targetRepo)) ?? (targetRepo ? undefined : REPO_PLACEHOLDER)
   if (repo === undefined) throw new UsageError(`--repo <owner/repo> is needed: the origin of ${targetRepo} is not a GitHub repository.`)
   if (!REPO.test(repo)) throw new UsageError(`--repo must be owner/repo, not "${repo}".`)
-  const prValue = args.get("pr") ?? "1"
-  const pr = Number(prValue)
-  if (!Number.isInteger(pr) || pr <= 0) throw new UsageError(`--pr must be a pull request number, not "${prValue}".`)
+  const prValue = args.get("pr")
+  const pr = prValue === undefined ? undefined : Number(prValue)
+  if (pr !== undefined && (!Number.isSafeInteger(pr) || pr <= 0)) throw new UsageError(`--pr must be a pull request number, not "${prValue}".`)
   const baseRef = args.get("base")
   const headRef = args.get("head")
   if (targetRepo !== undefined && (baseRef === undefined || headRef === undefined)) throw new UsageError("--target-repo needs --base <ref> and --head <ref> to pin.")
@@ -143,20 +142,23 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   const pinned = targetRepo === undefined ? null : pinRange(targetRepo, baseRef!, headRef!)
   const base = pinned?.base ?? baseRef ?? ZERO_SHA
   const head = pinned?.head ?? headRef ?? ZERO_SHA
+  const label = pr === undefined
+    ? `${repo} ${baseRef ? shortSha(base) : "base"}..${headRef ? shortSha(head) : "head"}`
+    : repositoryLabel({ repository: repo, pullRequest: pr })
   const cli = lighttableCommand()
   const dirArg = args.get("dir")
   const dirFlag = dirArg === undefined ? "" : ` --dir ${shellJoin([dirArg])}`
   const files: Record<string, string> = {
-    "README.md": readme({ slug, repo, pr, cli, dirFlag, target: target ? shellJoin([target]) : "<path to a clone>" }),
+    "README.md": readme({ slug, label, cli, dirFlag, target: target ? shellJoin([target]) : "<path to a clone>" }),
     [`data/${PACKET_DATA_FILES.core}`]: json({
       meta: {
         repository: repo,
         pullRequest: pr,
-        title: args.get("title") ?? `${repo} #${pr}`,
+        title: args.get("title") ?? label,
         base,
         head,
         ...(pinned?.counts ?? { fileCount: 0, additions: 0, deletions: 0 }),
-        pullRequestUrl: `https://github.com/${repo}/pull/${pr}`,
+        pullRequestUrl: pr === undefined ? undefined : `https://github.com/${repo}/pull/${pr}`,
       },
       brief: { touches: "", before: "", after: "", example: { kind: "receipts", baseReceiptId: "", headReceiptId: "" }, judgment: "" },
       unchecked: [],
@@ -177,9 +179,9 @@ export async function init(args: ParsedArgs, dir: string): Promise<number> {
   console.log(`Created ${shown}/ (${Object.keys(files).join(", ")}).`)
   if (pinned) {
     const { counts, subsystems, given } = pinned
-    if (given) console.log(`Pinned meta.base to the merge base ${shortSha(base)} (was ${shortSha(given)}): verify counts base..head, which matches the PR's diff only from the merge base.`)
+    if (given) console.log(`Pinned meta.base to the merge base ${shortSha(base)} (was ${shortSha(given)}): verify counts the changes from the merge base to head.`)
     console.log(`Pinned ${shortSha(base)}..${shortSha(head)} in ${targetRepo}: ${countOf(counts.fileCount, "file")}, +${counts.additions} / -${counts.deletions}, in ${countOf(subsystems.length, "subsystem")} by top-level folder.`)
-    console.log(`Write each subsystem's one-sentence summary in data/${PACKET_DATA_FILES.core}, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.`)
+    console.log(`Write each subsystem's summary in data/${PACKET_DATA_FILES.core}, or regroup the files: verify fails an empty summary, and the subsystems' counts must add up to meta's.`)
   } else if (baseRef === undefined || headRef === undefined) {
     console.log(`Fill in meta.base and meta.head in data/${PACKET_DATA_FILES.core}, or rerun ${cli} init with --target-repo <path> --base <ref> --head <ref>: verify rejects the zero SHAs.`)
   }

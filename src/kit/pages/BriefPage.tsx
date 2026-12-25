@@ -37,7 +37,7 @@ export const BRIEF_TITLE_ID = "brief-title"
 function Head({ review }: { review: LoadedReview }) {
   const { meta } = review
   const stack = meta.stackContext
-  const number = `#${meta.pullRequest}`
+  const number = meta.pullRequest === undefined ? undefined : `#${meta.pullRequest}`
   return (
     <header className="br-head">
       <h1 id={BRIEF_TITLE_ID}>{meta.title}</h1>
@@ -46,7 +46,7 @@ function Head({ review }: { review: LoadedReview }) {
           {meta.repository}{" "}
           {meta.pullRequestUrl ? (
             <a className="br-change-link" href={meta.pullRequestUrl} target="_blank" rel="noreferrer" data-change-link="">
-              {number}
+              {number ?? "Pull request"}
             </a>
           ) : (
             number

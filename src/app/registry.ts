@@ -23,7 +23,7 @@ export const REVIEWS: LoadedReview[] = packets
     const journeys = review.journeys && { ...review.journeys, assets: screens }
     return { ...review, id, journeys, screenFiles: screens, screenSizes, receiptLogs: logs, probeSources: probes, projectionFiles: projections, traceFiles: traces }
   })
-  .sort((a, b) => a.meta.repository.localeCompare(b.meta.repository) || a.meta.pullRequest - b.meta.pullRequest || a.id.localeCompare(b.id))
+  .sort((a, b) => a.meta.repository.localeCompare(b.meta.repository) || (a.meta.pullRequest ?? 0) - (b.meta.pullRequest ?? 0) || a.id.localeCompare(b.id))
 
 /** The one review a standalone build shows, with no hub and no switcher. */
 export const STANDALONE: LoadedReview | null = standalone ? (REVIEWS[0] ?? null) : null

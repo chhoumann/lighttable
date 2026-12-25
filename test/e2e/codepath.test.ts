@@ -41,13 +41,13 @@ const BUTTON = "  return `<button data-order=\"${order.id}\">Refund up to ${left
 
 test("a JSON-only codepath packet verifies against git, passes qa, and keeps the reader in place through steps, notes and zooms", async () => {
   const work = tempDir("codepath")
-  const { reviews, repo, packet } = makeCodepathPacket(work)
+  const { reviews, repo, packet, base, head } = makeCodepathPacket(work)
   assert.equal(existsSync(path.join(packet, "index.tsx")), false, "the packet is its data alone")
 
   const verified = lighttable(["verify", "--dir", reviews, "--target-repo", repo])
   assert.equal(verified.code, 0, verified.output)
   assert.match(verified.stdout, /^PASS 5 unique anchors resolved across 6 blobs, 5 hunks verbatim$/m)
-  assert.match(verified.stdout, /^PASS 3 code notes across 5 hunks stay sparse and specific$/m)
+  assert.match(verified.stdout, /^PASS 3 code notes across 5 hunks with valid anchors$/m)
 
   // A cold reader meets each codepath as its title and its steps in order, as the player labels them.
   const read = lighttable(["reader-text", "--dir", reviews, "--review", CODEPATH_SLUG])
@@ -111,7 +111,16 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     await desktop.configure({ id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" })
 
     // 1. The screen codepath: each step's hunk, side and exact lines, the page held still, the panes side by side.
+    await desktop.load(hub.replace(/#.*/, "#/"))
+    assert.equal(await desktop.evaluate(() => document.querySelector(".hub-card-repo")?.textContent), "acme/refunds")
     await desktop.load(hub)
+    const metadata = await desktop.evaluate(() => ({
+      repository: document.querySelector(".br-meta > span")?.textContent?.trim(),
+      range: document.querySelector(".br-meta .lt-mono")?.textContent,
+      link: Boolean(document.querySelector("[data-change-link]")),
+      rail: document.querySelector(".lt-rail-repo")?.textContent?.trim(),
+    }))
+    assert.deepEqual(metadata, { repository: "acme/refunds", range: `${base.slice(0, 9)}..${head.slice(0, 9)}`, link: false, rail: "refunds" })
     const page = '[data-lt-anchor="walkthrough:page:block:0"] [data-codepath]'
     await desktop.evaluate((sel: string) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), page)
     const read = () =>

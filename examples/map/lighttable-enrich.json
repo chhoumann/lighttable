@@ -219,15 +219,15 @@
       "id": "engine",
       "label": "Verify & QA Engine",
       "group": "CLI",
-      "summary": "The gates verify runs over a packet's words, proofs and projections, and the Chrome probes qa runs over every rendered page.",
-      "owns": "Deciding whether a packet is a review a stranger can read and trust.",
+      "summary": "The CLI verifies citations, proofs and projections. Chrome checks the rendered pages.",
+      "owns": "Checking packet evidence and the rendered review.",
       "invariants": [
         "Every gate prints PASS or FAIL, and each failure names the field it fails at.",
         "qa measures the rendered page: overflow, contrast and console errors, in both themes."
       ],
       "keyTypes": [
         "checkBrief",
-        "checkBudget",
+        "checkRefs",
         "Report",
         "Cdp",
         "startChrome"
@@ -501,7 +501,7 @@
         {
           "nodeId": "engine",
           "fromNodeId": "cli",
-          "label": "The gates hold the brief, walkthrough, receipts and citations to their rules and reading budgets.",
+          "label": "The verifier checks the brief and walkthrough, matches receipts to their logs and resolves citations.",
           "data": "a PASS or FAIL line per gate"
         },
         {

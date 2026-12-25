@@ -1,7 +1,7 @@
 import { fromDataPack } from "../../src/kit/packet.ts"
 import assert from "node:assert/strict"
 import { createHash } from "node:crypto"
-import { mkdirSync, rmSync, writeFileSync } from "node:fs"
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { before, test } from "node:test"
 import { CLI, inParallel, lighttable, run, runAsync, tempDir, writeRepo } from "../helpers.ts"
@@ -355,12 +355,6 @@ const question = (p: Packet, id: string) => (p.core.openQuestions as Record<stri
 const decision = (p: Packet, id: string) => p.decisions.decisions.find((item) => item.id === id)!
 const section = (p: Packet) => p.walkthrough.sections[0]!
 const check = (p: Packet) => section(p).checks[0]
-/** Drops every citation of the refundable remainder's code: the question's witness and link, and the decision's evidence. */
-const uncite = (p: Packet) => {
-  question(p, "remainder").proof = { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head }
-  question(p, "remainder").see.shift()
-  decision(p, "store-refunded").evidence.shift()
-}
 const trace = (p: Packet) => p.traces.traces[0]!
 /** Replaces the run log as a rerun would, so its digest still matches. */
 const setLog = (p: Packet, log: string) => {
@@ -372,8 +366,6 @@ const setTrace = (p: Packet, text: string) => {
   p.trace = text
   trace(p).sha256 = createHash("sha256").update(text).digest("hex")
 }
-/** A paragraph of `n` plain words. */
-const words = (n: number, word = "refunds") => Array(n).fill(word).join(" ")
 /** A story for the brief's example: the case of one order in plain words, with the data that shows it. */
 const STORY = {
   kind: "story",
@@ -502,22 +494,10 @@ const MUTANTS: Mutant[] = [
   { defect: "unknown table change in a walkthrough payload", mutate: (p) => section(p).blocks.push({ kind: "payload", title: "Refunds", view: invalidTable }), expect: /FAIL walkthrough section remainder blocks\[\d+\]\.view\.rows\[0\]\.change: "added" is not one of/ },
   { defect: "missing subsystems would crash the loader", mutate: (p) => Reflect.deleteProperty(p.core, "subsystems"), expect: /FAIL the app cannot load this packet: .*map/ },
   { defect: "an analogy block, which the walkthrough no longer has", mutate: (p) => (section(p).blocks[1].kind = "analogy"), expect: /FAIL walkthrough section remainder blocks\[1\]\.kind: "analogy" is not one of prose, callout, /, failures: 1 },
-  { defect: "em dash", mutate: (p) => (p.core.subsystems[0]!.label = `Orders ${EM_DASH} refunds`), expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/ },
-  { defect: "em dash in a code note", mutate: (p) => ((p.core.hunks[0]!.annotations as { text: string }[])[0]!.text = `Subtracts what was refunded ${EM_DASH} a second refund sees only the remainder.`), expect: /FAIL data\/review-core\.json:\d+ holds an em dash; use a plain dash/ },
   { defect: "dangling hunk id", mutate: (p) => (question(p, "remainder").see[0].id = "missing-hunk"), expect: /FAIL open question remainder see\[0\] points at hunk "missing-hunk", which does not exist/ },
   { defect: "dangling decision ref", mutate: (p) => (section(p).blocks[6].caption = "See [the decision](decision:missing)."), expect: /FAIL walkthrough section remainder blocks\[6\]\.caption points at decision "missing", which does not exist/ },
   { defect: "dangling primer ref", mutate: (p) => (section(p).blocks[0].text += " See [it](primer:missing)."), expect: /FAIL walkthrough section remainder blocks\[0\]\.text points at primer "missing", which does not exist/ },
   { defect: "count mismatch between files", mutate: (p) => (p.core.subsystems[0]!.additions = 6), expect: /FAIL subsystems additions is 12, but review-core\.json meta says 11/ },
-  {
-    defect: "note spam",
-    mutate: (p) =>
-      (p.core.hunks[1]!.annotations as unknown[]).push(
-        { line: 1, kind: "note", text: "The new table holds one row per accepted refund." },
-        { line: 5, kind: "risk", text: "The table lock is brief because the table is new." },
-      ),
-    expect: /FAIL hunk migration-sql: 3 notes on 6 lines reads as line-by-line narration/,
-  },
-  { defect: "filler note", mutate: (p) => ((p.core.hunks[0]!.annotations as { text: string }[])[0]!.text = "Returns the refundable amount for the order."), expect: /FAIL hunk refundable-fn: note on line 12 restates the code/ },
   { defect: "bad vocabulary value", mutate: (p) => (p.architecture.nodes[0]!.status = "rewritten"), expect: /FAIL architecture\.nodes\[0\]\.status: "rewritten" is not one of unchanged, modified, added, removed/ },
   {
     defect: "a foundation that depends on a module left on the map",
@@ -569,6 +549,8 @@ const MUTANTS: Mutant[] = [
     expect: () => new RegExp(`FAIL data/structural\\.json classifies ${base.slice(0, 9)}\\.\\.${base.slice(0, 9)}, but meta pins ${base.slice(0, 9)}\\.\\.${head.slice(0, 9)}; rerun lighttable classify --write`),
   },
   { defect: "a stack position past its total", mutate: (p) => (p.core.meta.stackContext = { position: 3, total: 2 }), expect: /FAIL meta\.stackContext\.position must be within 1\.\.total/ },
+  { defect: "a fractional PR number", mutate: (p) => (p.core.meta.pullRequest = 1.5), expect: /FAIL meta\.pullRequest must be a safe integer >= 1/ },
+  { defect: "a malformed PR URL", mutate: (p) => (p.core.meta.pullRequestUrl = "https://[bad"), expect: /FAIL meta\.pullRequestUrl must be an https URL/ },
   { defect: "a pull request link that is not https", mutate: (p) => (p.core.meta.pullRequestUrl = "github.com/acme/shop/pull/9"), expect: /FAIL meta\.pullRequestUrl must be an https URL/ },
 
   /* The change brief */
@@ -576,42 +558,15 @@ const MUTANTS: Mutant[] = [
   { defect: "empty brief field", mutate: (p) => (p.core.brief.before = ""), expect: /FAIL brief\.before is empty/ },
   { defect: "no judgment", mutate: (p) => delete p.core.brief.judgment, expect: /FAIL brief\.judgment must be a string/ },
   { defect: "brief example scenario that does not exist", mutate: (p) => (p.core.brief.example.scenarioId = "three-refunds"), expect: /FAIL brief\.example points at scenario "three-refunds", which specimen refund-row does not have/ },
-  { defect: "symbol in the brief", mutate: (p) => (p.core.brief.after = "Each order now runs refundable() before a refund."), expect: /FAIL brief\.after names a code symbol \("refundable\(\)"\)/ },
-  { defect: "file path in the judgment", mutate: (p) => (p.core.brief.judgment = "Decide whether 0001_refunds.sql can ship."), expect: /FAIL brief\.judgment names a code symbol \("0001_refunds\.sql"\)/ },
-  { defect: "hedge in the judgment", mutate: (p) => (p.core.brief.judgment = "Decide whether the migration might lock orders."), expect: /FAIL brief\.judgment hedges \("might"\)/ },
-  { defect: "a code span in the brief, which shows as typed", mutate: (p) => (p.core.brief.after = "Each order now keeps `refundedCents`, so a new refund takes only what is left."), expect: /FAIL brief\.after names a code symbol \("`refundedCents`"\); use plain words/ },
-  {
-    defect: "brief over its word cap",
-    mutate: (p) => Object.assign(p.core.brief, { touches: words(57), before: words(41, "orders") }),
-    expect: /FAIL brief is 131 of 130 words: touches 57 \+ before 41 \+ after 18 \+ judgment 15; cut 1/,
-  },
-  { defect: "brief field over its paragraph cap", mutate: (p) => (p.core.brief.after = words(58)), expect: /FAIL brief\.after is 58 of 57 words \(15 s\); cut 1/ },
 
   /* A story as the brief's example */
   { defect: "a story with no setup", mutate: (p) => delete story(p).setup, expect: /FAIL brief\.example\.setup must be a string/ },
   { defect: "a story with an empty before", mutate: (p) => (story(p).before = " "), expect: /FAIL brief\.example is a story with no before; write who is involved, what happened before, and what happens now/ },
-  { defect: "a symbol outside a code span in a story", mutate: (p) => (story(p).after = "The shop now runs refundable() before it pays."), expect: /FAIL brief\.example after names a code symbol \("refundable\(\)"\); use plain words, or name the real term as `code` where you introduce it/ },
-  { defect: "a code span in a story title, which shows as typed", mutate: (p) => (story(p).title = "Two refunds and `refundedCents`"), expect: /FAIL brief\.example title names a code symbol \("`refundedCents`"\)/ },
-  { defect: "a hedge in a story", mutate: (p) => (story(p).before = "A second refund might go past what Sam paid."), expect: /FAIL brief\.example before hedges \("might"\)/ },
   { defect: "a story citing a run that does not exist", mutate: (p) => (story(p).evidence = [{ kind: "receipt", id: "tests-base" }]), expect: /FAIL brief\.example evidence\[0\] points at receipt "tests-base", which does not exist/ },
   { defect: "a story citing inline a primer that does not exist", mutate: (p) => (story(p).setup += " See [the primer](primer:missing)."), expect: /FAIL brief\.example setup points at primer "missing", which does not exist/ },
-  { defect: "a story paragraph over its 15 seconds", mutate: (p) => (story(p).setup = words(58)), expect: /FAIL brief\.example setup is 58 of 57 words \(15 s\); cut 1/ },
 
   /* Open questions and their proofs */
   { defect: "open question with an empty summary", mutate: (p) => (question(p, "partial-refund").summary = " "), expect: /FAIL open question partial-refund needs a title and a summary/ },
-  { defect: "camelCase symbol from the code in a question title", mutate: (p) => (question(p, "remainder").title = "Nothing floors refundedCents"), expect: /FAIL open question remainder title names a code symbol \("refundedCents"\)/ },
-  { defect: "hedge in a question summary", mutate: (p) => (question(p, "remainder").summary = "refundable() might return a negative number."), expect: /FAIL open question remainder summary hedges \("might"\); prove it, or move it to unchecked/ },
-  { defect: "hedge in not-checked", mutate: (p) => (p.core.unchecked[0] = "The provider could reject a partial refund."), expect: /FAIL unchecked\[0\] hedges \("could"\)/ },
-  {
-    defect: "runtime claim on a static witness",
-    mutate: (p) => (question(p, "lock-orders").summary = "The migration slows checkout under load."),
-    expect: /FAIL open question lock-orders summary claims runtime behavior \("slows"\) on a static witness; run it with lighttable prove/,
-  },
-  { defect: "filler question", mutate: (p) => (question(p, "ci-green").title = "Everything else looks good"), expect: /FAIL open question ci-green title reports nothing \("looks good"\); delete the question/ },
-  { defect: "internal code in a question", mutate: (p) => (question(p, "remainder").question = "Same root as T01?"), expect: /FAIL open question remainder question names an internal code \("T01"\)/ },
-  { defect: "process tally in a question", mutate: (p) => (question(p, "partial-refund").summary = "Refund tests pass: 2/2 tests green."), expect: /FAIL open question partial-refund summary holds a process tally \("2\/2 tests"\)/ },
-  { defect: "question title over 90 characters", mutate: (p) => (question(p, "remainder").title = "Nothing floors the refundable remainder at zero before it reaches the provider form for agents"), expect: /FAIL open question remainder title is 9\d of 90 characters; cut \d/ },
-  { defect: "question over its 15 seconds", mutate: (p) => (question(p, "remainder").question = words(46)), expect: /FAIL open question remainder is 58 of 57 words \(15 s\); cut 1/ },
   { defect: "CI at another SHA", mutate: (p) => (question(p, "ci-green").proof.headSha = base), expect: () => new RegExp(`FAIL open question ci-green: CI ran at ${base}, not the pinned head`) },
   { defect: "doc citation without a quote", mutate: (p) => (question(p, "default-rewrite").proof.quote = ""), expect: /FAIL open question default-rewrite: a doc citation needs an https url and a quote/ },
   { defect: "dangling receipt on a question", mutate: (p) => (question(p, "partial-refund").proof.receiptId = "tests-base"), expect: /FAIL open question partial-refund cites receipt "tests-base", which receipts\.json does not have/ },
@@ -659,18 +614,9 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => setTrace(p, `${TRACE}${"x".repeat(300 * 1024)}\n`),
     expect: /FAIL trace why-store: traces\/why-store\.txt is 30\d KB, over the 256 KB a trace excerpt may take; keep only the lines around the excerpt/,
   },
-  { defect: "em dash in a trace excerpt", mutate: (p) => setTrace(p, TRACE.replace("Stand-in notes", `Stand-in ${EM_DASH} notes`)), expect: /FAIL traces\/why-store\.txt:1 holds an em dash; use a plain dash/ },
   { defect: "real email in a trace excerpt", mutate: (p) => setTrace(p, `${TRACE}cc ${REAL_LOOKING_EMAIL}\n`), expect: /FAIL traces\/why-store\.txt:4 holds a real-looking email address/ },
   { defect: "a trace file no entry lists", mutate: (p) => (p.files["traces/stray.txt"] = "Left behind."), expect: /FAIL traces\/stray\.txt is in no traces\.json entry; add it with lighttable trace, or delete it/ },
   { defect: "a trace file not named for its id", mutate: (p) => (trace(p).file = "traces/notes.txt"), expect: /FAIL trace why-store: file must be traces\/why-store\.<ext>, as lighttable trace writes it/, failures: 2 },
-  {
-    defect: "trace nothing cites",
-    mutate: (p) => {
-      decision(p, "store-refunded").evidence.pop()
-      section(p).blocks[0].text = section(p).blocks[0].text.replace(", as [the notes](trace:why-store) and", ", as")
-    },
-    expect: /FAIL nothing cites trace "why-store"; cite the one that shows a claim from the brief's example, the walkthrough, a primer, a decision or an open question, or delete it/,
-  },
 
   /* Decisions and primers */
   { defect: "decision with no evidence", mutate: (p) => (decision(p, "no-clamp").evidence = []), expect: /FAIL decision no-clamp cites no evidence; point at the code, a run or a trace excerpt that shows the choice/ },
@@ -684,65 +630,24 @@ const MUTANTS: Mutant[] = [
   { defect: "an empty con", mutate: (p) => decision(p, "store-refunded").options[0].cons.push(" "), expect: /FAIL decision store-refunded option column lists an empty pro or con/ },
   { defect: "an option showing a missing file", mutate: (p) => (decision(p, "store-refunded").options[0].media.src = "missing.png"), expect: /FAIL decision store-refunded option column shows screens\/missing\.png, which does not exist/ },
   { defect: "an option showing an unknown specimen", mutate: (p) => (decision(p, "store-refunded").options[0].specimenId = "refund-table"), expect: /FAIL decision store-refunded option column\.specimenId points at specimen "refund-table", which does not exist/ },
-  { defect: "symbol in an option summary", mutate: (p) => (decision(p, "store-refunded").options[1].summary = "Every refund sums refundedCents again."), expect: /FAIL decision store-refunded option sum summary names a code symbol \("refundedCents"\)/ },
   { defect: "an unknown option field", mutate: (p) => (decision(p, "store-refunded").options[0].tradeoffs = []), expect: /FAIL decision store-refunded option column\.tradeoffs is not a field here; use id, label, summary, recommended, pros, cons, media, specimenId/ },
   { defect: "an open question id no selector takes as it is", mutate: (p) => (p.core.openQuestions[0]!.id = "Lock wait"), expect: /FAIL open question Lock wait: an id is lowercase letters, digits and dashes/ },
   { defect: "decision with an empty alternative", mutate: (p) => (decision(p, "no-clamp").alternatives = [" "]), expect: /FAIL decision no-clamp lists an empty alternative/ },
   { defect: "alternatives alongside options", mutate: (p) => (decision(p, "store-refunded").alternatives = ["Sum the refunds."]), expect: /FAIL decision store-refunded .*drop alternatives/ },
   { defect: "recommendation alongside a recommended option", mutate: (p) => (decision(p, "store-refunded").recommendation = "Keep the column."), expect: /FAIL decision store-refunded .*drop recommendation/ },
-  { defect: "symbol in a decision summary", mutate: (p) => (decision(p, "store-refunded").summary = "The order stores refundedCents."), expect: /FAIL decision store-refunded summary names a code symbol \("refundedCents"\)/ },
-  {
-    defect: "decision card over its 45 seconds",
-    mutate: (p) => Object.assign(decision(p, "store-refunded"), { why: words(48), impact: words(45, "returns") }),
-    expect: /FAIL decision store-refunded is 173 of 172 words \(45 s\); cut 1/,
-  },
-  {
-    defect: "primer over its 45 seconds",
-    mutate: (p) => p.primers.primers[0]!.scenario.steps.push(words(48), words(48, "orders")),
-    expect: /FAIL primer remainder is 173 of 172 words \(45 s\); cut 1/,
-  },
-  { defect: "primer summary over its 10 seconds", mutate: (p) => (p.primers.primers[0]!.summary = words(39)), expect: /FAIL primer remainder summary is 39 of 38 words \(10 s\); cut 1/ },
-  { defect: "option summary over its 10 seconds", mutate: (p) => (decision(p, "store-refunded").options[1].summary = words(39)), expect: /FAIL decision store-refunded option sum summary is 39 of 38 words \(10 s\); cut 1/ },
-  { defect: "folded summary over its 10 seconds", mutate: (p) => (decision(p, "no-clamp").summary = words(39)), expect: /FAIL decision no-clamp summary is 39 of 38 words \(10 s\); cut 1/ },
-  { defect: "a code span in a decision title, which shows as typed", mutate: (p) => (decision(p, "store-refunded").title = "Hold a `flock` while refunding"), expect: /FAIL decision store-refunded title names a code symbol \("`flock`"\); use plain words/ },
   { defect: "primer without why it matters", mutate: (p) => delete p.primers.primers[0]!.whyItMatters, expect: /FAIL primer remainder\.whyItMatters must be a string/ },
   { defect: "primer scenario with no steps", mutate: (p) => (p.primers.primers[0]!.scenario.steps = []), expect: /FAIL primer remainder: a scenario needs a setup and at least one step/ },
 
   /* Citations */
-  { defect: "specimen nothing cites", mutate: (p) => p.specimens.specimens.push({ ...p.specimens.specimens[0]!, id: "refund-row-2" }), expect: /FAIL nothing cites specimen "refund-row-2"; delete it, or show it from the brief's example, the walkthrough, a primer, a decision or an open question/ },
-  {
-    defect: "no code hunk cited anywhere",
-    mutate: (p) => {
-      uncite(p)
-      question(p, "lock-orders").proof = { kind: "doc-citation", url: "https://www.postgresql.org/docs/current/sql-altertable.html", quote: "ADD COLUMN", title: "ALTER TABLE" }
-      delete section(p).blocks[4].nodeLinks
-      delete p.databaseSchema.migrations[0]!.hunkId
-    },
-    expect: /FAIL nothing cites any of the 2 code hunks \(refundable-fn, migration-sql\); cite the one that shows a claim from the brief's example, the walkthrough, a primer, a decision or an open question, or delete them/,
-  },
-  {
-    defect: "map nothing cites",
-    mutate: (p) => {
-      question(p, "remainder").see = [{ kind: "hunk", id: "refundable-fn" }, { kind: "screen", id: "s1" }]
-      section(p).blocks.splice(5, 1)
-    },
-    expect: /FAIL nothing cites data\/architecture-diff\.json/,
-  },
   { defect: "an index.tsx that exports no packet", mutate: (p) => (p.index = p.index!.replace("export const packet = definePacket(", "export default (")), expect: /FAIL index\.tsx must export `packet = definePacket\(\{ visuals, qaStates, kinds \}\)`, and lighttable loads data\/ itself; delete index\.tsx if the packet needs none of those/ },
   { defect: "a see ref of a removed kind", mutate: (p) => (question(p, "default-rewrite").see = [{ kind: "route", id: "refund-lab" }]), expect: /FAIL open question default-rewrite see\[0\]: "route" is not one of hunk, specimen, screen, receipt, view, projection, trace, primer, decision/ },
 
   /* The walkthrough */
-  { defect: "em dash in the walkthrough", mutate: (p) => (section(p).lead = `A second refund ${EM_DASH} after the first.`), expect: /FAIL data\/walkthrough\.json:\d+ holds an em dash; use a plain dash/ },
   { defect: "a section kind, which sections no longer have", mutate: (p) => (section(p).kind = "first-principles"), expect: /FAIL walkthrough section remainder kind is not a field here; use id, title, lead, blocks, checks/ },
   {
     defect: "visual slot the entry does not register",
     mutate: (p) => (p.index = p.index!.replace('  visuals: [{ id: "refund-flow", component: () => null }],\n', "")),
     expect: /FAIL walkthrough section remainder blocks\[3\] shows visual "refund-flow", which index\.tsx does not register; export packet = definePacket\(\{ visuals: \[\{ id: "refund-flow", component \}\] \}\) from index\.tsx/,
-  },
-  {
-    defect: "registered visual nothing shows",
-    mutate: (p) => (p.index = p.index!.replace('{ id: "refund-flow", component: () => null }', '{ id: "refund-flow", component: () => null }, { id: "refund-chart", component: () => null }')),
-    expect: /FAIL nothing shows visual "refund-chart"; delete it, or place it in the walkthrough with a visual block/,
   },
   { defect: "visual without a caption", mutate: (p) => (section(p).blocks[3].caption = ""), expect: /FAIL walkthrough section remainder blocks\[3\] needs a caption/ },
   { defect: "table row short a cell", mutate: (p) => section(p).blocks[2].rows.push(["Refund form"]), expect: /FAIL walkthrough section remainder blocks\[2\]\.rows\[1\] needs one text cell per column \(3\)/ },
@@ -786,17 +691,6 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => (decision(p, "store-refunded").checks[0].id = check(p).id),
     expect: /FAIL decision store-refunded check second-refund: id "second-refund" is also a check in walkthrough section remainder/,
   },
-  { defect: "boilerplate in the walkthrough", mutate: (p) => (section(p).blocks[1].text = "Let's dive into the refund flow."), expect: /FAIL walkthrough section remainder blocks\[1\]\.text is boilerplate \("Let's dive"\); say the specific thing/ },
-  { defect: "process tally in the walkthrough", mutate: (p) => (section(p).lead = "Both refund tests pass, 2/2 tests green."), expect: /FAIL walkthrough section remainder lead holds a process tally \("2\/2 tests"\)/ },
-  { defect: "paragraph over its 15 seconds", mutate: (p) => (section(p).blocks[0].text = words(58)), expect: /FAIL walkthrough section remainder blocks\[0\]\.text is 58 of 57 words \(15 s\); cut 1/ },
-  { defect: "a primer paragraph over its 15 seconds", mutate: (p) => (p.primers.primers[0]!.explanation = words(58)), expect: /FAIL primer remainder explanation is 58 of 57 words \(15 s\); cut 1/ },
-  {
-    defect: "section over its 90 seconds",
-    mutate: (p) => p.walkthrough.sections.push({ id: "more", title: "Four words of title", blocks: Array.from({ length: 6 }, (_, i) => ({ kind: "prose", text: words(57, `case${i}`) })) }),
-    expect: /FAIL walkthrough section more is 346 of 345 words \(90 s\); cut 1/,
-  },
-  { defect: "model check reveal over its 15 seconds", mutate: (p) => (check(p).reveal = words(58)), expect: /FAIL walkthrough section remainder check second-refund reveal is 58 of 57 words \(15 s\); cut 1/ },
-  { defect: "section lead over its 10 seconds", mutate: (p) => (section(p).lead = words(39)), expect: /FAIL walkthrough section remainder lead is 39 of 38 words \(10 s\); cut 1/ },
   /* Diff hunks: both sides, their headers and the lines a note or citation names */
   { defect: "a note on a line the diff does not show", mutate: (p) => (withDiff(p).annotations[0].line = 999), expect: /FAIL hunk refunded-field: note on line 999: line 999 is not in the diff$/m },
   {
@@ -905,7 +799,6 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => Object.assign(note(p), { traceId: "why-store", text: "Subtracts what was refunded, as [the notes](trace:why-store) say." }),
     expect: /FAIL hunk refundable-fn: note on line 12 links evidence, so it reads as plain words: no code span, citation or markup$/m,
   },
-  { defect: "a linked note that hedges", mutate: (p) => Object.assign(note(p), { traceId: "why-store", text: "Subtracts what was refunded, which might go below zero." }), expect: /FAIL hunk refundable-fn note on line 12 hedges \("might"\)/m },
   { defect: "a diagram node mapped to an excerpt", mutate: (p) => (section(p).blocks[4].nodeHunks = { R: ["refundable-fn"] }), expect: /FAIL walkthrough section remainder blocks\[4\]\.nodeHunks\.R maps hunk refundable-fn, an excerpt; a node opens what changed, so map a diff hunk$/m },
   {
     defect: "a diagram node in both nodeLinks and nodeHunks",
@@ -987,13 +880,9 @@ const MUTANTS: Mutant[] = [
     expect: /FAIL architecture flow one-refund needs edge orders -> db, which the change adds, and edge orders -> queue, which it removes, so neither/,
   },
   { defect: "a system-map block opening a flow that does not exist", mutate: (p) => void (withFlow(p), (section(p).blocks[5].flow = "two-refunds")), expect: /FAIL walkthrough section remainder blocks\[5\] opens flow "two-refunds", which architecture\.flows does not have; it has one-refund$/m },
-  { defect: "a flow step that hedges", mutate: (p) => (withFlow(p).steps[1]!.label = "The new total might be stored."), expect: /FAIL architecture flow one-refund step 2 label hedges \("might"\)/ },
   { defect: "a flow step's data citing a dead ref", mutate: (p) => (withFlow(p).steps[1]!.data = "[the row](hunk:gone)"), expect: /FAIL architecture flow one-refund step 2 data points at hunk "gone", which does not exist$/m },
   { defect: "an explainer citing what is no ref", mutate: (p) => (p.architecture.nodes[0].owns = "The order row, as [the docs](https://acme.example) say."), expect: /FAIL architecture node orders owns cites "https:\/\/acme\.example", which is not a ref; write / },
-  { defect: "an invariant that hedges", mutate: (p) => (p.architecture.nodes[0].invariants = ["The total is probably right."]), expect: /FAIL architecture node orders invariants\[0\] hedges \("probably"\)/ },
   { defect: "an empty key type", mutate: (p) => (p.architecture.nodes[0].keyTypes = [""]), expect: /FAIL architecture node orders has an empty owns, invariant or key type$/m },
-  { defect: "an edge's reason that is boilerplate", mutate: (p) => (p.architecture.edges[0].why = "The two work seamlessly together."), expect: /FAIL architecture edge e1 why is boilerplate \("seamlessly"\)/ },
-  { defect: "an em dash in an edge's data", mutate: (p) => (p.architecture.edges[0].dataFlow = `The order ${EM_DASH} and its total`), expect: /FAIL data\/architecture-diff\.json:\d+ holds an em dash; use a plain dash/ },
   { defect: "a retired boundary note on a node", mutate: (p) => (p.architecture.nodes[0].dataCrossing = "The order id"), expect: /FAIL architecture\.nodes\[0\]\.dataCrossing is not a field here; use / },
   {
     defect: "a node id no feedback anchor can hold",
@@ -1010,19 +899,56 @@ const MUTANTS: Mutant[] = [
     mutate: (p) => (question(p, "remainder").proof.quote = "order.totalCents - order.refunds"),
     expect: () => new RegExp(`FAIL open question remainder: quote is not at ${head}:src/orders\\.ts:12-12`),
   },
-  {
-    defect: "migration in the diff without the schema in the reading flow",
-    targetRepo: true,
-    mutate: (p) => {
-      delete question(p, "lock-orders").see
-      section(p).blocks.pop()
-    },
-    expect: /FAIL the diff changes db\/migrations\/0001_refunds\.sql, so data\/database-schema\.json must exist and the reading flow must show it; add a walkthrough schema block, or cite view:database/,
-    failures: 2,
-  },
 ]
 
-test("the clean packet passes verify on structure alone, and verify prints the reading budget it spent", () => {
+test("verify accepts long technical prose, repeated terms and short notes on consecutive lines", () => {
+  const packet = cleanPacket()
+  const sentence = "The S3 request may hit a timeout (the client stops waiting for a response)."
+  packet.core.brief.after = sentence
+  question(packet, "lock-orders").summary = sentence
+  question(packet, "lock-orders").title = "Can the refund be issued twice if the provider retries the request after the first connection times out?"
+  section(packet).blocks.push({ kind: "prose", text: "In summary, retry_request() logged 2/2 attempts. " + Array(150).fill(sentence).join(" ") })
+  packet.core.hunks[1]!.annotations = ["Define ID", "Set key", "Join", "Amount"].map((text, i) => ({ line: i + 1, kind: "note", text }))
+  const result = verify(packet, { targetRepo: true })
+  assert.equal(result.code, 0, result.output)
+})
+
+test("trace and verify preserve punctuation in the verbatim quote and file", () => {
+  const dir = writePacket(cleanPacket())
+  const source = path.join(dir, "source.txt")
+  const excerpt = `Store the total ${EM_DASH} the next refund reads it.`
+  writeFileSync(source, `agent: ${excerpt}\n`)
+  const recorded = lighttable(["trace", "acme-shop-pr9", "--dir", dir, "--id", "why-store", "--title", "Refunds", "--from", source, "--excerpt", excerpt])
+  assert.equal(recorded.code, 0, recorded.output)
+  assert.equal(readFileSync(path.join(dir, "acme-shop-pr9/traces/why-store.txt"), "utf8"), readFileSync(source, "utf8"))
+  const result = run(process.execPath, verifyArgs(dir, false))
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /1 trace excerpt matching its file/)
+})
+
+test("init without --pr verifies a pinned SQL change without inventing PR metadata or requiring a schema", () => {
+  const dir = tempDir("range")
+  const init = lighttable(["init", "refunds", "--dir", dir, "--target-repo", repo, "--repo", "acme/shop", "--base", base, "--head", head])
+  assert.equal(init.code, 0, init.output)
+  const file = path.join(dir, "refunds/data/review-core.json")
+  const core = JSON.parse(readFileSync(file, "utf8"))
+  const range = `${base.slice(0, 9)}..${head.slice(0, 9)}`
+  assert.ok(!("pullRequest" in core.meta) && !("pullRequestUrl" in core.meta), "init fabricated a PR number or link")
+  assert.equal(core.meta.title, `acme/shop ${range}`)
+  assert.ok(readFileSync(path.join(dir, "refunds/README.md"), "utf8").startsWith(`# acme/shop ${range}\n`))
+  const { brief, subsystems } = cleanPacket().core
+  core.brief = { ...brief, example: { ...STORY, evidence: [] } }
+  core.subsystems = subsystems
+  writeFileSync(file, JSON.stringify(core))
+  const result = run(process.execPath, verifyArgs(dir, true))
+  assert.equal(result.code, 0, result.output)
+  const reader = lighttable(["reader-text", "--dir", dir, "--review", "refunds"])
+  assert.equal(reader.code, 0, reader.output)
+  assert.ok(reader.stdout.includes(range))
+  assert.doesNotMatch(reader.stdout, /#1|#undefined|\/pull\/1/)
+})
+
+test("the clean packet passes verify on structure alone", () => {
   const result = verify(cleanPacket(), { targetRepo: false })
   assert.equal(result.code, 0, result.output)
   assert.match(result.stdout, /verify acme-shop-pr9: PASS/)
@@ -1030,10 +956,8 @@ test("the clean packet passes verify on structure alone, and verify prints the r
   assert.match(result.stdout, /^PASS the app loads data\/ as lighttable dev, build and qa will$/m)
   assert.match(result.stdout, /^PASS 1 receipt matching its log, 1 trace excerpt matching its file$/m)
   assert.match(result.stdout, /^PASS brief, 1 primer, 1 judgment call, 1 routine call and 5 open questions, every ref resolving$/m)
-  assert.match(result.stdout, /^PASS page 2\.2 of 7\.0 min \(506 of 1610 words\): brief 59 \+ example 7 \+ unchecked 9 \+ primers 77 \+ how it works 122 \+ decisions 103 \+ open questions 129, off-path \d+ words$/m)
   assert.match(result.stdout, /^PASS walkthrough: 1 section, 1 inline visual, 1 diagram, 2 inline maps, 1 model check$/m)
   assert.match(result.stdout, /^PASS structural diff: data\/structural\.json classifies the pinned range, 2 files$/m)
-  assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
 })
 
 test("a codepath, linked line notes and node-to-hunk maps pass verify offline and against git", () => {
@@ -1049,43 +973,13 @@ test("a codepath, linked line notes and node-to-hunk maps pass verify offline an
   }
 })
 
-test("a flow a map opens passes verify with its explainers, and only its first step's words count on the page", () => {
+test("a map flow and its linked explainers pass verify", () => {
   const packet = cleanPacket()
   withFlow(packet)
   Object.assign(packet.architecture.nodes[0], { owns: "What is left to refund, as [the code](hunk:refundable-fn) counts it.", invariants: ["A refund never exceeds the remainder."], keyTypes: ["refundable"] })
   packet.architecture.edges[0].dataFlow = "The order row and its running total"
   const opened = verify(packet, { targetRepo: false })
   assert.equal(opened.code, 0, opened.output)
-  // Five words of title, seven of summary, five in the first step and five in its data, over the clean packet's 122.
-  assert.match(opened.stdout, /^PASS page .*how it works 144 /m)
-  delete section(packet).blocks[5].flow
-  const closed = verify(packet, { targetRepo: false })
-  assert.equal(closed.code, 0, closed.output)
-  assert.match(closed.stdout, /^PASS page .*how it works 122 /m)
-})
-
-test("a line note's trace counts as read only on a hunk the reader reaches", () => {
-  // The trace's citations in the prose and the decision go; a note on a cited hunk then carries it.
-  const uncite = (p: Packet) => {
-    section(p).blocks[0].text = section(p).blocks[0].text.replace(", as [the notes](trace:why-store) and", ", as")
-    decision(p, "store-refunded").evidence = [{ kind: "hunk", id: "refundable-fn" }]
-  }
-  const reached = cleanPacket()
-  uncite(reached)
-  note(reached).traceId = "why-store"
-  const ok = verify(reached, { targetRepo: false })
-  assert.equal(ok.code, 0, ok.output)
-
-  // On a hunk nothing cites, the same note vouches for nothing. The hunk stays browsable in the evidence drawer, but
-  // the trace is the only one of its kind, so nothing in the reading flow rests on any trace.
-  const orphan = cleanPacket()
-  uncite(orphan)
-  orphan.core.hunks.push({ id: "orphan", title: "An orphan", anchor: `${head}:src/orders.ts:7-9`, code: "export function orderTotal(order: Order): number {\n  return order.totalCents\n}", annotations: [{ line: 8, kind: "note", text: "Kept for the order page.", traceId: "why-store" }] })
-  const result = verify(orphan, { targetRepo: false })
-  assert.equal(result.code, 1, result.output)
-  assert.doesNotMatch(result.stdout, /nothing cites hunk/)
-  assert.match(result.stdout, /^FAIL nothing cites trace "why-store"/m)
-  assert.match(result.stdout, /verify acme-shop-pr9: 1 failure$/m)
 })
 
 test("a full CI SHA matches an abbreviated packet head", () => {
@@ -1110,7 +1004,6 @@ test("the clean packet passes verify against its git repo, which it leaves untou
   assert.match(result.stdout, new RegExp(`PASS pinned diff ${base.slice(0, 9)}\\.\\.${head.slice(0, 9)} recounted`))
   assert.match(result.stdout, /PASS 4 unique anchors resolved across 2 blobs, 2 hunks verbatim/)
   assert.match(result.stdout, /PASS 2 static-witness quotes found verbatim at their anchors/)
-  assert.match(result.stdout, /PASS stored data: a diff that changes migrations or a schema shows the database view/)
   assert.match(result.stdout, /PASS target repo HEAD and git status --short unchanged/)
   assert.equal(git(["rev-parse", "HEAD"]), head)
   assert.equal(git(["status", "--short"]), status)
@@ -1134,7 +1027,7 @@ test("each single-defect mutant fails verify with one failure that names its def
   })
   assert.deepEqual(misses, [])
   assert.equal(ran, MUTANTS.length)
-  assert.equal(ran, 201)
+  assert.equal(ran, 152)
 })
 
 for (const [shape, text] of [
@@ -1175,100 +1068,17 @@ test("a packet with no index.tsx, primers, decisions or traces is its data alone
   assert.match(result.stdout, /^PASS brief, 0 primers, 0 judgment calls, 0 routine calls and 5 open questions, every ref resolving$/m)
 })
 
-test("a hunk that only a diagram node links counts as cited", () => {
+test("uncited supplementary evidence still verifies against git", () => {
   const packet = cleanPacket()
-  uncite(packet)
-  section(packet).blocks[4].nodeLinks.R = "hunk:refundable-fn#12"
-  const result = verify(packet, { targetRepo: false })
+  packet.core.openQuestions = []
+  packet.decisions.decisions = []
+  packet.primers.primers = []
+  delete (packet as Partial<Packet>).walkthrough
+  story(packet).evidence = []
+  const result = verify(packet, { targetRepo: true })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
-})
-
-test("a hunk the prose does not cite stays in the evidence drawer, and verify counts it as browsable but not cited", () => {
-  const packet = cleanPacket()
-  uncite(packet)
-  const result = verify(packet, { targetRepo: false })
-  assert.equal(result.code, 0, result.output)
-  assert.doesNotMatch(result.stdout, /nothing cites/)
-  assert.match(result.stdout, /^PASS 5 specimens, screens, visuals and maps shown by the brief or the reading flow; 4 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
-})
-
-test("a story example passes verify: its words count on the page, its evidence counts as cited, and its code spans are allowed", () => {
-  const packet = cleanPacket()
-  story(packet)
-  const result = verify(packet, { targetRepo: false })
-  assert.equal(result.code, 0, result.output)
-  // Title 5, setup 13, before 18 and after 22, with the code span counted as one word.
-  assert.match(result.stdout, /^PASS page .*brief 59 \+ example 58 \+ unchecked 9/m)
-  assert.match(result.stdout, /; 5 of 5 evidence items cited, all 5 browsable in the evidence drawer$/m)
-})
-
-test("the page counts authored labels around data, excluding raw values and later codepath steps", () => {
-  const packet = cleanPacket()
-  story(packet).evidence[0].label = "Real example"
-  packet.primers.primers[0]!.example = { kind: "json", label: "After the refund", value: { raw: words(100) } }
-  const codepath = withCodepath(packet)
-  codepath.steps[1]!.label = packet.core.brief.after
-  const result = verify(packet, { targetRepo: false })
-  // The codepath adds eight words of title and seven from its first step.
-  assert.match(result.stdout, /^PASS page .*example 60 .*primers 80 .*how it works 137 /m)
-  assert.equal(result.code, 0, result.output)
-})
-
-test("walkthrough sections share the 1610-word page budget even when each section fits", () => {
-  const packet = cleanPacket()
-  // The packet starts at 506. Each additional section adds a title and five distinct paragraphs, 276 words.
-  for (let i = 0; i < 4; i++) {
-    const blocks = Array.from({ length: 5 }, (_, j) => ({ kind: "prose", text: words(55, `case${i}-step${j}`) }))
-    packet.walkthrough.sections.push({ id: `more-${i}`, title: "More", blocks })
-  }
-  const exact = verify(packet, { targetRepo: false })
-  assert.equal(exact.code, 0, exact.output)
-  packet.walkthrough.sections.at(-1)!.title += " detail"
-  const over = verify(packet, { targetRepo: false })
-  assert.match(over.stdout, /^FAIL page 7\.0 of 7\.0 min \(1611 of 1610 words\): brief 59 \+ example 7 \+ unchecked 9 \+ primers 77 \+ how it works 1227 \+ decisions 103 \+ open questions 129/m)
-  assert.match(over.stdout, /cut 1.*largest.*how it works 1227/)
-  assert.match(over.stdout, /verify acme-shop-pr9: 1 failure$/m)
-  assert.equal(over.code, 1)
-})
-
-test("verify tells the author to cut without moving text into the walkthrough or splitting sections", () => {
-  const packet = cleanPacket()
-  decision(packet, "store-refunded").why = words(350)
-  decision(packet, "no-clamp").checks = [{ ...check(packet), id: "routine-check" }]
-  section(packet).blocks.push({ kind: "prose", text: words(930, "orders") })
-  const result = verify(packet, { targetRepo: false })
-  assert.doesNotMatch(result.stdout, /\bmove .*walkthrough|split it/i)
-  assert.match(result.stdout, /FAIL decision store-refunded is .*; cut /)
-  assert.match(result.stdout, /FAIL walkthrough section remainder blocks\[7\]\.text is .*; cut /)
-  assert.match(result.stdout, /FAIL walkthrough section remainder is .*; cut /)
-})
-
-test("eight normalized words repeated across sections fail, seven pass and folded text stays out", () => {
-  const packet = cleanPacket()
-  section(packet).lead = "Each [refund](hunk:refundable-fn) waits, `in storage` until the previous one finishes."
-  decision(packet, "no-clamp").summary = "Each refund waits until the previous one finishes."
-  const block = { kind: "prose", text: "Each refund waits until the previous one completes." }
-  packet.walkthrough.sections.push({ id: "timing", title: "Timing", blocks: [block] })
-  const seven = verify(packet, { targetRepo: false })
-  assert.equal(seven.code, 0, seven.output)
-  block.text = "Now EACH refund waits  until the previous one finishes!"
-  const eight = verify(packet, { targetRepo: false })
-  assert.match(eight.stdout, /FAIL walkthrough section timing blocks\[0\]\.text repeats "each refund waits until the previous one finishes" from walkthrough section remainder lead; say it once/)
-  assert.match(eight.stdout, /verify acme-shop-pr9: 1 failure$/m)
-})
-
-test("parallel choice labels are exempt only within the same model check", () => {
-  const packet = cleanPacket()
-  const run = "A second refund reads the balance of the order"
-  check(packet).choices[0].label = run + " before the lock."
-  check(packet).choices[1].label = run + " after the lock."
-  const same = verify(packet, { targetRepo: false })
-  assert.equal(same.code, 0, same.output)
-  decision(packet, "store-refunded").checks[0].choices[0].label = run
-  const other = verify(packet, { targetRepo: false })
-  assert.match(other.stdout, /FAIL decision store-refunded check third-refund choice all label repeats .* from walkthrough section remainder check second-refund choice all label; say it once/)
-  assert.match(other.stdout, /verify acme-shop-pr9: 1 failure$/m)
+  assert.match(result.stdout, /1 receipt matching its log, 1 trace excerpt matching its file/)
+  assert.match(result.stdout, /2 hunks verbatim/)
 })
 
 test("a recommendation can stand alone when no option is recommended", () => {
@@ -1281,42 +1091,6 @@ test("a recommendation can stand alone when no option is recommended", () => {
   assert.equal(result.code, 0, result.output)
 })
 
-test("teaching prose may name a real term in a code span, and the brief takes acronyms and product names as words", () => {
-  const packet = cleanPacket()
-  packet.core.brief.touches = "The shop keeps orders in SQLite, signs customers in with OAuth through Gmail, and answers a missing order with HTTP 404 in JSON."
-  decision(packet, "store-refunded").summary = "Each order keeps a running total of what was refunded, as `refundedCents` in `orders.refunded_cents`."
-  decision(packet, "store-refunded").options[1].summary = "Every refund adds up the refunds table again, as `users.watch` does with `--dry-run`."
-  packet.primers.primers[0]!.summary = "Gmail gives every mailbox state a bookmark number (`historyId`), and a refund reads the remainder the same way."
-  const result = verify(packet, { targetRepo: false })
-  assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS plain prose: no hedge, code symbol, filler, boilerplate, internal code or process tally; /m)
-
-  // Outside a code span the same symbols still fail, each naming the field.
-  decision(packet, "store-refunded").summary = "Each order keeps orders.refunded_cents."
-  packet.primers.primers[0]!.summary = "The service reads internal/triage/push.go to find the remainder."
-  const unquoted = verify(packet, { targetRepo: false })
-  assert.match(unquoted.stdout, /^FAIL decision store-refunded summary names a code symbol \("refunded_cents"\)/m)
-  assert.match(unquoted.stdout, /^FAIL primer remainder summary names a code symbol \("push\.go"\)/m)
-  assert.match(unquoted.stdout, /verify acme-shop-pr9: 2 failures$/m)
-})
-
-test("a section's pace counts what the reader sees: folded model check answers stay out", () => {
-  const packet = cleanPacket()
-  section(packet).checks = [0, 1, 2].map((i) => ({
-    id: `check-${i}`,
-    kind: "predict",
-    prompt: "What does a second refund see?",
-    choices: [
-      { id: "all", label: "The total", feedback: words(57) },
-      { id: "rest", label: "The remainder", correct: true, feedback: words(57) },
-    ],
-    reveal: words(57),
-  }))
-  const result = verify(packet, { targetRepo: false })
-  assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS walkthrough: 1 section, 1 inline visual, 1 diagram, 2 inline maps, 3 model checks$/m)
-})
-
 test("a URL's userinfo is no email, and run logs and probe snapshots keep the addresses their fixtures use", () => {
   const packet = cleanPacket()
   packet.core.subsystems[0]!.summary = "Orders post to https://u:p@api.example.com and https://svc:hunter2@api.acme-mail.io in tests."
@@ -1327,7 +1101,7 @@ test("a URL's userinfo is no email, and run logs and probe snapshots keep the ad
   packet.files["receipts/probes/tests-head-check.mjs"] = probe
   const result = verify(packet, { targetRepo: false })
   assert.equal(result.code, 0, result.output)
-  assert.match(result.stdout, /^PASS privacy scan of \d+ text files: no em dash, credential or real email$/m)
+  assert.match(result.stdout, /^PASS privacy scan of \d+ text files: no credentials, no private emails outside receipts$/m)
 })
 
 test("a verbatim hunk keeps the target repo's em dash, and verify passes it", () => {
@@ -1336,7 +1110,6 @@ test("a verbatim hunk keeps the target repo's em dash, and verify passes it", ()
   for (const targetRepo of [false, true]) {
     const result = verify(packet, { targetRepo })
     assert.equal(result.code, 0, result.output)
-    assert.doesNotMatch(result.stdout, /em dash; use a plain dash/)
   }
 })
 
@@ -1401,7 +1174,7 @@ test("each target repo failure counts against its own check line", () => {
 
 const STRUCTURAL_LINE = "structural diff: data/structural.json classifies the pinned range, 2 files"
 const SCHEMA_LINE = "schema, ids and cross references: 2 subsystems, 2 hunks, 2 architecture nodes, 1 specimen, 1 screen (1 media file)"
-const CORE_FAILURES = [0, 1].map((i) => `subsystems[${i}] needs a label and a one-sentence summary`)
+const CORE_FAILURES = [0, 1].map((i) => `subsystems[${i}] needs a label and a summary`)
 const otherRange = () => `data/structural.json classifies ${base.slice(0, 9)}..${base.slice(0, 9)}, but meta pins ${base.slice(0, 9)}..${head.slice(0, 9)}; rerun lighttable classify --write`
 const blankSummaries = (p: Packet) => p.core.subsystems.forEach((subsystem: { summary: string }) => (subsystem.summary = ""))
 const classifyOtherRange = (p: Packet) => (p.structural.head = base)
@@ -1436,31 +1209,6 @@ for (const { state, mutate, lines, failures } of [
     assert.equal(result.code, expected.length ? 1 : 0, result.output)
   })
 }
-
-test("a guess that passed as a review fails verify, naming each defect", () => {
-  // A judgment resting on a guess, a question that reports nothing, and eighty open questions that overflow the page.
-  const packet = cleanPacket()
-  packet.core.brief.judgment = "Decide whether it might run out of memory."
-  for (let i = 0; i < 80; i++) {
-    packet.core.openQuestions.push({
-      id: `filler-${i}`,
-      title: "Nothing to report",
-      summary: Array(10).fill("Nothing to report here").join(" "),
-      proof: { kind: "ci-check", name: "build", url: "https://ci.acme.example/runs/9", conclusion: "success", headSha: head },
-    })
-  }
-  const result = verify(packet, { targetRepo: false })
-  assert.equal(result.code, 1, result.output)
-  for (const expected of [
-    /^FAIL brief\.judgment hedges \("might"\)/m,
-    /^FAIL open question filler-0 title reports nothing \("Nothing to report"\); delete the question$/m,
-    /^FAIL open question filler-39 summary reports nothing/m,
-    /^FAIL page .* of 7\.0 min \(\d+ of 1610 words\): brief \d+ \+ example \d+ \+ unchecked \d+ \+ primers \d+ \+ how it works \d+ \+ decisions \d+ \+ open questions \d+/m,
-    /cut \d+.*largest.*open questions \d+/,
-  ]) {
-    assert.match(result.stdout, expected)
-  }
-})
 
 test("packet loader and CLI reject the same malformed fields and verify collects both paths", () => {
   const packet = cleanPacket()

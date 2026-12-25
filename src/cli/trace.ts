@@ -14,7 +14,7 @@ import { citersOf, dataFile, requirePackets, reviewsDir, type Packet } from "./r
   harness or tool can produce it: lighttable never parses the format, so a
   plain-text chat log, a JSONL session or a Markdown note all work. It never
   takes a whole session log: the file must be at most TRACE_MAX_BYTES, hold
-  the quote verbatim, and hold no em dash, credential or real email address,
+  the quote verbatim, and hold no credential or real email address,
   so the author cuts and redacts the lines first.
 */
 

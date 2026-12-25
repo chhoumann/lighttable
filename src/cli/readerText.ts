@@ -4,7 +4,7 @@ import { matchesCommit, shortSha } from "../kit/code/anchors"
 import { countOf } from "../kit/count"
 import { CHECK_LABEL } from "../kit/labels"
 import { mediaKindOf } from "../kit/media"
-import { fromDataPack, PACKET_DATA_FILES } from "../kit/packet"
+import { fromDataPack, PACKET_DATA_FILES, repositoryLabel } from "../kit/packet"
 import { commandHead, proofText } from "../kit/proofText"
 import { buildIndex, refTarget, VIEW_LABEL } from "../kit/viewRefs"
 import type { ParsedArgs } from "./args"
@@ -14,7 +14,7 @@ import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
 /*
   `lighttable reader-text`: the words a reader meets on a review's brief
-  page, top to bottom, as Markdown. The title and the pull request, the
+  page, top to bottom, as Markdown. The title and change range, the
   change brief and its call, the example, what was not checked, the
   primers, the walkthrough with everything its data, diagrams, maps and
   players show (readerViews.ts), the decisions and the open questions, each
@@ -235,7 +235,7 @@ function readerTextOf(review: AuthoredReview, projectionFiles: Record<string, st
   const lines = [
     `# ${meta.title}`,
     "",
-    `${meta.repository} #${meta.pullRequest}, ${countOf(meta.fileCount, "file")} +${meta.additions} -${meta.deletions}, ${shortSha(meta.base)}..${shortSha(meta.head)}${stack}`,
+    `${repositoryLabel(meta)}, ${countOf(meta.fileCount, "file")} +${meta.additions} -${meta.deletions}, ${shortSha(meta.base)}..${shortSha(meta.head)}${stack}`,
     "",
     "## Change brief",
     "",

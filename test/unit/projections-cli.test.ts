@@ -261,11 +261,6 @@ const MUTANTS: Mutant[] = [
     expect: [/FAIL open question schema-extracted: projections\/ledger-schema\.json: projections\.comparison version 1 is not supported/],
   },
   {
-    defect: "a stored comparison nothing cites",
-    mutate: (copy) => writeFileSync(path.join(copy.dir, "projections/extra.json"), readFileSync(copy.stored)),
-    expect: [/FAIL nothing cites projections\/extra\.json; cite it as \[label\]\(projection:extra\) or from an open question's projection proof, or delete it/],
-  },
-  {
     defect: "a proof whose file is not projections/<id>.json",
     mutate: (copy) => {
       const core = copy.core()
@@ -296,14 +291,13 @@ const MUTANTS: Mutant[] = [
     expect: [/FAIL database-schema\.json sourceProjection is "ledger-schema-v2", but projections\/ledger-schema-v2\.json does not exist; run lighttable extract/],
   },
   {
-    defect: "a comparison only a citation names, extracted at another head",
+    defect: "an uncited comparison extracted at another head",
     mutate: (copy) => {
       const doc = readJson(copy.stored)
       doc.after.provenance.revision.commit = "f".repeat(40)
       writeFileSync(path.join(copy.dir, "projections/extra.json"), `${JSON.stringify(doc)}\n`)
-      editWalkthrough(copy, (text) => text.replace("(projection:ledger-schema)", "(projection:extra)"))
     },
-    expect: [/FAIL walkthrough section one-reversal blocks\[\d+\]\.text: projections\/extra\.json extracted head at ffffffffffff, not the pinned meta\.head/],
+    expect: [/FAIL stored comparison: projections\/extra\.json extracted head at ffffffffffff, not the pinned meta\.head/],
   },
 ]
 
@@ -320,12 +314,11 @@ test("the demo packet's projection proof passes verify, and its stored file may 
   assert.equal(result.code, 0, result.output)
 })
 
-test("a stored comparison that only a walkthrough citation or a drawing names counts as cited", () => {
+test("stored comparisons verify with or without a citation", () => {
   const copy = copyDemo("acme-ledger-pr42")
   writeFileSync(path.join(copy.dir, "projections/extra.json"), readFileSync(copy.stored))
   let result = verifyCopy(copy)
-  assert.match(result.stdout, /^FAIL nothing cites projections\/extra\.json/m)
-  assert.match(result.stdout, /verify acme-ledger-pr42: 1 failure$/m)
+  assert.equal(result.code, 0, result.output)
 
   editWalkthrough(copy, (text) => text.replace("(projection:ledger-schema)", "(projection:extra)"))
   result = verifyCopy(copy)
@@ -352,7 +345,7 @@ test("each projection mutant fails verify with exactly the failures that name it
   })
 })
 
-test("failing structural rules must reach the reader as a judgment call or an open question", () => {
+test("verify reports failing structural rules without requiring a judgment call or question", () => {
   // The services comparison as graph/v0, so no drawn structure is compared with it, cited from the refactor demo.
   const copy = copyDemo("acme-ledger-pr57")
   const graph = path.join(copy.reviews, "services-graph.json")
@@ -388,9 +381,8 @@ test("failing structural rules must reach the reader as a judgment call or an op
   let result = cite("ledger-enforce-head.txt", "walkthrough")
   assert.equal(result.code, 0, result.output)
   result = cite("ledger-enforce-base.txt", "walkthrough")
-  assert.equal(result.code, 1, result.output)
-  assert.match(result.stdout, /^FAIL projections\/services\.json records failing structural rules \(1 rule failed: no-cascading-deletes\); cite it from a judgment decision that defends the exception or an open question that asks about it$/m)
-  assert.match(result.stdout, /verify acme-ledger-pr57: 1 failure$/m)
+  assert.equal(result.code, 0, result.output)
+  assert.match(result.stdout, /^WARN projections\/services\.json records failing structural rules \(1 rule failed: no-cascading-deletes\)$/m)
   result = cite("ledger-enforce-base.txt", "judgment")
   assert.equal(result.code, 0, result.output)
   result = cite("ledger-enforce-base.txt", "question")

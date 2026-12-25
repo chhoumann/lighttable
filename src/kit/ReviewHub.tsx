@@ -5,6 +5,7 @@ import { reviewBase, routeHref } from "./router"
 import { ThemeToggle } from "./ThemeToggle"
 import { countOf, formatNumber, Mark } from "./Typography"
 import "./ReviewHub.css"
+import { repositoryLabel } from "./packet"
 import { shortSha } from "./code/anchors"
 
 function ReviewCard({ review }: { review: LoadedReview }) {
@@ -14,9 +15,7 @@ function ReviewCard({ review }: { review: LoadedReview }) {
   return (
     <article className="hub-card" data-hub-card={review.id}>
       <p className="hub-card-top">
-        <span className="hub-card-repo">
-          {meta.repository} #{meta.pullRequest}
-        </span>
+        <span className="hub-card-repo">{repositoryLabel(meta)}</span>
         <span className="hub-card-range">
           {shortSha(meta.base)}..{shortSha(meta.head)}
         </span>

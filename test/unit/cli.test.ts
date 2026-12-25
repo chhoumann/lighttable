@@ -135,6 +135,13 @@ test("init scaffolds one packet folder and nothing else, and verify holds it to 
   for (const step of ["| `data/walkthrough.json` |", "| `data/primers.json` |", "| `data/decisions.json` |", "| `data/traces.json` |", "`judgment`", "| `index.tsx` |", "definePacket", "`visuals`", "`qaStates`"]) assert.ok(readme.includes(step), `README.md does not mention ${step}`)
   const core = JSON.parse(readFileSync(path.join(cwd, ".lighttable/acme-api-pr42/data/review-core.json"), "utf8"))
   assert.equal(core.meta.title, "Paginate the orders list")
+  assert.equal(core.meta.pullRequest, 42)
+  assert.equal(core.meta.pullRequestUrl, "https://github.com/acme/api/pull/42")
+  for (const value of ["0", "1.5", "9007199254740992"]) {
+    const invalid = lighttable(["init", "bad-pr", "--pr", value], { cwd })
+    assert.equal(invalid.code, 2, invalid.output)
+    assert.match(invalid.stderr, /--pr must be a pull request number/)
+  }
 
   const zero = lighttable(["verify"], { cwd })
   assert.equal(zero.code, 1)
@@ -214,7 +221,7 @@ test("init --target-repo pins the PR's range from git: full SHAs, the merge base
   assert.match(verify.stdout, new RegExp(`^PASS pinned diff ${forkPoint.slice(0, 9)}\\.\\.${head.slice(0, 9)} recounted in `, "m"))
   assert.doesNotMatch(verify.stdout, /pinned diff (?:fileCount|additions|deletions) is/)
   assert.match(verify.stdout, /^PASS 4 files, \+8 \/ -2 agree across review-core\.json meta, subsystems$/m)
-  assert.match(verify.stdout, /^FAIL subsystems\[0\] needs a label and a one-sentence summary$/m)
+  assert.match(verify.stdout, /^FAIL subsystems\[0\] needs a label and a summary$/m)
 
   // A GitHub origin names the repository, a ref git cannot resolve is named, and a ref needs a repo to resolve in.
   git("remote", "add", "origin", "git@github.com:acme/x.git")

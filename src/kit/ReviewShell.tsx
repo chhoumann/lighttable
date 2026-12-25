@@ -15,6 +15,7 @@ import { ReviewProvider, useNav, usePacket, type EvidenceTarget, type ReviewNav 
 import { goTo, HUB_HREF, reviewBase, routeHref, type Route } from "./router"
 import { BRIEF_ANCHORS, buildIndex, citedPages, evidenceCount, refTarget, resolveTarget, sectionAnchor, type DeeperPage } from "./viewRefs"
 import { ThemeToggle } from "./ThemeToggle"
+import { repositoryLabel } from "./packet"
 import { Mark } from "./Typography"
 import { FeedbackProvider } from "./feedback"
 import { FeedbackDock } from "./FeedbackDock"
@@ -211,7 +212,8 @@ function NavRail({ onNavigate, onJump }: { onNavigate?: () => void; onJump: (anc
 function ReviewName({ review }: { review: LoadedReview }) {
   return (
     <span className="lt-rail-repo" title={review.meta.repository}>
-      {review.meta.repository.split("/").pop()} <span className="lt-rail-number">#{review.meta.pullRequest}</span>
+      {review.meta.repository.split("/").pop()}
+      {review.meta.pullRequest !== undefined && <span className="lt-rail-number"> #{review.meta.pullRequest}</span>}
     </span>
   )
 }
@@ -223,7 +225,7 @@ function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
   const close = () => setOpen(false)
   return (
     <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger className="lt-switcher" data-review-switcher="" aria-label={`Switch review, showing ${review.meta.repository} #${review.meta.pullRequest}`}>
+      <PopoverTrigger className="lt-switcher" data-review-switcher="" aria-label={`Switch review, showing ${repositoryLabel(review.meta)}`}>
         <Mark />
         <ReviewName review={review} />
         <ChevronsUpDown className="lt-switcher-chevron" aria-hidden="true" />
@@ -247,9 +249,7 @@ function ReviewSwitcher({ reviews }: { reviews: LoadedReview[] }) {
                   data-review-link={item.id}
                 >
                   <span className="lt-switcher-text">
-                    <span className="lt-switcher-repo">
-                      {item.meta.repository} #{item.meta.pullRequest}
-                    </span>
+                    <span className="lt-switcher-repo">{repositoryLabel(item.meta)}</span>
                     <span className="lt-switcher-title">{item.meta.title}</span>
                   </span>
                   {current && <Check className="lt-switcher-check" aria-hidden="true" />}
@@ -324,7 +324,6 @@ function useTitleInView(enabled: boolean): boolean {
 /** The change's title once the page has scrolled past its own, then search, the evidence drawer and the theme. */
 function TopBar({ narrow, reviews, onJump, evidenceOpen, onEvidence }: { narrow: boolean; reviews: LoadedReview[] | null; onJump: (anchor: string) => void; evidenceOpen: boolean; onEvidence: () => void }) {
   const { review } = usePacket()
-  // Code, runs, data examples and trace excerpts: what the drawer's index lists.
   const evidence = evidenceCount(review)
   const { page } = useNav().route
   const atTitle = useTitleInView(page === "brief")

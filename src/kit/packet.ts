@@ -1,3 +1,4 @@
+import type { ReviewMeta } from "../types/review"
 import type { AuthoredReview, FeedbackTransport, KindStyle, QaState, VisualSlot } from "../types/ui"
 import { parsePacket, type PacketData } from "../schema/packet.ts"
 import { annotateFileTree, hunkStructure } from "./structural.ts"
@@ -11,6 +12,10 @@ import { annotateFileTree, hunkStructure } from "./structural.ts"
   `export const packet = definePacket({ ... })`. Whether a claim's proof
   holds is `lighttable verify`'s job, not the app's.
 */
+
+export function repositoryLabel({ repository, pullRequest }: Pick<ReviewMeta, "repository" | "pullRequest">): string {
+  return pullRequest === undefined ? repository : `${repository} #${pullRequest}`
+}
 
 /** What a packet's index.tsx adds to the data lighttable loads from data/: what only code can express. */
 export interface PacketOptions {

@@ -30,7 +30,7 @@ const COMMANDS: Command[] = [
       { name: "target-repo", value: "<path>", help: "A clone of the repository under review. init resolves --base and --head there, pins base to their merge base, and writes the diff's counts and subsystems." },
       { name: "repo", value: "<owner/repo>", help: "The repository under review (default the GitHub origin of --target-repo)." },
       { name: "pr", value: "<n>", help: "Optional pull request number." },
-      { name: "title", value: "<text>", help: "The review's title (default <owner/repo> #<n>)." },
+      { name: "title", value: "<text>", help: "The review's title (defaults to the repository and PR number or commit range)." },
       { name: "base", value: "<ref>", help: "The pinned base commit: a SHA, or with --target-repo any ref, e.g. origin/main." },
       { name: "head", value: "<ref>", help: "The pinned head commit: a SHA, or with --target-repo any ref, e.g. a branch or HEAD." },
     ],
@@ -98,7 +98,7 @@ const COMMANDS: Command[] = [
     name: "verify",
     summary: "Check packets against their rules and, with --target-repo, against git.",
     details:
-      "Checks the change brief, primers, decisions, open questions, proofs, receipts, trace excerpts, plain wording, reading budgets and view citations, plus strict schema validity (an unknown field fails), ids, counts, sparse code notes, and privacy rules (no em dashes, credentials, or personal emails). With --target-repo, runs read-only git checks for diff counts, anchors, hunks, witness quotes, and migration schemas. With --sem-jiff, reports structural vs behavioral changes. Checks every packet when --review is omitted; exits 1 on failure.",
+      "Checks the change brief, primers, decisions, open questions, proofs, receipts, trace excerpts, and view citations, plus strict schema validity (an unknown field fails), ids, counts, code note anchors, and privacy rules (credentials and personal emails). With --target-repo, runs read-only git checks for diff counts, anchors, hunks, and witness quotes. With --sem-jiff, reports structural vs behavioral changes. Checks every packet when --review is omitted; exits 1 on failure.",
     positionals: [],
     flags: [
       DIR_FLAG,
@@ -143,7 +143,7 @@ const COMMANDS: Command[] = [
     name: "trace",
     summary: "Record a verified excerpt of a working trace that shows where a decision was made.",
     details:
-      "Copies --from, a small excerpt you cut from any trace (an agent session, a chat log, a design thread) and redacted, verbatim into <slug>/traces/<id>.<ext>, and writes its sha256 and --excerpt to data/traces.json. lighttable never parses the format. Refuses a file over 256 KB, one that does not hold --excerpt verbatim, and one with an em dash, a credential or a real email address. Rerunning an id replaces it. Cite it as [label](trace:<id>), or pass --rm <id> to delete it.",
+      "Copies --from, a small excerpt you cut from any trace (an agent session, a chat log, a design thread) and redacted, verbatim into <slug>/traces/<id>.<ext>, and writes its sha256 and --excerpt to data/traces.json. lighttable never parses the format. Refuses a file over 256 KB, one that does not hold --excerpt verbatim, and one with a credential or a real email address. Rerunning an id replaces it. Cite it as [label](trace:<id>), or pass --rm <id> to delete it.",
     positionals: [{ name: "slug", help: "The packet the excerpt belongs to." }],
     flags: [
       DIR_FLAG,

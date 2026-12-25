@@ -15,24 +15,19 @@ import { UsageError, type ParsedArgs } from "./args"
 import { diffAgainstGit, diffCounts, diffFiles, git, numstat, sameRepoState, snapshotRepoState } from "../git.ts"
 import { isPlaceholderSha, REPO_PLACEHOLDER } from "./init"
 import { filled, list, Report, strings } from "./check"
-import { CREDENTIAL, EMAIL, emDashAt, FICTIONAL_EMAIL } from "../privacy"
+import { textProblems } from "../privacy"
 import { structuralData } from "./classify"
 import { classifyGitRange } from "./semJiff"
 import {
   buildIndex,
   type Index,
   checkBrief,
-  checkBudget,
   checkScope,
-  checkCited,
   checkClaims,
   checkAnchorIds,
-  checkProse,
   checkReceipts,
   checkRefs,
-  checkSchemaShown,
   checkTraces,
-  formatCited,
   isSlug,
   staticWitnesses,
   type ReviewData,
@@ -42,46 +37,8 @@ import { checkDependencies } from "./dependencies"
 import { checkProjections } from "./projectionGates"
 import { dataFile, requirePackets, reviewsDir, type Packet } from "./reviews"
 
-/*
-  Checks review packets, whatever repo they review.
-
-  Without a target repo it checks the review and its structure. The review
-  (src/cli/gates.ts and src/cli/narrative.ts): a plain-words change brief
-  with one real example, open questions whose proofs hold, decisions that
-  each cite what shows them, receipts and trace excerpts that match their
-  files, prose that states what is true, one unfolded Brief page inside its time
-  budget, a walkthrough whose blocks, citations, visuals, inline maps and
-  model checks hold together, no specimen, screen,
-  visual or map that nothing shows, and of the code hunks, runs and trace
-  excerpts the evidence drawer lists, at least one of each kind cited. The
-  structure: the data/*.json files parse with the app's own strict parser
-  (an unknown field fails), ids are unique, every cross reference resolves,
-  file counts agree across review-core.json and file-tree.json, screens
-  exist and match their digests, code notes stay sparse, and no text in the
-  packet holds a credential, a real email address outside receipts/ (run
-  logs and probe snapshots), or an em dash outside verbatim source or
-  output. A projection proof must match the stripped comparison it cites,
-  and agree with the schema or map the packet draws
-  (src/cli/projectionGates.ts). A database-schema.json must name real
-  tables, columns, relations, migrations and hunks wherever it points, and a
-  migration's tables and each table's migrations must agree. With
-  --target-repo it also resolves every <sha>:<path>:<start>-<end> anchor,
-  compares every verbatim hunk and static-witness quote with git, recounts
-  the pinned diff, and requires the schema in the reading flow when the
-  diff changes migrations, all through read-only git commands, and it fails
-  if the target repo's HEAD or `git status --short` moved.
-*/
-
 const TEXT_EXTENSIONS = new Set([".json", ".jsonl", ".md", ".ts", ".tsx", ".mts", ".js", ".mjs", ".cjs", ".jsx", ".css", ".html", ".txt", ".svg", ".sh", ".py", ".log"])
 
-/** A JSON string literal. In valid JSON only strings hold quotes, so a scan from the start matches each literal whole. */
-const JSON_STRING = /"(?:[^"\\]|\\.)*"/g
-/** A note that only restates its line, e.g. "Returns the value". */
-const FILLER_NOTE = /^(allocate|declare|initialize|define|assign|return|end|close|start|import|call|set|get)s?\b/i
-/** At most one note per this many verbatim lines; more reads as line-by-line narration. */
-const LINES_PER_NOTE = 3
-/** Notes on more consecutive lines than this narrate the code instead of pointing at what matters. */
-const MAX_NOTE_RUN = 3
 const COUNT_KEYS = ["fileCount", "additions", "deletions"] as const
 
 function walkFiles(dir: string): string[] {
@@ -120,18 +77,16 @@ function checkCore(r: Report, core: PacketData["core"]): void {
   const meta = core.meta
   r.require(typeof meta.repository === "string" && /^[\w.-]+\/[\w.-]+$/.test(meta.repository), "meta.repository must be owner/repo")
   r.require(meta.repository !== REPO_PLACEHOLDER, `meta.repository is still the ${REPO_PLACEHOLDER} placeholder lighttable init wrote; name the repository under review`)
-  r.require(Number.isInteger(meta.pullRequest) && meta.pullRequest > 0, "meta.pullRequest must be a positive integer")
   for (const key of ["base", "head"] as const) {
     r.require(isCommitSha(meta[key]), `meta.${key} must be a commit SHA`)
     r.require(!isPlaceholderSha(meta[key]), `meta.${key} is still the zero placeholder lighttable init wrote`)
   }
-  r.require(meta.pullRequestUrl === undefined || /^https:\/\/\S+$/.test(meta.pullRequestUrl), "meta.pullRequestUrl must be an https URL")
   if (meta.stackContext) {
     const stack = meta.stackContext
     r.require(Number.isInteger(stack.total) && stack.total >= 1 && Number.isInteger(stack.position) && stack.position >= 1 && stack.position <= stack.total, "meta.stackContext.position must be within 1..total")
   }
   for (const [i, subsystem] of list(core.subsystems).entries()) {
-    r.require(filled(subsystem.label) && filled(subsystem.summary), `subsystems[${i}] needs a label and a one-sentence summary`)
+    r.require(filled(subsystem.label) && filled(subsystem.summary), `subsystems[${i}] needs a label and a summary`)
   }
   for (const [i, hunk] of list(core.hunks).entries()) {
     const anchor = tryParseAnchor(hunk.anchor)
@@ -379,12 +334,7 @@ function checkCounts(r: Report, core: PacketData["core"], fileTree?: FileTreeNod
 /** Markup a note renders as literal text. */
 const MARKUP = /<\/?[a-z][^>]*>/i
 
-/**
- * Sparse, specific notes, each on lines its hunk shows, and no two starting on one row, so no card hides another. A
- * diff's allowance counts the source rows it shows and a run of notes counts within one section, so lines a diff
- * leaves out cannot make room for more notes. A note that links a trace, run or decision names one that exists, in
- * plain words, and its trace's excerpt is in the trace file exactly once, so the drawer marks the words it means.
- */
+/** Anchor each note to a visible row and check the evidence it opens. */
 function checkAnnotations(r: Report, review: ReviewData, index: Index): number {
   let notes = 0
   const traceText = new Map<string, string | null>()
@@ -402,17 +352,14 @@ function checkAnnotations(r: Report, review: ReviewData, index: Index): number {
     if (!read || failed(read)) continue
     const annotations = list(hunk.annotations)
     notes += annotations.length
-    const rowCount = read.lines.filter((line) => line.kind !== "header").length
-    if (annotations.length > Math.max(2, Math.ceil(rowCount / LINES_PER_NOTE))) r.fail(`hunk ${hunk.id}: ${annotations.length} notes on ${rowCount} lines reads as line-by-line narration`)
-    const starts = new Map<number, number>()
+    const starts = new Set<number>()
     for (const note of annotations) {
       const at = `hunk ${hunk.id}: note on line ${note.line}`
       const found = locate(read, { start: note.line, end: note.endLine ?? note.line, side: note.side })
       if (failed(found)) r.fail(`${at}: ${found.error}`)
       else if (starts.has(found.rows[0]!)) r.fail(`hunk ${hunk.id}: two notes start on line ${note.line}; one card would hide the other`)
-      else starts.set(found.rows[0]!, note.line)
-      r.require(typeof note.text === "string" && note.text.trim().length >= 12, `${at} is too short to say anything`)
-      r.require(!FILLER_NOTE.test(note.text ?? ""), `${at} restates the code ("${String(note.text).slice(0, 40)}")`)
+      else starts.add(found.rows[0]!)
+      r.require(filled(note.text), `${at} has no text`)
       if (note.traceId !== undefined) {
         if (!index.traces.has(note.traceId)) r.fail(`${at} links trace "${note.traceId}", which does not exist`)
         else {
@@ -427,47 +374,11 @@ function checkAnnotations(r: Report, review: ReviewData, index: Index): number {
         r.require(tokens.every((token) => token.kind === "text") && !MARKUP.test(note.text ?? ""), `${at} links evidence, so it reads as plain words: no code span, citation or markup`)
       }
     }
-    const rows = [...starts.keys()].sort((a, b) => a - b)
-    let run = 1
-    for (let i = 1; i < rows.length; i++) {
-      const [row, prev] = [rows[i]!, rows[i - 1]!]
-      run = row === prev + 1 && read.lines[row]!.section === read.lines[prev]!.section ? run + 1 : 1
-      if (run > MAX_NOTE_RUN) {
-        r.fail(`hunk ${hunk.id}: notes on ${run} consecutive lines around line ${starts.get(row)}`)
-        break
-      }
-    }
   }
   return notes
 }
 
-const isJson = (text: string) => {
-  try {
-    JSON.parse(text)
-    return true
-  } catch {
-    return false
-  }
-}
-
-/**
- * The offset of the first em dash the packet's author wrote, or -1. Valid
- * JSON is read string by string, so an escaped em dash counts too. Verbatim
- * text from the target repo (a hunk's code or diff, a static witness's
- * quote) or from a command (a receipt's log and excerpt) is skipped, since
- * it must keep its own em dashes to match byte for byte.
- */
-function authoredEmDash(text: string, kind: "json" | "log" | "text", verbatim: ReadonlySet<string>): number {
-  if (kind === "log") return -1
-  if (kind === "text") return emDashAt(text)
-  for (const match of text.matchAll(JSON_STRING)) {
-    const value: string = JSON.parse(match[0])
-    if (emDashAt(value) >= 0 && !verbatim.has(value)) return match.index
-  }
-  return -1
-}
-
-function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string>): number {
+function checkPrivacy(r: Report, packetDir: string): number {
   let scanned = 0
   for (const file of walkFiles(packetDir)) {
     const name = path.relative(packetDir, file)
@@ -475,19 +386,9 @@ function checkPrivacy(r: Report, packetDir: string, verbatim: ReadonlySet<string
     if (!TEXT_EXTENSIONS.has(path.extname(file)) && name.split(path.sep)[0] !== "traces") continue
     scanned++
     const text = readFileSync(file, "utf8")
-    const lineOf = (offset: number) => text.slice(0, offset).split("\n").length
-    const extension = path.extname(file)
-    const top = name.split(path.sep)[0]
-    // A run log and a stripped Projections comparison are verbatim tool output, which keeps its own em dashes. A trace excerpt is not: its author vetted it for readers.
-    const verbatimFile = (top === "receipts" && extension === ".log") || top === "projections"
-    const dash = authoredEmDash(text, verbatimFile ? "log" : extension === ".json" && isJson(text) ? "json" : "text", verbatim)
-    if (dash >= 0) r.fail(`${name}:${lineOf(dash)} holds an em dash; use a plain dash`)
-    const credential = CREDENTIAL.exec(text)
-    if (credential) r.fail(`${name}:${lineOf(credential.index)} looks like a credential`)
-    // receipts/ holds only what commands printed and the probes they ran, which keep the addresses their fixtures use.
-    if (top === "receipts") continue
-    for (const match of text.matchAll(EMAIL)) {
-      if (!FICTIONAL_EMAIL.test(match[0])) r.fail(`${name}:${lineOf(match.index)} holds a real-looking email address (...${match[0].slice(match[0].indexOf("@"))})`)
+    // Run logs and probe snapshots keep the email addresses their fixtures use.
+    for (const problem of textProblems(text, { allowEmails: name.split(path.sep)[0] === "receipts" })) {
+      r.fail(`${name}:${problem.replace(/^line /, "")}`)
     }
   }
   return scanned
@@ -536,7 +437,7 @@ function firstDifference(have: readonly string[], expected: readonly string[], s
 /** Each group of checks prints its own line as it finishes, so a failure counts against the check that found it. */
 type RawPack = Partial<Record<keyof typeof PACKET_DATA_FILES, unknown>>
 
-async function checkProvenance(r: Report, repo: string, review: ReviewData, index: Index, source: RawPack, runSemJiff: boolean, base?: string): Promise<void> {
+async function checkProvenance(r: Report, repo: string, review: ReviewData, source: RawPack, runSemJiff: boolean, base?: string): Promise<void> {
   const { core } = review
   const before = snapshotRepoState(repo)
   if (!before.head) {
@@ -558,12 +459,6 @@ async function checkProvenance(r: Report, repo: string, review: ReviewData, inde
     }
   }
   r.pass(`pinned diff ${shortSha(String(meta.base))}..${shortSha(String(meta.head))} recounted in ${repo}`)
-
-  const changed = git(repo, ["diff", "--name-only", "-z", "--no-renames", meta.base, meta.head])
-  if (changed !== null) {
-    checkSchemaShown(r, review, index, changed.split("\0").filter(Boolean))
-    r.pass("stored data: a diff that changes migrations or a schema shows the database view")
-  }
 
   const blobs = new Map<string, string[] | null>()
   const blobLines = (sha: string, file: string) => {
@@ -746,26 +641,16 @@ async function verifyPacket(packet: Packet, targetRepo: string | undefined, runS
     r.pass(`${countOf(projections.proofs, "projection proof")} and ${countOf(projections.files, "stored comparison")} in projections/ match their digests, pinned revisions, counts and rules verdict`)
     for (const line of projections.agreements) r.pass(line)
   }
-  checkProse(r, review)
   const checks = checkNarrative(r, review)
-  r.pass(`plain prose: no hedge, code symbol, filler, boilerplate, internal code or process tally; ${countOf(checks, "model check")} with one right answer`)
-  r.pass(checkBudget(r, review, index))
+  r.pass(`inline references and ${countOf(checks, "model check")}`)
   const walk = checkWalkthrough(r, review, index)
   if (walk) r.pass(formatWalkthroughSpend(walk))
-  r.pass(formatCited(checkCited(r, review, index)))
   const counted = checkCounts(r, core, fileTree)
   r.pass(`${countOf(core.meta.fileCount, "file")}, +${core.meta.additions} / -${core.meta.deletions} agree across ${PACKET_DATA_FILES.core} meta${counted.length ? `, ${counted.join(", ")}` : ""}`)
-  r.pass(`${countOf(checkAnnotations(r, review, index), "code note")} across ${countOf(ids.hunks.size, "hunk")} stay sparse and specific`)
-  const verbatim = new Set<string>(
-    [
-      ...list(core.hunks).flatMap((hunk) => [hunk.code, hunk.diff]),
-      ...list(core.openQuestions).map((question) => (question.proof && "quote" in question.proof ? question.proof.quote : undefined)),
-      ...[...index.receipts.values()].map((receipt) => receipt.excerpt),
-    ].filter((text) => typeof text === "string"),
-  )
-  r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir, verbatim), "text file")}: no em dash, credential or real email`)
+  r.pass(`${countOf(checkAnnotations(r, review, index), "code note")} across ${countOf(ids.hunks.size, "hunk")} with valid anchors`)
+  r.pass(`privacy scan of ${countOf(checkPrivacy(r, packet.dir), "text file")}: no credentials, no private emails outside receipts`)
 
-  if (targetRepo) await checkProvenance(r, targetRepo, review, index, pack, runSemJiff, base)
+  if (targetRepo) await checkProvenance(r, targetRepo, review, pack, runSemJiff, base)
   else checkDependencies(r, review, process.cwd(), base)
   if (r.failures.length === 0) {
     assembleReview(data)

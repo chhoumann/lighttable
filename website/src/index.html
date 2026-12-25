@@ -238,7 +238,7 @@
             </div>
             <figcaption>
               <h3>What changed?</h3>
-              <p>One real before and after, under a brief of at most 130 words.</p>
+              <p>See the same example before and after the change.</p>
             </figcaption>
           </figure>
           <figure class="ask">
@@ -352,32 +352,17 @@
         </div>
       </section>
 
-      <section class="wide section stacked" aria-labelledby="pipeline">
-        <div class="section-head">
-          <h2 id="pipeline">No author grades their own work</h2>
-          <div class="prose">
-            <p>Use whatever coding agents or editors you like. Once a change set is finished, four separate passes build its page and audit it.</p>
-          </div>
-        </div>
-        <ol class="passes">
-          <li><strong>Trace archaeologist</strong> Reads the raw working trace and pins the excerpts where a choice was made.</li>
-          <li><strong>Independent verifier</strong> Runs probes against an export of the pinned commit. A broken claim goes back before a person sees it.</li>
-          <li><strong>Fresh-context teacher</strong> Writes the page from the evidence alone, in plain English, saying each fact once.</li>
-          <li><strong>Cold reader</strong> Reads only the words, with no access to the code. Anything that stalls or repeats goes back.</li>
-        </ol>
-      </section>
-
       <section class="wide section stacked" aria-labelledby="gates">
         <div class="section-head">
-          <h2 id="gates">Every claim has to hold</h2>
+          <h2 id="gates">Check the evidence</h2>
           <div class="prose">
             <p>
-              Quoted code is matched to git line by line. Runs and trace excerpts are pinned by SHA-256. <code>verify</code> and <code>qa</code> exit 1 on a mismatch, a hedge, or a page past seven minutes of reading, and neither touches your repository. The <a href="https://github.com/chhoumann/lighttable#what-verify-and-qa-enforce">README lists every gate</a>.
+              <code>verify</code> matches code quotes against git and checks the SHA-256 digests of runs and trace excerpts. <code>qa</code> checks the page in Chrome for broken images, overflow, and low contrast. The <a href="https://github.com/chhoumann/lighttable#what-verify-and-qa-enforce">README lists every gate</a>.
             </p>
           </div>
         </div>
         <figure class="transcript">
-          <pre class="code" tabindex="0"><code><span class="line"><span class="prompt">$ </span>npx @chhoumann/lighttable prove lighttable-31 --target-repo . --id lines-head --sha head --with ./count-lines.mjs --with ./own-imports.json -- node count-lines.mjs</span><span class="line">imports between modules: 25</span><span class="line">into the Foundation Bar: 7 (contracts)</span><span class="line">implied by a longer path: 7</span><span class="line"><span class="dim">&hellip;</span></span><span class="line">drawn: 11</span><span class="line"></span><span class="line"><span class="prompt">$ </span>npx @chhoumann/lighttable verify --review lighttable-31 --target-repo .</span><span class="line"><span class="dim">&hellip;</span></span><span class="line"><span class="pass">PASS</span> brief, 1 primer, 2 judgment calls, 1 routine call and 1 open question, every ref resolving</span><span class="line"><span class="pass">PASS</span> page 3.6 of 7.0 min (830 of 1610 words)</span><span class="line"><span class="pass">PASS</span> 6 unique anchors resolved across 11 blobs, 5 hunks verbatim</span><span class="line"><span class="dim">&hellip;</span></span><span class="line"><span class="pass">PASS</span> target repo HEAD and git status --short unchanged</span><span class="line">verify lighttable-31: <span class="pass">PASS</span></span></code></pre>
+          <pre class="code" tabindex="0"><code><span class="line"><span class="prompt">$ </span>npx @chhoumann/lighttable prove lighttable-31 --target-repo . --id lines-head --sha head --with ./count-lines.mjs --with ./own-imports.json -- node count-lines.mjs</span><span class="line">imports between modules: 25</span><span class="line">into the Foundation Bar: 7 (contracts)</span><span class="line">implied by a longer path: 7</span><span class="line"><span class="dim">&hellip;</span></span><span class="line">drawn: 11</span><span class="line"></span><span class="line"><span class="prompt">$ </span>npx @chhoumann/lighttable verify --review lighttable-31 --target-repo .</span><span class="line"><span class="dim">&hellip;</span></span><span class="line"><span class="pass">PASS</span> brief, 1 primer, 2 judgment calls, 1 routine call and 1 open question, every ref resolving</span><span class="line"><span class="dim">&hellip;</span></span><span class="line"><span class="pass">PASS</span> 6 unique anchors resolved across 11 blobs, 5 hunks verbatim</span><span class="line"><span class="dim">&hellip;</span></span><span class="line"><span class="pass">PASS</span> target repo HEAD and git status --short unchanged</span><span class="line">verify lighttable-31: <span class="pass">PASS</span></span></code></pre>
           <figcaption>Output for the review at the top of this page, shortened where marked.</figcaption>
         </figure>
       </section>
