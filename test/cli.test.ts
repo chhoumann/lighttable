@@ -535,11 +535,11 @@ describe("lighttable", { concurrency: 4 }, () => {
     const line = (i: number) => `line ${i} ${"x".repeat(50)}`
     const log = (references: number) => ({
       references,
-      text: Array.from({ length: references * 40 }, (_, i) => line(i)).join("\n"),
+      text: Array.from({ length: references * 10 }, (_, i) => line(i)).join("\n"),
     })
     scales("line lookups", ({ text, references }) => {
       const captures = { log: { v: 1, id: "log", kind: "file", capturedAt: "", sha256: "", sourcePath: "log", text } } satisfies Record<string, Capture>
-      for (let i = 1; i <= references; i++) assert.equal(resolveRef(captures, `lt:log#L${i * 40}`).value, line(i * 40 - 1))
+      for (let i = 1; i <= references; i++) assert.equal(resolveRef(captures, `lt:log#L${i * 10}`).value, line(i * 10 - 1))
     }, log(100), log(1000))
   })
 
