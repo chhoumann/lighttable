@@ -42,7 +42,7 @@ test("the built website shows the packaged version and opens its live review, it
         }))
       })
       if (process.env.LIGHTTABLE_QA_OUT) {
-        // Beside the fixture sweep's folder, which qa.test.ts empties and may be filling right now.
+        // Beside the fixture sweeps' folder, which they may be filling right now.
         const out = `${process.env.LIGHTTABLE_QA_OUT}-website`
         mkdirSync(out, { recursive: true })
         await tab.screenshot(path.join(out, `${id}.png`), { fullPage: true })

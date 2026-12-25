@@ -20,6 +20,10 @@ defaults:
   run:
     shell: bash
 
+env:
+  # The tests start the CLI hundreds of times. This keeps its compiled modules between starts.
+  NODE_COMPILE_CACHE: /tmp/node-compile-cache
+
 jobs:
   workflows:
     name: Workflow security
@@ -43,15 +47,11 @@ jobs:
           "$RUNNER_TEMP/actionlint" .github/workflows/*.yml
           "$RUNNER_TEMP/zizmor" --offline --pedantic --strict-collection .github/workflows/*.yml
 
-  check:
-    name: Checks on Node ${{ matrix.node }}
+  static:
+    name: Static checks
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 24]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,14 +61,41 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: ${{ matrix.node }}
+          node-version: 24
           cache: ${{ !inputs.release && 'pnpm' || '' }}
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile
       - run: npm run check:dead
       - run: npm run typecheck
-      # npm test starts with npm run build and npm run check:clean.
-      - run: npm test | tee "$RUNNER_TEMP/unit.log"
+      - run: npm run check:clean
+
+  unit:
+    name: Unit tests on Node ${{ matrix.node }}, ${{ matrix.shard }}/2
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: ${{ !inputs.release && 'pnpm' || '' }}
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - run: npm run build
+      # As npm test, half the files on each runner. Node deals them out, so a new file always runs. The static job runs check:clean.
+      - name: Unit tests
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: node --test --test-shard="$SHARD/2" test/unit/*.test.ts | tee "$RUNNER_TEMP/unit.log"
       - name: Unit results
         if: always()
         run: |
@@ -76,8 +103,10 @@ jobs:
           if [[ -f "$RUNNER_TEMP/unit.log" ]]; then
             awk '/^(# |ℹ )(tests|pass|fail|skipped) [0-9]+$/ {print "- " $2 " " $3}' "$RUNNER_TEMP/unit.log" >> "$GITHUB_STEP_SUMMARY"
           fi
-      - run: npm run check:pack -- "$RUNNER_TEMP/lighttable.tgz"
-      - if: inputs.release && matrix.node == 24
+      # Once on each Node, since it imports the packed package.
+      - if: matrix.shard == 1
+        run: npm run check:pack -- "$RUNNER_TEMP/lighttable.tgz"
+      - if: inputs.release && matrix.node == 24 && matrix.shard == 1
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-package
@@ -86,20 +115,23 @@ jobs:
           overwrite: true
 
   browser:
-    name: Browser and consumer QA ${{ matrix.shard }}/2
+    name: Browser and consumer QA ${{ matrix.shard }}/6
     runs-on: ubuntu-24.04
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2]
+        shard: [1, 2, 3, 4, 5, 6]
     # Use Chrome cached in the Ubuntu image at its AppArmor-approved path.
     env:
       CHROME_PATH: /usr/bin/google-chrome
     # About three times the slowest shard.
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
+      # Chrome's first start on a runner reads it from a slow disk for over 10 s, so that overlaps the setup. The tests start it sandboxed and fail if it cannot.
+      - name: Load Chrome in the background
+        run: '"$CHROME_PATH" --headless=new --mute-audio --no-first-run --dump-dom about:blank > /dev/null 2>&1 &'
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -109,18 +141,14 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Verify sandboxed Chrome starts
-        run: |
-          "$CHROME_PATH" --version
-          "$CHROME_PATH" --headless=new --mute-audio --no-first-run --dump-dom about:blank
       - run: npm run build
-      # As npm run test:e2e, half the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
+      # As npm run test:e2e, a sixth of the files on each runner. Node deals them out, so a new file always runs. It ignores --test-shard after the files, where npm would append it.
       - name: Viewer, website and installed consumers
         env:
           SHARD: ${{ matrix.shard }}
           LIGHTTABLE_QA_OUT: ${{ runner.temp }}/qa/fixture
           LIGHTTABLE_QA_VIDEO_FAILURES: ${{ runner.temp }}/qa/codepath-video.txt
-        run: node --test --test-concurrency=2 --test-shard="$SHARD/2" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
+        run: node --test --test-concurrency=2 --test-shard="$SHARD/6" test/e2e/*.test.ts | tee "$RUNNER_TEMP/e2e.log"
       - name: Browser results
         env:
           STATUS: ${{ job.status }}
@@ -135,10 +163,10 @@ jobs:
                    /^(ok [0-9]+ - |✔ )the built website shows/ {print "- Website landing page, demo hub and PR 42 passed"}
                    /^(# )?pnpm: qa [0-9]+\/[0-9]+ captures pass/ {sub(/^# /,""); print "- " $0}' "$RUNNER_TEMP/e2e.log"
             fi
-            report="$RUNNER_TEMP/qa/fixture/report.json"
-            if [[ -f "$report" ]]; then
-              jq -r '"- fixture captures: \(.summary.passed)/\(.summary.screenshots)"' "$report"
-            fi
+            for report in "$RUNNER_TEMP"/qa/fixture/*/report.json; do
+              [[ -f "$report" ]] || continue
+              jq -r '"- \(.reviews[0]) captures: \(.summary.passed)/\(.summary.screenshots)"' "$report"
+            done
           } >> "$GITHUB_STEP_SUMMARY"
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

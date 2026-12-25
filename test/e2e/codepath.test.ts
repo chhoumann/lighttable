@@ -1,45 +1,24 @@
 import assert from "node:assert/strict"
 import type { ChildProcess } from "node:child_process"
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, rmSync } from "node:fs"
 import path from "node:path"
 import { test } from "node:test"
 import { preview } from "vite"
 import { startChrome, stopProcess } from "../../src/cli/chrome.ts"
 import { Cdp, Tab, waitFor } from "../../src/cli/cdp.ts"
 import { CODEPATH_SLUG, makeCodepathPacket } from "../fixtures/make-codepath.ts"
-import { CLI, lighttable, qaFailure, runAsync, tempDir } from "../helpers.ts"
+import { lighttable, tempDir } from "../helpers.ts"
 
 /*
   A packet of JSON and files alone, over a tiny pinned git repo: verify
-  against git, lighttable qa in all four viewports, then the reader's three
-  round trips in a hub build, checked against values worked out by hand from
-  the fixture's diffs rather than by the code under test.
+  against git, then the reader's three round trips in a hub build, checked
+  against values worked out by hand from the fixture's diffs rather than by
+  the code under test. codepath-qa.test.ts sweeps the same packet.
 */
-
-/** The states qa drives from the packet's data, each captured in all four viewports. */
-const STATES = [
-  "codepath-first",
-  "codepath-scrub",
-  "codepath-last",
-  "codepath-back",
-  "codepath-video",
-  "codepath-payload",
-  "code-note-linked",
-  "note-session",
-  "note-return",
-  "system-zoom",
-  "system-zoom-changed",
-  "diagram-zoom",
-  "zoom-back",
-  "step-feedback",
-  "line-feedback",
-  "node-feedback",
-  "architecture-node",
-]
 
 const BUTTON = "  return `<button data-order=\"${order.id}\">Refund up to ${left / 100}</button>`"
 
-test("a JSON-only codepath packet verifies against git, passes qa, and keeps the reader in place through steps, notes and zooms", async () => {
+test("a JSON-only codepath packet verifies against git and keeps the reader in place through steps, notes and zooms", async () => {
   const work = tempDir("codepath")
   const { reviews, repo, packet } = makeCodepathPacket(work)
   assert.equal(existsSync(path.join(packet, "index.tsx")), false, "the packet is its data alone")
@@ -58,40 +37,6 @@ test("a JSON-only codepath packet verifies against git, passes qa, and keeps the
     ["Refund from the order page", ["1. The order page names what is left", "Folded until the reader steps on:", "2. The customer types an amount", "3. The handler records what is left", "4. The old button is gone"]],
     ["One refund, then its replay", ["1. The first request leaves two thousand cents", "Folded until the reader steps on:", "2. The amount stays under the currency limit", "3. The ledger posts the entry", "4. The replay is refused with what is left"]],
   ])
-
-  const out = path.join(work, "qa")
-  const qa = await runAsync(process.execPath, [CLI, "qa", "--dir", reviews, "--review", CODEPATH_SLUG, "--out", out])
-  const reportPath = path.join(out, "report.json")
-  assert.ok(existsSync(reportPath), qaFailure(qa))
-  const report = JSON.parse(readFileSync(reportPath, "utf8"))
-  // Keep only the video assertions in CI, without paths, browser logs or packet contents.
-  const failures = process.env.LIGHTTABLE_QA_VIDEO_FAILURES
-  if (failures && qa.code !== 0) {
-    const lines = report.interactions.flatMap(({ id, config, result }: { id: string; config: string; result?: { problems: string[] } }) =>
-      id === "codepath-video" ? result?.problems.map((problem) => `${config} ${problem}`) ?? [] : [],
-    )
-    if (lines.length) {
-      mkdirSync(path.dirname(failures), { recursive: true })
-      writeFileSync(failures, lines.join("\n") + "\n")
-    }
-  }
-  assert.equal(qa.code, 0, qaFailure(qa))
-  for (const id of STATES) {
-    const captures = report.interactions.filter((capture: { id: string }) => capture.id === id)
-    assert.deepEqual(
-      captures.map((capture: { config: string; pass: boolean; problems: string[] }) => [capture.config, capture.pass, capture.problems]),
-      ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"].map((config) => [config, true, []]),
-      `state ${id}`,
-    )
-  }
-  for (const key of ["contrastViolations", "overflowFailures", "consoleErrors", "exceptions", "failedRequests", "brokenImages", "codeViewerMaxShiftPx", "selectionsPushOut", "touchTraps"]) {
-    assert.equal(report.summary[key], 0, `${key} is ${report.summary[key]}`)
-  }
-  for (const { config, result } of report.interactions.filter((capture: { id: string }) => capture.id === "architecture-node")) {
-    assert.equal(result.selection.selected, "ledger", `${config} selects the hub folded into the Foundation Bar`)
-  }
-  assert.equal(report.summary.codepathStates, 24)
-  assert.equal(report.summary.zoomStates, 16)
 
   const dist = path.join(work, "dist")
   const built = lighttable(["build", "--dir", reviews, "--out", dist])
