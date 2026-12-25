@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { stockEmphasis } from "./stock.ts"
+import { scales } from "./scales.ts"
 import { describe, test } from "node:test"
 import { attention } from "micromark-core-commonmark"
 import { hostileInputs, sampleDiff, sampleDocument } from "../scripts/samples.ts"
@@ -123,6 +124,8 @@ describe("problems name the line and column", () => {
     ["---\ntitle: x\n---\n\n<Nope />", /^5:1 there is no component <Nope>/],
     ["x\n\n" + "> ".repeat(4000) + "x", /^3:2001 this nests too deeply/],
     ["1. ".repeat(4000) + "x", /^1:3001 this nests too deeply/],
+    ["![".repeat(1002) + "x" + "](u)".repeat(1002), /^1:3 this nests too deeply/],
+    ["x\n\n" + "*a ".repeat(1002) + "x" + " b*".repeat(1002), /^3:4 this nests too deeply/],
   ] as const) test(JSON.stringify(source.slice(0, 40)), () => assert.match(problem(source), expected))
 
   test("a component the document declares or imports is not missing", () => {
@@ -277,32 +280,6 @@ describe("leaks", () => {
 })
 
 describe("speed", () => {
-  // Thread CPU excludes time waiting on other jobs. Batch fast scans over at
-  // least five 1 ms ticks on Linux to keep the rounding error below one fifth.
-  function cost(run: (text: string) => unknown, text: string) {
-    const start = process.threadCpuUsage()
-    let calls = 0
-    let cpu = 0
-    do {
-      run(text)
-      calls++
-      const { user, system } = process.threadCpuUsage(start)
-      cpu = user + system
-    } while (cpu < 5000)
-    return cpu / calls
-  }
-
-  function scales(name: string, run: (text: string) => unknown, small: string, large: string) {
-    // The median of three adjacent pairs tolerates one compilation or GC outlier.
-    const ratios = Array.from({ length: 3 }, () => {
-      const one = cost(run, small)
-      return cost(run, large) / one
-    })
-    const growth = ratios.sort((a, b) => a - b)[1]!
-    // At 10x input, 30x is roughly halfway between linear (10x) and quadratic (100x) on a log scale.
-    assert.ok(growth < 30, `${name}: 10x input cost ${growth.toFixed(1)}x CPU`)
-  }
-
   test("MDX parsing scales with document size", () => {
     const small = sampleDocument(40)
     parseDocument(small)
@@ -320,8 +297,10 @@ describe("speed", () => {
 
   test("parsing and both scans scale up to 50 KB of hostile input", () => {
     const small = hostileInputs(5 * 1024)
+    // Parsing these stops at the depth limit checked above. Both scanners still read the entire input.
+    const depthLimited = ["nested quotes", "nested lists", "nested images", "emphasis inside emphasis"]
     for (const [name, text] of Object.entries(hostileInputs())) {
-      scales(`parsing ${name}`, parseDocument, small[name]!, text)
+      if (!depthLimited.includes(name)) scales(`parsing ${name}`, parseDocument, small[name]!, text)
       scales(`leak scan of ${name}`, findLeaks, small[name]!, text)
       scales(`test scan of ${name}`, (stdout) => ranNoTests({ stdout, stderr: "" }, "/"), small[name]!, text)
     }

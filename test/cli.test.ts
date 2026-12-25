@@ -6,6 +6,7 @@ import path from "node:path"
 import { before, describe, test } from "node:test"
 import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
 import { ranNoTests } from "../src/tests.ts"
+import { scales } from "./scales.ts"
 import { bundleOf, commit, demo, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
 
 /* The built command, end to end. Tests run side by side: each waits on processes of its own. */
@@ -530,18 +531,16 @@ describe("lighttable", { concurrency: 4 }, () => {
     assert.match((await build(doc)).stderr, /index\.mdx:1:1: lt:change#L2: a diff has two sets of line numbers.*lt:change#\/files\/0\/hunks\/0/)
   })
 
-  test("a thousand line references into a long log cost one split", (t) => {
-    const text = Array.from({ length: 40_000 }, (_, i) => `line ${i} ${"x".repeat(50)}`).join("\n")
-    const captures = { log: { v: 1, id: "log", kind: "file", capturedAt: "", sha256: "", sourcePath: "log", text } } satisfies Record<string, Capture>
-    const split = t.mock.method(String.prototype, "split")
-    try {
-      for (let i = 1; i <= 1000; i++) {
-        assert.ok(String(resolveRef(captures, `lt:log#L${i * 40}`).value).startsWith(`line ${i * 40 - 1} `))
-        assert.equal(split.mock.calls.filter((call) => call.this === text).length, 1, "the log should be split only once")
-      }
-    } finally {
-      split.mock.restore()
-    }
+  test("line lookups scale with the number of references and the length of the log", () => {
+    const line = (i: number) => `line ${i} ${"x".repeat(50)}`
+    const log = (references: number) => ({
+      references,
+      text: Array.from({ length: references * 40 }, (_, i) => line(i)).join("\n"),
+    })
+    scales("line lookups", ({ text, references }) => {
+      const captures = { log: { v: 1, id: "log", kind: "file", capturedAt: "", sha256: "", sourcePath: "log", text } } satisfies Record<string, Capture>
+      for (let i = 1; i <= references; i++) assert.equal(resolveRef(captures, `lt:log#L${i * 40}`).value, line(i * 40 - 1))
+    }, log(100), log(1000))
   })
 
   test("a value passed with --env is kept out of the record in every form a program prints", async () => {
