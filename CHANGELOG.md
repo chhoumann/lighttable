@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.8.0](https://github.com/chhoumann/lighttable/compare/v0.7.0...v0.8.0) (2026-12-25)
+
+
+### ⚠ BREAKING CHANGES
+
+* rebuild Lighttable around freeform MDX and disputable captures ([#48](https://github.com/chhoumann/lighttable/issues/48))
+
+### Features
+
+* **map:** trace change impact through imports and verify packet dependencies ([#37](https://github.com/chhoumann/lighttable/issues/37)) ([e9f6907](https://github.com/chhoumann/lighttable/commit/e9f69079efe65050598eb74f3b2eca1abbfcc54d))
+* rebuild Lighttable around freeform MDX and disputable captures ([#48](https://github.com/chhoumann/lighttable/issues/48)) ([088f643](https://github.com/chhoumann/lighttable/commit/088f6430d4ac367ca2ad2e11955d26d83473b19b))
+* **review:** trace flows and explainers on packet system maps, full reader-text coverage, and cleanup ([#44](https://github.com/chhoumann/lighttable/issues/44)) ([d27829d](https://github.com/chhoumann/lighttable/commit/d27829d6a9acdb0f1ff299ab0d938218c2d49e1d))
+* **ui:** elevate Lighttable app, repo map, landing page, and README visuals ([#39](https://github.com/chhoumann/lighttable/issues/39)) ([c72a461](https://github.com/chhoumann/lighttable/commit/c72a46114645e4aca8c7e7346283a0aea1984196))
+
+
+### Bug Fixes
+
+* handle one-sided diff hunks, go test -v removed subtests, and slashless redirects ([#50](https://github.com/chhoumann/lighttable/issues/50)) ([9e16015](https://github.com/chhoumann/lighttable/commit/9e1601518824f498857a3a627e4f91d0fc3d50f1))
+* **map:** see Web Workers and deleted files ([#43](https://github.com/chhoumann/lighttable/issues/43)) ([bd4e1d5](https://github.com/chhoumann/lighttable/commit/bd4e1d5b59dd5791c3287ee12ae53fa44c1736d7))
+* **qa:** preserve interrupt exits and wait for Chrome helpers ([#42](https://github.com/chhoumann/lighttable/issues/42)) ([46463e3](https://github.com/chhoumann/lighttable/commit/46463e38a1d40cdbc9fed1354db413ae489ddfa0))
+* **ui:** clear mouse focus outlines on SVG targets and focus drawer immediately on open ([#52](https://github.com/chhoumann/lighttable/issues/52)) ([134952f](https://github.com/chhoumann/lighttable/commit/134952f0b066a768f2caa01088f15e8bf8ca6018))
+
+
+### Performance Improvements
+
+* **qa:** overlap captures, delete repeated browser sweeps and run tests side by side ([#41](https://github.com/chhoumann/lighttable/issues/41)) ([8fc0220](https://github.com/chhoumann/lighttable/commit/8fc0220a489142296dfbfc035530d2dee8db44a4))
+* **website:** eliminate layout shift and tune asset caching ([#45](https://github.com/chhoumann/lighttable/issues/45)) ([9e11044](https://github.com/chhoumann/lighttable/commit/9e110447ad4801efb73baee4af933d269f9e8e08))
+
 ## [0.7.0](https://github.com/chhoumann/lighttable/compare/v0.6.0...v0.7.0) (2026-12-21)
 
 
