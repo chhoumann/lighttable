@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { stockEmphasis } from "./stock.ts"
+import { scales } from "./scales.ts"
 import { describe, test } from "node:test"
 import { attention } from "micromark-core-commonmark"
 import { hostileInputs, sampleDiff, sampleDocument } from "../scripts/samples.ts"
@@ -123,6 +124,8 @@ describe("problems name the line and column", () => {
     ["---\ntitle: x\n---\n\n<Nope />", /^5:1 there is no component <Nope>/],
     ["x\n\n" + "> ".repeat(4000) + "x", /^3:2001 this nests too deeply/],
     ["1. ".repeat(4000) + "x", /^1:3001 this nests too deeply/],
+    ["![".repeat(1002) + "x" + "](u)".repeat(1002), /^1:3 this nests too deeply/],
+    ["x\n\n" + "*a ".repeat(1002) + "x" + " b*".repeat(1002), /^3:4 this nests too deeply/],
   ] as const) test(JSON.stringify(source.slice(0, 40)), () => assert.match(problem(source), expected))
 
   test("a component the document declares or imports is not missing", () => {
@@ -276,34 +279,30 @@ describe("leaks", () => {
   })
 })
 
-/*
-  Timing on a busy machine is noisy, so each check takes the fastest of a
-  few runs, and the limits leave room for a slow runner while still failing
-  anything quadratic: ten times the text would then cost a hundred times.
-*/
 describe("speed", () => {
-  const fastest = (run: () => unknown, rounds = 5) => Math.min(...Array.from({ length: rounds }, () => {
-    const start = performance.now()
-    run()
-    return performance.now() - start
-  }))
-  test("ten times the document costs far less than a hundred times the time", () => {
-    for (let i = 0; i < 5; i++) parseDocument(sampleDocument(20))
-    const [small, large] = [sampleDocument(20), sampleDocument(200)]
-    const [one, ten] = [fastest(() => parseDocument(small)), fastest(() => parseDocument(large), 3)]
-    assert.ok(ten / one < 30, `20 KB took ${one.toFixed(1)} ms and 200 KB ${ten.toFixed(1)} ms`)
+  test("MDX parsing scales with document size", () => {
+    const small = sampleDocument(40)
+    parseDocument(small)
+    scales("MDX", parseDocument, small, sampleDocument(400))
   })
-  test("a 5,000-line diff parses, numbers and scans in milliseconds", () => {
-    const text = sampleDiff(5000)
-    const ms = fastest(() => { parseDiff(text).forEach((file) => file.hunks.forEach(hunkLines)); findLeaks(text) })
-    assert.ok(ms < 150, `${ms.toFixed(1)} ms`)
+
+  test("parsing, numbering and scanning scale up to a 5,000-line diff", () => {
+    const [small, large] = [sampleDiff(500), sampleDiff(5000)]
+    // sampleDiff grows the file count. Grow one hunk too, so recounting every preceding line is visible.
+    const hunk = (pairs: number) => `@@ -1,${pairs} +1,${pairs} @@\n${"-old value\n+new value\n".repeat(pairs)}`
+    scales("diff", (text) => parseDiff(text).forEach((file) => file.hunks.forEach(hunkLines)), small, large)
+    scales("line numbering", hunkLines, hunk(250), hunk(2500))
+    scales("diff leak scan", findLeaks, small, large)
   })
-  test("50 KB built to be slow is not", () => {
-    parseDocument(sampleDocument(20))
+
+  test("parsing and both scans scale up to 50 KB of hostile input", () => {
+    const small = hostileInputs(5 * 1024)
+    // Parsing these stops at the depth limit checked above. Both scanners still read the entire input.
+    const depthLimited = ["nested quotes", "nested lists", "nested images", "emphasis inside emphasis"]
     for (const [name, text] of Object.entries(hostileInputs())) {
-      const [parse, scan] = [fastest(() => parseDocument(text), 1), Math.max(fastest(() => findLeaks(text), 1), fastest(() => ranNoTests({ stdout: text, stderr: "" }, "/"), 1))]
-      assert.ok(parse < 4000, `parsing ${name} took ${parse.toFixed(0)} ms`)
-      assert.ok(scan < 100, `scanning ${name} took ${scan.toFixed(0)} ms`)
+      if (!depthLimited.includes(name)) scales(`parsing ${name}`, parseDocument, small[name]!, text)
+      scales(`leak scan of ${name}`, findLeaks, small[name]!, text)
+      scales(`test scan of ${name}`, (stdout) => ranNoTests({ stdout, stderr: "" }, "/"), small[name]!, text)
     }
   })
 })
