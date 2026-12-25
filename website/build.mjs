@@ -1,7 +1,6 @@
 import { spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
-import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -10,10 +9,9 @@ import { fileURLToPath } from "node:url"
     1. Copies website/src/: the landing and 404 pages, CSS, JS, favicon, OG image and demo screenshots.
     2. Copies lighttable's bundled Inter and JetBrains Mono variable fonts
        and their licenses into website/dist/fonts/.
-    3. Builds, with dist/cli.js, which npm run build:website has just rebuilt:
-       /review/  the review of lighttable's own change #31 (website/packets/)
-       /map/     lighttable's map of this repository at HEAD
-       /demo/    the bundled examples/demo/ hub
+    3. Builds examples/demo into /demo/ with dist/cli.js, which npm run
+       build:website has just rebuilt, and sends the old /review/ and /map/
+       addresses there.
     4. Names the landing page's CSS, JS and fonts by their content, and writes
        _headers, which lets browsers keep every such file a page names.
 */
@@ -22,7 +20,7 @@ const WEBSITE_DIR = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(WEBSITE_DIR, "..")
 const SRC_DIR = path.join(WEBSITE_DIR, "src")
 const OUT_DIR = path.join(WEBSITE_DIR, "dist")
-const FONTS_SRC = path.join(ROOT, "dist", "fonts")
+const FONTS_SRC = path.join(ROOT, "dist", "app", "fonts")
 const FONTS_OUT = path.join(OUT_DIR, "fonts")
 const CLI = path.join(ROOT, "dist", "cli.js")
 
@@ -34,11 +32,6 @@ const FONT_FILES = [
   "jetbrains-mono-latin-ext-wght-normal.woff2",
   "jetbrains-mono-LICENSE.txt",
 ]
-
-function runNode(script, args = []) {
-  const result = spawnSync(process.execPath, [script, ...args], { cwd: ROOT, stdio: "inherit" })
-  if (result.status !== 0) process.exit(result.status ?? 1)
-}
 
 /** Renames a file in website/dist/ to carry a hash of its content, and points the files in `from` at the new name. */
 function fingerprint(file, from) {
@@ -60,7 +53,7 @@ function fingerprint(file, from) {
  */
 function headerRules() {
   const files = new Set()
-  for (const page of ["index.html", "404.html", "review/index.html", "map/index.html", "demo/index.html"]) {
+  for (const page of ["index.html", "404.html", "demo/index.html"]) {
     const html = readFileSync(path.join(OUT_DIR, page), "utf8")
     for (const [, url] of html.matchAll(/(?:href|src)="(\.?\/[^"]+-[\w-]{8}\.(?:js|css|woff2))"/g)) files.add(path.posix.join("/", url.startsWith("/") ? "" : path.posix.dirname(page), url))
   }
@@ -93,27 +86,11 @@ const PAGES = ["index.html", "404.html"]
 for (const font of FONT_FILES.filter((file) => file.endsWith(".woff2"))) fingerprint(`fonts/${font}`, [...PAGES, "styles.css"])
 for (const file of ["main.js", "styles.css"]) fingerprint(file, PAGES)
 
-// The landing page shows the review's own before and after.
-mkdirSync(path.join(OUT_DIR, "evidence"))
-for (const side of ["before", "after"]) for (const file of [`own-map-close-${side}@2x.png`, `own-map-close-${side}@2x.dark.png`]) copyFileSync(path.join(WEBSITE_DIR, "packets", "lighttable-31", "screens", file), path.join(OUT_DIR, "evidence", file))
+const built = spawnSync(process.execPath, [CLI, "build", "--dir", path.join(ROOT, "examples", "demo"), "--out", path.join(OUT_DIR, "demo")], { cwd: ROOT, stdio: "inherit" })
+if (built.status !== 0) process.exit(built.status ?? 1)
 
-runNode(CLI, ["build", "--dir", path.join(WEBSITE_DIR, "packets"), "--review", "lighttable-31", "--out", path.join(OUT_DIR, "review")])
-
-// The map names the repository, branch and state it was read in, so the site maps a detached clone of HEAD: the published commit, never a branch or a dirty worktree.
-const clones = mkdtempSync(path.join(tmpdir(), "lighttable-site-"))
-try {
-  const clone = path.join(clones, "lighttable")
-  for (const args of [["clone", "--quiet", ROOT, clone], ["-C", clone, "checkout", "--quiet", "--detach"]]) {
-    const result = spawnSync("git", args, { stdio: "inherit" })
-    if (result.status !== 0) process.exit(result.status ?? 1)
-  }
-  runNode(CLI, ["map", clone, "--enrich", path.join(clone, "examples", "map", "lighttable-enrich.json"), "--out", path.join(OUT_DIR, "map")])
-} finally {
-  rmSync(clones, { recursive: true, force: true })
-}
-
-runNode(CLI, ["build", "--dir", path.join(ROOT, "examples", "demo"), "--out", path.join(OUT_DIR, "demo")])
-
+// The landing page still names these pages of the previous version.
+writeFileSync(path.join(OUT_DIR, "_redirects"), ["/review/*", "/map/*"].map((from) => `${from} /demo/ 302\n`).join(""))
 writeFileSync(path.join(OUT_DIR, "_headers"), headerRules())
 
-console.log(`Built website into ${path.relative(ROOT, OUT_DIR)}/ (with /review/, /map/ and /demo/)`)
+console.log(`Built website into ${path.relative(ROOT, OUT_DIR)}/ (with /demo/)`)

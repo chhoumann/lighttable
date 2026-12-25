@@ -1,0 +1,95 @@
+---
+title: Why checkout waits on retries
+---
+
+# Why checkout waits on retries
+
+Checkout asks the payment provider up to <Cite ref="lt:policy#/retries" /> times before it gives up, and waits <Cite ref="lt:policy#/worstCaseMs" /> ms in the worst case. [The budget check](lt:budget) holds that under two seconds, and [the retry tests](lt:tests) cover both the last attempt and the first.
+
+<Callout title="Every number here opens its source">
+  Click one to see the command that printed it, the commit it ran at, and its exit code. After a replay at a newer commit, the ones that moved say so.
+</Callout>
+
+## Where one slow checkout spent its time
+
+The provider timed out once, and that first attempt is most of the wait. Two log lines carry no trace id. They were matched by their timestamps, and the switch takes them out.
+
+<Waterfall capture="trace" title="One checkout, 14:02 on Tuesday" />
+
+## How often it happens
+
+<Chart capture="latency" type="stacked" xKey="day" yKey={["first", "second", "third"]} title="Checkouts by the attempt that succeeded" />
+
+Weekends are quiet, so the share matters more than the count.
+
+<Chart capture="latency" xKey="day" yKey="third" title="Checkouts that needed a third attempt" />
+
+## What the change does
+
+Before, every retry waited the same 200 ms. Now the wait doubles each time, and `src/payments/retry.ts` adds up to a quarter of it at random so that clients do not return in step.
+
+<Diff capture="change" file="src/payments/retry.ts" />
+
+The cap sits in one place, which the budget check reads too:
+
+<Code capture="backoff" highlight={[8, 11]} />
+
+<UndiscussedFiles capture="change" />
+
+## Who calls whom
+
+<SystemMap capture="map" title="From the cart to the provider" />
+
+An edge is solid when a capture backs it. The dashed ones are how I understand the system, and nothing here proves them.
+
+## What a wait feels like
+
+The same policy, drawn. Move the slider to see how the worst case grows.
+
+<Html title="Backoff, attempt by attempt" caption="Waits double from 200 ms; the shaded end is the random part.">
+  <style>
+    .rows { display: grid; gap: 10px; padding: 20px 22px; border-radius: 12px; background: var(--muted); }
+    .row { display: grid; grid-template-columns: 72px 1fr 64px; align-items: center; gap: 12px; font-size: 13px; }
+    .bar { display: flex; height: 12px; }
+    .bar i { background: var(--chart-1); border-radius: 3px 0 0 3px; transition: width .2s; }
+    .bar b { background: color-mix(in oklch, var(--chart-1) 35%, transparent); border-radius: 0 3px 3px 0; transition: width .2s; }
+    .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+    label { display: flex; align-items: center; gap: 12px; font-size: 13px; color: var(--muted-foreground); }
+    input { flex: 1; accent-color: var(--primary); }
+  </style>
+  <div class="rows">
+    <div id="rows" class="rows" style="padding: 0"></div>
+    <label>Attempts <input id="n" type="range" min="2" max="5" value="3"> <span id="total"></span></label>
+  </div>
+  <script>
+    const n = document.getElementById("n")
+    const draw = () => {
+      const waits = Array.from({ length: +n.value - 1 }, (_, i) => 200 * 2 ** i)
+      const most = 200 * 2 ** 3 * 1.25
+      document.getElementById("rows").innerHTML = waits.map((ms, i) => `<div class="row"><span>After ${i + 1}</span><div class="bar"><i style="width:${(ms / most) * 100}%"></i><b style="width:${(ms / 4 / most) * 100}%"></b></div><span>${ms} ms</span></div>`).join("")
+      document.getElementById("total").textContent = `${waits.reduce((a, b) => a + b, 0)} ms`
+    }
+    n.addEventListener("input", draw)
+    draw()
+  </script>
+</Html>
+
+A fence works too, and needs no closing tag:
+
+```html live caption="Three attempts inside the two-second budget"
+<svg viewBox="0 0 640 56" role="img" aria-label="Attempts on a time line">
+  <line x1="0" x2="640" y1="28" y2="28" stroke="var(--border)" />
+  <g fill="var(--chart-3)"><circle cx="8" cy="28" r="7" /><circle cx="70" cy="28" r="7" /><circle cx="195" cy="28" r="7" /></g>
+  <g fill="var(--muted-foreground)" font-size="12"><text x="0" y="52">0 ms</text><text x="52" y="52">200 ms</text><text x="177" y="52">600 ms</text></g>
+  <line x1="632" x2="632" y1="12" y2="44" stroke="var(--destructive)" stroke-width="2" />
+</svg>
+```
+
+## What is left
+
+| Question | Where it stands |
+| --- | --- |
+| Refunds | They call the provider directly and never retry |
+| Alerts | They count failed checkouts, so a slow success is invisible |
+
+<Decision title="Should a third attempt still block the page?" options={[{ label: "Keep waiting", detail: "The shopper sees a result, up to two seconds later" }, { label: "Finish in the background", detail: "The page moves on, and an email says how it went" }]} />

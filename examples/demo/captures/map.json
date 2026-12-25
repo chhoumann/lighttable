@@ -1,0 +1,107 @@
+{
+  "v": 1,
+  "id": "map",
+  "label": "Service map",
+  "kind": "file",
+  "sourcePath": "map.json",
+  "text": "{\"nodes\":[{\"id\":\"web\",\"label\":\"Storefront\",\"group\":\"web\"},{\"id\":\"cart\",\"label\":\"Cart\",\"group\":\"cart\"},{\"id\":\"checkout\",\"label\":\"Checkout\",\"group\":\"cart\",\"ref\":\"lt:change#/files/1\"},{\"id\":\"retry\",\"label\":\"Retry\",\"group\":\"payments\",\"ref\":\"lt:backoff\"},{\"id\":\"policy\",\"label\":\"Retry policy\",\"group\":\"payments\",\"ref\":\"lt:policy\"},{\"id\":\"provider\",\"label\":\"Payment provider\",\"group\":\"outside\"},{\"id\":\"orders\",\"label\":\"Orders\",\"group\":\"orders\"},{\"id\":\"alerts\",\"label\":\"Alerts\",\"group\":\"ops\"}],\"edges\":[{\"from\":\"web\",\"to\":\"cart\",\"label\":\"adds items\"},{\"from\":\"cart\",\"to\":\"checkout\",\"label\":\"checks out\"},{\"from\":\"checkout\",\"to\":\"retry\",\"label\":\"charges through\",\"ref\":\"lt:change#/files/1\"},{\"from\":\"retry\",\"to\":\"policy\",\"label\":\"reads the cap\",\"ref\":\"lt:policy\"},{\"from\":\"retry\",\"to\":\"provider\",\"label\":\"POST /charge\",\"ref\":\"lt:tests\"},{\"from\":\"checkout\",\"to\":\"orders\",\"label\":\"writes\"},{\"from\":\"web\",\"to\":\"orders\",\"label\":\"shows past orders\"},{\"from\":\"web\",\"to\":\"alerts\",\"label\":\"reports failures\"},{\"from\":\"provider\",\"to\":\"checkout\",\"label\":\"confirms\"}]}",
+  "json": {
+    "nodes": [
+      {
+        "id": "web",
+        "label": "Storefront",
+        "group": "web"
+      },
+      {
+        "id": "cart",
+        "label": "Cart",
+        "group": "cart"
+      },
+      {
+        "id": "checkout",
+        "label": "Checkout",
+        "group": "cart",
+        "ref": "lt:change#/files/1"
+      },
+      {
+        "id": "retry",
+        "label": "Retry",
+        "group": "payments",
+        "ref": "lt:backoff"
+      },
+      {
+        "id": "policy",
+        "label": "Retry policy",
+        "group": "payments",
+        "ref": "lt:policy"
+      },
+      {
+        "id": "provider",
+        "label": "Payment provider",
+        "group": "outside"
+      },
+      {
+        "id": "orders",
+        "label": "Orders",
+        "group": "orders"
+      },
+      {
+        "id": "alerts",
+        "label": "Alerts",
+        "group": "ops"
+      }
+    ],
+    "edges": [
+      {
+        "from": "web",
+        "to": "cart",
+        "label": "adds items"
+      },
+      {
+        "from": "cart",
+        "to": "checkout",
+        "label": "checks out"
+      },
+      {
+        "from": "checkout",
+        "to": "retry",
+        "label": "charges through",
+        "ref": "lt:change#/files/1"
+      },
+      {
+        "from": "retry",
+        "to": "policy",
+        "label": "reads the cap",
+        "ref": "lt:policy"
+      },
+      {
+        "from": "retry",
+        "to": "provider",
+        "label": "POST /charge",
+        "ref": "lt:tests"
+      },
+      {
+        "from": "checkout",
+        "to": "orders",
+        "label": "writes"
+      },
+      {
+        "from": "web",
+        "to": "orders",
+        "label": "shows past orders"
+      },
+      {
+        "from": "web",
+        "to": "alerts",
+        "label": "reports failures"
+      },
+      {
+        "from": "provider",
+        "to": "checkout",
+        "label": "confirms"
+      }
+    ]
+  },
+  "capturedAt": "2026-12-25T02:58:35.290Z",
+  "sha256": "439f00be9af0613a3a071cdf60fed590ac283f890aa5e53934d4b7c7911fb10c"
+}

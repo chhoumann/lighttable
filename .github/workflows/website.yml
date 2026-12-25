@@ -105,7 +105,7 @@ jobs:
       - name: Check live HTTP status
         if: steps.config.outputs.ready == 'true' && github.event_name != 'pull_request'
         run: |
-          for path in / /demo/ '/demo/#/r/acme-ledger-pr42/'; do
+          for path in / /demo/; do
             status=$(curl -sS -o /dev/null -w '%{http_code}' "https://lighttable.bagerbach.com$path")
             echo "- $path returned $status" >> "$GITHUB_STEP_SUMMARY"
             [[ "$status" == 200 ]]

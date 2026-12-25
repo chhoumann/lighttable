@@ -1,0 +1,76 @@
+{
+  "v": 1,
+  "id": "change",
+  "label": "Exponential backoff with jitter",
+  "kind": "git-diff",
+  "repo": "acme/shop",
+  "base": "d9cc2a98df58b0a53d9938efc77ff92fb4d8a1b3",
+  "head": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+  "files": [
+    {
+      "path": "config/alerts.json",
+      "status": "M",
+      "additions": 1,
+      "deletions": 1,
+      "hunks": [
+        "@@ -1 +1 @@\n-{ \"checkoutFailures\": 5 }\n+{ \"checkoutFailures\": 5, \"slowCheckoutMs\": 2000 }\n"
+      ]
+    },
+    {
+      "path": "run-tests.mjs",
+      "status": "A",
+      "additions": 6,
+      "deletions": 0,
+      "hunks": [
+        "@@ -0,0 +1,6 @@\n+import { readdirSync } from \"node:fs\"\n+const files = readdirSync(\"test\").filter((name) => name.endsWith(process.argv[2] ?? \".test.ts\"))\n+if (!files.length) { console.log(\"No test files found, exiting with code 0\"); process.exit(0) }\n+let passed = 0\n+for (const file of files) for (const [name, run] of Object.entries(await import(`./test/${file}`))) { await run(); passed++; console.log(`ok ${name}`) }\n+console.log(`${passed} passed`)\n"
+      ]
+    },
+    {
+      "path": "scripts/policy.mjs",
+      "status": "A",
+      "additions": 2,
+      "deletions": 0,
+      "hunks": [
+        "@@ -0,0 +1,2 @@\n+import { policy, worstCaseMs } from \"../src/payments/policy.ts\"\n+console.log(JSON.stringify({ retries: policy.retries, baseMs: policy.baseMs, worstCaseMs: worstCaseMs() }))\n"
+      ]
+    },
+    {
+      "path": "src/cart/checkout.ts",
+      "status": "M",
+      "additions": 1,
+      "deletions": 1,
+      "hunks": [
+        "@@ -1,3 +1,3 @@\n import { withRetry } from \"../payments/retry.ts\"\n \n-export const checkout = (charge: () => Promise<string>) => withRetry(charge)\n+export const checkout = (charge: (n: number) => Promise<string>) => withRetry(charge)\n"
+      ]
+    },
+    {
+      "path": "src/payments/policy.ts",
+      "status": "M",
+      "additions": 18,
+      "deletions": 1,
+      "hunks": [
+        "@@ -1 +1,18 @@\n-export const policy = { retries: 3, waitMs: 200 }\n+/** How often checkout asks the provider, and how long it waits between. */\n+export const policy = {\n+  retries: 3,\n+  baseMs: 200,\n+  factor: 2,\n+}\n+\n+/** The wait before attempt `n`, counting from the second. Never more than the cap. */\n+export function backoff(n: number, capMs = 1600): number {\n+  return Math.min(capMs, policy.baseMs * policy.factor ** n)\n+}\n+\n+/** Every wait there can be. Nothing waits after the last attempt. */\n+export function worstCaseMs(): number {\n+  let total = 0\n+  for (let n = 0; n < policy.retries - 1; n++) total += backoff(n)\n+  return total\n+}\n"
+      ]
+    },
+    {
+      "path": "src/payments/retry.ts",
+      "status": "M",
+      "additions": 7,
+      "deletions": 4,
+      "hunks": [
+        "@@ -1,16 +1,19 @@\n-import { policy } from \"./policy.ts\"\n+import { backoff, policy } from \"./policy.ts\"\n \n const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))\n \n+/** Up to a quarter more, at random, so clients that failed together do not come back together. */\n+const jitter = (ms: number) => ms * (1 + Math.random() / 4)\n+\n /** Runs `attempt` until it succeeds or the policy gives up. */\n-export async function withRetry<T>(attempt: () => Promise<T>): Promise<T> {\n+export async function withRetry<T>(attempt: (n: number) => Promise<T>, pause = sleep): Promise<T> {\n   let last: unknown\n   for (let n = 0; n < policy.retries; n++) {\n     try {\n-      return await attempt()\n+      return await attempt(n)\n     } catch (error) {\n       last = error\n-      await sleep(policy.waitMs)\n+      if (n < policy.retries - 1) await pause(jitter(backoff(n)))\n     }\n   }\n   throw last\n"
+      ]
+    },
+    {
+      "path": "test/retry.test.ts",
+      "status": "A",
+      "additions": 12,
+      "deletions": 0,
+      "hunks": [
+        "@@ -0,0 +1,12 @@\n+import assert from \"node:assert/strict\"\n+import { withRetry } from \"../src/payments/retry.ts\"\n+\n+const quiet = async () => {}\n+\n+export async function returnsTheFirstSuccess() {\n+  assert.equal(await withRetry(async (n) => `attempt ${n}`, quiet), \"attempt 0\")\n+}\n+\n+export async function throwsTheLastError() {\n+  await assert.rejects(withRetry(async (n) => { throw new Error(`attempt ${n}`) }, quiet), /attempt 2/)\n+}\n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T02:58:34.995Z",
+  "sha256": "76ddfdef7fb3137047f7c4f9125929c1e82b00f87f1402fa864d7782d19787a0"
+}

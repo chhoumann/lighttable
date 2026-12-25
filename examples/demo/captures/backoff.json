@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "id": "backoff",
+  "kind": "git-blob",
+  "repo": "acme/shop",
+  "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+  "path": "src/payments/policy.ts",
+  "startLine": 1,
+  "endLine": 18,
+  "text": "/** How often checkout asks the provider, and how long it waits between. */\nexport const policy = {\n  retries: 3,\n  baseMs: 200,\n  factor: 2,\n}\n\n/** The wait before attempt `n`, counting from the second. Never more than the cap. */\nexport function backoff(n: number, capMs = 1600): number {\n  return Math.min(capMs, policy.baseMs * policy.factor ** n)\n}\n\n/** Every wait there can be. Nothing waits after the last attempt. */\nexport function worstCaseMs(): number {\n  let total = 0\n  for (let n = 0; n < policy.retries - 1; n++) total += backoff(n)\n  return total\n}",
+  "capturedAt": "2026-12-25T02:58:35.077Z",
+  "sha256": "20ceac0b6d2f67c70bcc4593cddd71216906f7b2d2f0e69bf074b249878598d3"
+}

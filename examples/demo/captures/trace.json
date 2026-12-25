@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "id": "trace",
+  "label": "Trace of one checkout",
+  "kind": "file",
+  "sourcePath": "trace.json",
+  "text": "{\"spans\":[{\"id\":\"c1\",\"name\":\"POST /checkout\",\"service\":\"web\",\"startMs\":0,\"durationMs\":1486,\"matchKind\":\"exact\"},{\"id\":\"c2\",\"name\":\"load cart\",\"service\":\"cart\",\"startMs\":12,\"durationMs\":88,\"matchKind\":\"exact\"},{\"id\":\"c3\",\"name\":\"charge, attempt 1\",\"service\":\"payments\",\"startMs\":104,\"durationMs\":800,\"status\":\"error\",\"matchKind\":\"exact\",\"detail\":\"The provider did not answer within 800 ms\"},{\"id\":\"c4\",\"name\":\"log: provider timeout\",\"service\":\"payments\",\"startMs\":905,\"durationMs\":1,\"matchKind\":\"heuristic\"},{\"id\":\"c5\",\"name\":\"wait before attempt 2\",\"service\":\"payments\",\"startMs\":906,\"durationMs\":231,\"matchKind\":\"exact\"},{\"id\":\"c6\",\"name\":\"charge, attempt 2\",\"service\":\"payments\",\"startMs\":1137,\"durationMs\":274,\"matchKind\":\"exact\"},{\"id\":\"c7\",\"name\":\"log: cache refreshed\",\"service\":\"cart\",\"startMs\":1180,\"durationMs\":2,\"matchKind\":\"heuristic\"},{\"id\":\"c8\",\"name\":\"write order\",\"service\":\"orders\",\"startMs\":1414,\"durationMs\":61,\"matchKind\":\"exact\"}]}",
+  "json": {
+    "spans": [
+      {
+        "id": "c1",
+        "name": "POST /checkout",
+        "service": "web",
+        "startMs": 0,
+        "durationMs": 1486,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c2",
+        "name": "load cart",
+        "service": "cart",
+        "startMs": 12,
+        "durationMs": 88,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c3",
+        "name": "charge, attempt 1",
+        "service": "payments",
+        "startMs": 104,
+        "durationMs": 800,
+        "status": "error",
+        "matchKind": "exact",
+        "detail": "The provider did not answer within 800 ms"
+      },
+      {
+        "id": "c4",
+        "name": "log: provider timeout",
+        "service": "payments",
+        "startMs": 905,
+        "durationMs": 1,
+        "matchKind": "heuristic"
+      },
+      {
+        "id": "c5",
+        "name": "wait before attempt 2",
+        "service": "payments",
+        "startMs": 906,
+        "durationMs": 231,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c6",
+        "name": "charge, attempt 2",
+        "service": "payments",
+        "startMs": 1137,
+        "durationMs": 274,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c7",
+        "name": "log: cache refreshed",
+        "service": "cart",
+        "startMs": 1180,
+        "durationMs": 2,
+        "matchKind": "heuristic"
+      },
+      {
+        "id": "c8",
+        "name": "write order",
+        "service": "orders",
+        "startMs": 1414,
+        "durationMs": 61,
+        "matchKind": "exact"
+      }
+    ]
+  },
+  "capturedAt": "2026-12-25T02:58:35.145Z",
+  "sha256": "7b96f47630078f9b8dcb3ecdd516feff83a2b9670ef0289565d70016a550f2d0"
+}

@@ -1,0 +1,125 @@
+/*
+  One hue. Surfaces, lines, inks and the primary all sit at OKLCH hue 248:
+  lightness steps from page to raised surface to line, and chroma grows a
+  little as a shade darkens, so nothing drifts warm or purple beside its
+  neighbor. Green, amber and red appear only as status.
+
+  The names are the ones an Orca HTML page is given, so markup written for
+  one reads right in the other. Names starting --lt- are this app's own.
+  Every text token holds at least 4.5:1 on every surface here.
+*/
+:root {
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.21 0.018 248);
+  --card: oklch(1 0 0);
+  --card-foreground: var(--foreground);
+  --popover: oklch(1 0 0);
+  --popover-foreground: var(--foreground);
+  --primary: oklch(0.5 0.118 248);
+  --primary-foreground: oklch(1 0 0);
+  --secondary: oklch(0.956 0.005 248);
+  --secondary-foreground: var(--foreground);
+  --muted: oklch(0.978 0.003 248);
+  --muted-foreground: oklch(0.505 0.024 248);
+  --accent: oklch(0.956 0.005 248);
+  --accent-foreground: var(--foreground);
+  --destructive: oklch(0.505 0.18 27);
+  --destructive-foreground: oklch(1 0 0);
+  --success: oklch(0.49 0.115 158);
+  --success-foreground: oklch(1 0 0);
+  --border: oklch(0.922 0.006 248);
+  --input: oklch(0.865 0.01 248);
+  --ring: oklch(0.53 0.125 248);
+  --radius: 10px;
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Told apart by eye and by the common kinds of color blindness, in this order. */
+  --chart-1: #257de0;
+  --chart-2: #f47230;
+  --chart-3: #00b894;
+  --chart-4: #f2a600;
+  --chart-5: #ee7fac;
+
+  --lt-ink-2: oklch(0.4 0.022 248);
+  --lt-soft: oklch(0.952 0.026 248);
+  --lt-overlay: oklch(0.21 0.02 248 / 0.32);
+  --lt-dot: oklch(0.21 0.018 248 / 0.1);
+  --lt-scroll: oklch(0.21 0.018 248 / 0.2);
+  --lt-pop: 0 0 0 1px oklch(0.21 0.02 248 / 0.08), 0 2px 4px oklch(0.21 0.02 248 / 0.04), 0 12px 32px -8px oklch(0.21 0.02 248 / 0.16);
+  --lt-sheet: 0 0 0 1px oklch(0.21 0.02 248 / 0.09), 0 1px 2px oklch(0.21 0.02 248 / 0.05);
+  --lt-fresh: oklch(0.62 0.14 158);
+  --lt-changed: oklch(0.51 0.112 66);
+  --lt-changed-mark: oklch(0.7 0.145 72);
+  --lt-changed-soft: oklch(0.96 0.035 80);
+  --lt-stale-mark: oklch(0.61 0.19 27);
+  --lt-stale-soft: oklch(0.957 0.02 27);
+  --lt-gutter: oklch(0.52 0.022 248);
+  --lt-hit: oklch(0.93 0.035 248);
+  --lt-add: oklch(0.982 0.013 158);
+  --lt-add-gutter: oklch(0.945 0.042 158);
+  --lt-add-mark: oklch(0.905 0.07 158);
+  --lt-del: oklch(0.98 0.01 27);
+  --lt-del-gutter: oklch(0.943 0.03 27);
+  --lt-del-mark: oklch(0.905 0.055 27);
+  --lt-keyword: oklch(0.48 0.17 305);
+  --lt-string: oklch(0.47 0.1 158);
+  --lt-number: oklch(0.5 0.13 50);
+  --lt-title: oklch(0.47 0.112 248);
+  --lt-type: oklch(0.48 0.1 72);
+  --lt-attr: oklch(0.45 0.075 195);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: oklch(0.168 0.008 248);
+  --foreground: oklch(0.955 0.004 248);
+  --card: oklch(0.216 0.01 248);
+  --popover: oklch(0.216 0.01 248);
+  --primary: oklch(0.8 0.105 248);
+  --primary-foreground: oklch(0.168 0.008 248);
+  --secondary: oklch(0.252 0.012 248);
+  --muted: oklch(0.192 0.009 248);
+  --muted-foreground: oklch(0.69 0.016 248);
+  --accent: oklch(0.252 0.012 248);
+  --destructive: oklch(0.755 0.125 25);
+  --destructive-foreground: oklch(0.168 0.008 248);
+  --success: oklch(0.78 0.13 158);
+  --success-foreground: oklch(0.168 0.008 248);
+  --border: oklch(0.268 0.011 248);
+  --input: oklch(0.345 0.014 248);
+  --ring: oklch(0.72 0.125 248);
+  --chart-1: #338ced;
+  --chart-2: #e76624;
+  --chart-3: #00a888;
+  --chart-4: #d28e05;
+  --chart-5: #e24d8b;
+
+  --lt-ink-2: oklch(0.81 0.011 248);
+  --lt-soft: oklch(0.275 0.045 248);
+  --lt-overlay: oklch(0 0 0 / 0.55);
+  --lt-dot: oklch(0.955 0.004 248 / 0.09);
+  --lt-scroll: oklch(0.955 0.004 248 / 0.17);
+  --lt-pop: 0 0 0 1px oklch(1 0 0 / 0.09), 0 16px 40px -8px oklch(0 0 0 / 0.6);
+  --lt-sheet: 0 0 0 1px oklch(1 0 0 / 0.09);
+  --lt-fresh: oklch(0.66 0.135 158);
+  --lt-changed: oklch(0.82 0.115 76);
+  --lt-changed-mark: oklch(0.73 0.135 72);
+  --lt-changed-soft: oklch(0.27 0.035 76);
+  --lt-stale-mark: oklch(0.64 0.17 25);
+  --lt-stale-soft: oklch(0.255 0.045 25);
+  --lt-gutter: oklch(0.66 0.016 248);
+  --lt-hit: oklch(0.29 0.045 248);
+  --lt-add: oklch(0.21 0.014 158);
+  --lt-add-gutter: oklch(0.255 0.034 158);
+  --lt-add-mark: oklch(0.345 0.065 158);
+  --lt-del: oklch(0.21 0.017 25);
+  --lt-del-gutter: oklch(0.26 0.042 25);
+  --lt-del-mark: oklch(0.365 0.085 25);
+  --lt-keyword: oklch(0.77 0.115 305);
+  --lt-string: oklch(0.81 0.105 158);
+  --lt-number: oklch(0.81 0.1 55);
+  --lt-title: oklch(0.8 0.098 248);
+  --lt-type: oklch(0.84 0.085 80);
+  --lt-attr: oklch(0.84 0.07 195);
+}
