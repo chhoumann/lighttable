@@ -1,115 +1,72 @@
 /*
   Builds the package into dist/:
 
-    dist/index.js, dist/chunks/   the public API (src/index.ts)
-    dist/app/main.js, index.html  the app shell the CLI serves as Vite's root
-    dist/app/map.js, map.html     the whole-repo map lighttable map serves
-    dist/app/dev-annotations.js   the Agentation toolbar only lighttable dev adds
-    dist/styles.css, dist/fonts/  every style the kit needs, fonts included
-    dist/types/                   declarations for the public API
-    dist/cli.js                   the lighttable command, including the browser QA probes
+    dist/cli.js            the lighttable command
+    dist/app/app.js, .css  the reader app every page carries, React included
+    dist/app/check.js      the same components for Node, which render each document once before it ships
+    dist/app/dev.js        what only `lighttable dev` adds: live reload and the Agentation toolbar
+    dist/app/fonts/        Inter and JetBrains Mono, with their licenses
 
-  index.js and app/main.js share their chunks, so a packet importing
-  "@chhoumann/lighttable" and the shell rendering it run one copy of the review context.
-  Dependencies stay bare imports; the CLI resolves them from this package.
+  Everything but Vite is bundled, so an install brings one dependency, and a
+  document that imports nothing never loads it.
 */
 import react from "@vitejs/plugin-react"
-import { spawnSync } from "node:child_process"
-import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync } from "node:fs"
-import { builtinModules, createRequire } from "node:module"
+import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { builtinModules } from "node:module"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
-import { build, type Plugin } from "vite"
+import { build, type InlineConfig, type Plugin } from "vite"
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-const pkg = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "utf8")) as { dependencies: Record<string, string> }
-const dependencies = Object.keys(pkg.dependencies)
-const isDependency = (id: string) => dependencies.some((name) => id === name || id.startsWith(`${name}/`))
-const dist = path.join(ROOT, "dist")
+const source = (file: string) => path.join(ROOT, "src", file)
+const out = path.join(ROOT, "dist")
+const app = path.join(out, "app")
 
-/** Emits src/app/index.html and map.html next to app/main.js and app/map.js; they are the pages Vite serves and builds from. */
-function appHtml(): Plugin {
-  return {
-    name: "lighttable:app-html",
-    generateBundle() {
-      for (const page of ["index.html", "map.html"]) this.emitFile({ type: "asset", fileName: `app/${page}`, source: readFileSync(path.join(ROOT, "src/app", page), "utf8") })
-    },
-  }
+/** Compiled packages keep an empty directive from their type comments, which means nothing. */
+const onwarn: NonNullable<NonNullable<InlineConfig["build"]>["rolldownOptions"]>["onwarn"] = (warning, warn) => {
+  if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning)
 }
 
-rmSync(dist, { recursive: true, force: true })
-
-await build({
-  configFile: false,
-  root: ROOT,
-  // Relative, so dist/styles.css points at ./fonts/ wherever the package sits.
-  base: "./",
-  logLevel: "warn",
-  plugins: [react(), appHtml()],
-  build: {
-    outDir: dist,
-    emptyOutDir: false,
-    target: "es2023",
-    minify: false,
-    cssCodeSplit: false,
-    copyPublicDir: false,
-    rolldownOptions: {
-      input: { projections: path.join(ROOT, "src/projections.ts"), feedback: path.join(ROOT, "src/feedback.ts"), index: path.join(ROOT, "src/index.ts"), "app/main": path.join(ROOT, "src/app/main.tsx"), "app/map": path.join(ROOT, "src/app/map.tsx"), "app/dev-annotations": path.join(ROOT, "src/app/dev-annotations.tsx") },
-      preserveEntrySignatures: "strict",
-      external: (id) => id === "virtual:lighttable/packets" || id === "virtual:lighttable/map" || id === "@chhoumann/lighttable/styles.css" || isDependency(id),
-      output: {
-        format: "es",
-        entryFileNames: "[name].js",
-        chunkFileNames: "chunks/kit-[hash].js",
-        assetFileNames: (asset) => (asset.names.some((name) => name.endsWith(".css")) ? "styles.css" : "fonts/[name][extname]"),
-      },
-    },
+/** Every package a bundle took code from, for the license file that ships beside it. */
+const packages = new Set<string>()
+const collect: Plugin = {
+  name: "lighttable:licenses",
+  generateBundle(_options, bundle) {
+    for (const file of Object.values(bundle)) {
+      for (const id of file.type === "chunk" ? Object.keys(file.modules) : []) {
+        const at = id.lastIndexOf("/node_modules/")
+        if (at === -1) continue
+        const [scope, name] = id.slice(at + "/node_modules/".length).split("/")
+        packages.add(`${id.slice(0, at)}/node_modules/${scope!.startsWith("@") ? `${scope}/${name}` : scope}`)
+      }
+    }
   },
-})
-
-// Build the probes in the browser environment. Embed the script in the CLI so
-// a packed install and a checkout inject exactly the same code.
-const probes = await build({
-  configFile: false,
-  root: ROOT,
-  logLevel: "warn",
-  build: {
-    write: false,
-    target: "es2023",
-    rolldownOptions: {
-      input: path.join(ROOT, "src/cli/qa-page.ts"),
-      output: { format: "iife" },
-    },
-  },
-})
-if (!("output" in probes)) throw new Error("Expected one QA page bundle")
-
-await build({
-  configFile: false,
-  root: ROOT,
-  logLevel: "warn",
-  define: { __QA_PAGE__: JSON.stringify(probes.output[0].code) },
-  build: {
-    outDir: dist,
-    emptyOutDir: false,
-    target: "node22",
-    minify: false,
-    ssr: path.join(ROOT, "src/cli/main.ts"),
-    rolldownOptions: {
-      external: (id) => id.startsWith("node:") || builtinModules.includes(id) || isDependency(id),
-      output: { format: "es", entryFileNames: "cli.js", banner: "#!/usr/bin/env node" },
-    },
-  },
-})
-chmodSync(path.join(dist, "cli.js"), 0o755)
-
-const tscBin = path.join(path.dirname(createRequire(import.meta.url).resolve("typescript/package.json")), "bin", "tsc")
-const tsc = spawnSync(process.execPath, [tscBin, "-p", path.join(ROOT, "tsconfig.build.json")], { stdio: "inherit" })
-if (tsc.status !== 0) process.exit(tsc.status ?? 1)
-
-// The fonts ship inside dist/fonts, so their licenses ship beside them.
-mkdirSync(path.join(dist, "fonts"), { recursive: true })
-for (const font of ["inter", "jetbrains-mono"]) {
-  copyFileSync(path.join(ROOT, "node_modules/@fontsource-variable", font, "LICENSE"), path.join(dist, "fonts", `${font}-LICENSE.txt`))
 }
-console.log("Built dist/")
+
+const shared = { configFile: false, root: ROOT, base: "./", publicDir: false, logLevel: "warn", plugins: [react(), collect], define: { "process.env.NODE_ENV": '"production"' } } satisfies InlineConfig
+const script = (input: string, name: string): InlineConfig => ({
+  ...shared,
+  build: {
+    outDir: app, emptyOutDir: false, target: "es2023", cssCodeSplit: false, chunkSizeWarningLimit: Infinity,
+    rolldownOptions: { input: source(input), output: { format: "iife", entryFileNames: name, assetFileNames: (asset) => (asset.names.some((item) => item.endsWith(".css")) ? "app.css" : "fonts/[name][extname]") } },
+  },
+})
+const node = (input: string, dir: string, name: string, banner?: string): InlineConfig => ({
+  ...shared,
+  ssr: { noExternal: true, external: ["vite"] },
+  build: { outDir: dir, emptyOutDir: false, target: "node22", minify: true, ssr: source(input), rolldownOptions: { onwarn, external: (id) => id === "vite" || id.startsWith("node:") || builtinModules.includes(id), output: { format: "es", codeSplitting: false, keepNames: true, entryFileNames: name, banner } } },
+})
+
+rmSync(out, { recursive: true, force: true })
+await Promise.all([build(script("ui/main.tsx", "app.js")), build(script("ui/dev.tsx", "dev.js")), build(node("ui/check.tsx", app, "check.js")), build(node("cli.ts", out, "cli.js", "#!/usr/bin/env node"))])
+chmodSync(path.join(out, "cli.js"), 0o755)
+copyFileSync(source("ui/index.html"), path.join(app, "index.html"))
+
+for (const font of ["inter", "jetbrains-mono"]) copyFileSync(path.join(ROOT, "node_modules/@fontsource-variable", font, "LICENSE"), path.join(app, "fonts", `${font}-LICENSE.txt`))
+const notices = [...new Set([...packages].filter((dir) => existsSync(dir)).map((dir) => realpathSync(dir)))].map((dir) => {
+  const { name, version, license } = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as Record<string, string>
+  const file = readdirSync(dir).find((item) => /^licen[sc]e/i.test(item))
+  return `${name} ${version} (${license})\n\n${file ? readFileSync(path.join(dir, file), "utf8").trim() : "No license file in the package."}\n`
+})
+writeFileSync(path.join(out, "THIRD-PARTY-LICENSES.txt"), notices.sort().join(`\n${"-".repeat(72)}\n\n`))
+console.log(`Built dist/ with ${notices.length} bundled packages`)

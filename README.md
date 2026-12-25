@@ -5,6 +5,8 @@
   <img alt="lighttable: stay in touch with the critical changes to your system. Its map of its own code, with a loupe showing the references it folds" src="docs/media/readme-hero-light.png">
 </picture>
 
+> **This page describes 0.7 and is being rewritten.** The next release replaces review packets with plain MDX documents over captured evidence. The packet commands, `lighttable map` and the React exports are gone. [skills/lighttable/SKILL.md](skills/lighttable/SKILL.md) describes the commands and components as they are now.
+
 [Website](https://lighttable.bagerbach.com) | [Live demo](https://lighttable.bagerbach.com/demo/) | [MIT license](LICENSE)
 
 When code moves fast, reading every diff line by line breaks down.

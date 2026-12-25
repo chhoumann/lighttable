@@ -1,0 +1,384 @@
+import assert from "node:assert/strict"
+import { spawn, type ChildProcess } from "node:child_process"
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { after, before, describe, test } from "node:test"
+import { pathToFileURL } from "node:url"
+import { commit, demo, document as page, lighttable, newRepo, ok, ROOT } from "../fixture.ts"
+import { Cdp, startChrome, stopProcess, Tab, waitFor } from "./chrome.ts"
+
+/* The built demo in headless Chrome, which startChrome always mutes. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
+
+const CASES = [
+  { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },
+  { id: "desktop-dark", width: 1440, height: 900, mobile: false, scheme: "dark" },
+  { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" },
+  { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
+] as const
+const SHOTS = process.env.LIGHTTABLE_SHOTS
+
+let doc: string
+let url: string
+let server: ChildProcess
+let chrome: ReturnType<typeof startChrome>
+let profile: string
+let cdp: Cdp
+
+before(async () => {
+  if (SHOTS) mkdirSync(SHOTS, { recursive: true })
+  doc = demo()
+  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", doc])
+  url = await new Promise((resolve, reject) => {
+    let output = ""
+    server.stdout!.on("data", (chunk) => {
+      const match = /http:\S+/.exec(output += chunk)
+      if (match) resolve(match[0])
+    })
+    server.on("close", () => reject(new Error(output)))
+  })
+  profile = mkdtempSync(path.join(tmpdir(), "lighttable-chrome-"))
+  chrome = startChrome(profile)
+  assert.ok(chrome.spawnargs.includes("--mute-audio"))
+  cdp = await Cdp.connectToProfile(profile)
+})
+after(async () => {
+  cdp?.close()
+  server?.kill("SIGINT")
+  await stopProcess(chrome)
+  rmSync(profile, { recursive: true, force: true })
+})
+
+interface FrameState { height: number; overflow: string; tokens: Record<string, string>; scheme: string; ink: string; font: string; scrolls: boolean; content: number; origin: string; reached: boolean }
+
+/** Reads the sandboxed frames from inside, over DevTools sessions of their own: the page itself cannot. */
+async function frameStates(tab: Tab): Promise<FrameState[]> {
+  const { targetInfos } = await cdp.send("Target.getTargets")
+  const frames = targetInfos.filter((item: { type: string; browserContextId: string }) => item.type === "iframe" && item.browserContextId === tab.browserContextId)
+  return Promise.all(frames.map(async ({ targetId }: { targetId: string }) => {
+    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true })
+    const expression = `(() => { const style = getComputedStyle(document.documentElement); let reached = false; try { reached = Boolean(parent.document) } catch {}
+      return { height: innerHeight, overflow: style.overflowY, tokens: Object.fromEntries(${JSON.stringify(TOKENS)}.map((name) => [name, style.getPropertyValue(name).trim()])), scheme: style.colorScheme, ink: getComputedStyle(document.body).color, font: [...document.fonts].map((face) => face.family + " " + face.status).join(),
+        scrolls: document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth, content: Math.ceil(Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height)), origin: self.origin, reached } })()`
+    const { result } = await cdp.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)
+    await cdp.send("Target.detachFromTarget", { sessionId })
+    return result.value as FrameState
+  }))
+}
+const TOKENS = ["--background", "--foreground", "--card", "--muted", "--muted-foreground", "--border", "--accent", "--destructive", "--success", "--chart-1", "--chart-5"]
+
+const pageState = (names: string[]) => {
+  const root = document.documentElement
+  const style = getComputedStyle(root)
+  return { theme: root.dataset.theme, tokens: Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()])), ink: getComputedStyle(document.body).color, overflow: root.scrollWidth - root.clientWidth, frames: [...document.querySelectorAll("iframe")].map((frame) => frame.getBoundingClientRect().height) }
+}
+
+/** Builds a document and opens it from disk. */
+async function opened(doc: string, run: (tab: Tab, address: string) => Promise<void>) {
+  ok(await lighttable(["build", "--dir", doc]))
+  const address = pathToFileURL(path.join(doc, "dist/index.html")).href
+  const tab = await Tab.open(cdp)
+  try {
+    await tab.configure({ ...CASES[0] })
+    await tab.load(address)
+    await run(tab, address)
+    assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
+  } finally {
+    await tab.close()
+  }
+}
+
+describe("pages of their own", { concurrency: 4 }, () => {
+  test("a page opened straight from disk works, with no server and no errors", async () => {
+    const built = demo()
+    ok(await lighttable(["build", "--dir", built]))
+    const tab = await Tab.open(cdp)
+    try {
+      await tab.configure({ ...CASES[0] })
+      await tab.load(pathToFileURL(path.join(built, "dist/index.html")).href)
+      assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-figure").length), 7)
+      assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
+    } finally {
+      await tab.close()
+    }
+  })
+
+  test("a frame sized by the window's height settles, and hides nothing", async () => {
+    const doc = page(["<Html>\n<section style=\"height: 100vh\">a</section><p>after</p>\n</Html>", "<Html>\n<p>plain</p>\n</Html>", "<Html>\n<style>body { min-height: 100vh }</style><p>x</p>\n</Html>", "<Html>\n<p id=\"p\">grows</p><script>setTimeout(() => { p.style.height = '700px' }, 700)</script>\n</Html>"].join("\n\n"))
+    await opened(doc, async (tab) => {
+      const heights = () => tab.evaluate(() => [...document.querySelectorAll("iframe")].map((frame) => frame.getBoundingClientRect().height))
+      const seen: number[][] = []
+      for (let i = 0; i < 8; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500))
+        seen.push(await heights())
+      }
+      assert.deepEqual(seen.at(-1), seen.at(-4), "every frame settles")
+      const [hero, plain, tall, late] = seen.at(-1)!
+      assert.ok(hero! >= 900 && hero! < 1100, `100vh and a paragraph: ${hero}`)
+      assert.ok(plain! < 80, `a paragraph: ${plain}`)
+      assert.ok(tall! <= 910, `a page as tall as the window: ${tall}`)
+      assert.ok(late! > 700 && late! < 800, `content that grew on its own: ${late}`)
+      const frames = await frameStates(tab)
+      assert.ok(frames.every((frame) => frame.content <= frame.height || frame.overflow === "auto"), "what does not fit can be scrolled to")
+    })
+  })
+
+  test("a hash that is not an address leaves the page standing", async () => {
+    await opened(page("# Here\n\n## There"), async (tab, address) => {
+      await tab.load(`${address}#100%`)
+      assert.equal(await tab.evaluate(() => document.querySelector("h1")?.textContent), "Here")
+    })
+  })
+
+  test("notes on two diffs from one capture name their file and lead back to it", async () => {
+    const { repo, first } = newRepo({ "a.ts": "1\n", "b.ts": "1\n" })
+    commit(repo, { "a.ts": "2\n", "b.ts": "2\n" })
+    const doc = page('<Diff capture="change" file="a.ts" />\n\n<Diff capture="change" file="b.ts" />')
+    ok(await lighttable(["capture", "--dir", doc, "--id", "change", "--kind", "git-diff", "--repo", repo, "--base", first]))
+    await opened(doc, async (tab) => {
+      const ids = await tab.evaluate(() => [...document.querySelectorAll("figure")].map((figure) => figure.id))
+      assert.deepEqual(ids, ["diff-change-a-ts", "diff-change-b-ts"])
+      await tab.evaluate(() => (document.querySelectorAll(".lt-note-button")[1] as HTMLElement).click())
+      await waitFor(() => tab.evaluate(() => document.activeElement?.id === "lt-note"), { what: "the note field" })
+      await tab.send("Input.insertText", { text: "Why?" })
+      await tab.click('.lt-feedback [type="submit"]')
+      await waitFor(() => tab.evaluate(() => document.querySelector(".lt-feedback li a") !== null), { what: "the note" })
+      assert.deepEqual(await tab.evaluate(() => { const link = document.querySelector(".lt-feedback li a")!; return [link.textContent, link.getAttribute("href")] }), ["b.ts", "#diff-change-b-ts"])
+      assert.ok(await tab.evaluate(() => Object.keys(localStorage).some((key) => key.includes(location.pathname))), "kept under this page's own address")
+    })
+  })
+})
+
+describe("the page", { concurrency: CASES.length }, () => {
+  for (const viewport of CASES) {
+    test(viewport.id, { timeout: 60_000 }, async () => {
+      const tab = await Tab.open(cdp)
+      const escape = async () => { for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }) }
+      // The article slides sideways as the drawer docks, so a click aims only once nothing is moving. An edge fade follows its scroller, not the clock, and never finishes.
+      const still = () => tab.evaluate(async () => {
+        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+        await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
+      })
+      const show = async (selector: string) => {
+        await still()
+        await tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
+      }
+      const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
+      const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
+      const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
+      const shot = async (name: string) => {
+        if (!SHOTS) return
+        await still()
+        await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
+      }
+      try {
+        await tab.configure(viewport)
+        await tab.load(url)
+
+        // Every frame has its height before anyone scrolls to it: the first is five screens down.
+        await until("the frames to report their heights", async () => (await tab.evaluate(pageState, [])).frames.every((height) => height > 20))
+        assert.equal(await tab.evaluate(() => scrollY), 0)
+        assert.ok(await tab.evaluate(() => document.querySelector("iframe")!.getBoundingClientRect().top > innerHeight * 3))
+        await noOverflow("the page")
+        await shot("page")
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map"])
+        // One column: words, figures and frames share both edges.
+        assert.deepEqual(await tab.evaluate(() => {
+          const column = document.querySelector(".lt-article")!.getBoundingClientRect()
+          return [...document.querySelectorAll(".lt-article > *")].filter((item) => { const box = item.getBoundingClientRect(); return Math.abs(box.left - column.left) > 0.5 || box.right > column.right + 0.5 }).map((item) => item.className)
+        }), [])
+
+        // A claim opens its source; Escape closes it with the page where it was and the claim in focus.
+        const open = async (name: string, selector: string, expected: RegExp[], inside?: () => Promise<void>) => {
+          await show(selector)
+          const place = () => tab.evaluate((sel) => [scrollY, document.querySelector(sel)!.getBoundingClientRect().top, document.querySelector(".lt-article")!.getBoundingClientRect().width], selector)
+          const before = await place()
+          await tab.click(selector)
+          await until(`the drawer for ${selector}`, drawer)
+          await still()
+          const text = (await drawer())!
+          for (const pattern of expected) assert.match(text, pattern)
+          assert.deepEqual(await place(), before, "opening moves and rewraps no line")
+          await noOverflow("the open drawer")
+          await inside?.()
+          await shot(name)
+          await escape()
+          await until("the drawer to close", async () => (await drawer()) === null)
+          await still()
+          assert.deepEqual(await place(), before, "Escape leaves the page where it was")
+          assert.ok(await tab.evaluate((sel) => document.activeElement === document.querySelector(sel), selector), "focus returns to what opened it")
+        }
+        await open("drawer-stale", '.lt-cite[data-ref="lt:budget"]', [/node --input-type=module/, /[0-9a-f]{64}/, /stale/, /Original exit 0Replayed exit 1/, /over budget by 1000 ms/, /Setup, run in the export first/], async () => {
+          // A ten-line command and a six-line setup leave the facts and the evidence on the first screen.
+          const seen = await tab.evaluate(() => {
+            const body = document.querySelector(".lt-drawer-body")!.getBoundingClientRect()
+            const bottom = (selector: string) => document.querySelector(`.lt-drawer ${selector}`)!.getBoundingClientRect().bottom
+            return { fold: body.bottom, exit: bottom('[data-fact="Exit code"]'), source: bottom('[data-fact="Source"]'), sha: bottom('[data-fact="SHA-256"]'), evidence: bottom(".lt-compare .lt-row"), setup: document.querySelector<HTMLDetailsElement>(".lt-drawer .lt-more")!.open }
+          })
+          for (const key of ["exit", "source", "sha", "evidence"] as const) assert.ok(seen[key] <= seen.fold, `${key} is below the fold`)
+          assert.equal(seen.setup, false)
+          const height = () => tab.evaluate(() => document.querySelector(".lt-command pre")!.getBoundingClientRect().height)
+          const folded = await height()
+          await tab.click(".lt-command .lt-link")
+          assert.ok(await height() > folded + 60, "the whole command unfolds")
+          await tab.click(".lt-command .lt-link")
+          assert.equal(await height(), folded)
+        })
+        await open("drawer-changed", '.lt-cite[data-ref="lt:policy#/retries"]', [/scripts\/policy\.mjs/, /\/retries3now 5/])
+        await open("drawer-no-tests", '.lt-cite[data-ref="lt:tests"]', [/ran no tests, so it proves nothing/])
+        await open("drawer-span", '.lt-span[data-span="c3"]', [/trace\.json/, /[0-9a-f]{64}/, /did not answer/])
+        await open("drawer-bar", '.lt-mark[data-bar="third"]', [/latency\.json/, /"third": 6/])
+        await open("drawer-hunk", ".lt-hunk-header", [/@@ -1,16 \+1,19 @@/, /jitter/])
+        await open("drawer-node", '.lt-node[data-node="retry"]', [/src\/payments\/policy\.ts#L1-L18/, /worstCaseMs/])
+
+        // Edges: solid only with evidence, never behind a box, and each one can be clicked where it is drawn.
+        await show(".lt-map")
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-edge")].map((edge) => edge.getAttribute("data-edge")).sort()), [...Array(6).fill("author-drawn"), ...Array(3).fill("verified")])
+        const edges = await tab.evaluate(() => {
+          const boxes = [...document.querySelectorAll(".lt-node")].map((node) => ({ id: node.getAttribute("data-node"), box: node.querySelector("rect")!.getBoundingClientRect() }))
+          return [...document.querySelectorAll<SVGGElement>(".lt-edge")].map((edge) => {
+            const line = edge.querySelector<SVGPathElement>(".lt-line")!
+            const [name, ends] = [edge.getAttribute("aria-label")!, edge.getAttribute("aria-label")!.split(",")[0]!.split(" to ")]
+            const matrix = line.getScreenCTM()!
+            const points = Array.from({ length: 41 }, (_, i) => line.getPointAtLength((line.getTotalLength() * i) / 40).matrixTransform(matrix))
+            const behind = boxes.filter(({ id, box }) => !ends.includes(id!) && points.some((at) => at.x > box.left && at.x < box.right && at.y > box.top && at.y < box.bottom)).map(({ id }) => id)
+            const own = points.filter((at) => document.elementFromPoint(at.x, at.y)?.closest(".lt-edge") === edge).length
+            return { name, behind, own }
+          })
+        })
+        for (const edge of edges) {
+          assert.deepEqual(edge.behind, [], `${edge.name} runs behind a box`)
+          assert.ok(edge.own >= 20, `${edge.name} answers at ${edge.own} of 41 points along it`)
+        }
+        await shot("map")
+        const zoomed = () => tab.evaluate(() => document.querySelector(".lt-map svg g[transform]")!.getAttribute("transform"))
+        const home = await zoomed()
+        await tab.click('.lt-map-tools [aria-label="Zoom in"]')
+        assert.notEqual(await zoomed(), home)
+        await tab.click('.lt-map-tools [aria-label="Reset the view"]')
+        assert.equal(await zoomed(), home)
+
+        // The assumption: without time-matched logs there are fewer spans, and the count says so.
+        const spans = () => tab.evaluate(() => [document.querySelectorAll(".lt-waterfall li:not([data-off])").length, parseInt(document.querySelector('[data-stat="spans"]')!.textContent!), document.querySelector(".lt-waterfall ol")!.getBoundingClientRect().height] as const)
+        const all = await spans()
+        assert.deepEqual(all.slice(0, 2), [8, 8])
+        await show('[data-kind="waterfall"]')
+        await shot("waterfall")
+        await tab.click(".lt-toggles input")
+        await still()
+        const fewer = await spans()
+        assert.deepEqual(fewer.slice(0, 2), [6, 6])
+        assert.ok(fewer[2] < all[2] - 40, "the removed rows fold away")
+
+        await show('[data-kind="diff"]')
+        await shot("diff-unified")
+        await tab.click(".lt-segments button:nth-child(2)")
+        await until("the split diff", () => tab.evaluate(() => document.querySelector('[data-kind="diff"] .lt-lines')!.getAttribute("data-view") === "split"))
+        await noOverflow("the split diff")
+        await shot("diff-split")
+        assert.ok(await tab.evaluate(() => document.querySelectorAll('[data-kind="diff"] .lt-code mark').length > 3 && document.querySelectorAll('[data-kind="diff"] .hljs-keyword').length > 5))
+
+        // The replay bar walks the claims that moved, each kind on its own, and wraps around.
+        assert.match(await tab.evaluate(() => document.querySelector(".lt-replay-bar")!.textContent!), /0 fresh1 changed2 staleNext staleNext changed/)
+        // A jump scrolls smoothly, and one that starts while another is running can lose to it.
+        const settled = () => tab.evaluate(async () => {
+          for (let last = -1; last !== scrollY; await new Promise((resolve) => setTimeout(resolve, 120))) last = scrollY
+        })
+        const jump = async (index: number, selector: string) => {
+          await settled()
+          await tab.evaluate(() => scrollTo(0, 1e6))
+          await tab.evaluate((at) => document.querySelectorAll<HTMLElement>(".lt-jumps button")[at]!.click(), index)
+          await until(`the jump to ${selector}`, () => tab.evaluate((sel) => { const { top, bottom } = document.querySelector(sel)!.getBoundingClientRect(); return top > 60 && bottom < innerHeight }, selector))
+        }
+        await jump(0, '.lt-cite[data-ref="lt:budget"]')
+        await jump(0, '.lt-cite[data-ref="lt:tests"]')
+        await jump(1, '.lt-cite[data-ref="lt:policy#/retries"]')
+        await settled()
+
+        // The contents follow the reader. On a phone they wait behind a button.
+        const current = () => tab.evaluate(() => document.querySelector('.lt-rail [aria-current="location"]')?.textContent)
+        for (const [id, text] of [["how-often-it-happens", "How often it happens"], ["who-calls-whom", "Who calls whom"]] as const) {
+          await tab.evaluate((at) => { document.getElementById(at)!.scrollIntoView() }, id)
+          await until(`"${text}" to be current`, async () => (await current()) === text)
+        }
+        // Every heading a link leads to stops in full view below the bars, however many rows they take.
+        for (const drawerOpen of viewport.mobile ? [false] : [false, true]) {
+          if (drawerOpen) await tab.evaluate(() => (document.querySelector('.lt-top [aria-label^="Evidence"]') as HTMLElement).click())
+          await still()
+          const ids = await tab.evaluate(() => [...document.querySelectorAll<HTMLAnchorElement>(".lt-rail li a")].map((link) => link.hash.slice(1)))
+          assert.ok(ids.length > 4)
+          for (const id of ids) {
+            await tab.evaluate((at) => document.querySelector<HTMLElement>(`.lt-rail a[href="#${at}"]`)!.click(), id)
+            const [heading, bars, bottom] = await tab.evaluate((at) => [document.getElementById(at)!.getBoundingClientRect().top, document.querySelector(".lt-replay-bar")!.getBoundingClientRect().bottom, document.documentElement.scrollHeight - scrollY - innerHeight], id)
+            assert.ok(heading! >= bars! + 16 && (heading! <= bars! + 40 || bottom! < 2), `#${id} stops at ${heading}, bars end at ${bars}`)
+          }
+          if (drawerOpen) await escape()
+        }
+        await still()
+        await tab.evaluate(() => { document.getElementById("who-calls-whom")!.scrollIntoView() })
+        assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector(".lt-top-title")!).opacity === "1" || document.querySelector("[data-hidden]") === null), true, "the title moves into the bar")
+        const rail = () => tab.evaluate(() => { const { left } = document.querySelector(".lt-rail")!.getBoundingClientRect(); return left >= 0 })
+        assert.equal(await rail(), !viewport.mobile)
+        if (viewport.mobile) {
+          await tab.click(".lt-menu")
+          await until("the contents to open", rail)
+          await shot("contents")
+          await escape()
+          await until("the contents to close", async () => !(await rail()))
+        }
+
+        // The author's HTML follows the theme live, fits its content, and has no way out of its sandbox.
+        await show(".lt-html")
+        for (const flip of [false, true]) {
+          if (flip) await tab.click("[data-theme-toggle]")
+          const theme = flip === (viewport.scheme === "light") ? "dark" : "light"
+          await until(`the ${theme} theme`, async () => (await tab.evaluate(pageState, [])).theme === theme)
+          const outer = await tab.evaluate(pageState, TOKENS)
+          assert.ok(Object.values(outer.tokens).every(Boolean), "every token has a value")
+          await until(`the frames' ${theme} tokens`, async () => (await frameStates(tab)).every((frame) => frame.tokens["--background"] === outer.tokens["--background"] && !frame.scrolls))
+          const inner = await frameStates(tab)
+          assert.equal(inner.length, 2)
+          for (const frame of inner) {
+            assert.deepEqual([frame.tokens, frame.ink, frame.scheme, frame.origin, frame.reached], [outer.tokens, outer.ink, theme, "null", false])
+            assert.match(frame.font, /Inter Variable loaded/, "the page hands its fonts in")
+          }
+          const heights = (await tab.evaluate(pageState, [])).frames
+          assert.deepEqual(heights.map(Math.round).sort(), inner.map((frame) => frame.content).sort(), "each frame is as tall as its content")
+          if (!flip) await shot("html")
+          await noOverflow(`the ${theme} theme`)
+        }
+
+        // Back to the theme this run is named for.
+        await tab.click("[data-theme-toggle]")
+        await until("the first theme", async () => (await tab.evaluate(pageState, [])).theme === viewport.scheme)
+
+        // A note on a heading lands in this browser's list and leaves as Markdown.
+        await tab.evaluate(() => (document.querySelector("h2 .lt-note-button") as HTMLElement).click())
+        await until("the note field", () => tab.evaluate(() => document.activeElement?.id === "lt-note"))
+        await tab.send("Input.insertText", { text: "Say which provider was slow" })
+        await tab.click('.lt-feedback [type="submit"]')
+        await until("the note to be saved", () => tab.evaluate(() => Object.entries(localStorage).some(([key, value]) => key.startsWith("lighttable:notes:") && value.includes("where-one-slow-checkout-spent-its-time") && value.includes("Say which provider was slow"))))
+        // And one on selected text.
+        await escape()
+        await tab.evaluate(() => { document.querySelector(".lt-article p")!.scrollIntoView({ block: "center" }); getSelection()!.selectAllChildren(document.querySelector(".lt-article p")!) })
+        await until("the offer to note the selection", () => tab.evaluate(() => document.querySelector(".lt-selection-note") !== null))
+        await tab.click(".lt-selection-note")
+        await until("the quote", () => tab.evaluate(() => document.querySelector(".lt-feedback form blockquote")?.textContent?.startsWith("Checkout asks the payment provider up to 3 times before") ?? false))
+        await tab.click('.lt-feedback [type="submit"]')
+        await until("both notes", () => tab.evaluate(() => document.querySelectorAll(".lt-feedback li").length === 2))
+        assert.equal((await tab.evaluate(pageState, [])).theme, viewport.scheme)
+        await shot("notes")
+        await noOverflow("the notes")
+        await tab.evaluate(() => { document.execCommand = () => true; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (text: string) => void (document.body.dataset.copied = text) } }) })
+        await tab.evaluate(() => ([...document.querySelectorAll(".lt-feedback .lt-button")].find((item) => item.textContent === "Copy Markdown") as HTMLElement).click())
+        await until("the Markdown", () => tab.evaluate(() => /^## Critique: Why checkout waits on retries\n\n- \*\*Where one slow[^\n]*\(#where-one-slow/.test(document.body.dataset.copied ?? "")))
+        await tab.load(url)
+        assert.equal(await tab.evaluate(() => document.querySelector(".lt-feedback small")?.textContent), "2", "notes outlive a reload")
+
+        assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
+      } finally {
+        await tab.close()
+      }
+    })
+  }
+})

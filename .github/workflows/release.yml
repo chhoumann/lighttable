@@ -176,7 +176,8 @@ jobs:
               any(.resolvedDependencies[]; .digest.gitCommit == $sha)' signatures.json
           actual=$(npx --no-install lighttable --version)
           [[ "$actual" == "$version" ]]
-          npx --no-install lighttable skill
+          npx --no-install lighttable init doc
+          npx --no-install lighttable build --dir doc
           echo "$TAG passed npm signature, provenance and CLI checks." >> "$GITHUB_STEP_SUMMARY"
 
   website:

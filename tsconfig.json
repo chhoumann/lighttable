@@ -14,14 +14,9 @@
     "isolatedModules": true,
     "erasableSyntaxOnly": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true,
     "allowImportingTsExtensions": true,
     "noEmit": true,
-    "types": ["vite/client", "node"],
-    "paths": {
-      "@chhoumann/lighttable": ["./src/index.ts"],
-      "@chhoumann/lighttable/types": ["./src/types.ts"]
-    }
+    "types": ["vite/client", "node"]
   },
-  "include": ["src", "scripts", "test", "examples"]
+  "include": ["src", "scripts", "test"]
 }

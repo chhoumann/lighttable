@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="generator" content="lighttable" />
+    <link rel="icon" href="data:," />
+    <title><!--title--></title>
+    <script>
+      // Resolves the theme before first paint: the reader's pick, else the system's, which it follows live.
+      ;(() => {
+        const dark = matchMedia("(prefers-color-scheme: dark)")
+        const apply = () => {
+          let picked = null
+          try { picked = localStorage.getItem("lighttable:theme") } catch {}
+          document.documentElement.dataset.theme = picked ?? (dark.matches ? "dark" : "light")
+        }
+        apply()
+        dark.addEventListener("change", apply)
+      })()
+    </script>
+    <!--head-->
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>

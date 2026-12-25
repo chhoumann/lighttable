@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "id": "policy",
+  "label": "The retry policy, read from the code",
+  "kind": "cmd",
+  "command": "node scripts/policy.mjs",
+  "argv": [
+    "node",
+    "scripts/policy.mjs"
+  ],
+  "repo": "acme/shop",
+  "repoPath": "../../../../../../../../tmp/acme/shop",
+  "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 48,
+  "stdout": "{\"retries\":3,\"baseMs\":200,\"worstCaseMs\":600}\n",
+  "stderr": "",
+  "json": {
+    "retries": 3,
+    "baseMs": 200,
+    "worstCaseMs": 600
+  },
+  "capturedAt": "2026-12-25T02:58:34.598Z",
+  "sha256": "684a4dd28588fe29bf1cc0133e476c8f297fb1aa97dd6eaa3e14d25fea4b39d2"
+}

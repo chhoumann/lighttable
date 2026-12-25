@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "id": "budget",
+  "label": "The worst case fits the budget",
+  "kind": "cmd",
+  "command": "node --input-type=module -e 'import { policy, worstCaseMs } from \"./src/payments/policy.ts\"\n\nconst budget = Number(process.env.BUDGET_MS)\nconst worst = worstCaseMs()\nconsole.log(`${policy.retries} attempts wait ${worst} ms at most`)\nconsole.log(`budget: ${budget} ms`)\nif (worst > budget) {\n  console.error(`over budget by ${worst - budget} ms`)\n  process.exit(1)\n}'",
+  "argv": [
+    "node",
+    "--input-type=module",
+    "-e",
+    "import { policy, worstCaseMs } from \"./src/payments/policy.ts\"\n\nconst budget = Number(process.env.BUDGET_MS)\nconst worst = worstCaseMs()\nconsole.log(`${policy.retries} attempts wait ${worst} ms at most`)\nconsole.log(`budget: ${budget} ms`)\nif (worst > budget) {\n  console.error(`over budget by ${worst - budget} ms`)\n  process.exit(1)\n}"
+  ],
+  "setup": "set -eu\n# The export holds source only, so check the toolchain first.\nnode --version\ntest -f src/payments/policy.ts\nmkdir -p .cache\necho ready > .cache/state",
+  "repo": "acme/shop",
+  "repoPath": "../../../../../../../../tmp/acme/shop",
+  "ref": "b2000f28ccbb4911062c7a1b3fc4d5cb7fc3a68c",
+  "envNames": [
+    "BUDGET_MS=2000"
+  ],
+  "expectExit": 0,
+  "exitCode": 0,
+  "durationMs": 53,
+  "stdout": "3 attempts wait 600 ms at most\nbudget: 2000 ms\n",
+  "stderr": "",
+  "capturedAt": "2026-12-25T02:58:34.747Z",
+  "sha256": "1c66fe52b85668ff03046602b755c0a86d7525ce650d9bc40ea43c45a661c3da"
+}

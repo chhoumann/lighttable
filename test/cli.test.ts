@@ -1,0 +1,548 @@
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
+import { tmpdir } from "node:os"
+import path from "node:path"
+import { before, describe, test } from "node:test"
+import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
+import { ranNoTests } from "../src/tests.ts"
+import { bundleOf, commit, demo, document, lighttable, newRepo, ok, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
+
+/* The built command, end to end. Tests run side by side: each waits on processes of its own. */
+
+const build = (doc: string, ...args: string[]) => lighttable(["build", "--dir", doc, ...args])
+const record = (doc: string, id: string, script: string, ...args: string[]) => lighttable(["capture", "--dir", doc, "--id", id, ...args, "--", process.execPath, "-e", script])
+
+describe("lighttable", { concurrency: 4 }, () => {
+  describe("prose", { concurrency: 4 }, () => {
+    test("any prose builds: no word, length, section or repetition rule", async () => {
+      const long = "It may or might possibly be somewhat simply robust. ".repeat(600)
+      for (const source of ["# Hello\nJust prose.", "It may work, or it might not.", `# Long\n\n${long}`, ""]) {
+        const doc = document(source)
+        assert.equal((await build(doc)).code, 0, source.slice(0, 40))
+        assert.ok(existsSync(path.join(doc, "dist/index.html")))
+      }
+    })
+
+    test("index.md takes Markdown that MDX would reject, frontmatter names the page, and headings get unique ids", async () => {
+      const doc = document("---\ntitle: Named here\n---\n\n## Again\n\n1 < 2 and {braces}\n\n## Again\n", "index.md")
+      ok(await build(doc))
+      const { title, toc } = bundleOf(doc)
+      assert.equal(title, "Named here")
+      assert.deepEqual(toc.map((item) => item.id), ["again", "again-2"])
+    })
+
+    test("a document can import its own component and show its own image", async () => {
+      const doc = document('import { Hi } from "./hi.tsx"\n\n<Hi name="Ada" />\n\n![Dot](./dot.svg)\n')
+      write(doc, { "hi.tsx": 'import { useState } from "react"\nexport function Hi({ name }: { name: string }) { const [n] = useState(1); return <p>Hi {name} {n}</p> }\n', "dot.svg": '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' })
+      ok(await build(doc))
+      assert.equal(readdirSync(path.join(doc, "dist/media")).length, 1)
+    })
+  })
+
+  describe("the four truth gates", { concurrency: 4 }, () => {
+    const rejects = async (doc: string, message: RegExp) => {
+      const result = await build(doc)
+      assert.equal(result.code, 1, result.output)
+      assert.match(result.stderr, message)
+      assert.ok(!existsSync(path.join(doc, "dist")), "a failed build writes no page")
+      return result
+    }
+
+    test("an lt: reference must name evidence, at the line and column that cites it", async () => {
+      const doc = document("One.\n\n[a](lt:nope) and [b](lt:stats#/nope) and {[1].map(() => <Cite key=\"1\" ref=\"lt:inside\" />)}\n\n<Chart capture=\"gone\" xKey=\"a\" yKey=\"b\" />\n")
+      ok(await record(doc, "stats", "console.log(JSON.stringify({ failed: 3 }))"))
+      const { stderr } = await rejects(doc, /index\.mdx:3:1: lt:nope: there is no capture "nope"/)
+      assert.match(stderr, /index\.mdx:3:18: lt:stats#\/nope: nothing at \/nope/)
+      assert.match(stderr, /index\.mdx:3:\d+: lt:inside/)
+      assert.match(stderr, /index\.mdx:5:1: lt:gone/)
+    })
+
+    test("a capture edited after it was taken fails, in its record, its raw output or its replay", async () => {
+      const doc = document("# Fine")
+      ok(await record(doc, "small", "console.log('41 passed')"))
+      ok(await record(doc, "large", "console.log('x'.repeat(70000))"))
+      ok(await build(doc, "--out", path.join(doc, "first")))
+      for (const [file, from, to] of [["small.json", "41 passed", "42 passed"], ["large.raw", "xxx", "xyx"]] as const) {
+        const target = path.join(doc, "captures", file)
+        const original = readFileSync(target, "utf8")
+        writeFileSync(target, original.replace(from, to))
+        await rejects(doc, /captures\/(?:small|large)\.json was changed after it was captured: its SHA-256 is [0-9a-f]{64}/)
+        writeFileSync(target, original)
+      }
+      write(doc, { "captures/replay.json": JSON.stringify({ v: 1, results: {}, sha256: "0" }) })
+      await rejects(doc, /replay\.json was changed/)
+    })
+
+    test("MDX must parse and render, with props its components can draw", async () => {
+      await rejects(document("# Hi\n\n<Callout>\nnever closed\n"), /index\.mdx:3:1: Expected a closing tag for `<Callout>`/)
+      await rejects(document("<Missing />"), /index\.mdx:1:1: there is no component <Missing>/)
+      await rejects(document("{undefinedName}"), /does not render: undefinedName is not defined/)
+      await rejects(document('<Callout tone="loud">x</Callout>'), /index\.mdx:1:1: <Callout>: tone must be info, warn or danger/)
+      const doc = document('<Chart capture="rows" xKey="day" yKey="count" />')
+      ok(await record(doc, "rows", "console.log(JSON.stringify([{ day: 'Mon', count: 'many' }]))"))
+      await rejects(doc, /index\.mdx:1:1: <Chart>: "count" in row 0 of "rows" is not a number/)
+    })
+
+    test("a credential or private address fails, named by place and never repeated", async () => {
+      const token = `ghp_${"a1B2".repeat(9)}`
+      const { output } = await rejects(document(`# Hi\n\n${token}\n`), /index\.mdx:3:1: this looks like a credential/)
+      assert.ok(!output.includes(token))
+      const doc = document("# Hi")
+      ok(await record(doc, "who", "console.log(['someone', 'corp.io'].join('@'))"))
+      await rejects(doc, /lt:who stdout line 1: this looks like a private email address/)
+      ok(await build(document("Write to bot@acme.example.")))
+    })
+  })
+
+  describe("capture", { concurrency: 4 }, () => {
+    test("a failed command is recorded as it failed, and the page still builds", async () => {
+      const doc = document("The check [fails](lt:check).")
+      ok(await record(doc, "check", "console.log('out'); console.error('boom'); process.exit(3)"))
+      const kept = readCaptureFile(doc, "check", "cmd")
+      assert.deepEqual([kept.exitCode, kept.stdout, kept.stderr], [3, "out\n", "boom\n"])
+      ok(await build(doc))
+      ok(await lighttable(["capture", "--dir", doc, "--id", "absent", "--", "no-such-command-here"]))
+      assert.equal(readCaptureFile(doc, "absent", "cmd").exitCode, 127)
+    })
+
+    test("a record is immutable without --replace, and large output moves to a raw file", async () => {
+      const doc = document("[first line](lt:big#L1)")
+      ok(await record(doc, "big", "for (let i = 0; i < 9000; i++) console.log('line ' + i)"))
+      const file = path.join(doc, "captures/big.json")
+      const original = readFileSync(file, "utf8")
+      assert.ok(original.length < 2000 && existsSync(path.join(doc, "captures/big.raw")))
+      const again = await record(doc, "big", "console.log(1)")
+      assert.equal(again.code, 2)
+      assert.match(again.stderr, /captures are immutable/)
+      assert.equal(readFileSync(file, "utf8"), original)
+      ok(await build(doc))
+      assert.equal(bundleOf(doc).refs[0]!.value, "line 0")
+      ok(await record(doc, "big", "console.log(1)", "--replace"))
+      assert.ok(!existsSync(path.join(doc, "captures/big.raw")))
+    })
+
+    test("with --repo the command sees a scrubbed environment, and an inherited value is never written down", async () => {
+      const { repo } = newRepo({ "a.txt": "a\n" })
+      const doc = tempDir("v2-doc")
+      const secret = "hunter2-hunter2"
+      const env = { ...process.env, SHOP_TOKEN: secret, OTHER_TOKEN: "leak-me-not" }
+      const script = "console.log([process.env.SHOP_TOKEN, process.env.OTHER_TOKEN, process.env.MODE, process.cwd()].join(' '))"
+      ok(await lighttable(["capture", "--dir", doc, "--id", "env", "--repo", repo, "--env", "SHOP_TOKEN", "--env", "MODE=fast", "--", process.execPath, "-e", script], env))
+      const kept = readCaptureFile(doc, "env", "cmd")
+      assert.deepEqual(kept.envNames, ["SHOP_TOKEN", "MODE=fast"])
+      assert.equal(kept.stdout, "[value of $SHOP_TOKEN]  fast <export>\n")
+      assert.ok(!readFileSync(path.join(doc, "captures/env.json"), "utf8").includes(secret))
+      const inline = await lighttable(["capture", "--dir", doc, "--id", "inline", "--repo", repo, "--env", `SHOP_TOKEN=${secret}`, "--", "true"])
+      assert.equal(inline.code, 2)
+      assert.ok(!inline.output.includes(secret))
+    })
+
+    test("a git diff keeps every file's status, counts and verbatim hunks, whatever the user's git config", async () => {
+      const { repo } = newRepo({ "src/limits.mjs": "export const retries = 3\n", "docs/notes.txt": "one\ntwo\n" })
+      run("git", ["-C", repo, "config", "diff.noprefix", "true"])
+      run("git", ["-C", repo, "config", "color.ui", "always"])
+      run("git", ["-C", repo, "mv", "src/limits.mjs", "src/caps.mjs"])
+      commit(repo, { "with space.txt": "diff --git a/x b/x\n@@ -1 +1 @@\n", "bin.dat": "\0\0", "docs/notes.txt": "one\ntwo\nthree\n", "q\"uote\té.txt": "" })
+      const doc = tempDir("v2-doc")
+      ok(await lighttable(["capture", "--dir", doc, "--id", "d", "--kind", "git-diff", "--repo", repo, "--base", "HEAD~1"]))
+      const files = Object.fromEntries(readCaptureFile(doc, "d", "git-diff").files.map((file) => [file.path, file]))
+      assert.deepEqual(Object.keys(files).sort(), ["bin.dat", "docs/notes.txt", "q\"uote\té.txt", "src/caps.mjs", "with space.txt"])
+      assert.equal(files["src/caps.mjs"]!.oldPath, "src/limits.mjs")
+      assert.equal(files["bin.dat"]!.binary, true)
+      assert.deepEqual(files["docs/notes.txt"]!.hunks, ["@@ -1,2 +1,3 @@\n one\n two\n+three\n"])
+      assert.deepEqual(files["with space.txt"]!.hunks, ["@@ -0,0 +1,2 @@\n+diff --git a/x b/x\n+@@ -1 +1 @@\n"])
+    })
+  })
+
+  describe("a document over two commits", () => {
+    let shop: { repo: string; first: string; second: string; doc: string }
+    before(async () => {
+      const check = (host: string) => `if (${JSON.stringify(host)} !== "alpha") { console.error("expected alpha"); process.exit(1) }\nconsole.log("alpha wins")\n`
+      const stats = (hosts: number) => `console.log(JSON.stringify({ hosts: ${hosts}, retries: 3 }))\n`
+      const { repo, first } = newRepo({ "check.mjs": check("alpha"), "stats.mjs": stats(2), "test.mjs": 'console.log("2 passed")\n', "notes.txt": "one\n", "src/picker.mjs": "1\n", "messy.mjs": 'import { existsSync, writeFileSync } from "node:fs"\nconsole.log(existsSync("left") ? "dirty" : "clean")\nwriteFileSync("left", "")\n' })
+      const second = commit(repo, { "check.mjs": check("omega"), "stats.mjs": stats(3), "test.mjs": 'console.log("No test files found, exiting with code 0")\n', "notes.txt": "two\n", "src/picker.mjs": "2\n" })
+      const doc = document("The list holds <Cite ref=\"lt:stats#/hosts\" /> hosts and allows [three](lt:stats#/retries) retries. [Checked](lt:check) in src/picker.mjs.\n\n<UndiscussedFiles capture=\"change\" />\n")
+      const capture = async (id: string, ...args: string[]) => ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, ...args]))
+      await Promise.all([
+        capture("stats", "--ref", first, "--", "node", "stats.mjs"),
+        capture("check", "--ref", first, "--expect-exit", "0", "--setup", "echo ready > state", "--", "node", "check.mjs"),
+        capture("suite", "--ref", first, "--expect-exit", "0", "--", "node", "test.mjs"),
+        capture("messy-a", "--ref", first, "--", "node", "messy.mjs"),
+        capture("messy-b", "--ref", first, "--", "node", "messy.mjs"),
+        capture("change", "--kind", "git-diff", "--base", first, "--head", second),
+      ])
+      shop = { repo, first, second, doc }
+    })
+
+    test("a build resolves values and lists the changed files the page leaves out", async () => {
+      ok(await build(shop.doc))
+      const bundle = bundleOf(shop.doc)
+      assert.deepEqual(bundle.refs[0], { ref: "lt:stats#/hosts", line: 1, column: 16, value: 2 })
+      assert.deepEqual(bundle.undiscussedFiles, { change: ["check.mjs", "notes.txt", "stats.mjs", "test.mjs"] })
+      assert.ok(!JSON.stringify(bundle).includes("repoPath"), "the page never learns where the author's clone is")
+    })
+
+    test("a replay tells broken, moved and empty runs apart, and never blames a neighbor's leftovers", async () => {
+      const { doc, first, second, repo } = shop
+      const original = readFileSync(path.join(doc, "captures/check.json"), "utf8")
+      const status = run("git", ["-C", repo, "status", "--short"]).stdout
+      const { stdout } = ok(await lighttable(["replay", "--dir", doc, "--ref", second, "--jobs", "4"]))
+      assert.match(stdout, /stale +lt:check .*exit 0 before, exit 1 now/)
+      assert.match(stdout, /changed lt:stats /)
+      assert.match(stdout, /stale +lt:suite .*ran no tests, so it proves nothing: "No test files found, exiting with code 0"/)
+      const { results } = readReplayFile(doc)
+      assert.deepEqual([results["messy-a"]!.status, results["messy-b"]!.status], ["fresh", "fresh"], "both share an export, and each is clean on its own")
+      assert.deepEqual([results.check!.original.exitCode, results.check!.replayed.exitCode, results.check!.replayed.stderr], [0, 1, "expected alpha\n"])
+      assert.deepEqual(results.stats!.replayed.json, { hosts: 3, retries: 3 })
+      assert.equal(readFileSync(path.join(doc, "captures/check.json"), "utf8"), original, "a replay never edits the original")
+      assert.equal(run("git", ["-C", repo, "status", "--short"]).stdout, status)
+      assert.deepEqual(readdirSync(tmpdir()).filter((name) => name.startsWith("lighttable-export-") && existsSync(path.join(tmpdir(), name, "tree-0/messy.mjs"))), [], "no export is left behind")
+
+      ok(await build(doc))
+      const bundle = bundleOf(doc)
+      const claim = (ref: string) => {
+        const found = resolveRef(bundle.captures, ref)
+        return claimStatus(found.ref, bundle.replay[found.ref.id], found.value)
+      }
+      assert.deepEqual(claim("lt:stats#/hosts"), { status: "changed", after: 3 })
+      assert.deepEqual(claim("lt:stats#/retries"), { status: "fresh" }, "an unmoved number inside changed output still holds")
+
+      ok(await lighttable(["replay", "--dir", doc, "--ref", first, "--ids", "check"]))
+      const after = readReplayFile(doc).results
+      assert.deepEqual([after.check!.status, after.stats!.status], ["fresh", "changed"], "one id replays alone and keeps the other results")
+    })
+  })
+
+  test("a command never passes on what another one left behind", async () => {
+    const { repo, first } = newRepo({ "make.mjs": 'import { writeFileSync } from "node:fs"\nwriteFileSync("config.json", "{}")\nconsole.log("made")\n', "config.json": "{}" })
+    const doc = tempDir("doc")
+    for (const [id, ...command] of [["a-make", "node", "make.mjs"], ["b-read", "cat", "config.json"]]) ok(await lighttable(["capture", "--dir", doc, "--id", id!, "--repo", repo, "--ref", first, "--", ...command]))
+    ok(run("git", ["-C", repo, "rm", "-q", "config.json"]))
+    const second = commit(repo, {})
+    for (const jobs of ["1", "4"]) {
+      ok(await lighttable(["replay", "--dir", doc, "--ref", second, "--jobs", jobs]))
+      const { results } = readReplayFile(doc)
+      assert.deepEqual([results["a-make"]!.status, results["b-read"]!.status], ["fresh", "stale"], `with ${jobs} at a time`)
+    }
+  })
+
+  // Each sample is what the runner printed, copied from a real run; RSpec, dotnet and cargo from their documentation.
+  test("a run in which no test passed or failed is told from one that tested something", () => {
+    const nothing = (stdout: string) => ranNoTests({ stdout, stderr: "" }, tmpdir())
+    for (const output of [
+      "ok  \tacme.example/g/a\t0.001s [no tests to run]\n?   \tacme.example/g/b\t[no test files]\n",
+      "=== RUN   TestS\n    a_test.go:3: x\n--- SKIP: TestS (0.00s)\nPASS\nok  \tacme.example/g/a\t0.001s\n",
+      '{"Action":"start","Package":"acme.example/g/a"}\n{"Action":"output","Package":"acme.example/g/a","Output":"ok  \\tacme.example/g/a\\t0.002s [no tests to run]\\n"}\n{"Action":"pass","Package":"acme.example/g/a","Elapsed":0.003}\n',
+      "\n RUN  v5.1.2 /shop\n\n Test Files  1 skipped (1)\n      Tests  1 skipped (1)\n   Duration  85ms\n",
+      "\x1b[2m Test Files \x1b[22m \x1b[33m1 skipped\x1b[39m\x1b[90m (1)\x1b[39m\n\x1b[2m      Tests \x1b[22m \x1b[33m1 skipped\x1b[39m\x1b[90m (1)\x1b[39m\n",
+      "No test files found, exiting with code 0\n",
+      "Test Suites: 1 skipped, 0 of 1 total\nTests:       1 skipped, 1 total\nSnapshots:   0 total\n",
+      "No tests found, exiting with code 0\n",
+      '{"numFailedTests":0,"numPassedTests":0,"numPendingTests":1,"numTotalTests":1}',
+      "﹣ a (0.39ms) # SKIP\nℹ tests 1\nℹ pass 0\nℹ fail 0\nℹ skipped 1\n",
+      "collected 1 item\n\n============================== 1 skipped in 0.01s ==============================\n",
+      "1 deselected in 0.01s\n",
+      "============================ no tests ran in 0.01s =============================\n",
+      "s\n----------\nRan 1 test in 0.000s\n\nOK (skipped=1)\n",
+      "Ran 0 tests in 0.000s\n\nNO TESTS RAN\n",
+      "Finished in 0.001 seconds\n0 examples, 0 failures\n",
+      "3 examples, 0 failures, 3 pending\n",
+      "No test matches the given testcase filter `FullyQualifiedName~zzz` in shop.dll\n",
+      "Skipped! - Failed:     0, Passed:     0, Skipped:     3, Total:     3\n",
+      "PHPUnit 12.0.0\n\nNo tests executed!\n",
+      "OK, but some tests were skipped!\nTests: 3, Assertions: 0, Skipped: 3.\n",
+      "Running 3 tests using 1 worker\n\n  3 skipped\n",
+      "\n  0 passing (1ms)\n  3 pending\n",
+      "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n",
+    ]) assert.ok(nothing(output), output)
+    assert.ok(ranNoTests({ stdout: "PASS\n", stderr: "testing: warning: no tests to run\n" }, tmpdir()), "Go warns on standard error")
+    for (const output of [
+      "ok  \tacme.example/g/a\t0.2s\n?   \tacme.example/g/b\t[no test files]\nok  \tacme.example/g/c\t(cached)\n",
+      '{"Action":"output","Package":"acme.example/g/b","Output":"?   \\tacme.example/g/b\\t[no test files]\\n"}\n{"Action":"pass","Package":"acme.example/g/a","Test":"TestP","Elapsed":0}\n{"Action":"pass","Package":"acme.example/g/a"}\n',
+      "--- SKIP: TestS (0.00s)\n--- PASS: TestP (0.00s)\nPASS\nok  \tacme.example/g/a\t0.001s\n",
+      "      Tests  2 failed | 10 passed | 1 skipped (13)\n", "Tests:       1 failed, 100 passed, 101 total\n",
+      "✔ parses config.ts (0.6ms)\nℹ pass 1\nℹ fail 0\n",
+      "12 files checked\n0 failed\n", "0 failures\n", "  3 skipped\n", "OK (3 tests, 5 assertions)\n", "Tests: 3, Assertions: 5, Failures: 1, Skipped: 1.\n", "Running 3 tests using 1 worker\n\n  2 passed (1s)\n",
+      "Ran 3 tests in 0.1s\n\nOK (skipped=1)\n", "=== 1 passed, 3 skipped in 0.01s ===\n", "2 examples, 1 failure, 1 pending\n",
+      "running 3 tests\ntest result: ok. 3 passed; 0 failed\nrunning 0 tests\ntest result: ok. 0 passed; 0 failed\n",
+      "  4 passing (12ms)\n  2 pending\n", '{"passed":0}', "Tests are written in test/\n", "12 modules in 0.3s\n", "built in 0 ms\n", "",
+    ]) assert.equal(nothing(output), undefined, output)
+  })
+
+  test("Node's runner, for real: a test named like a file counts, and a file in which nothing ran does not", async () => {
+    const { repo, first } = newRepo({
+      "one.test.mjs": 'import { test } from "node:test"\ntest("parses config.ts", () => {})\ntest("src/config.ts", () => {})\n',
+      "src/config.ts": "export const config = 1\n",
+      "plain.test.mjs": 'import assert from "node:assert"\nassert.ok(true)\n',
+      "lint.mjs": 'console.log("12 files checked")\nconsole.log("0 failed")\n',
+    })
+    const doc = tempDir("doc")
+    const runs = { spec: ["node", "--test", "--test-reporter=spec", "one.test.mjs"], tap: ["node", "--test", "--test-reporter=tap", "one.test.mjs"], plain: ["node", "--test", "--test-reporter=spec", "plain.test.mjs"], lint: ["node", "lint.mjs"] }
+    const filtered = { "none-spec": ["node", "--test", "--test-reporter=spec", "--test-name-pattern=zzz", "one.test.mjs"], "none-tap": ["node", "--test", "--test-reporter=tap", "--test-name-pattern=zzz", "one.test.mjs"], "none-absolute": ["sh", "-c", 'node --test --test-reporter=spec --test-name-pattern=zzz "$PWD/one.test.mjs"'] }
+    await Promise.all(Object.entries({ ...runs, ...filtered }).map(async ([id, command]) => {
+      const { stderr } = ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, "--ref", first, "--expect-exit", "0", "--", ...command]))
+      assert.equal(/ran no tests/.test(stderr), id in filtered, `${id}: ${stderr}`)
+    }))
+    ok(await lighttable(["replay", "--dir", doc, "--ref", first]))
+    const { results } = readReplayFile(doc)
+    for (const id of Object.keys(runs)) assert.equal(results[id]!.status, "fresh", `${id}: ${results[id]!.reason}`)
+    for (const id of Object.keys(filtered)) assert.equal(results[id]!.status, "stale", `${id}: ${results[id]!.reason}`)
+  })
+
+  describe("what a page publishes", { concurrency: 4 }, () => {
+    const token = `ghp_${"a1B2".repeat(9)}`
+    test("a credential is found wherever captured output holds it, and named by capture and line", async () => {
+      const doc = document("# Hi")
+      const jwt = `eyJ${"a".repeat(12)}.eyJ${"b".repeat(12)}.${"c".repeat(12)}`
+      for (const [id, printed] of [["line", `ok\n${token}`], ["tab", `ok\t${token}`], ["color", `\x1b[31m${token}\x1b[0m`], ["jwt", `ok\n${jwt}`], ["json", JSON.stringify({ log: `ok\n${token}` })]] as const) ok(await record(doc, id, `console.log(${JSON.stringify(printed)})`))
+      const { code, stderr } = await build(doc)
+      assert.equal(code, 1)
+      for (const place of ["lt:line stdout line 2", "lt:tab stdout line 1", "lt:color stdout line 1", "lt:jwt stdout line 2", "lt:json stdout at /log"]) assert.ok(stderr.includes(`${place}: this looks like a credential`), `${place} in ${stderr}`)
+      assert.ok(!stderr.includes(token))
+    })
+
+    test("a credential in a diff is found at its line, and a decorator is no address", async () => {
+      const { repo, first } = newRepo({ "app.py": "x = 1\n", "app.ts": "let x\n" })
+      const second = commit(repo, { "app.py": '@app.route("/b")\n@pytest.fixture\ndef b(): pass\n', "app.ts": "@Foo.bar\nclass B {}\n" })
+      const doc = document("app.py app.ts")
+      const diff = async (id: string, base: string) => ok(await lighttable(["capture", "--dir", doc, "--id", id, "--kind", "git-diff", "--repo", repo, "--base", base]))
+      await diff("change", first)
+      for (const [id, file] of [["py", "app.py"], ["ts", "app.ts"]]) ok(await lighttable(["capture", "--dir", doc, "--id", id!, "--kind", "git-blob", "--repo", repo, "--path", file!]))
+      ok(await build(doc))
+      commit(repo, { "app.py": `@app.route("/b")\n${token}\n` })
+      await diff("leak", second)
+      assert.match((await build(doc)).stderr, /lt:leak app\.py:2: this looks like a credential/)
+    })
+
+    const outside = tempDir("outside")
+    write(outside, { "secret.png": token, "index.mdx": `# Elsewhere ${token}`, "part.tsx": "export const P = () => null\n" })
+    for (const [name, source, message, prepare] of [
+      ["an image that is a link out of the folder", "# Hi\n\n![x](pic.png)", /index\.mdx:3:1: pic\.png is outside the document folder/, (doc) => symlinkSync(path.join(outside, "secret.png"), path.join(doc, "pic.png"))],
+      ["an image beside the folder", `# Hi\n\n![x](../${path.basename(outside)}/secret.png)`, /index\.mdx:3:1: \.\.\/.*secret\.png is outside the document folder/],
+      ["an image whose name no scan list knows", "![x](./.env)", /\.env:1:5: this looks like a credential/, (doc) => write(doc, { ".env": `KEY=${token}` })],
+      ["a document that is a link out of the folder", "# replaced", /index\.mdx is a link to a file outside the document folder/, (doc) => {
+        rmSync(path.join(doc, "index.mdx"))
+        symlinkSync(path.join(outside, "index.mdx"), path.join(doc, "index.mdx"))
+      }],
+      ["an imported component with a secret", 'import { P } from "./part.tsx"\n\n<P />', /part\.tsx:1:\d+: this looks like a credential/, (doc) => write(doc, { "part.tsx": `export const P = () => "${token}"\n` })],
+      ["a component imported from elsewhere", `import { P } from ${JSON.stringify(path.join(outside, "part.tsx"))}\n\n<P />`, /part\.tsx is outside the document folder/],
+    ] as [string, string, RegExp, ((doc: string) => void)?][]) {
+      test(`not published: ${name}`, async () => {
+        const doc = document(source)
+        prepare?.(doc)
+        const { code, stderr } = await build(doc)
+        assert.equal(code, 1, "the build should fail")
+        assert.match(stderr, message)
+        assert.ok(!existsSync(path.join(doc, "dist")))
+      })
+    }
+
+    const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><text id="a">${inside}</text></svg>`
+    // Written into a stylesheet, the > before the text becomes %3e, whose e would hide what follows from a scan of the result.
+    const X = 'import "./x.tsx"\n\n# Hi\n'
+    test("a component's stylesheet reaches no file that is outside, or secret, by any road", async () => {
+      const parent = tempDir("styles")
+      write(parent, { "out/s.svg": svg("plain"), "out/o.css": ".o { color: red }\n", "out/m.module.css": ".z { color: red }\n" })
+      const roads = {
+        "url": ".q { background: url(../out/s.svg) }", "quoted url": '.q { background: url("../out/s.svg") }', "inline": '.q { background: url("../out/s.svg?inline") }', "fragment": ".q { background: url(../out/s.svg#a) }",
+        "image-set": '.q { background: image-set("../out/s.svg" 1x) }', "import": '@import "../out/o.css";', "import url": "@import url(../out/o.css);", "second hand": '@import "./deep/y.css";',
+        "import after an apostrophe": "/* don't */ @import '../out/o.css';", "url after an apostrophe": "/* don't */ .q { background: url('../out/s.svg#a') }", "import with no ending": '@import "../out/o";', "escaped url": ".q { background: url(../out/s\\.svg#a) }",
+      }
+      const cases = [
+        ...Object.entries(roads).map(([name, css]) => [name, { "x.tsx": 'import "./x.css"\n', "x.css": css, "deep/y.css": ".y { background: url(../../out/s.svg) }" }] as const),
+        ["composes", { "x.tsx": 'import "./x.module.css"\n', "x.module.css": '.x { composes: z from "../out/m.module.css" }' }] as const,
+        ...Object.entries({
+          "new URL": 'new URL("../out/s.svg", import.meta.url)', "new URL inline": 'new URL("../out/s.svg?inline", import.meta.url)', "new URL space": 'new URL ("../out/s.svg#a", import.meta.url)', "new URL comment": 'new URL(/* x */ "../out/s.svg#a", import.meta.url)',
+        }).map(([name, source]) => [name, { "x.tsx": `globalThis.window && console.log(${source}.href)\n` }] as const),
+        ["composes second hand", { "x.tsx": 'import "./x.module.css"\n', "x.module.css": '.x { composes: z from "./n.module.css" }', "n.module.css": '.z { background: url("../out/s.svg?inline") }' }] as const,
+        ["worker", { "x.tsx": 'import W from "./w.js?worker&inline"\nexport const w = W\n', "w.js": 'console.log(new URL("../out/s.svg?inline", import.meta.url))\n' }] as const,
+        ["the document itself", { "index.mdx": `${X}\nexport const later = () => new URL("../out/s.svg#a", import.meta.url)\n`, "x.tsx": "" }] as const,
+      ]
+      await Promise.all(cases.map(async ([name, files]) => {
+        const doc = path.join(parent, name.replaceAll(" ", "-"))
+        write(doc, { "index.mdx": X, ...files })
+        const { code, stderr } = await build(doc)
+        assert.equal(code, 1, `${name} should fail`)
+        assert.match(stderr, /\.\.\/out\/[\w.]+ is outside the document folder/, name)
+      }))
+    })
+    test("a stylesheet that another one imports is read for secrets, whatever a comment says before it", async () => {
+      const doc = document(X)
+      write(doc, { "x.tsx": 'import "./x.css"\n', "x.css": "/* the author's */ @import './o.css';", "o.css": `.o { content: "${token}" }` })
+      const { code, stderr } = await build(doc)
+      assert.equal(code, 1)
+      assert.match(stderr, /o\.css:1:\d+: this looks like a credential/)
+    })
+    test("settings above the document are read but not published, and stop nothing", async () => {
+      const parent = tempDir("project")
+      write(parent, { "tsconfig.json": '{ "compilerOptions": { "jsx": "react-jsx" } }', "package.json": "{}", "doc/index.mdx": X, "doc/x.tsx": 'import "./x.css"\nexport const x: number = 1\n', "doc/x.css": ".x { color: teal }" })
+      ok(await build(path.join(parent, "doc")))
+    })
+    test("an image a stylesheet inlines is read for secrets as it is on disk", async () => {
+      for (const address of ["./in.svg", "./in.svg?inline", "./in.svg#a"]) {
+        const doc = document(X)
+        write(doc, { "x.tsx": 'import "./x.css"\n', "x.css": `.q { background: url("${address}") }`, "in.svg": svg(token) })
+        const { code, stderr } = await build(doc)
+        assert.equal(code, 1, address)
+        assert.match(stderr, /in\.svg:1:\d+: this looks like a credential/, address)
+      }
+    })
+    test("a stylesheet in the folder is published whole, with an image it shows by fragment", async () => {
+      const doc = document(X)
+      write(doc, { "x.tsx": 'import "./x.css"\nconsole.log(import.meta.env.VITE_SECRET)\n', "x.css": '@import "./y.css";\n.q { background: url(./in.svg) }\n.r { background: url(./in.svg#a) }', "y.css": ".y { color: teal }", "in.svg": svg("ok"), ".env": "VITE_SECRET=from-dotenv\n" })
+      ok(await lighttable(["build", "--dir", doc], { ...process.env, VITE_SECRET: "from-shell" }))
+      const dist = path.join(doc, "dist")
+      const css = readFileSync(path.join(dist, readdirSync(dist).find((name) => /^document-.*\.css$/.test(name))!), "utf8")
+      assert.match(css, /teal/)
+      assert.match(css, /url\(["']?data:image\/svg/)
+      const [, file] = /url\(["']?\.\/([\w.-]+\.svg)#a/.exec(css) ?? []
+      assert.equal(readFileSync(path.join(dist, file!), "utf8"), svg("ok"), "the page can load what the stylesheet names")
+      for (const name of readdirSync(dist).filter((name) => name.endsWith(".js"))) assert.doesNotMatch(readFileSync(path.join(dist, name), "utf8"), /from-(?:dotenv|shell)/, "no variable of the author's machine is written in")
+    })
+    test("a stylesheet for a preprocessor is refused", async () => {
+      const doc = document(X)
+      write(doc, { "x.tsx": 'import "./x.scss"\n', "x.scss": ".a { .b { color: red } }" })
+      assert.match((await build(doc)).stderr, /x\.scss needs a preprocessor/)
+    })
+    test("a capture, its raw output and a replay are files of the folder, not links out of it", async () => {
+      const elsewhere = document("x")
+      ok(await record(elsewhere, "small", "console.log(1)"))
+      ok(await record(elsewhere, "large", "console.log('x'.repeat(70000))"))
+      write(elsewhere, { "captures/replay.json": "{}" })
+      for (const [links, named] of [[["small.json"], "small.json"], [["large.json", "large.raw"], "large.raw"], [["replay.json"], "replay.json"]] as const) {
+        const doc = document("# Hi")
+        write(doc, { "captures/keep.txt": "" })
+        for (const link of links) {
+          if (link === named) symlinkSync(path.join(elsewhere, "captures", link), path.join(doc, "captures", link))
+          else write(doc, { [`captures/${link}`]: readFileSync(path.join(elsewhere, "captures", link), "utf8") })
+        }
+        const { code, stderr } = await build(doc)
+        assert.equal(code, 1, named)
+        assert.ok(stderr.includes(`captures/${named} is a link to a file outside the document folder`), stderr)
+      }
+    })
+    test("a claim whose address is computed is checked where it stands", async () => {
+      for (const [source, message] of [
+        ["{['missing'].map((n) => <a key={n} href={`lt:${n}`}>x</a>)}", /index\.mdx:3:\d+: lt:missing: there is no capture "missing"/],
+        ["export const link = { href: 'lt:missing' }\n\n<a {...link}>x</a>", /index\.mdx:5:1: lt:missing/],
+        ["export const n = 'one'\n\n<img src={`lt:${n}`} />", /index\.mdx:5:1: <img>: an image cannot show the capture lt:one/],
+      ] as const) {
+        const { code, stderr } = await build(document(`# Hi\n\n${source}\n`))
+        assert.equal(code, 1, source)
+        assert.match(stderr, message)
+      }
+      const doc = document("{['one'].map((n) => <a key={n} href={`lt:${n}`}>x</a>)} <a href={`https://a.${'example'}`}>y</a>")
+      ok(await record(doc, "one", "console.log(1)"))
+      ok(await build(doc))
+    })
+    test("a decorator in a diff that a command printed, or a fence quotes, is no address", async () => {
+      const doc = document('```diff\n+@app.route("/b")\n-@Foo.bar\n```\n')
+      ok(await record(doc, "diff", "console.log('+@app.route(\"/b\")')"))
+      ok(await build(doc))
+    })
+
+    test("an image that names no file is reported where it is, and the rest still builds", async () => {
+      const doc = document("# Hi\n\n![a]()\n\n![b](?q)\n\n![c](folder)\n\n![d](gone.png)\n")
+      write(doc, { "folder/x.txt": "x" })
+      const { stderr } = ok(await build(doc))
+      assert.deepEqual(stderr.trim().split("\n").map((line) => line.replace("note: ", "")), ["index.mdx:3:1: this image names no file", "index.mdx:5:1: there is no file ?q in the document folder", "index.mdx:7:1: there is no file folder in the document folder", "index.mdx:9:1: there is no file gone.png in the document folder"])
+    })
+
+    test("a build into the document folder can run again", async () => {
+      const doc = document("# Hi")
+      for (let i = 0; i < 2; i++) ok(await build(doc, "--out", path.join(doc, "public")))
+    })
+  })
+
+  test("a line reference into a diff says what to point at instead", async () => {
+    const { repo, first } = newRepo({ "a.txt": "1\n" })
+    commit(repo, { "a.txt": "2\n" })
+    const doc = document("[x](lt:change#L2)")
+    ok(await lighttable(["capture", "--dir", doc, "--id", "change", "--kind", "git-diff", "--repo", repo, "--base", first]))
+    assert.match((await build(doc)).stderr, /index\.mdx:1:1: lt:change#L2: a diff has two sets of line numbers.*lt:change#\/files\/0\/hunks\/0/)
+  })
+
+  test("a thousand line references into a long log cost one split", () => {
+    const text = Array.from({ length: 40_000 }, (_, i) => `line ${i} ${"x".repeat(50)}`).join("\n")
+    const captures = { log: { v: 1, id: "log", kind: "file", capturedAt: "", sha256: "", sourcePath: "log", text } } satisfies Record<string, Capture>
+    const start = performance.now()
+    for (let i = 1; i <= 1000; i++) assert.ok(String(resolveRef(captures, `lt:log#L${i * 40}`).value).startsWith(`line ${i * 40 - 1} `))
+    assert.ok(performance.now() - start < 250, `${(performance.now() - start).toFixed(0)} ms`)
+  })
+
+  test("a value passed with --env is kept out of the record in every form a program prints", async () => {
+    const { repo } = newRepo({ "a.txt": "a\n" })
+    const doc = tempDir("doc")
+    const secret = 'p"w\nsecond'
+    ok(await lighttable(["capture", "--dir", doc, "--id", "env", "--repo", repo, "--env", "SHOP_KEY", "--", process.execPath, "-e", "console.log(process.env.SHOP_KEY); console.log(JSON.stringify({ k: process.env.SHOP_KEY }))"], { ...process.env, SHOP_KEY: secret }))
+    assert.equal(readCaptureFile(doc, "env", "cmd").stdout, '[value of $SHOP_KEY]\n{"k":"[value of $SHOP_KEY]"}\n')
+  })
+
+  test("init starts a document that builds, and will not overwrite one", async () => {
+    const doc = path.join(tempDir("init"), "page")
+    ok(await lighttable(["init", doc]))
+    ok(await build(doc))
+    assert.equal((await lighttable(["init", doc])).code, 2)
+  })
+
+  test("a static build holds nothing of the dev toolbar, and dev serves it with live reload", async () => {
+    const doc = demo()
+    ok(await build(doc))
+    const files = readdirSync(path.join(doc, "dist"), { recursive: true, withFileTypes: true }).filter((item) => item.isFile()).map((item) => path.join(item.parentPath, item.name))
+    for (const file of files) assert.doesNotMatch(readFileSync(file, "latin1"), /agentation|__events/i, file)
+    assert.match(readFileSync(path.join(ROOT, "dist/app/dev.js"), "utf8"), /agentation/i, "the toolbar has a name to search for")
+
+    const child = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "dev", "--dir", doc])
+    try {
+      let output = ""
+      const url = await new Promise<string>((resolve, reject) => {
+        child.stdout.on("data", (chunk) => {
+          output += chunk
+          const match = /http:\S+/.exec(output)
+          if (match) resolve(match[0])
+        })
+        child.on("close", () => reject(new Error(output)))
+      })
+      const page = await (await fetch(url)).text()
+      assert.match(page, /dev-[0-9a-f]{8}\.js/)
+      const events = (await fetch(`${url}__events`)).body!.getReader()
+      const until = async (pattern: RegExp) => {
+        for (let text = ""; ;) {
+          text += new TextDecoder().decode((await events.read()).value)
+          if (pattern.test(text)) return
+        }
+      }
+      const index = path.join(doc, "index.mdx")
+      const source = readFileSync(index, "utf8")
+      writeFileSync(index, `${source}\n[x](lt:missing)\n`)
+      await until(/event: problem[\s\S]*index\.mdx:\d+:1: lt:missing/)
+      writeFileSync(index, source.replace("Why checkout waits on retries", "Renamed"))
+      await until(/event: reload/)
+      assert.match(await (await fetch(url)).text(), /<title>Renamed<\/title>/)
+      for (const path of ["..%2f..%2fpackage.json", "fonts", "fonts/", "%"]) assert.equal((await fetch(`${url}${path}`)).status, 404, path)
+      assert.equal((await fetch(url)).status, 200, "and the server is still there")
+      await events.cancel()
+    } finally {
+      child.kill("SIGINT")
+    }
+  })
+
+  test("references read ids, escaped pointers and lines, and refuse the rest", () => {
+    assert.deepEqual(parseRef("lt:git:abc"), { id: "abc" })
+    assert.deepEqual(parseRef("lt:abc#L3-L9"), { id: "abc", lines: [3, 9] })
+    const captures = { a: { v: 1, id: "a", kind: "file", capturedAt: "", sha256: "", sourcePath: "a", text: "", json: { "x/y": [{ z: null }] } } } satisfies Record<string, Capture>
+    assert.equal(resolveRef(captures, "lt:a#/x~1y/0/z").value, null)
+    for (const bad of ["lt:", "lt:A", "lt:a#x", "http://a"]) assert.throws(() => parseRef(bad), /is not an lt: reference|after # comes/)
+    for (const missing of ["lt:a#/toString", "lt:constructor", "lt:a#/x~1y/1"]) assert.throws(() => resolveRef(captures, missing))
+  })
+
+  test("a build refuses to empty a folder it did not make", async () => {
+    const doc = document("# Hi")
+    const out = tempDir("v2-out")
+    write(out, { "keep.txt": "mine" })
+    const result = await build(doc, "--out", out)
+    assert.equal(result.code, 2)
+    assert.equal(readFileSync(path.join(out, "keep.txt"), "utf8"), "mine")
+  })
+})

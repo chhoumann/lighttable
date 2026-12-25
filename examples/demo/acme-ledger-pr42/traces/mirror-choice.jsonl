@@ -1,5 +1,0 @@
-{"role":"note","text":"Stand-in session excerpt for the acme/ledger demo, written for lighttable's demo. No real session is behind it."}
-{"role":"user","text":"Clerks keep typing the opposite lines by hand. Can the ledger just delete a wrong entry?"}
-{"role":"assistant","text":"Deleting would rewrite history that auditors and other clients have already seen. I will post a mirror entry with debit and credit swapped and link it to the original instead."}
-{"role":"user","text":"And the original stays as it was?"}
-{"role":"assistant","text":"Yes. Its lines stay untouched; only its lifecycle state changes to reversed."}

@@ -1,40 +1,7 @@
 {
   "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
-  "entry": [
-    "src/index.ts",
-    "src/types.ts",
-    "src/projections.ts",
-    "src/cli/main.ts",
-    "src/app/main.tsx",
-    "src/app/map.tsx",
-    "src/app/dev-annotations.tsx",
-    "scripts/*.{ts,mjs}",
-    "website/*.mjs",
-    "website/src/main.js",
-    "test/**/*.test.ts",
-    "test/types/*.ts",
-    "test/fixtures/*.ts",
-    "examples/fixture/*.mjs",
-    "examples/fixture/projections/*.mjs",
-    "examples/demo/*/index.tsx",
-    "test/fixtures/reviews/*/index.tsx"
-  ],
-  "project": [
-    "src/**/*.{ts,tsx}",
-    "scripts/**/*.{ts,mjs}",
-    "test/**/*.ts",
-    "examples/**/*.{ts,tsx,mjs}",
-    "website/*.mjs",
-    "website/src/**/*.js"
-  ],
-  "ignore": [
-    "examples/demo/*/receipts/probes/**",
-    "examples/fixture/commits/**"
-  ],
+  "entry": ["src/ui/main.tsx", "src/ui/check.tsx", "src/ui/dev.tsx", "src/cli.ts", "scripts/*.{ts,mjs}", "website/src/main.js", "test/**/*.test.ts"],
+  "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}", "test/**/*.ts", "website/*.mjs", "website/src/**/*.js"],
   "ignoreBinaries": ["lighttable"],
-  "ignoreDependencies": [
-    "@fontsource-variable/inter",
-    "@fontsource-variable/jetbrains-mono",
-    "@githubnext/projections-sdk"
-  ]
+  "ignoreDependencies": ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"]
 }
