@@ -20,11 +20,9 @@ export function scales<Input>(name: string, run: (input: Input) => unknown, smal
 
   // GC runs on this thread too. Take the cheapest of three samples at each
   // size so two pauses on the same size need not dominate a fast scan.
-  function cheapest(input: Input) {
-    return Math.min(cost(input), cost(input), cost(input))
-  }
-
-  const baseline = cheapest(small)
-  const growth = cheapest(large) / baseline
+  const baseline = Math.min(cost(small), cost(small), cost(small))
+  let growth = Infinity
+  // Another large sample can only lower the growth, so one under the limit settles it.
+  for (let samples = 0; samples < 3 && growth >= limit; samples++) growth = Math.min(growth, cost(large) / baseline)
   assert.ok(growth < limit, `${name}: 10x input cost ${growth.toFixed(1)}x CPU`)
 }

@@ -338,10 +338,13 @@ describe("lighttable", { concurrency: 4 }, () => {
       fresh: { "kept-verbose": ["./hub", "-run", heavy, "-v"], "kept-json": ["./hub", "-run", heavy, "-json"], "kept-everywhere": ["./...", "-run", heavy], "kept-everywhere-verbose": ["./...", "-run", heavy, "-v"], "kept-everywhere-json": ["./...", "-run", heavy, "-json"] },
     }
     const all = Object.entries(runs).flatMap(([status, commands]) => Object.entries(commands).map(([id, args]) => ({ id, args, status })))
-    await Promise.all(all.map(async ({ id, args }) => {
+    const capture = async ({ id, args }: (typeof all)[number]) => {
       const { stderr } = ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, "--ref", first, "--expect-exit", "0", "--", "go", "test", "-count=1", ...args]))
       assert.doesNotMatch(stderr, /ran no tests/, id)
-    }))
+    }
+    // Go processes that start together on an empty build cache each compile the standard library. The first run fills it for the rest.
+    await capture(all[0]!)
+    await Promise.all(all.slice(1).map(capture))
     ok(await lighttable(["replay", "--dir", doc, "--ref", second]))
     const { results } = readReplayFile(doc)
     for (const { id, status } of all) assert.equal(results[id]!.status, status, `${id}: ${results[id]!.reason}\n${results[id]!.replayed.stdout}`)

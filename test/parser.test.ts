@@ -279,6 +279,7 @@ describe("leaks", () => {
   })
 })
 
+// Last in this file: a parser that has not warmed up inflates the small sample, which hides slow code.
 describe("speed", () => {
   test("MDX parsing scales with document size", () => {
     const small = sampleDocument(40)
