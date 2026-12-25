@@ -13,7 +13,7 @@
   list, counting from 0, so the check never prints one.
 */
 import { spawnSync } from "node:child_process"
-import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs"
+import { readdirSync, readFileSync, statSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -25,21 +25,17 @@ const EM_DASH = String.fromCharCode(0x2014)
 
 const decode = (encoded: string) => Buffer.from(encoded, "base64").toString("utf8").split("\n")
 
-export function forbiddenTerms(): string[] {
-  return decode(ENCODED)
-}
-
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 const wholeWords = new Set(decode(WHOLE_WORDS))
 
-const PATTERNS = forbiddenTerms().map((term) =>
+const PATTERNS = decode(ENCODED).map((term) =>
   new RegExp(wholeWords.has(term) ? `(?<![\\p{L}\\p{N}])${escape(term)}(?![\\p{L}\\p{N}])` : escape(term), "iu"),
 )
 
 interface Finding {
   where: string
   line: number
-  /** The term's position in `forbiddenTerms()`. */
+  /** The term's position in the decoded list. */
   term: number | "em dash"
 }
 
@@ -72,7 +68,7 @@ function walk(dir: string): string[] {
   })
 }
 
-export function scanDir(dir: string): Finding[] {
+function scanDir(dir: string): Finding[] {
   return walk(dir).flatMap((file) => scanFile(file, path.relative(dir, file)))
 }
 
@@ -114,7 +110,7 @@ function scanHistory(repo: string): Finding[] {
   return findings
 }
 
-export function scanRepo(repo: string): Finding[] {
+function scanRepo(repo: string): Finding[] {
   const files = git(repo, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").filter(Boolean)
   const findings = files.flatMap((file) => {
     try {
@@ -147,5 +143,4 @@ function main(argv: string[]): number {
   return findings.length ? 1 : 0
 }
 
-// Node runs a script from its real path, so a symlinked argv[1] still names this file.
-if (realpathSync(process.argv[1]!) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2))
+process.exitCode = main(process.argv.slice(2))
