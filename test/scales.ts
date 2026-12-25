@@ -18,15 +18,13 @@ export function scales<Input>(name: string, run: (input: Input) => unknown, smal
     return cpu / calls
   }
 
-  function growth() {
-    const one = cost(small)
-    return cost(large) / one
+  // GC runs on this thread too. Take the cheapest of three samples at each
+  // size so two pauses on the same size need not dominate a fast scan.
+  function cheapest(input: Input) {
+    return Math.min(cost(input), cost(input), cost(input))
   }
 
-  // The median tolerates one compilation or GC spike. Two passing pairs already settle it.
-  const first = growth()
-  const second = growth()
-  if (first < limit && second < limit) return
-  const median = [first, second, growth()].sort((a, b) => a - b)[1]!
-  assert.ok(median < limit, `${name}: 10x input cost ${median.toFixed(1)}x CPU`)
+  const baseline = cheapest(small)
+  const growth = cheapest(large) / baseline
+  assert.ok(growth < limit, `${name}: 10x input cost ${growth.toFixed(1)}x CPU`)
 }
