@@ -5,7 +5,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { commit, demo, document as page, lighttable, newRepo, ok, ROOT } from "../fixture.ts"
+import { commit, demo, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
 import { Cdp, startChrome, stopProcess, Tab, waitFor } from "./chrome.ts"
 
 /* The built demo in headless Chrome, which startChrome always mutes. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
@@ -127,6 +127,93 @@ describe("pages of their own", { concurrency: 4 }, () => {
     await opened(page("# Here\n\n## There"), async (tab, address) => {
       await tab.load(`${address}#100%`)
       assert.equal(await tab.evaluate(() => document.querySelector("h1")?.textContent), "Here")
+    })
+  })
+
+  // What the reader sees of a source: its lines, all with a height, and how many carry a highlighter's color.
+  const evidence = (tab: Tab, inside: string) => tab.evaluate((sel) => {
+    const rows = [...document.querySelectorAll(`${sel} .lt-row`)]
+    return { page: document.querySelectorAll(".lt-article h1, .lt-article h2").length, rows: rows.length, hidden: rows.filter((row) => !row.checkVisibility() || row.getBoundingClientRect().height < 10).length, text: rows.map((row) => row.textContent).join("\n"), colors: document.querySelectorAll(`${sel} .lt-code [class^="hljs-"]`).length }
+  }, inside)
+  const DRAWER = ".lt-drawer[data-open] .lt-evidence"
+  const closeDrawer = async (tab: Tab) => {
+    await tab.click('.lt-drawer[data-open] [aria-label="Close"]')
+    assert.equal(await tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")), null)
+  }
+
+  test("every verified edge and every node of the demo's map opens its evidence", async () => {
+    await opened(demo(), async (tab) => {
+      const { edges, nodes, headings } = await tab.evaluate(() => ({
+        edges: [...document.querySelectorAll('.lt-edge[data-edge="verified"]')].map((edge) => edge.getAttribute("aria-label")!),
+        nodes: [...document.querySelectorAll(".lt-node")].map((node) => node.getAttribute("data-node")!),
+        headings: document.querySelectorAll(".lt-article h1, .lt-article h2").length,
+      }))
+      assert.deepEqual([edges.length, nodes.length], [3, 8])
+      assert.ok(edges.includes("checkout to retry, charges through, verified") && nodes.includes("checkout"))
+      for (const selector of [...edges.map((label) => `.lt-edge[aria-label="${label}"] text`), ...nodes.map((id) => `.lt-node[data-node="${id}"] rect`)]) {
+        await tab.click(selector)
+        const seen = await evidence(tab, DRAWER)
+        assert.deepEqual(tab.problems, { consoleErrors: [], exceptions: [], failedRequests: [] }, selector)
+        assert.deepEqual([seen.page, seen.hidden], [headings, 0], `${selector} leaves the page standing`)
+        assert.ok(seen.rows > 0 && seen.text.trim(), `${selector} shows its evidence`)
+        if (/checkout to retry|"checkout"/.test(selector)) {
+          assert.match(await tab.evaluate((sel) => document.querySelector(sel)!.textContent!, DRAWER), /src\/cart\/checkout\.ts/, `${selector} cites the checkout's own code`)
+          assert.ok(seen.colors > 0, `${selector} shows it highlighted`)
+        }
+        await closeDrawer(tab)
+      }
+    })
+  })
+
+  test("every file the demo does not discuss opens on its lines, and its hunk in the drawer", async () => {
+    await opened(demo(), async (tab) => {
+      const [files, headings] = await tab.evaluate(() => [[...document.querySelectorAll('[data-kind="undiscussed"] summary')].map((item) => item.textContent!), document.querySelectorAll(".lt-article h1, .lt-article h2").length] as const)
+      assert.equal(files.length, 5)
+      assert.ok(files.includes("run-tests.mjs+6-0"), "one of them is a file the change adds")
+      for (let i = 1; i <= files.length; i++) {
+        const file = `[data-kind="undiscussed"] details:nth-child(${i})`
+        await tab.click(`${file} summary`)
+        const seen = await evidence(tab, file)
+        assert.deepEqual(tab.problems, { consoleErrors: [], exceptions: [], failedRequests: [] }, file)
+        assert.deepEqual([seen.page, seen.hidden], [headings, 0], `${file} leaves the page standing`)
+        assert.ok(seen.rows > 0 && seen.colors > 0, `${file} shows its lines, highlighted`)
+        await tab.click(`${file} .lt-hunk-header`)
+        assert.equal((await evidence(tab, DRAWER)).text, seen.text, `the drawer shows the hunk of ${file}`)
+        await closeDrawer(tab)
+      }
+    })
+  })
+
+  test("a hunk that only adds or only removes lines opens in both views, and a file without lines says why", async () => {
+    const { repo, first } = newRepo(ONE_SIDED.before)
+    const second = oneSided(repo)
+    const doc = page("")
+    // Two captures of one change: a diff that is shown whole leaves no file of its own undiscussed.
+    await Promise.all(["change", "shown"].map(async (id) => ok(await lighttable(["capture", "--dir", doc, "--id", id, "--kind", "git-diff", "--repo", repo, "--base", first, "--head", second]))))
+    const { files } = readCaptureFile(doc, "change", "git-diff")
+    write(doc, { "index.mdx": `# Files\n\n<UndiscussedFiles capture="change" />\n\n<Diff capture="shown" />\n\n${files.map((_, i) => `[file ${i}](lt:shown#/files/${i})`).join(" ")}\n` })
+    await opened(doc, async (tab) => {
+      const at = (path: string) => files.findIndex((file) => file.path === path)
+      const inFile = (kind: string, i: number) => `[data-kind="${kind}"] details:nth-child(${i + 1})`
+      const quiet = (inside: string) => tab.evaluate((sel) => document.querySelector(`${sel} > .lt-quiet`)?.textContent, inside)
+      for (const [i, file] of files.entries()) {
+        await tab.click(`${inFile("undiscussed", i)} summary`)
+        await tab.click(`.lt-cite[data-ref="lt:shown#/files/${i}"]`)
+        for (const inside of [inFile("undiscussed", i), inFile("diff", i), DRAWER]) {
+          const { page, rows, hidden, colors } = await evidence(tab, inside)
+          assert.deepEqual([page, hidden], [1, 0])
+          assert.ok(file.hunks.length ? rows > 0 && colors > 0 : rows === 0 && await quiet(inside), `${file.path} in ${inside}`)
+        }
+        await closeDrawer(tab)
+      }
+      await tab.click('[data-kind="diff"] .lt-segments button:nth-child(2)')
+      // Each row of a split view as the kinds of its two sides.
+      const sides = (path: string) => tab.evaluate((sel) => [...document.querySelectorAll(`${sel} .lt-row`)].map((row) => [...row.querySelectorAll(".lt-side")].map((side) => side.getAttribute("data-kind")).join()), inFile("diff", at(path)))
+      assert.deepEqual(await sides("new.ts"), Array(3).fill("none,add"))
+      assert.deepEqual(await sides("deleted.ts"), Array(3).fill("del,none"))
+      assert.deepEqual((await sides("inserted.ts")).filter((kinds) => kinds !== "context,context"), ["none,add"])
+      assert.deepEqual((await sides("removed.ts")).filter((kinds) => kinds !== "context,context"), ["del,none"])
+      if (SHOTS) await tab.screenshot(path.join(SHOTS, "one-sided-split.png"))
     })
   })
 

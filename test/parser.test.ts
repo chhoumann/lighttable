@@ -219,6 +219,14 @@ describe("diffs", () => {
     const pair = hunkLines("@@ -1 +1 @@\n-export const wait = 200\n+export const pause = 400\n").lines
     assert.deepEqual(pair.map((line) => line.changed!.map(([a, b]) => line.text.slice(a, b))), [["wait", "200"], ["pause", "400"]])
   })
+  test("a hunk with one side has no word marks, and neither has a line that replaced a blank one", () => {
+    const changed = (hunk: string) => hunkLines(hunk).lines.map((line) => line.changed)
+    assert.deepEqual(changed("@@ -0,0 +1,2 @@\n+a\n+b\n"), [undefined, undefined])
+    assert.deepEqual(changed("@@ -1,2 +0,0 @@\n-a\n-b\n"), [undefined, undefined])
+    assert.deepEqual(changed("@@ -1 +1 @@\n-\n+const wait = 200\n"), [undefined, undefined])
+    assert.deepEqual(changed("@@ -1 +1 @@\n-const wait = 200\n+\n"), [undefined, undefined])
+    assert.deepEqual(splitRows(hunkLines("@@ -0,0 +1,2 @@\n+a\n+b\n").lines).map(([left, right]) => [left?.text, right?.text]), [[undefined, "a"], [undefined, "b"]])
+  })
   test("a split view pairs removals with the additions after them", () => {
     const { lines } = hunkLines("@@ -1,3 +1,2 @@\n-a\n-b\n+c\n d\n")
     assert.deepEqual(splitRows(lines).map(([left, right]) => [left?.text, right?.text]), [["a", "c"], ["b", undefined], ["d", "d"]])

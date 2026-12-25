@@ -87,7 +87,7 @@ function edit(before: string, after: string): [Range[], Range[]] | undefined {
   const [left, right] = [a.slice(head, a.length - tail), b.slice(head, b.length - tail)]
   const kept = left.length <= WORDS && right.length <= WORDS ? align(left, right) : []
   const shared = [...a.slice(0, head), ...a.slice(a.length - tail), ...kept.map(([i]) => left[i]!)].reduce((sum, word) => sum + word.trim().length, 0)
-  if (shared * 5 < Math.min(before.trim().length, after.trim().length) * 2) return undefined
+  if (shared === 0 || shared * 5 < Math.min(before.trim().length, after.trim().length) * 2) return undefined
   const ranges = (all: string[], count: number, same: Set<number>): Range[] => {
     const out: Range[] = []
     let at = all.slice(0, head).join("").length

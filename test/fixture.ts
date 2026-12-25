@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process"
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { after } from "node:test"
@@ -74,6 +74,23 @@ export function newRepo(files: Record<string, string>): { repo: string; first: s
   const repo = tempDir("repo")
   ok(run("git", ["init", "-q", repo]))
   return { repo, first: commit(repo, files) }
+}
+
+/** Every kind of change that leaves a side of a diff, or all of it, without lines. */
+export const ONE_SIDED = {
+  before: { "deleted.ts": "/* one\n   two */\nexport const gone = 1\n", "inserted.ts": lines(1, 20), "removed.ts": lines(1, 20), "blank.ts": "\n", "old-name.ts": lines(30, 60), "mode.sh": "echo hi\n", "binary.bin": "\0a" },
+  after: { "new.ts": "/* one\n   two */\nexport const added = 1\n", "empty.ts": "", "inserted.ts": lines(1, 20).replace("10\n", "10\nconst inserted = 1\n"), "removed.ts": lines(1, 20).replace("const v10 = 10\n", ""), "blank.ts": "const filled = 1\n", "binary.bin": "\0b" },
+}
+function lines(from: number, to: number) {
+  return Array.from({ length: to - from + 1 }, (_, i) => `const v${from + i} = ${from + i}\n`).join("")
+}
+
+/** Commits those changes to a repo that starts from `ONE_SIDED.before`. */
+export function oneSided(repo: string): string {
+  rmSync(path.join(repo, "deleted.ts"))
+  renameSync(path.join(repo, "old-name.ts"), path.join(repo, "new-name.ts"))
+  chmodSync(path.join(repo, "mode.sh"), 0o755)
+  return commit(repo, ONE_SIDED.after)
 }
 
 /** The demo, copied, so a test can build it without touching the checkout. */

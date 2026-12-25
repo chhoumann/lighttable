@@ -2,6 +2,6 @@
   "$schema": "https://unpkg.com/knip@6.57.0/schema.json",
   "entry": ["src/ui/main.tsx", "src/ui/check.tsx", "src/ui/dev.tsx", "src/cli.ts", "scripts/*.{ts,mjs}", "website/src/main.js", "test/**/*.test.ts"],
   "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{ts,mjs}", "test/**/*.ts", "website/*.mjs", "website/src/**/*.js"],
-  "ignoreBinaries": ["lighttable"],
+  "ignoreBinaries": ["go", "lighttable"],
   "ignoreDependencies": ["@fontsource-variable/inter", "@fontsource-variable/jetbrains-mono"]
 }
