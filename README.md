@@ -87,7 +87,7 @@ Checkout tries the payment provider up to <Cite ref="lt:stats#/retries" /> times
 | --- | --- |
 | `init <docDir>` | Create `<docDir>/index.mdx` to start from. |
 | `capture` | Record `cmd`, `git-diff`, `git-blob`, or `file` evidence once into `captures/<id>.json` (spills past 64 KB to `.raw`, hashed together). Supports `--repo`, `--ref`, `--base`, `--head`, `--path`, `--lines`, `--setup`, `--env`, `--expect-exit`, `--label`, and `--replace`. |
-| `replay` | Re-run `--repo` command captures in fresh per-command `git archive` exports at `--ref` (default `HEAD`) and write signed `captures/replay.json`. Marks each capture `fresh`, `changed`, or `stale` (including zero-test silent passes). |
+| `replay` | Re-run `--repo` command captures in fresh per-command `git archive` exports at `--ref` (default `HEAD`) and write `captures/replay.json` with a SHA-256 digest. Marks each capture `fresh`, `changed`, or `stale` (including zero-test silent passes). |
 | `build` | Verify all truth gates, render the document once in Node, and write a static page to `--out` (default `<docDir>/dist`). |
 | `dev` | Serve from a temp directory with SSE live reload, inline error messages, and the dev-only [Agentation](https://www.agentation.com/) critique toolbar (`0` bytes in `build` or `serve`). |
 | `serve` | Build `<docDir>/dist` and serve it on `127.0.0.1`. |
