@@ -155,7 +155,8 @@ describe("lighttable", { concurrency: 4 }, () => {
     })
   })
 
-  describe("a document over two commits", () => {
+  // Its tests build one document, so they take turns.
+  describe("a document over two commits", { concurrency: 1 }, () => {
     let shop: { repo: string; first: string; second: string; doc: string }
     before(async () => {
       const check = (host: string) => `if (${JSON.stringify(host)} !== "alpha") { console.error("expected alpha"); process.exit(1) }\nconsole.log("alpha wins")\n`
