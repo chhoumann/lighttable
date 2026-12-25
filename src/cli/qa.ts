@@ -1273,14 +1273,14 @@ function turns(): InTurn {
 }
 
 /** Every visit in every viewport, in that order. Each viewport's lanes, a tab each, take its next visit until none is left. */
-async function captureAll({ base, cdp }: Session, out: string, visits: Visit[]) {
+async function captureAll({ base, cdp }: Session, out: string, viewports: Viewport[], visits: Visit[]) {
   const captures: Capture[] = []
   let running = 0
   let peakCaptures = 0
   let failed = false
   // A full page is a 16384 px tall texture. Chrome leaves parts of it blank when several tabs rasterize one at once.
   const inTurn = turns()
-  const lanes = VIEWPORTS.flatMap((viewport, v) => {
+  const lanes = viewports.flatMap((viewport, v) => {
     let next = 0
     return Array.from({ length: TABS_PER_VIEWPORT }, async () => {
       try {
@@ -1322,11 +1322,11 @@ function logCapture(capture: Capture) {
   console.log(`${pass ? "PASS" : "FAIL"}  ${config.padEnd(13)} ${label}  ${detail}`.trimEnd())
 }
 
-async function runLoop(session: Session, out: string): Promise<boolean> {
+async function runLoop(session: Session, out: string, viewports: Viewport[]): Promise<boolean> {
   const startedAt = new Date().toISOString()
   const { base, cdp, chrome } = session
   const { standalone, reviews, visits } = await cdp.withBrowserContext((context) => withTab(cdp, context, VIEWPORTS[0]!, (tab) => plan(tab, base)))
-  const { captures, peakCaptures } = await captureAll(session, out, visits)
+  const { captures, peakCaptures } = await captureAll(session, out, viewports, visits)
   captures.forEach(logCapture)
   const pages = captures.filter((item) => item.id === undefined)
   const interactions = captures.filter((item) => item.id !== undefined)
@@ -1390,6 +1390,9 @@ async function runLoop(session: Session, out: string): Promise<boolean> {
 
 export async function qa(args: ParsedArgs): Promise<number> {
   if (args.has("all") && args.has("review")) throw new UsageError("Pass --review <slug> or --all, not both.")
+  const screen = args.get("viewport")
+  if (screen !== undefined && screen !== "desktop" && screen !== "mobile") throw new UsageError(`--viewport is desktop or mobile, not "${screen}".`)
+  const viewports = VIEWPORTS.filter(({ mobile }) => screen === undefined || mobile === (screen === "mobile"))
   const dir = reviewsDir(args)
   const only = args.get("review")
   requirePackets(dir, only)
@@ -1407,7 +1410,7 @@ export async function qa(args: ParsedArgs): Promise<number> {
   try {
     const session = await openSession(dir, only, cancel.signal)
     try {
-      pass = await Promise.race([runLoop(session, out), interrupted])
+      pass = await Promise.race([runLoop(session, out, viewports), interrupted])
     } finally {
       await session.close()
     }

@@ -439,3 +439,9 @@ test("qa without Chrome fails with how to point it at one", () => {
   assert.equal(result.code, 2)
   assert.match(result.stderr, /Google Chrome not found at \/nonexistent\/chrome\. Install Google Chrome, or set CHROME_PATH/)
 })
+
+test("qa --viewport takes desktop or mobile alone", () => {
+  const result = lighttable(["qa", "--dir", path.join(ROOT, "test", "fixtures", "reviews"), "--viewport", "tablet"])
+  assert.equal(result.code, 2, result.output)
+  assert.match(result.stderr, /^--viewport is desktop or mobile, not "tablet"\.$/m)
+})

@@ -199,6 +199,7 @@ const COMMANDS: Command[] = [
       DIR_FLAG,
       REVIEW_FLAG,
       { name: "all", help: "Check the hub with every packet (the default)." },
+      { name: "viewport", value: "<desktop|mobile>", help: "Check one screen size, light and dark (default both)." },
       { name: "out", value: "<screenshotsDir>", help: `Where screenshots and report.json go (default ${DEFAULT_QA_OUT}).` },
     ],
     run: qa,
