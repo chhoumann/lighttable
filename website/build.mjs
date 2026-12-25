@@ -89,7 +89,7 @@ for (const file of ["main.js", "styles.css"]) fingerprint(file, PAGES)
 const built = spawnSync(process.execPath, [CLI, "build", "--dir", path.join(ROOT, "examples", "demo"), "--out", path.join(OUT_DIR, "demo")], { cwd: ROOT, stdio: "inherit" })
 if (built.status !== 0) process.exit(built.status ?? 1)
 
-// The landing page still names these pages of the previous version.
+// Keep the previous version's /review/ and /map/ addresses pointing at /demo/.
 writeFileSync(path.join(OUT_DIR, "_redirects"), ["/review/*", "/map/*"].map((from) => `${from} /demo/ 302\n`).join(""))
 writeFileSync(path.join(OUT_DIR, "_headers"), headerRules())
 
