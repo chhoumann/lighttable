@@ -1,12 +1,12 @@
 import assert from "node:assert/strict"
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { existsSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import path from "node:path"
 import { before, describe, test } from "node:test"
 import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
 import { ranNoTests } from "../src/tests.ts"
-import { bundleOf, commit, demo, document, lighttable, newRepo, ok, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
+import { bundleOf, commit, demo, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
 
 /* The built command, end to end. Tests run side by side: each waits on processes of its own. */
 
@@ -227,6 +227,11 @@ describe("lighttable", { concurrency: 4 }, () => {
     }
   })
 
+  // What go test -v prints for -run '^TestParent$/^wanted$' when the subtest is gone, and when it is there.
+  const GO_REMOVED = "=== RUN   TestParent\n--- PASS: TestParent (0.00s)\ntesting: warning: no tests to run\nPASS\nok  \tacme.example/g/a\t0.005s [no tests to run]\n"
+  const GO_KEPT = "=== RUN   TestParent\n=== RUN   TestParent/wanted\n--- PASS: TestParent (0.00s)\n    --- PASS: TestParent/wanted (0.00s)\nPASS\nok  \tacme.example/g/c\t0.006s\n"
+  const goEvents = (name: string, ...events: [Action: string, Test?: string, Output?: string][]) => events.map(([Action, Test, Output]) => `${JSON.stringify({ Action, Package: `acme.example/g/${name}`, Test, Output })}\n`).join("")
+
   // Each sample is what the runner printed, copied from a real run; RSpec, dotnet and cargo from their documentation.
   test("a run in which no test passed or failed is told from one that tested something", () => {
     const nothing = (stdout: string) => ranNoTests({ stdout, stderr: "" }, tmpdir())
@@ -234,6 +239,14 @@ describe("lighttable", { concurrency: 4 }, () => {
       "ok  \tacme.example/g/a\t0.001s [no tests to run]\n?   \tacme.example/g/b\t[no test files]\n",
       "=== RUN   TestS\n    a_test.go:3: x\n--- SKIP: TestS (0.00s)\nPASS\nok  \tacme.example/g/a\t0.001s\n",
       '{"Action":"start","Package":"acme.example/g/a"}\n{"Action":"output","Package":"acme.example/g/a","Output":"ok  \\tacme.example/g/a\\t0.002s [no tests to run]\\n"}\n{"Action":"pass","Package":"acme.example/g/a","Elapsed":0.003}\n',
+      GO_REMOVED,
+      GO_REMOVED.replace("testing: warning: no tests to run\n", ""),
+      GO_REMOVED.replace("\tacme.example/g/a\t0.005s", "\tacme.example/g/a\t(cached)\tcoverage: 50.0% of statements"),
+      `${GO_REMOVED}?   \tacme.example/g/b\t[no test files]\n${GO_REMOVED}`,
+      "=== RUN   TestParent\n=== RUN   TestParent/kept\n--- PASS: TestParent (0.00s)\n    --- PASS: TestParent/kept (0.00s)\ntesting: warning: no tests to run\nPASS\nok  \tacme.example/g/a\t0.006s [no tests to run]\n",
+      goEvents("a", ["run", "TestParent"], ["pass", "TestParent"], ["output", undefined, "testing: warning: no tests to run\n"], ["output", undefined, "ok  \tacme.example/g/a\t0.002s [no tests to run]\n"], ["pass"]),
+      goEvents("a", ["run", "TestS"], ["skip", "TestS"], ["pass"]),
+      goEvents("b", ["output", undefined, "?   \tacme.example/g/b\t[no test files]\n"], ["skip"]),
       "\n RUN  v5.1.2 /shop\n\n Test Files  1 skipped (1)\n      Tests  1 skipped (1)\n   Duration  85ms\n",
       "\x1b[2m Test Files \x1b[22m \x1b[33m1 skipped\x1b[39m\x1b[90m (1)\x1b[39m\n\x1b[2m      Tests \x1b[22m \x1b[33m1 skipped\x1b[39m\x1b[90m (1)\x1b[39m\n",
       "No test files found, exiting with code 0\n",
@@ -257,10 +270,20 @@ describe("lighttable", { concurrency: 4 }, () => {
       "running 0 tests\n\ntest result: ok. 0 passed; 0 failed; 0 ignored\n",
     ]) assert.ok(nothing(output), output)
     assert.ok(ranNoTests({ stdout: "PASS\n", stderr: "testing: warning: no tests to run\n" }, tmpdir()), "Go warns on standard error")
+    assert.ok(ranNoTests({ stdout: "=== RUN   TestParent\n--- PASS: TestParent (0.00s)\nPASS\n", stderr: "testing: warning: no tests to run\n" }, tmpdir()), "also when the parent of a removed subtest passed")
     for (const output of [
       "ok  \tacme.example/g/a\t0.2s\n?   \tacme.example/g/b\t[no test files]\nok  \tacme.example/g/c\t(cached)\n",
       '{"Action":"output","Package":"acme.example/g/b","Output":"?   \\tacme.example/g/b\\t[no test files]\\n"}\n{"Action":"pass","Package":"acme.example/g/a","Test":"TestP","Elapsed":0}\n{"Action":"pass","Package":"acme.example/g/a"}\n',
       "--- SKIP: TestS (0.00s)\n--- PASS: TestP (0.00s)\nPASS\nok  \tacme.example/g/a\t0.001s\n",
+      GO_KEPT,
+      // Packages of which one ran a test, whichever comes first, and whether or not it passed.
+      GO_REMOVED + GO_KEPT, GO_KEPT + GO_REMOVED,
+      `--- FAIL: TestP (0.00s)\nFAIL\nFAIL\tacme.example/g/c\t0.002s\n${GO_REMOVED}FAIL\n`,
+      "ok  \tacme.example/g/a\t0.001s [no tests to run]\n?   \tacme.example/g/b\t[no test files]\nok  \tacme.example/g/c\t0.2s\n",
+      // With -json, packages take turns.
+      goEvents("a", ["run", "TestParent"]) + goEvents("c", ["run", "TestP"], ["pass", "TestP"]) + goEvents("a", ["pass", "TestParent"], ["output", undefined, "testing: warning: no tests to run\n"], ["pass"]) + goEvents("c", ["pass"]),
+      // Nothing here says that no test ran: a process that died in one, and benchmarks.
+      "FAIL\tacme.example/g/a\t0.002s\nFAIL\n", "BenchmarkB-8   \t       1\t       100 ns/op\nPASS\nok  \tacme.example/g/a\t0.003s\n",
       "      Tests  2 failed | 10 passed | 1 skipped (13)\n", "Tests:       1 failed, 100 passed, 101 total\n",
       "✔ parses config.ts (0.6ms)\nℹ pass 1\nℹ fail 0\n",
       "12 files checked\n0 failed\n", "0 failures\n", "  3 skipped\n", "OK (3 tests, 5 assertions)\n", "Tests: 3, Assertions: 5, Failures: 1, Skipped: 1.\n", "Running 3 tests using 1 worker\n\n  2 passed (1s)\n",
@@ -288,6 +311,49 @@ describe("lighttable", { concurrency: 4 }, () => {
     const { results } = readReplayFile(doc)
     for (const id of Object.keys(runs)) assert.equal(results[id]!.status, "fresh", `${id}: ${results[id]!.reason}`)
     for (const id of Object.keys(filtered)) assert.equal(results[id]!.status, "stale", `${id}: ${results[id]!.reason}`)
+  })
+
+  test("a replay is stale when the Go subtest it names is gone, though its parent still passes", async () => {
+    const { repo, first } = newRepo({ "verbose.txt": GO_KEPT, "bracket.txt": GO_KEPT, "kept.txt": GO_KEPT, "many.txt": GO_KEPT + GO_KEPT })
+    const doc = tempDir("doc")
+    for (const id of ["verbose", "bracket", "kept", "many"]) ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, "--ref", first, "--expect-exit", "0", "--", "cat", `${id}.txt`]))
+    const second = commit(repo, { "verbose.txt": GO_REMOVED, "bracket.txt": GO_REMOVED.replace("testing: warning: no tests to run\n", ""), "kept.txt": GO_KEPT.replace("0.006s", "0.007s"), "many.txt": GO_REMOVED + GO_KEPT })
+    ok(await lighttable(["replay", "--dir", doc, "--ref", second]))
+    const { results } = readReplayFile(doc)
+    assert.deepEqual(Object.fromEntries(Object.entries(results).map(([id, { status }]) => [id, status])), { verbose: "stale", bracket: "stale", kept: "fresh", many: "fresh" })
+    assert.match(results.verbose!.reason, /ran no tests, so it proves nothing: "testing: warning: no tests to run"/)
+  })
+
+  test("Go's runner, for real: a removed subtest and a removed test are stale, and what still runs is fresh", { skip: spawnSync("go", ["version"]).status !== 0 && "Go is not installed" }, async () => {
+    const pick = (...subtests: string[]) => `package hub\n\nimport "testing"\n\nfunc TestHostPick(t *testing.T) {\n${subtests.map((name) => `\tt.Run("${name}", func(t *testing.T) {})\n`).join("")}}\n`
+    const other = 'package other\n\nimport "testing"\n\nfunc TestOther(t *testing.T) {}\n'
+    const { repo, first } = newRepo({ "go.mod": "module acme.example/shop\n\ngo 1.21\n", "hub/pick_test.go": pick("light work", "heavy work"), "other/other_test.go": `${other}\nfunc TestGone(t *testing.T) {}\n`, "plain/plain.go": "package plain\n" })
+    const second = commit(repo, { "hub/pick_test.go": pick("heavy work"), "other/other_test.go": other })
+    const doc = tempDir("doc")
+    const [light, heavy] = ["^TestHostPick$/^light_work$", "^TestHostPick$/^heavy_work$"]
+    const runs = {
+      stale: { "sub-verbose": ["./hub", "-run", light, "-v"], "sub-quiet": ["./hub", "-run", light], "sub-json": ["./hub", "-run", light, "-json"], "sub-everywhere": ["./...", "-run", light, "-v"], "test-verbose": ["./other", "-run", "^TestGone$", "-v"] },
+      fresh: { "kept-verbose": ["./hub", "-run", heavy, "-v"], "kept-json": ["./hub", "-run", heavy, "-json"], "kept-everywhere": ["./...", "-run", heavy], "kept-everywhere-verbose": ["./...", "-run", heavy, "-v"], "kept-everywhere-json": ["./...", "-run", heavy, "-json"] },
+    }
+    const all = Object.entries(runs).flatMap(([status, commands]) => Object.entries(commands).map(([id, args]) => ({ id, args, status })))
+    await Promise.all(all.map(async ({ id, args }) => {
+      const { stderr } = ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, "--ref", first, "--expect-exit", "0", "--", "go", "test", "-count=1", ...args]))
+      assert.doesNotMatch(stderr, /ran no tests/, id)
+    }))
+    ok(await lighttable(["replay", "--dir", doc, "--ref", second]))
+    const { results } = readReplayFile(doc)
+    for (const { id, status } of all) assert.equal(results[id]!.status, status, `${id}: ${results[id]!.reason}\n${results[id]!.replayed.stdout}`)
+  })
+
+  test("a diff builds when a hunk only adds or only removes lines, or a file has none", async () => {
+    const { repo, first } = newRepo(ONE_SIDED.before)
+    const doc = tempDir("doc")
+    const second = oneSided(repo)
+    ok(await lighttable(["capture", "--dir", doc, "--id", "change", "--kind", "git-diff", "--repo", repo, "--base", first, "--head", second]))
+    const files = readCaptureFile(doc, "change", "git-diff").files.map((file) => file.path)
+    assert.equal(files.length, 9)
+    write(doc, { "index.mdx": ["unified", "split"].flatMap((view) => ["", ...files.map((file) => `file="${file}"`)].map((file) => `<Diff capture="change" view="${view}" ${file} />`)).join("\n\n") })
+    ok(await build(doc))
   })
 
   describe("what a page publishes", { concurrency: 4 }, () => {

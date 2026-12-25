@@ -42,23 +42,26 @@ const SUMMARIES: [line: RegExp, ran: (match: RegExpExecArray) => number][] = [
   [/^No tests executed!/, () => 0],
   [/^OK \((\d+) tests?, /, ([, n]) => all(n)],
   [/^Tests: (\d+), Assertions: \d+(?:, (?!Skipped)\w[\w ]*: \d+)*(?:, Skipped: (\d+))?/, ([, n, skipped]) => all(n) - all(skipped)],
-  // Go, with -v and without
-  [/^\s*--- (PASS|FAIL|SKIP): /, ([, result]) => (result === "SKIP" ? 0 : 1)],
-  [/^testing: warning: no tests to run/, () => 0],
-  [/^\?\s+\S+\s+\[no test files\]/, () => 0],
 ]
 /** The title Node gives a passing test. For a file in which no test ran, that is the file. */
 const NODE_PASS = /^(?:✔ (.+) \([\d.]+ms\)|ok \d+ - (.+))$/
 
-/** Go names a package that passed even when each of its tests was skipped, which only -v tells. */
-const GO_PACKAGE = /^ok\s+\S+\s+(?:[\d.]+s|\(cached\))(.*)$/
+/** How -v ends each Go test. Without it only failures print one. */
+const GO_TEST = /^\s*--- (PASS|FAIL|SKIP): /
+/** The line that ends a Go package. It says ok even when each of its tests was skipped, which only -v tells. */
+const GO_PACKAGE = /^(?:ok|FAIL|\?)\s+\S+\s+(?:[\d.]+s|\(cached\)|\[no test files\])/
+/**
+ * How Go says that a package ran nothing. It outranks a pass before it: a filter such as -run '^TestA$/^gone$' runs
+ * TestA to look for its subtest, and TestA passes.
+ */
+const GO_NOTHING = /^(?:testing: warning: no tests to run|ok\s.*\[no tests to run\]|\?\s.*\[no test files\])/
 
-/** Go's -json prints one event a line; the ones that end a test name it. */
-function goEvent(line: string): number | undefined {
+/** One line of Go's -json, which prints an event a line and names the package in each. */
+function goEvent(line: string): { Action: string; Package: string; Test?: string; Output?: string } | undefined {
   if (!line.startsWith("{") || !line.includes('"Action":')) return undefined
   try {
-    const { Action, Test, Package } = JSON.parse(line) as Record<string, unknown>
-    return Package === undefined ? undefined : Number(Test !== undefined && (Action === "pass" || Action === "fail"))
+    const event = JSON.parse(line)
+    return event.Package === undefined ? undefined : event
   } catch {
     return undefined
   }
@@ -79,33 +82,56 @@ function isTestFile(folder: string, title: string): boolean {
 export function ranNoTests({ stdout, stderr }: { stdout: string; stderr: string }, folder: string): string | undefined {
   let ran = 0
   let first: string | undefined
-  const packages: [line: string, ran: number][] = []
-  let verbose = false
+  /** The tests of each Go package that has not ended. Only -json names it before then; as text, one package follows another, under "". */
+  const packages = new Map<string, number>()
   const count = (line: string, tests: number) => {
     ran += tests
     first ??= tests > 0 ? undefined : line
+  }
+  const tested = (name: string, tests: number) => packages.set(name, (packages.get(name) ?? 0) + tests)
+  const ranNothing = (name: string, line: string) => {
+    packages.set(name, 0)
+    count(line, 0)
+  }
+  // A package that names no test and does not say it ran none ran some: without -v, that is each one that passed.
+  const ended = (name: string, line: string) => {
+    count(line, packages.get(name) ?? 1)
+    packages.delete(name)
   }
   for (const line of plainText(`${stdout}\n${stderr}`).split("\n")) {
     // Jest and Vitest as JSON, on one line or many.
     const json = [...line.matchAll(/"num(?:Passed|Failed)Tests":\s*(\d+)/g)]
     if (json.length) count('"numPassedTests" and "numFailedTests" are 0', all(...json.map((match) => match[1])))
     const event = goEvent(line)
-    if (event !== undefined) {
-      count("no test in the JSON events passed or failed", event)
+    if (event) {
+      const { Action, Package, Test, Output = "" } = event
+      const done = Action === "pass" || Action === "fail"
+      if (Test !== undefined) tested(Package, Number(done))
+      else if (GO_NOTHING.test(Output)) ranNothing(Package, Output)
+      else if (done) ended(Package, "no test in the JSON events passed or failed")
+      continue
+    }
+    const test = GO_TEST.exec(line)
+    if (test) {
+      tested("", Number(test[1] !== "SKIP"))
+      if (test[1] === "SKIP") count(line, 0)
+      continue
+    }
+    if (GO_NOTHING.test(line)) ranNothing("", line)
+    if (GO_PACKAGE.test(line)) {
+      ended("", line)
       continue
     }
     const title = NODE_PASS.exec(line)
     if (title && isTestFile(folder, title[1] ?? title[2]!)) count(line, -1)
-    const go = GO_PACKAGE.exec(line)
-    if (go) packages.push([line, go[1]!.includes("[no tests to run]") ? 0 : 1])
     for (const [pattern, tests] of SUMMARIES) {
       const match = pattern.exec(line)
       if (!match) continue
-      if (line.trimStart().startsWith("--- ")) verbose = true
       count(line, tests(match))
       break
     }
   }
-  if (!verbose) for (const [line, tests] of packages) count(line, tests)
+  // A test binary run by itself names no package.
+  for (const tests of packages.values()) ran += tests
   return ran > 0 ? undefined : first?.trim().slice(0, 160)
 }

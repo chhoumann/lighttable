@@ -96,7 +96,9 @@ function highlightDiff(lines: DiffLine[], language: string | undefined): Map<Dif
   const html = new Map<DiffLine, string>()
   for (const skip of ["add", "del"]) {
     const side = lines.filter((line) => line.kind !== skip)
-    highlight(side.map((line) => line.text).join("\n"), language).forEach((text, i) => html.set(side[i]!, side[i]!.changed?.length ? mark(text, side[i]!.changed!) : text))
+    const texts = highlight(side.map((line) => line.text).join("\n"), language)
+    // A side can hold no lines, as in a new or deleted file, but its empty text still highlights as one.
+    side.forEach((line, i) => html.set(line, line.changed?.length ? mark(texts[i]!, line.changed) : texts[i]!))
   }
   return html
 }
