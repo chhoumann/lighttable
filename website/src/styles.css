@@ -37,21 +37,31 @@
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
-/* One hue, as lighttable's own tokens (src/styles/tokens.css), so the site and the review it opens read as one surface. */
+/* One hue, matching lighttable's own reader tokens (src/ui/tokens.css), so the landing page and /demo/ share one surface. */
 
 :root {
   color-scheme: light;
   --bg: oklch(1 0 0);
-  --table: oklch(0.97 0.004 248);
+  --table: oklch(0.974 0.004 248);
   --fill: oklch(0.965 0.005 248);
   --panel: oklch(0.978 0.003 248);
   --ink: oklch(0.21 0.018 248);
   --ink-2: oklch(0.4 0.022 248);
   --ink-3: oklch(0.505 0.024 248);
+  --line: oklch(0.915 0.006 248);
   --line-strong: oklch(0.83 0.012 248);
   --focus: oklch(0.53 0.125 248);
   --added: oklch(0.49 0.115 158);
-  --frame-shadow: 0 0 0 1px oklch(0.21 0.02 248 / 0.1), 0 1px 2px oklch(0.21 0.02 248 / 0.05), 0 24px 48px -24px oklch(0.21 0.02 248 / 0.18);
+  --fresh-mark: oklch(0.62 0.14 158);
+  --changed: oklch(0.51 0.112 66);
+  --changed-mark: oklch(0.7 0.145 72);
+  --changed-soft: oklch(0.96 0.035 80);
+  --stale: oklch(0.505 0.18 27);
+  --stale-mark: oklch(0.61 0.19 27);
+  --stale-soft: oklch(0.957 0.02 27);
+  --code-tag: oklch(0.47 0.112 248);
+  --code-str: oklch(0.47 0.1 158);
+  --frame-shadow: 0 0 0 1px oklch(0.21 0.02 248 / 0.1), 0 1px 2px oklch(0.21 0.02 248 / 0.05), 0 24px 48px -24px oklch(0.21 0.02 248 / 0.16);
   --field: oklch(0.72 0.02 248);
   --scroll-thumb: oklch(0.21 0.018 248 / 0.22);
 
@@ -61,7 +71,6 @@
 
   --gutter: 24px;
   --wide: 70rem;
-  /* About 70 characters of 17px Inter. */
   --measure: 38rem;
 }
 
@@ -75,10 +84,20 @@
     --ink: oklch(0.955 0.004 248);
     --ink-2: oklch(0.81 0.011 248);
     --ink-3: oklch(0.69 0.016 248);
+    --line: oklch(0.268 0.011 248);
     --line-strong: oklch(0.4 0.014 248);
     --focus: oklch(0.72 0.125 248);
     --added: oklch(0.78 0.13 158);
-    --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.7);
+    --fresh-mark: oklch(0.66 0.135 158);
+    --changed: oklch(0.82 0.115 76);
+    --changed-mark: oklch(0.73 0.135 72);
+    --changed-soft: oklch(0.27 0.035 76);
+    --stale: oklch(0.755 0.125 25);
+    --stale-mark: oklch(0.64 0.17 25);
+    --stale-soft: oklch(0.255 0.045 25);
+    --code-tag: oklch(0.8 0.098 248);
+    --code-str: oklch(0.81 0.105 158);
+    --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.72);
     --field: oklch(0.46 0.02 248);
     --scroll-thumb: oklch(0.955 0.004 248 / 0.18);
   }
@@ -93,10 +112,20 @@
   --ink: oklch(0.955 0.004 248);
   --ink-2: oklch(0.81 0.011 248);
   --ink-3: oklch(0.69 0.016 248);
+  --line: oklch(0.268 0.011 248);
   --line-strong: oklch(0.4 0.014 248);
   --focus: oklch(0.72 0.125 248);
   --added: oklch(0.78 0.13 158);
-  --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.7);
+  --fresh-mark: oklch(0.66 0.135 158);
+  --changed: oklch(0.82 0.115 76);
+  --changed-mark: oklch(0.73 0.135 72);
+  --changed-soft: oklch(0.27 0.035 76);
+  --stale: oklch(0.755 0.125 25);
+  --stale-mark: oklch(0.64 0.17 25);
+  --stale-soft: oklch(0.255 0.045 25);
+  --code-tag: oklch(0.8 0.098 248);
+  --code-str: oklch(0.81 0.105 158);
+  --frame-shadow: 0 0 0 1px oklch(1 0 0 / 0.1), 0 32px 64px -32px oklch(0 0 0 / 0.72);
   --field: oklch(0.46 0.02 248);
   --scroll-thumb: oklch(0.955 0.004 248 / 0.18);
 }
@@ -122,7 +151,7 @@ body {
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 17px;
-  line-height: 1.6;
+  line-height: 1.62;
   letter-spacing: -0.011em;
   font-optical-sizing: auto;
   font-feature-settings: "cv11";
@@ -132,6 +161,7 @@ body {
 
 h1,
 h2,
+h3,
 p,
 ol,
 figure,
@@ -194,14 +224,14 @@ pre {
   font-variant-ligatures: none;
 }
 
-:where(p, li) code {
-  padding: 0.1em 0.32em;
+:where(p, li, figcaption) code {
+  padding: 0.1em 0.34em;
   border-radius: 4px;
   background: var(--fill);
   color: var(--ink);
-  font-size: 0.86em;
+  font-size: 0.85em;
   letter-spacing: 0;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .sprite {
@@ -216,8 +246,6 @@ pre {
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
-/* One frame holds everything: the page's left line is the mark's, the headline's and every picture's. */
 
 .wide {
   width: min(100% - 2 * var(--gutter), var(--wide));
@@ -314,30 +342,30 @@ pre {
 /* Hero */
 
 .hero {
-  padding-top: 40px;
+  padding-top: 44px;
 }
 
 .hero h1 {
-  max-width: 15em;
-  font-size: clamp(2.375rem, 1.35rem + 4.1vw, 4rem);
+  max-width: 15.5em;
+  font-size: clamp(2.35rem, 1.3rem + 4vw, 4rem);
   line-height: 1.04;
   letter-spacing: -0.042em;
+  text-wrap: balance;
 }
 
-/* What it is on the left line, what to do about it on the right one, and the product close under both. */
 .hero-row {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
   gap: 24px 48px;
-  margin-top: 22px;
+  margin-top: 24px;
 }
 
 .lede {
-  max-width: 34rem;
+  max-width: 35rem;
   font-size: 19px;
-  line-height: 1.55;
-  letter-spacing: -0.015em;
+  line-height: 1.56;
+  letter-spacing: -0.014em;
 }
 
 .hero-actions {
@@ -357,7 +385,7 @@ pre {
   border-radius: 10px;
   background: var(--ink);
   color: var(--bg);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 550;
   letter-spacing: -0.014em;
   text-decoration: none;
@@ -375,7 +403,7 @@ pre {
   transition: transform 200ms var(--ease-out);
 }
 
-/* Commands with a copy button */
+/* Copyable command chips */
 
 .command {
   display: flex;
@@ -435,20 +463,54 @@ pre {
   transform: none;
 }
 
-/* The light table: the page brightens a step under the product, edge to edge, and returns to itself. */
+/* Light table showcase */
 
 .table {
-  margin-top: 36px;
-  background: linear-gradient(to bottom, var(--bg), var(--table) 22%, var(--table) 70%, var(--bg));
+  margin-top: 40px;
+  background: linear-gradient(to bottom, var(--bg), var(--table) 22%, var(--table) 72%, var(--bg));
 }
 
-/* The views' names stand over the picture they switch, and what it shows under it. */
 .tabs-wrap {
   margin-bottom: 12px;
 }
 
+.tabs {
+  position: relative;
+  display: flex;
+  margin-left: -12px;
+}
+
+.tab {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 6px;
+  color: var(--ink-3);
+  font-size: 15px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: color 150ms ease;
+}
+
+.tab[aria-selected="true"] {
+  color: var(--ink);
+}
+
+.tab-indicator {
+  position: absolute;
+  bottom: 4px;
+  left: 0;
+  width: 1px;
+  height: 1.5px;
+  background: var(--ink);
+  transform-origin: 0 0;
+  transform: translateX(var(--x, 0)) scaleX(var(--w, 0));
+}
+
+.tabs[data-ready] .tab-indicator {
+  transition: transform 280ms var(--ease-out);
+}
+
 .frame-stage {
-  container-type: inline-size;
   display: grid;
   aspect-ratio: 1360 / 850;
   overflow: hidden;
@@ -462,14 +524,14 @@ pre {
   min-width: 0;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0s 240ms, visibility 0s 240ms;
+  transition: opacity 0s 220ms, visibility 0s 220ms;
 }
 
 .frame-panel[data-active] {
   z-index: 1;
   opacity: 1;
   visibility: visible;
-  transition: opacity 240ms var(--ease-out);
+  transition: opacity 220ms var(--ease-out);
 }
 
 .frame-panel picture,
@@ -513,44 +575,8 @@ pre {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  gap: 2px 24px;
-  padding-block: 8px 48px;
-}
-
-.tabs {
-  position: relative;
-  display: flex;
-  margin-left: -12px;
-}
-
-.tab {
-  height: 40px;
-  padding: 0 12px;
-  border-radius: 6px;
-  color: var(--ink-3);
-  font-size: 15px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: color 150ms ease;
-}
-
-.tab[aria-selected="true"] {
-  color: var(--ink);
-}
-
-.tab-indicator {
-  position: absolute;
-  bottom: 4px;
-  left: 0;
-  width: 1px;
-  height: 1.5px;
-  background: var(--ink);
-  transform-origin: 0 0;
-  transform: translateX(var(--x, 0)) scaleX(var(--w, 0));
-}
-
-.tabs[data-ready] .tab-indicator {
-  transition: transform 280ms var(--ease-out);
+  gap: 4px 28px;
+  padding-block: 12px 48px;
 }
 
 .captions {
@@ -569,7 +595,7 @@ pre {
 .captions p[data-active] {
   opacity: 1;
   visibility: visible;
-  transition: opacity 240ms var(--ease-out);
+  transition: opacity 220ms var(--ease-out);
 }
 
 .sheet-foot {
@@ -598,7 +624,7 @@ pre {
   height: 15px;
 }
 
-/* Sections: a heading in the first five columns, what it says in the last seven. A picture takes the whole frame under both. */
+/* Sections */
 
 .section,
 .section-head {
@@ -608,31 +634,27 @@ pre {
 }
 
 .section {
-  margin-top: 160px;
+  margin-top: 152px;
 }
 
 .table + .section {
-  margin-top: 88px;
+  margin-top: 84px;
 }
 
 .section.stacked {
   grid-template-columns: minmax(0, 1fr);
-  gap: 56px;
+  gap: 48px;
 }
 
 .section h2 {
-  max-width: 11em;
+  max-width: 12em;
   font-size: 34px;
   line-height: 1.12;
   letter-spacing: -0.034em;
+  text-wrap: balance;
 }
 
-/* Beside a long answer, the question stays in view. */
-.section.stacked > h2 {
-  max-width: none;
-}
-
-.section:not(.stacked) > h2 {
+.section:not(.stacked):not(.feature-split) > h2 {
   position: sticky;
   top: 32px;
   align-self: start;
@@ -641,248 +663,180 @@ pre {
 .prose {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 20px;
-  padding-top: 5px;
+  gap: 22px;
+  min-width: 0;
+  padding-top: 4px;
 }
 
-/* Words keep a measure; a command runs to the page's right line, like every picture. */
 .prose > p {
   max-width: var(--measure);
 }
 
-/* Real pieces of a review, at the size a reader sees them, over the question each one answers. The two rows trade widths, so no edge runs down the middle. */
-.asks {
+/* Four pillars under one hairline */
+
+.pillars {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
-  gap: 56px 24px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 32px;
+  padding: 28px 0 0;
+  border-top: 1px solid var(--line);
+  counter-reset: pillar;
+  list-style: none;
 }
 
-.ask {
+.pillars li {
+  font-size: 15.5px;
+  line-height: 1.58;
+  counter-increment: pillar;
+}
+
+.pillars li::before {
+  content: "0" counter(pillar);
+  display: block;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pillars strong {
+  display: block;
+  margin: 6px 0 8px;
+  font-size: 17px;
+  letter-spacing: -0.016em;
+}
+
+/* Asymmetric feature splits with uncropped real UI details */
+
+.feature-split {
+  grid-template-columns: minmax(0, 5.5fr) minmax(0, 6.5fr);
+  align-items: center;
+  gap: 36px 56px;
+}
+
+.feature-split-flip {
+  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+}
+
+.feature-copy {
   display: grid;
-  align-content: start;
   gap: 18px;
+  align-content: start;
   min-width: 0;
 }
 
-.asks > :is(:nth-child(1), :nth-child(4)) {
-  grid-column: span 7;
+.feature-copy h2 {
+  max-width: 13em;
 }
 
-.asks > :is(:nth-child(2), :nth-child(3)) {
-  grid-column: span 5;
+.feature-copy p {
+  max-width: 34rem;
 }
 
-.crop {
+.feature-shot {
+  min-width: 0;
   overflow: hidden;
-  height: calc(var(--h) * 1px);
   border-radius: 12px;
   background: var(--bg);
   box-shadow: var(--frame-shadow);
 }
 
-/* A drawing is its own surface: its panel is the tile, and nothing frames it again. */
-.crop[data-plain] {
-  background: var(--panel);
-  box-shadow: none;
+.feature-shot-drawer {
+  max-width: 440px;
+  justify-self: end;
 }
 
-.crop[data-plain] img {
-  object-fit: contain;
-  object-position: 50% 50%;
-}
-
-/* A whole piece of a page needs no frame at all. */
-.crop[data-whole] {
-  overflow: visible;
-  height: auto;
-  aspect-ratio: auto;
-  border-radius: 0;
-  background: none;
-  box-shadow: none;
-}
-
-.crop[data-whole] img {
-  height: auto;
-}
-
-/* A before and an after stand on their own, side by side, or on a phone one over the other. */
-.sides {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 24px;
-}
-
-.sides img {
+.feature-shot img {
   width: 100%;
   height: auto;
-  border-radius: 12px;
 }
 
-.ask .side {
-  margin-top: 8px;
-  color: var(--ink-3);
-  font-size: 15px;
-}
+/* Status chips matching reader UI tokens */
 
-/* A piece of a page that goes on fades where it is cut. */
-.crop[data-more] {
-  position: relative;
-}
-
-.crop[data-more]::after {
-  content: "";
-  position: absolute;
-  inset: auto 0 0;
-  height: 56px;
-  background: linear-gradient(to bottom, transparent, var(--bg));
-}
-
-.crop img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 0 0;
-}
-
-.crop picture {
-  height: 100%;
-}
-
-.ask h3 {
-  margin: 0;
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -0.018em;
-  line-height: 1.4;
-}
-
-.ask p {
-  max-width: 30em;
-  margin-top: 2px;
-  font-size: 16px;
-}
-
-.pair {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 40px 24px;
-}
-
-/* Four passes, in order, under one rule. */
-.passes {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 32px;
-  margin: 0;
-  padding: 24px 0 0;
-  border-top: 1px solid var(--line-strong);
-  counter-reset: pass;
-  list-style: none;
-}
-
-.passes li {
-  font-size: 16px;
-  line-height: 1.55;
-  counter-increment: pass;
-}
-
-.passes li::before {
-  content: counter(pass);
-  color: var(--ink-3);
+.pill {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 5px;
+  font-size: 13px;
+  font-weight: 550;
   font-variant-numeric: tabular-nums;
+  vertical-align: 1px;
+  white-space: nowrap;
 }
 
-.passes strong {
-  display: block;
-  margin: 4px 0 6px;
-  font-size: 17px;
+.pill-changed {
+  background: var(--changed-soft);
+  color: var(--changed);
 }
 
-/*
-  The loupe. Two captures of one map lie on top of each other and differ only
-  in the references the map folds; the lens clips the upper one to a circle,
-  so what sits under it is the real thing in the same place, at the same size,
-  and no name breaks at its edge. It rests where one folded reference leaves
-  one named module and enters another.
-*/
-
-[data-loupe-stage] {
-  --at-x: 41.2%;
-  --at-y: 33.4%;
-  --r: 15.5cqi;
-  position: relative;
-  cursor: none;
-  touch-action: pan-y;
+.pill-stale {
+  background: var(--stale-soft);
+  color: var(--stale);
 }
 
-/* Light comes through the glass: what it shows is a step brighter than the film around it. */
-.shot-dark.loupe-under {
-  filter: brightness(1.36);
-}
-
-.loupe-lens {
-  position: absolute;
-  inset: 0;
-  clip-path: circle(var(--r) at var(--at-x) var(--at-y));
-}
-
-.loupe-ring {
-  position: absolute;
-  top: var(--at-y);
-  left: var(--at-x);
-  width: calc(2 * var(--r));
-  height: calc(2 * var(--r));
-  border-radius: 50%;
-  box-shadow: 0 0 0 1.5px var(--ink), 0 0 0 6px color-mix(in oklch, var(--bg) 62%, transparent), 0 0 0 7px color-mix(in oklch, var(--ink) 14%, transparent);
-  transform: translate(-50%, -50%);
-}
-
-.loupe-ring:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 8px;
-}
-
-.walk figcaption {
+.status-legend {
   display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin-top: 6px;
+}
+
+.status-dot {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 24px;
-  margin-top: 16px;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
 }
 
-.walk img {
-  width: 100%;
-  height: auto;
-  border-radius: 12px;
-  box-shadow: var(--frame-shadow);
+.status-dot::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--fresh-mark);
 }
 
-figcaption {
-  color: var(--ink-3);
-  font-size: 15px;
+.status-dot[data-status="changed"]::before {
+  background: var(--changed-mark);
+}
+
+.status-dot[data-status="stale"]::before {
+  background: var(--stale-mark);
+}
+
+/* Code blocks and CLI transcript */
+
+.transcript {
+  min-width: 0;
 }
 
 .transcript figcaption {
-  margin-top: 14px;
+  margin-top: 10px;
+  color: var(--ink-3);
+  font-size: 14.5px;
 }
 
 .code {
-  padding: 28px 32px;
+  padding: 24px 28px;
   overflow-x: auto;
   border-radius: 12px;
   background: var(--fill);
   color: var(--ink);
   font-size: 13.5px;
   letter-spacing: 0;
-  line-height: 1.75;
+  line-height: 1.72;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* Each line of a run, a long one hanging under its start where the page is too narrow for it. */
 .line {
   display: block;
-  min-height: 1.75em;
+  min-height: 1.72em;
+}
+
+.line.cmd {
   padding-left: 2ch;
   text-indent: -2ch;
 }
@@ -901,10 +855,65 @@ figcaption {
   font-weight: 600;
 }
 
+.changed {
+  color: var(--changed);
+  font-weight: 600;
+}
+
+.stale {
+  color: var(--stale);
+  font-weight: 600;
+}
+
+.tag {
+  color: var(--code-tag);
+}
+
+.str {
+  color: var(--code-str);
+}
+
+/* Truth-only gate list */
+
+.gate-list {
+  display: grid;
+  padding: 0;
+  border-top: 1px solid var(--line);
+  list-style: none;
+  counter-reset: gate;
+}
+
+.gate-list li {
+  position: relative;
+  padding: 16px 0 16px 2.6rem;
+  border-bottom: 1px solid var(--line);
+  font-size: 16px;
+  line-height: 1.58;
+  counter-increment: gate;
+}
+
+.gate-list li::before {
+  content: "0" counter(gate);
+  position: absolute;
+  top: 19px;
+  left: 0;
+  color: var(--ink-3);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.gate-list li > strong {
+  font-weight: 600;
+}
+
+/* Commands */
+
 .commands {
   display: grid;
-  gap: 24px;
-  margin-block: 12px;
+  gap: 22px;
+  margin-block: 8px;
 }
 
 .command-group {
@@ -914,13 +923,14 @@ figcaption {
 
 .command-label {
   color: var(--ink);
+  font-size: 15.5px;
   font-weight: 500;
 }
 
-/* Footer: the links, then the mark in halftone, its dots growing out of the page's own color. */
+/* Footer */
 
 .footer {
-  margin-top: 176px;
+  margin-top: 168px;
 }
 
 .footer-row {
@@ -953,7 +963,7 @@ figcaption {
 .footer-field {
   display: block;
   width: 100%;
-  height: 420px;
+  height: 400px;
   margin-top: 24px;
   color: var(--field);
 }
@@ -974,7 +984,11 @@ figcaption {
   margin-top: 16px;
 }
 
-/* Hover only where a pointer can hover, so taps never leave a stuck hover state */
+.not-found .hero-actions {
+  margin-top: 28px;
+}
+
+/* Hover states */
 
 @media (hover: hover) {
   a:hover {
@@ -1006,6 +1020,8 @@ figcaption {
   }
 }
 
+/* Tablet */
+
 @media (max-width: 1020px) {
   .hero-row {
     display: grid;
@@ -1014,29 +1030,30 @@ figcaption {
 
 @media (max-width: 860px) {
   .section,
-  .section-head {
+  .section-head,
+  .feature-split,
+  .feature-split-flip {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .section h2 {
+  .section h2,
+  .feature-copy h2 {
     max-width: none;
   }
 
-  .section:not(.stacked) > h2 {
+  .section:not(.stacked):not(.feature-split) > h2 {
     position: static;
   }
 
-  .asks,
-  .pair {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 40px;
+  .feature-split-flip .feature-copy {
+    order: -1;
   }
 
-  .asks > .ask {
-    grid-column: auto;
+  .feature-shot-drawer {
+    justify-self: start;
   }
 
-  .passes {
+  .pillars {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1083,6 +1100,11 @@ figcaption {
     letter-spacing: -0.036em;
   }
 
+  .hero-row {
+    display: block;
+    margin-top: 16px;
+  }
+
   .lede {
     font-size: 17px;
   }
@@ -1107,8 +1129,6 @@ figcaption {
     height: 44px;
     margin: 2px;
   }
-
-  /* The views: their names scroll over the frame, the caption and stepper sit under it. */
 
   .table {
     margin-top: 28px;
@@ -1198,11 +1218,11 @@ figcaption {
   }
 
   .section {
-    margin-top: 104px;
+    margin-top: 100px;
   }
 
   .table + .section {
-    margin-top: 72px;
+    margin-top: 68px;
   }
 
   .section h2 {
@@ -1210,44 +1230,16 @@ figcaption {
   }
 
   .section.stacked {
-    gap: 36px;
+    gap: 32px;
   }
 
-  .crop {
-    height: auto;
-    aspect-ratio: 358 / var(--mh);
-  }
-
-  .sides {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  /* Two modules and the lines between them, so both sides fit one screen. */
-  .sides img {
-    aspect-ratio: 380 / 264;
-    object-fit: cover;
-    object-position: 0 0;
-  }
-
-  .passes {
+  .pillars {
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
   }
 
-  [data-loupe-stage] {
-    --at-x: 86%;
-    --at-y: 58%;
-    --r: 17cqi;
-  }
-
-  .walk figcaption {
-    display: grid;
-  }
-
-  .hero-row {
-    display: block;
-    margin-top: 16px;
+  .feature-shot-drawer {
+    max-width: 100%;
   }
 
   .code {
@@ -1257,9 +1249,8 @@ figcaption {
     font-size: 12.5px;
   }
 
-
   .footer {
-    margin-top: 112px;
+    margin-top: 108px;
   }
 
   .footer-links {
@@ -1277,7 +1268,7 @@ figcaption {
   }
 
   .footer-field {
-    height: 260px;
+    height: 240px;
   }
 }
 

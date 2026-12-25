@@ -9,6 +9,7 @@ function currentTheme() {
 
 function setupThemeToggle() {
   const button = document.querySelector("[data-theme-toggle]")
+  if (!button) return
   const label = () => {
     button.setAttribute("aria-label", currentTheme() === "dark" ? "Switch to light theme" : "Switch to dark theme")
   }
@@ -32,15 +33,15 @@ function setupCopyButtons() {
       try {
         await navigator.clipboard.writeText(button.dataset.copy)
       } catch {
-        status.textContent = "Copy failed"
+        if (status) status.textContent = "Copy failed"
         return
       }
       button.dataset.copied = ""
-      status.textContent = "Copied to clipboard"
+      if (status) status.textContent = "Copied to clipboard"
       clearTimeout(timer)
       timer = setTimeout(() => {
         delete button.dataset.copied
-        status.textContent = ""
+        if (status) status.textContent = ""
       }, 1600)
     })
   }
@@ -48,6 +49,7 @@ function setupCopyButtons() {
 
 function setupSheet() {
   const tablist = document.querySelector("[data-tabs]")
+  if (!tablist) return
   const tabsWrap = document.querySelector("[data-tabs-wrap]")
   const tabs = [...tablist.querySelectorAll('[role="tab"]')]
   const indicator = tablist.querySelector(".tab-indicator")
@@ -82,8 +84,6 @@ function setupSheet() {
     tablist.scrollTo({ left: target, behavior: reducedMotion.matches ? "auto" : "smooth" })
   }
 
-  // Pages stack in one grid cell. The other pages stay hidden, so their lazy images load only once a
-  // reader shows interest in the sheet; a switch then waits for its image, so the frame never goes blank.
   const revealPanels = () => {
     for (const panel of panels) panel.hidden = false
   }
@@ -96,7 +96,7 @@ function setupSheet() {
       other.setAttribute("aria-selected", String(other === tab))
       other.tabIndex = other === tab ? 0 : -1
     }
-    link.href = tab.dataset.href
+    if (link) link.href = tab.dataset.href
     if (stepCount) stepCount.textContent = `${index + 1} of ${tabs.length}`
     if (focus) tab.focus()
     place()
@@ -145,36 +145,8 @@ function setupSheet() {
   for (const tab of tabs) observer.observe(tab)
 
   const sheet = tablist.closest(".sheet")
-  sheet.addEventListener("pointerenter", revealPanels, { once: true })
-  sheet.addEventListener("focusin", revealPanels, { once: true })
-}
-
-/** The loupe follows the pointer over the map, or the arrow keys when it has focus, and stays where it was left. */
-function setupLoupe() {
-  const stage = document.querySelector("[data-loupe-stage]")
-  if (!stage) return
-  const ring = stage.querySelector("[data-loupe-ring]")
-  const at = { x: parseFloat(getComputedStyle(stage).getPropertyValue("--at-x")), y: parseFloat(getComputedStyle(stage).getPropertyValue("--at-y")) }
-  const clamp = (value) => Math.min(100, Math.max(0, value))
-  const place = (x, y) => {
-    at.x = clamp(x)
-    at.y = clamp(y)
-    stage.style.setProperty("--at-x", `${at.x}%`)
-    stage.style.setProperty("--at-y", `${at.y}%`)
-    ring.setAttribute("aria-valuenow", String(Math.round(at.x)))
-  }
-  const follow = (event) => {
-    const box = stage.getBoundingClientRect()
-    place(((event.clientX - box.left) / box.width) * 100, ((event.clientY - box.top) / box.height) * 100)
-  }
-  stage.addEventListener("pointermove", follow)
-  stage.addEventListener("pointerdown", follow)
-  ring.addEventListener("keydown", (event) => {
-    const step = { ArrowLeft: [-3, 0], ArrowRight: [3, 0], ArrowUp: [0, -3], ArrowDown: [0, 3] }[event.key]
-    if (!step) return
-    event.preventDefault()
-    place(at.x + step[0], at.y + step[1])
-  })
+  sheet?.addEventListener("pointerenter", revealPanels, { once: true })
+  sheet?.addEventListener("focusin", revealPanels, { once: true })
 }
 
 /**
@@ -195,7 +167,6 @@ function setupField() {
     canvas.height = Math.round(height * scale)
     context.scale(scale, scale)
     context.fillStyle = getComputedStyle(canvas).color
-    // The mark's 16 units stand on the page's left line with a unit of room at the foot.
     const unit = height / 16
     const left = document.querySelector(".footer-row").getBoundingClientRect().left - unit
     const inMark = (x, y) => {
@@ -226,5 +197,4 @@ function setupField() {
 setupThemeToggle()
 setupCopyButtons()
 setupSheet()
-setupLoupe()
 setupField()
