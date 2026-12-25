@@ -1,34 +1,20 @@
 import assert from "node:assert/strict"
 import { spawn, type ChildProcess } from "node:child_process"
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs"
-import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { commit, demo, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
-import { Cdp, startChrome, stopProcess, Tab, waitFor } from "./chrome.ts"
+import { Tab, waitFor } from "./chrome.ts"
+import { browser, CASES, opened, press, SHIFT, SHOTS, still } from "./session.ts"
 
-/* The built demo in headless Chrome, which startChrome always mutes. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
+/* The built demo in headless Chrome. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
 
-const CASES = [
-  { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },
-  { id: "desktop-dark", width: 1440, height: 900, mobile: false, scheme: "dark" },
-  { id: "mobile-light", width: 390, height: 844, mobile: true, scheme: "light" },
-  { id: "mobile-dark", width: 390, height: 844, mobile: true, scheme: "dark" },
-] as const
-const SHOTS = process.env.LIGHTTABLE_SHOTS
-
-let doc: string
+const session = browser()
 let url: string
 let server: ChildProcess
-let chrome: ReturnType<typeof startChrome>
-let profile: string
-let cdp: Cdp
 
 before(async () => {
-  if (SHOTS) mkdirSync(SHOTS, { recursive: true })
-  doc = demo()
-  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", doc])
+  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", demo()])
   url = await new Promise((resolve, reject) => {
     let output = ""
     server.stdout!.on("data", (chunk) => {
@@ -37,31 +23,22 @@ before(async () => {
     })
     server.on("close", () => reject(new Error(output)))
   })
-  profile = mkdtempSync(path.join(tmpdir(), "lighttable-chrome-"))
-  chrome = startChrome(profile)
-  assert.ok(chrome.spawnargs.includes("--mute-audio"))
-  cdp = await Cdp.connectToProfile(profile)
 })
-after(async () => {
-  cdp?.close()
-  server?.kill("SIGINT")
-  await stopProcess(chrome)
-  rmSync(profile, { recursive: true, force: true })
-})
+after(() => void server?.kill("SIGINT"))
 
 interface FrameState { height: number; overflow: string; tokens: Record<string, string>; scheme: string; ink: string; font: string; scrolls: boolean; content: number; origin: string; reached: boolean }
 
 /** Reads the sandboxed frames from inside, over DevTools sessions of their own: the page itself cannot. */
 async function frameStates(tab: Tab): Promise<FrameState[]> {
-  const { targetInfos } = await cdp.send("Target.getTargets")
+  const { targetInfos } = await session.cdp.send("Target.getTargets")
   const frames = targetInfos.filter((item: { type: string; browserContextId: string }) => item.type === "iframe" && item.browserContextId === tab.browserContextId)
   return Promise.all(frames.map(async ({ targetId }: { targetId: string }) => {
-    const { sessionId } = await cdp.send("Target.attachToTarget", { targetId, flatten: true })
+    const { sessionId } = await session.cdp.send("Target.attachToTarget", { targetId, flatten: true })
     const expression = `(() => { const style = getComputedStyle(document.documentElement); let reached = false; try { reached = Boolean(parent.document) } catch {}
       return { height: innerHeight, overflow: style.overflowY, tokens: Object.fromEntries(${JSON.stringify(TOKENS)}.map((name) => [name, style.getPropertyValue(name).trim()])), scheme: style.colorScheme, ink: getComputedStyle(document.body).color, font: [...document.fonts].map((face) => face.family + " " + face.status).join(),
         scrolls: document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth, content: Math.ceil(Math.max(document.body.scrollHeight, document.body.getBoundingClientRect().height)), origin: self.origin, reached } })()`
-    const { result } = await cdp.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)
-    await cdp.send("Target.detachFromTarget", { sessionId })
+    const { result } = await session.cdp.send("Runtime.evaluate", { expression, returnByValue: true }, sessionId)
+    await session.cdp.send("Target.detachFromTarget", { sessionId })
     return result.value as FrameState
   }))
 }
@@ -73,38 +50,11 @@ const pageState = (names: string[]) => {
   return { theme: root.dataset.theme, tokens: Object.fromEntries(names.map((name) => [name, style.getPropertyValue(name).trim()])), ink: getComputedStyle(document.body).color, overflow: root.scrollWidth - root.clientWidth, frames: [...document.querySelectorAll("iframe")].map((frame) => frame.getBoundingClientRect().height) }
 }
 
-const KEYS = { Tab: 9, Enter: 13, Escape: 27 }
-const SHIFT = 8
-async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
-  for (const type of ["keyDown", "keyUp"]) await tab.send("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: KEYS[key], modifiers })
-}
-
-/** The article slides sideways as the drawer docks, so a click aims only once nothing is moving. An edge fade follows its scroller, not the clock, and never finishes. */
-const still = (tab: Tab) => tab.evaluate(async () => {
-  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-  await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
-})
-
-/** Builds a document and opens it from disk. */
-async function opened(doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: (typeof CASES)[number] = CASES[0]) {
-  ok(await lighttable(["build", "--dir", doc]))
-  const address = pathToFileURL(path.join(doc, "dist/index.html")).href
-  const tab = await Tab.open(cdp)
-  try {
-    await tab.configure(viewport)
-    await tab.load(address)
-    await run(tab, address)
-    assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
-  } finally {
-    await tab.close()
-  }
-}
-
 describe("pages of their own", { concurrency: 4 }, () => {
   test("a page opened straight from disk works, with no server and no errors", async () => {
     const built = demo()
     ok(await lighttable(["build", "--dir", built]))
-    const tab = await Tab.open(cdp)
+    const tab = await Tab.open(session.cdp)
     try {
       await tab.configure({ ...CASES[0] })
       await tab.load(pathToFileURL(path.join(built, "dist/index.html")).href)
@@ -117,7 +67,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
 
   test("a frame sized by the window's height settles, and hides nothing", async () => {
     const doc = page(["<Html>\n<section style=\"height: 100vh\">a</section><p>after</p>\n</Html>", "<Html>\n<p>plain</p>\n</Html>", "<Html>\n<style>body { min-height: 100vh }</style><p>x</p>\n</Html>", "<Html>\n<p id=\"p\">grows</p><script>setTimeout(() => { p.style.height = '700px' }, 700)</script>\n</Html>"].join("\n\n"))
-    await opened(doc, async (tab) => {
+    await opened(session, doc, async (tab) => {
       const heights = () => tab.evaluate(() => [...document.querySelectorAll("iframe")].map((frame) => frame.getBoundingClientRect().height))
       const seen: number[][] = []
       for (let i = 0; i < 8; i++) {
@@ -136,7 +86,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
   })
 
   test("a hash that is not an address leaves the page standing", async () => {
-    await opened(page("# Here\n\n## There"), async (tab, address) => {
+    await opened(session, page("# Here\n\n## There"), async (tab, address) => {
       await tab.load(`${address}#100%`)
       assert.equal(await tab.evaluate(() => document.querySelector("h1")?.textContent), "Here")
     })
@@ -154,7 +104,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
   }
 
   test("every verified edge and every node of the demo's map opens its evidence", async () => {
-    await opened(demo(), async (tab) => {
+    await opened(session, demo(), async (tab) => {
       const { edges, nodes, headings } = await tab.evaluate(() => ({
         edges: [...document.querySelectorAll('.lt-edge[data-edge="verified"]')].map((edge) => edge.getAttribute("aria-label")!),
         nodes: [...document.querySelectorAll(".lt-node")].map((node) => node.getAttribute("data-node")!),
@@ -162,8 +112,10 @@ describe("pages of their own", { concurrency: 4 }, () => {
       }))
       assert.deepEqual([edges.length, nodes.length], [3, 8])
       assert.ok(edges.includes("checkout to retry, charges through, verified") && nodes.includes("checkout"))
-      for (const selector of [...edges.map((label) => `.lt-edge[aria-label="${label}"] text`), ...nodes.map((id) => `.lt-node[data-node="${id}"] rect`)]) {
+      for (const selector of [...edges.map((label) => `.lt-edge[aria-label="${label}"] .lt-hit`), ...nodes.map((id) => `.lt-node[data-node="${id}"] rect`)]) {
         await tab.click(selector)
+        // An arrow is its evidence. A box says what it is first, and cites from there.
+        if (selector.startsWith(".lt-node")) await tab.click(".lt-inspector [data-part='Evidence'] .lt-ref")
         const seen = await evidence(tab, DRAWER)
         assert.deepEqual(tab.problems, { consoleErrors: [], exceptions: [], failedRequests: [] }, selector)
         assert.deepEqual([seen.page, seen.hidden], [headings, 0], `${selector} leaves the page standing`)
@@ -179,7 +131,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
 
   for (const viewport of CASES) {
     test(`the drawer takes focus as it opens, and only the keyboard draws a ring: ${viewport.id}`, async () => {
-      await opened(demo(), async (tab) => {
+      await opened(session, demo(), async (tab) => {
         const focused = (selector: string) => tab.evaluate((sel) => {
           const [element, active] = [document.querySelector(sel)!, document.activeElement!]
           const { outlineStyle, outlineWidth } = getComputedStyle(element)
@@ -189,7 +141,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
         const close = '.lt-drawer[data-open] [aria-label="Close"]'
         for (const motion of ["no-preference", "reduce"]) {
           await tab.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: viewport.scheme }, { name: "prefers-reduced-motion", value: motion }] })
-          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="checkout to retry, charges through, verified"]', " text"], ["node", '.lt-node[data-node="checkout"]', " rect"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
+          for (const [name, target, inside] of [["edge", '.lt-edge[aria-label="checkout to retry, charges through, verified"]', " .lt-hit"], ["claim", '.lt-cite[data-ref="lt:budget"]', " span"], ["bar", '.lt-mark[data-bar="third"]', ""]] as const) {
             const when = `${name}, motion ${motion}`
             await still(tab)
             await tab.click(target + inside)
@@ -215,7 +167,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
   }
 
   test("every file the demo does not discuss opens on its lines, and its hunk in the drawer", async () => {
-    await opened(demo(), async (tab) => {
+    await opened(session, demo(), async (tab) => {
       const [files, headings] = await tab.evaluate(() => [[...document.querySelectorAll('[data-kind="undiscussed"] summary')].map((item) => item.textContent!), document.querySelectorAll(".lt-article h1, .lt-article h2").length] as const)
       assert.equal(files.length, 5)
       assert.ok(files.includes("run-tests.mjs+6-0"), "one of them is a file the change adds")
@@ -241,7 +193,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
     await Promise.all(["change", "shown"].map(async (id) => ok(await lighttable(["capture", "--dir", doc, "--id", id, "--kind", "git-diff", "--repo", repo, "--base", first, "--head", second]))))
     const { files } = readCaptureFile(doc, "change", "git-diff")
     write(doc, { "index.mdx": `# Files\n\n<UndiscussedFiles capture="change" />\n\n<Diff capture="shown" />\n\n${files.map((_, i) => `[file ${i}](lt:shown#/files/${i})`).join(" ")}\n` })
-    await opened(doc, async (tab) => {
+    await opened(session, doc, async (tab) => {
       const at = (path: string) => files.findIndex((file) => file.path === path)
       const inFile = (kind: string, i: number) => `[data-kind="${kind}"] details:nth-child(${i + 1})`
       const quiet = (inside: string) => tab.evaluate((sel) => document.querySelector(`${sel} > .lt-quiet`)?.textContent, inside)
@@ -271,7 +223,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
     commit(repo, { "a.ts": "2\n", "b.ts": "2\n" })
     const doc = page('<Diff capture="change" file="a.ts" />\n\n<Diff capture="change" file="b.ts" />')
     ok(await lighttable(["capture", "--dir", doc, "--id", "change", "--kind", "git-diff", "--repo", repo, "--base", first]))
-    await opened(doc, async (tab) => {
+    await opened(session, doc, async (tab) => {
       const ids = await tab.evaluate(() => [...document.querySelectorAll("figure")].map((figure) => figure.id))
       assert.deepEqual(ids, ["diff-change-a-ts", "diff-change-b-ts"])
       await tab.evaluate(() => (document.querySelectorAll(".lt-note-button")[1] as HTMLElement).click())
@@ -288,7 +240,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
 describe("the page", { concurrency: CASES.length }, () => {
   for (const viewport of CASES) {
     test(viewport.id, { timeout: 60_000 }, async () => {
-      const tab = await Tab.open(cdp)
+      const tab = await Tab.open(session.cdp)
       const escape = () => press(tab, "Escape")
       const show = async (selector: string) => {
         await still(tab)
@@ -302,6 +254,10 @@ describe("the page", { concurrency: CASES.length }, () => {
         await still(tab)
         await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
       }
+      // A smooth scroll that starts while another is running can lose to it.
+      const settled = () => tab.evaluate(async () => {
+        for (let last = -1; last !== scrollY; await new Promise((resolve) => setTimeout(resolve, 120))) last = scrollY
+      })
       try {
         await tab.configure(viewport)
         await tab.load(url)
@@ -313,11 +269,34 @@ describe("the page", { concurrency: CASES.length }, () => {
         await noOverflow("the page")
         await shot("page")
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map"])
-        // One column: words, figures and frames share both edges.
-        assert.deepEqual(await tab.evaluate(() => {
-          const column = document.querySelector(".lt-article")!.getBoundingClientRect()
-          return [...document.querySelectorAll(".lt-article > *")].filter((item) => { const box = item.getBoundingClientRect(); return Math.abs(box.left - column.left) > 0.5 || box.right > column.right + 0.5 }).map((item) => item.className)
-        }), [])
+        // One left edge for all. Words keep to a column, and a wide figure takes the canvas.
+        const { lefts, words, wide, canvas } = await tab.evaluate(() => {
+          const box = (item: Element) => item.getBoundingClientRect()
+          const [article, parts] = [document.querySelector(".lt-article")!, [...document.querySelectorAll(".lt-article > *")]]
+          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left)), words: parts.filter((item) => !item.matches("[data-wide]")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
+        })
+        assert.deepEqual([...new Set(lefts)], [0])
+        assert.ok(words.every((width) => width <= 740), "words keep to a readable column")
+        assert.deepEqual([...new Set(wide)], [canvas])
+        assert.ok(viewport.mobile ? canvas === 354 : canvas >= 1240, `the canvas is ${canvas} wide`)
+
+        // One bar, once: with the page scrolled, nothing else spans its top, and the chrome names the document a single time.
+        await tab.evaluate(() => scrollTo(0, 1200))
+        await settled()
+        assert.deepEqual(await tab.evaluate((title) => {
+          const bars = [...document.querySelectorAll(".lt-shell *")].filter((item) => {
+            const { top, width } = item.getBoundingClientRect()
+            return ["sticky", "fixed"].includes(getComputedStyle(item).position) && item.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && top < 120 && width > innerWidth * 0.6
+          })
+          const named = [...document.querySelectorAll(".lt-shell *")].filter((item) => !item.closest(".lt-article") && !item.children.length && item.textContent === title)
+          return [bars.map((item) => item.className), named.length]
+        }, "Why checkout waits on retries"), [["lt-top"], 1])
+        await tab.evaluate(() => scrollTo(0, 0))
+
+        // A value that moved reads as a sentence does. Nothing is struck out, and no widget asks for a decision.
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-article p:first-of-type .lt-cite")].map((item) => item.textContent)), ["5 (from 3)", "3,000 (from 600)", "The budget check (stale)", "the retry tests (stale)"])
+        assert.equal(await tab.evaluate(() => [...document.querySelectorAll(".lt-article *")].filter((item) => getComputedStyle(item).textDecorationLine.includes("line-through")).length), 0)
+        assert.doesNotMatch(await tab.evaluate(() => document.querySelector("main")!.textContent!), /Should a third attempt|Decision/)
 
         // A claim opens its source; Escape closes it with the page where it was and the claim in focus.
         const open = async (name: string, selector: string, expected: RegExp[], inside?: () => Promise<void>) => {
@@ -355,12 +334,20 @@ describe("the page", { concurrency: CASES.length }, () => {
           await tab.click(".lt-command .lt-link")
           assert.equal(await height(), folded)
         })
-        await open("drawer-changed", '.lt-cite[data-ref="lt:policy#/retries"]', [/scripts\/policy\.mjs/, /\/retries3now 5/])
+        await open("drawer-changed", '.lt-cite[data-ref="lt:policy#/retries"]', [/scripts\/policy\.mjs/, /\/retries5\(from 3\)/])
         await open("drawer-no-tests", '.lt-cite[data-ref="lt:tests"]', [/ran no tests, so it proves nothing/])
         await open("drawer-span", '.lt-span[data-span="c3"]', [/trace\.json/, /[0-9a-f]{64}/, /did not answer/])
         await open("drawer-bar", '.lt-mark[data-bar="third"]', [/latency\.json/, /"third": 6/])
         await open("drawer-hunk", ".lt-hunk-header", [/@@ -1,16 \+1,19 @@/, /jitter/])
-        await open("drawer-node", '.lt-node[data-node="retry"]', [/src\/payments\/policy\.ts#L1-L18/, /worstCaseMs/])
+        await tab.click('.lt-node[data-node="retry"]')
+        await tab.click(".lt-inspector [data-part='Evidence'] .lt-ref")
+        await until("the drawer from the panel", drawer)
+        assert.match((await drawer())!, /src\/payments\/policy\.ts#L1-L18.*worstCaseMs/)
+        await shot("drawer-node")
+        await escape()
+        await until("the drawer to close", async () => (await drawer()) === null)
+        await escape()
+        assert.equal(await tab.evaluate(() => document.activeElement?.getAttribute("data-node")), "retry", "a second Escape closes the panel, back at its box")
 
         // Edges: solid only with evidence, never behind a box, and each one can be clicked where it is drawn.
         await show(".lt-map")
@@ -368,7 +355,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         const edges = await tab.evaluate(() => {
           const boxes = [...document.querySelectorAll(".lt-node")].map((node) => ({ id: node.getAttribute("data-node"), box: node.querySelector("rect")!.getBoundingClientRect() }))
           return [...document.querySelectorAll<SVGGElement>(".lt-edge")].map((edge) => {
-            const line = edge.querySelector<SVGPathElement>(".lt-line")!
+            const line = edge.querySelector<SVGPathElement>(".lt-hit")!
             const [name, ends] = [edge.getAttribute("aria-label")!, edge.getAttribute("aria-label")!.split(",")[0]!.split(" to ")]
             const matrix = line.getScreenCTM()!
             const points = Array.from({ length: 41 }, (_, i) => line.getPointAtLength((line.getTotalLength() * i) / 40).matrixTransform(matrix))
@@ -409,16 +396,12 @@ describe("the page", { concurrency: CASES.length }, () => {
         await shot("diff-split")
         assert.ok(await tab.evaluate(() => document.querySelectorAll('[data-kind="diff"] .lt-code mark').length > 3 && document.querySelectorAll('[data-kind="diff"] .hljs-keyword').length > 5))
 
-        // The replay bar walks the claims that moved, each kind on its own, and wraps around.
-        assert.match(await tab.evaluate(() => document.querySelector(".lt-replay-bar")!.textContent!), /0 fresh1 changed2 staleNext staleNext changed/)
-        // A jump scrolls smoothly, and one that starts while another is running can lose to it.
-        const settled = () => tab.evaluate(async () => {
-          for (let last = -1; last !== scrollY; await new Promise((resolve) => setTimeout(resolve, 120))) last = scrollY
-        })
+        // The bar counts what moved, and each count walks its claims and wraps around.
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-top .lt-jump")].map((item) => item.getAttribute("aria-label"))), ["Next stale claim, 2 stale", "Next changed claim, 1 changed"])
         const jump = async (index: number, selector: string) => {
           await settled()
           await tab.evaluate(() => scrollTo(0, 1e6))
-          await tab.evaluate((at) => document.querySelectorAll<HTMLElement>(".lt-jumps button")[at]!.click(), index)
+          await tab.evaluate((at) => document.querySelectorAll<HTMLElement>(".lt-jump")[at]!.click(), index)
           await until(`the jump to ${selector}`, () => tab.evaluate((sel) => { const { top, bottom } = document.querySelector(sel)!.getBoundingClientRect(); return top > 60 && bottom < innerHeight }, selector))
         }
         await jump(0, '.lt-cite[data-ref="lt:budget"]')
@@ -432,7 +415,7 @@ describe("the page", { concurrency: CASES.length }, () => {
           await tab.evaluate((at) => { document.getElementById(at)!.scrollIntoView() }, id)
           await until(`"${text}" to be current`, async () => (await current()) === text)
         }
-        // Every heading a link leads to stops in full view below the bars, however many rows they take.
+        // Every heading a link leads to stops in full view below the bar.
         for (const drawerOpen of viewport.mobile ? [false] : [false, true]) {
           if (drawerOpen) await tab.evaluate(() => (document.querySelector('.lt-top [aria-label^="Evidence"]') as HTMLElement).click())
           await still(tab)
@@ -440,14 +423,11 @@ describe("the page", { concurrency: CASES.length }, () => {
           assert.ok(ids.length > 4)
           for (const id of ids) {
             await tab.evaluate((at) => document.querySelector<HTMLElement>(`.lt-rail a[href="#${at}"]`)!.click(), id)
-            const [heading, bars, bottom] = await tab.evaluate((at) => [document.getElementById(at)!.getBoundingClientRect().top, document.querySelector(".lt-replay-bar")!.getBoundingClientRect().bottom, document.documentElement.scrollHeight - scrollY - innerHeight], id)
-            assert.ok(heading! >= bars! + 16 && (heading! <= bars! + 40 || bottom! < 2), `#${id} stops at ${heading}, bars end at ${bars}`)
+            const [heading, bars, bottom] = await tab.evaluate((at) => [document.getElementById(at)!.getBoundingClientRect().top, document.querySelector(".lt-top")!.getBoundingClientRect().bottom, document.documentElement.scrollHeight - scrollY - innerHeight], id)
+            assert.ok(heading! >= bars! + 16 && (heading! <= bars! + 40 || bottom! < 2), `#${id} stops at ${heading}, the bar ends at ${bars}`)
           }
           if (drawerOpen) await escape()
         }
-        await still(tab)
-        await tab.evaluate(() => { document.getElementById("who-calls-whom")!.scrollIntoView() })
-        assert.equal(await tab.evaluate(() => getComputedStyle(document.querySelector(".lt-top-title")!).opacity === "1" || document.querySelector("[data-hidden]") === null), true, "the title moves into the bar")
         const rail = () => tab.evaluate(() => { const { left } = document.querySelector(".lt-rail")!.getBoundingClientRect(); return left >= 0 })
         assert.equal(await rail(), !viewport.mobile)
         if (viewport.mobile) {
@@ -494,7 +474,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         await tab.evaluate(() => { document.querySelector(".lt-article p")!.scrollIntoView({ block: "center" }); getSelection()!.selectAllChildren(document.querySelector(".lt-article p")!) })
         await until("the offer to note the selection", () => tab.evaluate(() => document.querySelector(".lt-selection-note") !== null))
         await tab.click(".lt-selection-note")
-        await until("the quote", () => tab.evaluate(() => document.querySelector(".lt-feedback form blockquote")?.textContent?.startsWith("Checkout asks the payment provider up to 3 times before") ?? false))
+        await until("the quote", () => tab.evaluate(() => document.querySelector(".lt-feedback form blockquote")?.textContent?.startsWith("Checkout asks the payment provider up to 5 (from 3) times before") ?? false))
         await tab.click('.lt-feedback [type="submit"]')
         await until("both notes", () => tab.evaluate(() => document.querySelectorAll(".lt-feedback li").length === 2))
         assert.equal((await tab.evaluate(pageState, [])).theme, viewport.scheme)

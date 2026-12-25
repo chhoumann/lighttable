@@ -30,6 +30,9 @@ export function useLt(): Lt {
 /** The id the compiler gave the figure being drawn, unique in its document. A figure inside an expression has none of its own. */
 const FigureId = createContext<string | undefined>(undefined)
 
+/** The id of what is being drawn, made from what it shows when the compiler gave none. */
+export const useFigureId = (kind: string, name: string) => use(FigureId) ?? `${kind}-${name}`.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+
 /** Gives whatever a component throws the line of the document that asked for it, which the compiler passes as `at`. */
 export function located<P extends object>(Component: (props: P) => ReactNode): FunctionComponent<P & { at?: string; anchor?: string }> {
   return function Located({ at, anchor, ...props }) {
@@ -101,19 +104,19 @@ export function FilePath({ path }: { path: string }) {
   return <span className="lt-path"><span>{path.slice(0, at)}</span>{path.slice(at)}</span>
 }
 
-/** What every visual shares: its title, a way to note it, and the capture it was drawn from. */
-export function Figure({ kind, title, path = false, source, status, children, tools }: { kind: string; title: string; path?: boolean; source: string; status?: Status; children: ReactNode; tools?: ReactNode }) {
+/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. A wide one takes the whole canvas and not only the column of text. */
+export function Figure({ kind, title, path = false, source, status, wide = false, children, tools }: { kind: string; title: string; path?: boolean; source?: string; status?: Status; wide?: boolean; children: ReactNode; tools?: ReactNode }) {
   const { open } = useLt()
-  const id = use(FigureId) ?? `${kind}-${source}-${title}`.toLowerCase().replace(/[^a-z0-9]+/g, "-")
+  const id = useFigureId(kind, `${source ?? ""}-${title}`)
   return (
-    <figure className="lt-figure" id={id} data-kind={kind} data-claim={status}>
+    <figure className="lt-figure" id={id} data-kind={kind} data-wide={wide || undefined} data-claim={status}>
       <figcaption>
         <span className="lt-figure-title">{path ? <FilePath path={title} /> : title}</span>
         <NoteButton anchor={{ id, label: title }} />
         <span className="lt-figure-end">
           {tools}
           {status && <StatusBadge status={status} />}
-          <button type="button" className="lt-source" onClick={(event) => open(source, event.currentTarget)}>{source}</button>
+          {source && <button type="button" className="lt-source" onClick={(event) => open(source, event.currentTarget)}>{source}</button>}
         </span>
       </figcaption>
       {children}

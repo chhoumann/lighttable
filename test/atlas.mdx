@@ -1,0 +1,156 @@
+---
+title: Checkout settles in the background
+---
+
+export const nodes = [
+  { id: "browser", zone: "Client", label: "Storefront", group: "browser", change: "modified", what: "Sends the cart to checkout and shows the shopper where the order stands.", before: "Waited on one request until the provider answered, up to two seconds.", after: "Gets an order in `accepted` at once, then listens for its settlement.", files: ["src/web/checkout.tsx", "src/web/order-status.tsx"], refs: "lt:change" },
+  { id: "admin", zone: "Client", label: "Order desk", group: "browser", what: "Lets support look an order up and retry a settlement by hand." },
+  { id: "api", zone: "Edge and API", label: "Checkout API", group: "Node, 3 regions", change: "modified", since: "modified", what: "Validates the cart, writes the order and queues its settlement in one transaction.", before: "Called the provider inside the request.", after: "Never talks to the provider. The request ends once the job is stored.", update: "Rejects a second submit of one cart with `409`, where it used to queue twice.", files: ["src/cart/checkout.ts"], refs: [{ ref: "lt:change#/files/3", label: "What changed in checkout" }, "lt:policy#/retries"] },
+  { id: "stream", zone: "Edge and API", label: "Order events", group: "server-sent events", change: "added", since: "added", what: "Pushes each change of an order to the browsers that watch it.", files: ["src/orders/stream.ts"] },
+  { id: "inline", zone: "Edge and API", label: "Inline retry loop", group: "in the request", change: "removed", what: "Retried the charge while the shopper waited.", before: "Three attempts, 200 ms apart, inside the checkout request.", files: ["src/payments/retry.ts"], refs: "lt:backoff" },
+  { id: "orders", zone: "Data and state", label: "Orders", group: "Postgres", change: "modified", what: "The order, its status and the revision every writer has to name.", files: ["migrations/0042_settlement.sql"] },
+  { id: "jobs", zone: "Data and state", label: "Settlement jobs", group: "Postgres", change: "added", since: "modified", what: "One row per charge still owed, with the lease of the worker that holds it.", update: "The lease now carries a fence, so a worker that woke up late cannot write.", refs: "lt:policy" },
+  { id: "worker", zone: "Fleet and outside", label: "Settlement worker", group: "3 replicas", change: "added", what: "Claims a job, charges the provider and records the verdict against the revision it read.", files: ["src/settle/worker.ts", "src/settle/lease.ts"], refs: ["lt:backoff", "lt:tests"] },
+  { id: "provider", zone: "Fleet and outside", label: "Payment provider", group: "outside", what: "Charges the card. The same idempotency key never charges twice." },
+]
+
+export const edges = [
+  { from: "browser", to: "api", label: "POST /checkout", change: "modified", refs: "lt:change#/files/3" },
+  { from: "stream", to: "browser", label: "order settled", change: "added", since: "added" },
+  { from: "admin", to: "api", label: "retry" },
+  { from: "api", to: "inline", label: "charge, wait", change: "removed" },
+  { from: "inline", to: "provider", label: "POST /charge", change: "removed", refs: "lt:backoff" },
+  { from: "api", to: "orders", label: "write" },
+  { from: "api", to: "jobs", label: "enqueue", change: "added", detail: "In the transaction that writes the order, so neither exists alone." },
+  { from: "worker", to: "jobs", label: "claim", change: "added", refs: "lt:policy" },
+  { from: "worker", to: "orders", label: "verdict at revision", change: "added", since: "modified" },
+  { from: "worker", to: "provider", label: "POST /charge", change: "added", refs: "lt:backoff" },
+  { from: "orders", to: "stream", label: "row changed", change: "added", since: "added" },
+]
+
+# Checkout settles in the background
+
+The retry policy allows <Cite ref="lt:policy#/retries" /> attempts, [the worst wait](lt:policy#/worstCaseMs) follows from it, and [the budget check](lt:budget) no longer holds for a request that waits.
+
+<OnePageModel
+  summary="Checkout used to charge the card while the shopper waited. It now stores the order and a settlement job together, and a worker charges the card once the request is over."
+  ideas={[
+    { title: "The order and the job are one write", body: "They share a transaction, so there is never an order nobody will charge, or a charge for no order.", refs: "lt:change#/files/3" },
+    { title: "A lease says who may charge", body: "A worker holds a job for 30 seconds. When it dies, the lease runs out and another takes over." },
+    { title: "A verdict names its revision", body: "Each write says which `revision` it read. An order that moved since turns the write down." },
+    { title: "One key per charge", body: "Every attempt sends the same idempotency key, so a retry after a lost answer charges nothing.", refs: ["lt:backoff"] },
+  ]}
+  decisions={[
+    { choice: "Keep jobs in Postgres", why: "The order and its job then commit together, with no outbox between two systems.", tradeoff: "Workers poll once a second, so a settlement can start up to a second late.", refs: "lt:policy" },
+    { choice: "Push status with server-sent events", why: "The browser only listens, and a proxy that drops the connection costs one reconnect.", tradeoff: "Each open order page holds a connection." },
+  ]}
+  updates={{ since: "18 December", items: [{ text: "A second submit of one cart is turned down with `409`.", refs: "lt:change#/files/3" }, "The lease carries a fence."] }}
+/>
+
+## The system
+
+<SystemMap title="From the cart to the provider" zones={["Client", "Edge and API", "Data and state", "Fleet and outside"]} nodes={nodes} edges={edges} />
+
+<ConceptCallout title="Why bind a verdict to a revision?" refs="lt:backoff#L8-L11">
+  A worker reads the order, then spends a second or two at the provider. In that time support can cancel it. Writing `settled where revision = 7` fails when the order is at 8, so the worker has to look again and cannot overwrite the cancellation.
+</ConceptCallout>
+
+## Who trusts whom
+
+<TrustMatrix title="Every hop and what authorizes it" hops={[
+  { boundary: "Public internet", from: "Storefront", to: "Checkout API", credential: "Session cookie, `SameSite=Lax`", enforces: ["The cart belongs to the session", "At most 5 submits a minute"], rejects: "`401` without a session, `429` over the limit. Nothing is written.", refs: "lt:change#/files/3", change: "modified" },
+  { boundary: "Public internet", from: "Payment provider", to: "Checkout API", credential: "HMAC-SHA256 of the raw body", enforces: "The timestamp is under five minutes old and the event id is new", rejects: "`400`, and the event is dropped. The provider sends it again." },
+  { boundary: "Private network", from: "Settlement worker", to: "Settlement jobs", credential: "Database role `settler`", enforces: ["Only `claim` and `settle` functions", "The lease fence matches"], rejects: "The update touches no row and the worker drops the job.", refs: ["lt:policy", "lt:tests"], change: "added" },
+  { boundary: "Private network", from: "Settlement worker", to: "Payment provider", credential: "API key from the vault, read at start", enforces: "One idempotency key per order", rejects: "The provider answers with the first result, and charges nothing.", refs: "lt:backoff" },
+]} />
+
+## One settlement, end to end
+
+<SequenceDiagram title="A checkout that settles" actors={[
+  { id: "browser", label: "Storefront" }, { id: "api", label: "Checkout API" }, { id: "db", label: "Postgres", sub: "orders and jobs" }, { id: "worker", label: "Settlement worker" }, { id: "provider", label: "Payment provider", sub: "outside" },
+]} steps={[
+  { from: "browser", to: "api", label: "POST /checkout with the cart", refs: "lt:change#/files/3" },
+  { from: "api", to: "api", label: "Check the cart and the stock" },
+  { from: "api", to: "db", label: "Insert the order and its job", detail: "One transaction, at revision 1.", refs: "lt:policy" },
+  { from: "api", to: "browser", label: "202, order accepted", reply: true },
+  { from: "worker", to: "db", label: "Claim the job, lease 30 s, fence 4" },
+  { from: "worker", to: "provider", label: "POST /charge with the idempotency key", refs: "lt:backoff", detail: "Attempts back off from 200 ms." },
+  { note: "The provider can take seconds, and the order may move meanwhile.", over: ["db", "worker"] },
+  { frame: "alt", branches: [
+    { when: "charged, and the order is still at revision 1", steps: [
+      { from: "provider", to: "worker", label: "200, charged", reply: true },
+      { from: "worker", to: "db", label: "Settle at revision 1" },
+      { from: "db", to: "browser", label: "Order settled, over the event stream", reply: true },
+    ] },
+    { when: "the order moved: stale revision", steps: [
+      { from: "worker", to: "db", label: "Settle at revision 1" },
+      { from: "db", to: "worker", label: "409, revision is 2", reply: true, refused: true, detail: "Support cancelled the order while the charge ran.", refs: "lt:tests" },
+      { frame: "opt", branches: [{ when: "the card was charged", steps: [{ from: "worker", to: "provider", label: "Refund under the same key" }] }] },
+    ] },
+  ] },
+  { from: "provider", to: "provider", label: "Send the receipt" },
+]} />
+
+## How an order lives
+
+<StateMachine title="Order status" states={[
+  { id: "accepted", label: "Accepted", initial: true, detail: "Stored with its job. Nothing has been charged.", refs: "lt:policy" },
+  { id: "settling", label: "Settling", change: "added", detail: "A worker holds the lease." },
+  { id: "settled", label: "Settled", terminal: true },
+  { id: "cancelled", label: "Cancelled", terminal: true },
+  { id: "review", label: "Needs review", change: "added", detail: "The last attempt failed. A person decides." },
+]} transitions={[
+  { from: "accepted", to: "settling", on: "claim", guard: "lease is free", refs: "lt:backoff", detail: "Raises the fence by one." },
+  { from: "settling", to: "settling", on: "retry", guard: "attempts left" },
+  { from: "settling", to: "settled", on: "charged", guard: "revision matches", refs: "lt:tests" },
+  { from: "settling", to: "accepted", on: "lease ran out" },
+  { from: "settling", to: "review", on: "failed", guard: "no attempts left" },
+  { from: "accepted", to: "cancelled", on: "cancel" },
+  { from: "review", to: "cancelled", on: "give up" },
+  { from: "review", to: "accepted", on: "retry by hand" },
+]} matrix={{ title: "May this worker write?", axes: ["Lease", "Fence", "Revision"], outcome: "Verdict", groups: [
+  { label: "The worker still holds the job", rules: [
+    { when: ["held", "current", "current"], then: "Write it", why: "Nobody else moved the order or the job.", refs: "lt:tests" },
+    { when: ["held", "current", "moved"], then: "Read again", why: "Something else changed the order. The charge stands." },
+  ] },
+  { label: "Someone else may hold it", rules: [
+    { when: ["ran out", "current", "any"], then: "Renew first", why: "No other worker has claimed it yet." },
+    { when: ["any", "behind", "any"], then: "Drop it", why: "A newer worker owns the job, and this one woke up late.", refs: "lt:backoff" },
+  ] },
+] }} />
+
+## What is stored
+
+<SchemaView title="Orders and settlement" tables={[
+  { name: "settlement_jobs", change: "added", note: "One row per charge still owed. It goes when the order settles.", refs: { ref: "lt:change", label: "Migration 0042" }, columns: [
+    { name: "id", type: "uuid", constraints: "primary key", default: "gen_random_uuid()" },
+    { name: "order_id", type: "uuid", constraints: ["unique", "references orders(id)"], note: "One job per order, which stops a second submit." },
+    { name: "fence", type: "bigint", default: "0", note: "Goes up by one with every claim." },
+    { name: "lease_until", type: "timestamptz", nullable: true, note: "Empty while nobody holds the job." },
+    { name: "payload", type: "jsonb", note: "What the provider is sent, frozen when the order was." },
+  ], rules: [
+    { name: "settlement_jobs_due", rule: "Partial index on `lease_until` where the lease ran out, which is all a poll reads.", refs: "lt:change" },
+    { name: "settlement_jobs_fence_up", rule: "A trigger turns down any update that lowers `fence`." },
+  ] },
+  { name: "orders", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "status", type: "order_status", default: "'accepted'", change: "modified", note: "Gains two values." },
+    { name: "revision", type: "integer", default: "1", change: "added", note: "Every writer names the one it read." },
+    { name: "total_cents", type: "integer", constraints: "check > 0" },
+  ] },
+  { name: "carts", columns: [{ name: "id", type: "uuid", constraints: "primary key" }, { name: "session_id", type: "text" }] },
+  { name: "sessions", columns: [{ name: "id", type: "text", constraints: "primary key" }] },
+]} enums={[{ name: "order_status", values: ["accepted", { value: "settling", change: "added" }, "settled", "cancelled", { value: "needs_review", change: "added" }] }]} payloads={[
+  { name: "settlement_jobs.payload", change: "added", shape: { amountCents: 4200, currency: "DKK", idempotencyKey: "order-7f3a", attempts: [{ at: "2026-12-18T14:02:11Z", outcome: "timeout" }] } },
+  { name: "sessions.data", shape: "type SessionData = {\n  cartId: string\n  seenAt: number\n}" },
+]} />
+
+<ConceptCallout title="What is a fence?" collapsible>
+  A number that goes up each time a job changes hands. The database remembers the highest one it has seen and refuses a write that carries a lower one, so a worker that slept through its lease cannot undo what the next one did.
+</ConceptCallout>
+
+## The policy itself
+
+<Diff capture="change" file="src/payments/retry.ts" />
+
+<Waterfall capture="trace" title="One checkout, 14:02 on Tuesday" />

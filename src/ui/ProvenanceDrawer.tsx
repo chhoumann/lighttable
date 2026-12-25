@@ -1,11 +1,10 @@
 import { ArrowLeft, Check, ChevronRight, Copy, X } from "lucide-react"
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { compareLines } from "../diff.ts"
-import { captureJson, captureText, pointerKey, pointerParts, shortSha, showValue, type Capture, type CmdCapture, type Json, type ReplayResult } from "../model.ts"
+import { captureJson, captureText, nameOf, pointerKey, pointerParts, shortSha, showValue, type Capture, type CmdCapture, type Json, type ReplayResult } from "../model.ts"
 import { plainText } from "../text.ts"
 import { DiffLines, FileHunks, fileStat, Hunk, Lines, textRows, type Row } from "./code"
 import { FilePath, StatusBadge, useClaim, useLt } from "./context"
-import { nameOf } from "./prose"
 import { useCopy } from "./useCopy"
 
 /** The drawer's first page: every capture, cited or not. */
@@ -119,7 +118,7 @@ function Source({ source }: { source: string }) {
   const moved = capture.kind === "cmd" && replay && replay.status !== "fresh"
   return (
     <>
-      {cited && <div className="lt-claim" data-status={status}><code>{ref.pointer ?? `L${ref.lines!.join("-L")}`}</code><div><strong>{showValue(value)}</strong>{after !== undefined && <span>now <strong>{showValue(after)}</strong></span>}</div></div>}
+      {cited && <div className="lt-claim" data-status={status}><code>{ref.pointer ?? `L${ref.lines!.join("-L")}`}</code><div><strong>{showValue(after ?? value)}</strong>{after !== undefined && <span>(from {showValue(value)})</span>}</div></div>}
       {capture.kind === "cmd" && <Command name="Command" text={capture.command} />}
       <Facts capture={capture} />
       {capture.kind === "cmd" && moved && <Replay capture={capture} replay={replay} />}
@@ -139,7 +138,10 @@ function Title({ source }: { source: string }) {
 
 function Index({ open }: { open: (ref: string, from: Element) => void }) {
   const { bundle } = useLt()
+  const replays = Object.values(bundle.replay)
   return (
+    <>
+    {replays.length > 0 && <p className="lt-replayed">Replayed at {[...new Set(replays.map((item) => shortSha(item.targetSha)))].map((sha) => <code key={sha}>{sha}</code>)}{(["fresh", "changed", "stale"] as const).map((status) => <span key={status} className="lt-status" data-status={status}>{replays.filter((item) => item.status === status).length} {status}</span>)}</p>}
     <ul className="lt-index">{Object.values(bundle.captures).map((item) => (
       <li key={item.id}><button type="button" onClick={(event) => open(`lt:${item.id}`, event.currentTarget)}>
         <b>{nameOf(item)}</b>
@@ -148,10 +150,11 @@ function Index({ open }: { open: (ref: string, from: Element) => void }) {
         {bundle.replay[item.id] && <StatusBadge status={bundle.replay[item.id]!.status} />}
       </button></li>
     ))}</ul>
+    </>
   )
 }
 
-/** The primary source of one claim. It docks beside the page, or covers its foot on a phone, and never reflows it. */
+/** The primary source of one claim. It slides over the page beside the text, or over its foot on a phone, and never reflows it. */
 export function ProvenanceDrawer({ source, close, browse }: { source: string | undefined; close: () => void; browse: () => void }) {
   const { open } = useLt()
   // Closing slides out what was showing, so the last source stays drawn until the drawer is gone.

@@ -202,7 +202,7 @@ export function Diff({ capture: name, file: only, title, view: initial = "unifie
   const single = only === undefined ? undefined : files[0]!
   return (
     <Figure
-      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status}
+      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status} wide
       tools={<>{single && fileStat(single.file)}<span className="lt-segments" role="group" aria-label="Diff view">{(["unified", "split"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item === "split" ? "Split" : "Unified"}</button>)}</span></>}
     >
       {single ? <FileHunks file={single.file} at={`lt:${capture.id}#/files/${single.index}`} view={view} /> : <Files files={files} base={`lt:${capture.id}`} initial={size <= 200} view={view} />}

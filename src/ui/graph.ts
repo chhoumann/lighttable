@@ -32,24 +32,35 @@ interface Route {
   /** The edge runs against the flow: it was laid out from its target, where its arrow then sits at the start. */
   reversed: boolean
   label?: { main: number; cross: number }
+  /** It joins two neighbors in one block, straight across the room between them. */
+  beside?: boolean
 }
 
 export interface Layout {
   nodes: Map<string, Placed>
-  /** One per edge, in order. An edge from a node to itself has no hops. */
+  /** One per edge, in order. An edge from a node to itself, or to its neighbor in a block, has no hops. */
   routes: Route[]
   length: number
   breadth: number
 }
 
 const NODE_GAP = 26
+/** The most room between two edges on one side of a node, which has it when the node is wide. */
+const WIDE_PORT = 44
 const LANE_GAP = 14
 const LANE = 14
 /** Room between two edges on one side of a node, so each keeps its own target for a pointer. */
 export const PORT = 14
 
+/** Nodes that stand side by side in one layer, in order, with the room between each two. */
+export interface Block {
+  ids: string[]
+  gaps: number[]
+}
+
 interface Item {
-  id?: string
+  /** None for a lane an edge passes through. */
+  block?: Block
   layer: number
   breadth: number
   center: number
@@ -59,6 +70,9 @@ interface Item {
 interface Link {
   from: Item
   to: Item
+  /** How far from the middle of each item the edge's own node is. */
+  fromAt: number
+  toAt: number
   edge: number
   start: number
   end: number
@@ -84,7 +98,7 @@ export function spread(wanted: number[], apart: number[]): number[] {
 }
 
 /** Which edges to turn around so that no cycle is left: those that lead back to a node still being visited. */
-function backEdges(ids: string[], edges: GraphEdge[]): Set<number> {
+function backEdges(ids: string[], edges: Pick<GraphEdge, "from" | "to">[]): Set<number> {
   const out = new Map(ids.map((id) => [id, [] as number[]]))
   edges.forEach((edge, i) => out.get(edge.from)!.push(i))
   const state = new Map<string, "open" | "done">()
@@ -142,19 +156,99 @@ function crossings(layers: Item[][]): number {
 
 const mean = (values: number[]) => values.reduce((sum, value) => sum + value, 0) / values.length
 
-export function layoutGraph(nodes: { id: string; breadth: number }[], edges: GraphEdge[], length: number, gap = 84): Layout {
+/**
+ * Rows for nodes that belong to zones: each zone takes rows of its own, in the order given. Two nodes of a zone that an
+ * edge joins stand side by side when `roomFor` says how far apart, and otherwise never share a row, so an edge runs
+ * either between neighbors or from row to row. A row holds `most` nodes at most, or one block.
+ */
+export function rankByZone(nodes: { id: string; zone: string }[], edges: Pick<GraphEdge, "from" | "to">[], zones: string[], most: number, roomFor: (block: string[], next: string[]) => number | undefined): { rank: Map<string, number>; blocks: Block[]; bands: { zone: string; first: number; last: number }[] } {
+  const rank = new Map<string, number>()
+  const blocks: Block[] = []
+  let row = 0
+  const bands = zones.map((zone) => {
+    const ids = nodes.filter((node) => node.zone === zone).map((node) => node.id)
+    const own = edges.filter((edge) => edge.from !== edge.to && ids.includes(edge.from) && ids.includes(edge.to))
+    const blockOf = new Map(ids.map((id) => [id, { ids: [id], gaps: [] } as Block]))
+    for (const { from, to } of own) {
+      const [left, right] = [blockOf.get(from)!, blockOf.get(to)!]
+      if (left === right || left.ids.at(-1) !== from || right.ids[0] !== to || left.ids.length + right.ids.length > most) continue
+      // Every other edge between the two would have to cross a box.
+      if (own.some((edge) => (edge.from !== from || edge.to !== to) && (edge.from !== to || edge.to !== from) && ((left.ids.includes(edge.from) && right.ids.includes(edge.to)) || (right.ids.includes(edge.from) && left.ids.includes(edge.to))))) continue
+      const gap = roomFor(left.ids, right.ids)
+      if (gap === undefined) continue
+      const joined = { ids: [...left.ids, ...right.ids], gaps: [...left.gaps, gap, ...right.gaps] }
+      for (const id of joined.ids) blockOf.set(id, joined)
+    }
+    const members = [...new Set(blockOf.values())]
+    const name = (id: string) => blockOf.get(id)!.ids[0]!
+    const between = own.filter((edge) => name(edge.from) !== name(edge.to))
+    const heads = members.map((block) => block.ids[0]!)
+    const back = backEdges(heads, between.map((edge) => ({ from: name(edge.from), to: name(edge.to) })))
+    const depth = layerOf(heads, between.map((edge, i) => (back.has(i) ? [name(edge.to), name(edge.from)] : [name(edge.from), name(edge.to)])))
+    const first = row
+    for (const level of [...new Set(depth.values())].sort((a, b) => a - b)) {
+      let held = 0
+      for (const block of members.filter((item) => depth.get(item.ids[0]!) === level)) {
+        if (held && held + block.ids.length > most) [row, held] = [row + 1, 0]
+        for (const id of block.ids) rank.set(id, row)
+        held += block.ids.length
+      }
+      row++
+    }
+    blocks.push(...members)
+    return { zone, first, last: row - 1 }
+  })
+  return { rank, blocks, bands }
+}
+
+export interface LayoutOptions {
+  /** The least room after each layer. */
+  gap?: number | ((layer: number) => number)
+  /** The room at the start and the end of the channel after a layer that its labels stay out of. */
+  clear?: (layer: number) => readonly [number, number]
+  /** The least room between two nodes of one layer. */
+  apart?: number
+  /** The least room between two edges on one side of a node. */
+  port?: number
+  /** Keeps the lane of a long edge thin, and its label in the emptiest channel it runs through. */
+  slim?: boolean
+  /** Fixes the layers. Without it each node goes one past its furthest parent. */
+  rank?: ReadonlyMap<string, number>
+  /** Nodes that stay side by side. Every node is in one. */
+  blocks?: Block[]
+}
+
+/** `length` is every node's size along the flow. `before` and `after` keep room free on either side of a node, such as for an edge to itself. */
+export function layoutGraph(nodes: { id: string; breadth: number; before?: number; after?: number }[], edges: GraphEdge[], length: number, { gap = 84, clear = () => [0, 0], apart: least = NODE_GAP, port = PORT, slim = false, rank, blocks = nodes.map((node) => ({ ids: [node.id], gaps: [] })) }: LayoutOptions = {}): Layout {
   const ids = nodes.map((node) => node.id)
+  const blockOf = new Map(blocks.flatMap((block) => block.ids.map((id) => [id, block] as const)))
   const loop = (edge: GraphEdge) => edge.from === edge.to
-  const real = edges.filter((edge) => !loop(edge))
-  const back = backEdges(ids, real)
+  const inside = (edge: GraphEdge) => blockOf.get(edge.from) === blockOf.get(edge.to)
+  const real = edges.filter((edge) => !inside(edge))
+  const back = rank ? new Set(real.flatMap((edge, i) => (rank.get(edge.from)! > rank.get(edge.to)! ? [i] : []))) : backEdges(ids, real)
   const pairs = real.map((edge, i): [string, string] => (back.has(i) ? [edge.to, edge.from] : [edge.from, edge.to]))
-  const depth = layerOf(ids, pairs)
+  const depth = rank ?? layerOf(ids, pairs)
   const first = Math.min(...depth.values())
   const layers: Item[][] = Array.from({ length: Math.max(...depth.values()) - first + 1 }, () => [])
+
+  // A busy node grows until each of its edges has a place on its side.
+  const breadth = new Map(nodes.map(({ id, breadth }) => [id, Math.max(breadth, Math.max(pairs.filter(([from]) => from === id).length, pairs.filter(([, to]) => to === id).length) * port + 12)]))
+  const free = new Map(nodes.map(({ id, before = 0, after = 0 }) => [id, { before, after }]))
   const items = new Map<string, Item>()
-  for (const { id, breadth } of nodes) {
-    const item: Item = { id, layer: depth.get(id)! - first, breadth, center: 0, before: [], after: [] }
-    items.set(id, item)
+  /** Each node's middle, from the middle of its item. */
+  const offset = new Map<string, number>()
+  for (const block of blocks) {
+    let end = 0
+    block.ids.forEach((id, i) => {
+      const middle = end + (i ? block.gaps[i - 1]! : 0) + free.get(id)!.before + breadth.get(id)! / 2
+      offset.set(id, middle)
+      end = middle + breadth.get(id)! / 2 + free.get(id)!.after
+    })
+    const item: Item = { block, layer: depth.get(block.ids[0]!)! - first, breadth: end, center: 0, before: [], after: [] }
+    for (const id of block.ids) {
+      offset.set(id, offset.get(id)! - end / 2)
+      items.set(id, item)
+    }
     layers[item.layer]!.push(item)
   }
 
@@ -164,9 +258,9 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
     const chain: Link[] = []
     let at = start
     for (let layer = start.layer + 1; layer <= end.layer; layer++) {
-      const next: Item = layer === end.layer ? end : { layer, breadth: Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
+      const next: Item = layer === end.layer ? end : { layer, breadth: slim ? LANE : Math.max(LANE, real[edge]!.label?.cross ?? 0), center: 0, before: [], after: [] }
       if (next !== end) layers[layer]!.push(next)
-      const link: Link = { from: at, to: next, edge, start: 0, end: 0 }
+      const link: Link = { from: at, to: next, fromAt: at === start ? offset.get(from)! : 0, toAt: next === end ? offset.get(to)! : 0, edge, start: 0, end: 0 }
       at.after.push(link)
       next.before.push(link)
       chain.push(link)
@@ -174,7 +268,6 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
     }
     return chain
   })
-  for (const item of items.values()) item.breadth = Math.max(item.breadth, Math.max(item.before.length, item.after.length) * PORT + 12)
 
   // Order each layer by where its neighbors sit, back and forth, and keep the order with the fewest crossings.
   const number = () => layers.forEach((layer) => layer.forEach((item, i) => (item.center = i)))
@@ -199,7 +292,7 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
   }
 
   // Pull every item toward its neighbors, as far as the order and the gaps allow.
-  const apart = best.map((layer) => layer.slice(1).map((item, i) => (item.breadth + layer[i]!.breadth) / 2 + (item.id && layer[i]!.id ? NODE_GAP : LANE_GAP)))
+  const apart = best.map((layer) => layer.slice(1).map((item, i) => (item.breadth + layer[i]!.breadth) / 2 + (item.block && layer[i]!.block ? least : LANE_GAP)))
   best.forEach((layer, i) => {
     let at = 0
     layer.forEach((item, k) => (item.center = k === 0 ? 0 : (at += apart[i]![k - 1]!)))
@@ -210,7 +303,7 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
     for (const i of order) {
       const layer = best[i]!
       const wanted = layer.map((item) => {
-        const near = [...item.before.map((link) => link.from.center), ...item.after.map((link) => link.to.center)]
+        const near = [...item.before.map((link) => link.from.center + link.fromAt - link.toAt), ...item.after.map((link) => link.to.center + link.toAt - link.fromAt)]
         return near.length ? mean(near) : item.center
       })
       spread(wanted, apart[i]!).forEach((center, k) => (layer[k]!.center = center))
@@ -218,16 +311,27 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
   }
 
   // Edges leave a side in the order of where they go, so two from one node never cross at its edge.
-  const ports = (links: Link[], item: Item, side: "start" | "end", far: (link: Link) => Item) => {
-    links.sort((a, b) => far(a).center - far(b).center || a.edge - b.edge)
-    links.forEach((link, i) => (link[side] = item.center + (i - (links.length - 1) / 2) * PORT))
+  const ports = (links: Link[], side: "start" | "end", middle: number, breadth: number, far: (link: Link) => number) => {
+    links.sort((a, b) => far(a) - far(b) || a.edge - b.edge)
+    const step = Math.min(WIDE_PORT, Math.max(port, (breadth - 28) / Math.max(1, links.length - 1)))
+    links.forEach((link, i) => (link[side] = middle + (i - (links.length - 1) / 2) * step))
   }
   for (const item of best.flat()) {
-    ports(item.after, item, "start", (link) => link.to)
-    ports(item.before, item, "end", (link) => link.from)
+    for (const at of item.block?.ids.map((id) => ({ offset: offset.get(id)!, breadth: breadth.get(id)! })) ?? [{ offset: 0, breadth: 0 }]) {
+      ports(item.after.filter((link) => link.fromAt === at.offset), "start", item.center + at.offset, at.breadth, (link) => link.to.center + link.toAt)
+      ports(item.before.filter((link) => link.toAt === at.offset), "end", item.center + at.offset, at.breadth, (link) => link.from.center + link.fromAt)
+    }
   }
 
-  const channel = best.map((_, i) => Math.max(gap, ...chains.flatMap((chain, edge) => (chain.length === 1 && chain[0]!.from.layer === i && real[edge]!.label ? [real[edge]!.label!.main + 44] : []))))
+  // The channel that carries each label. A long edge has room for its own in a lane, unless lanes are thin.
+  const carried = new Map<number, number[]>()
+  const crowd = (layer: number) => (carried.get(layer) ?? []).reduce((sum, i) => sum + real[i]!.label!.cross, 0)
+  for (const [i, chain] of [...chains.entries()].filter(([i]) => real[i]!.label).sort(([, a], [, b]) => a.length - b.length)) {
+    if (chain.length > 1 && !slim) continue
+    const layer = chain.map((link) => link.from.layer).reduce((a, b) => (crowd(b) < crowd(a) ? b : a))
+    carried.set(layer, [...(carried.get(layer) ?? []), i])
+  }
+  const channel = best.map((_, i) => Math.max(typeof gap === "number" ? gap : gap(i), ...(carried.get(i) ?? []).map((edge) => real[edge]!.label!.main + 44)))
   const starts: number[] = []
   best.forEach((_, i) => starts.push(i === 0 ? 0 : starts[i - 1]! + length + channel[i - 1]!))
   const top = Math.min(...best.flat().map((item) => item.center - item.breadth / 2))
@@ -237,31 +341,33 @@ export function layoutGraph(nodes: { id: string; breadth: number }[], edges: Gra
     hops: chain.map((link) => ({ from: [starts[link.from.layer]! + length, link.start - top], to: [starts[link.to.layer]!, link.end - top] })),
     reversed: back.has(i),
   }))
-  // A long edge carries its label in a lane, where nothing else is. The rest share a channel, spaced apart along their curves.
-  const sharing = new Map<number, number[]>()
   chains.forEach((chain, i) => {
-    const label = real[i]!.label
-    if (!label) return
-    if (chain.length > 1) {
-      const lane = chain[Math.floor((chain.length - 1) / 2)]!.to
-      routed[i]!.label = { main: starts[lane.layer]! + length / 2, cross: lane.center - top }
-    } else sharing.set(chain[0]!.from.layer, [...(sharing.get(chain[0]!.from.layer) ?? []), i])
+    if (!real[i]!.label || chain.length === 1 || slim) return
+    const lane = chain[Math.floor((chain.length - 1) / 2)]!.to
+    routed[i]!.label = { main: starts[lane.layer]! + length / 2, cross: lane.center - top }
   })
-  for (const group of sharing.values()) {
-    const middle = (i: number) => (routed[i]!.hops[0]!.from[1] + routed[i]!.hops[0]!.to[1]) / 2
+  // Labels that share a channel are spaced apart along their curves, and stay within the drawing.
+  for (const [layer, group] of carried) {
+    const [after, before] = clear(layer)
+    const hopOf = (i: number) => routed[i]!.hops[chains[i]!.findIndex((link) => link.from.layer === layer)]!
+    const middle = (i: number) => (hopOf(i).from[1] + hopOf(i).to[1]) / 2
+    const across = (i: number) => real[i]!.label!.cross
     group.sort((a, b) => middle(a) - middle(b))
-    const at = spread(group.map(middle), group.slice(1).map((i, k) => (real[i]!.label!.cross + real[group[k]!]!.label!.cross) / 2 + 2))
+    const between = group.slice(1).map((i, k) => (across(i) + across(group[k]!)) / 2 + 2)
+    const at = spread(group.map(middle), between)
+    group.forEach((i, k) => (at[k] = Math.max(at[k]!, k ? at[k - 1]! + between[k - 1]! : across(i) / 2)))
+    for (let k = group.length - 1; k >= 0; k--) at[k] = Math.min(at[k]!, k < group.length - 1 ? at[k + 1]! - between[k]! : bottom - top - across(group[k]!) / 2)
     group.forEach((i, k) => {
-      const hop = routed[i]!.hops[0]!
+      const hop = hopOf(i)
       const half = real[i]!.label!.main / 2 + 6
       const main = pointAtCross(hop, at[k]!)
-      routed[i]!.label = { main: Math.min(hop.to[0] - half - 8, Math.max(hop.from[0] + half, main)), cross: at[k]! }
+      routed[i]!.label = { main: Math.min(hop.to[0] - half - Math.max(8, before), Math.max(hop.from[0] + half + after, main)), cross: at[k]! }
     })
   }
   let next = 0
   return {
-    nodes: new Map([...items].map(([id, item]) => [id, { main: starts[item.layer]!, cross: item.center - item.breadth / 2 - top, length, breadth: item.breadth }])),
-    routes: edges.map((edge) => (loop(edge) ? { hops: [], reversed: false } : routed[next++]!)),
+    nodes: new Map([...items].map(([id, item]) => [id, { main: starts[item.layer]!, cross: item.center + offset.get(id)! - breadth.get(id)! / 2 - top, length, breadth: breadth.get(id)! }])),
+    routes: edges.map((edge) => (inside(edge) ? { hops: [], reversed: false, ...(!loop(edge) && { beside: true }) } : routed[next++]!)),
     length: starts.at(-1)! + length,
     breadth: bottom - top,
   }

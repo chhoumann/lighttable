@@ -40,7 +40,7 @@ The cap sits in one place, which the budget check reads too:
 
 <SystemMap capture="map" title="From the cart to the provider" />
 
-An edge is solid when a capture backs it. The dashed ones are how I understand the system, and nothing here proves them.
+An underlined arrow opens the capture that backs it. The paler ones are how I understand the system, and nothing here proves them.
 
 ## What a wait feels like
 
@@ -92,5 +92,3 @@ A fence works too, and needs no closing tag:
 | --- | --- |
 | Refunds | They call the provider directly and never retry |
 | Alerts | They count failed checkouts, so a slow success is invisible |
-
-<Decision title="Should a third attempt still block the page?" options={[{ label: "Keep waiting", detail: "The shopper sees a result, up to two seconds later" }, { label: "Finish in the background", detail: "The page moves on, and an email says how it went" }]} />

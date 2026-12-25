@@ -1,6 +1,6 @@
 import { FileSearch, Menu, Moon, Sun } from "lucide-react"
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react"
-import { shortSha, type Bundle, type Status } from "../model.ts"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
+import type { Bundle, Status } from "../model.ts"
 import { decodeText } from "../text.ts"
 import { LtContext, type Anchor, type Content } from "./context"
 import { FeedbackBar } from "./FeedbackBar"
@@ -20,21 +20,17 @@ const Mark = () => (
   </svg>
 )
 
-/** Follows the reader: the section whose heading last passed under the top bar, and whether the page still shows its own title. */
+/** Follows the reader: the section whose heading last passed under the top bar. */
 function useReading(bundle: Bundle) {
   const [active, setActive] = useState<string>()
-  const [titled, setTitled] = useState(true)
   useEffect(() => {
     let frame = 0
     const read = () => {
       frame = 0
-      const line = (document.querySelector(".lt-bars")?.getBoundingClientRect().bottom ?? 0) + 48
-      const tops = bundle.toc.map((item) => ({ item, top: document.getElementById(item.id)?.getBoundingClientRect().top ?? Infinity }))
+      const line = document.querySelector(".lt-top")!.getBoundingClientRect().bottom + 48
       const atEnd = innerHeight + scrollY >= document.documentElement.scrollHeight - 2 && scrollY > 0
-      const passed = tops.filter(({ item, top }) => item.depth > 1 && item.depth < 4 && top < (atEnd ? innerHeight : line))
-      setActive(passed.at(-1)?.item.id)
-      const title = tops.find(({ item }) => item.depth === 1)
-      setTitled(title ? title.top > 0 : scrollY < 40)
+      const passed = bundle.toc.filter((item) => item.depth > 1 && item.depth < 4 && (document.getElementById(item.id)?.getBoundingClientRect().top ?? Infinity) < (atEnd ? innerHeight : line))
+      setActive(passed.at(-1)?.id)
     }
     const later = () => { frame ||= requestAnimationFrame(read) }
     read()
@@ -46,15 +42,13 @@ function useReading(bundle: Bundle) {
       window.removeEventListener("resize", later)
     }
   }, [bundle])
-  return { active, titled }
+  return active
 }
 
-/** Shown only after a replay: what still holds at the newer commit, and a way to walk the claims that do not. */
-function ReplayBar({ bundle, open }: { bundle: Bundle; open: (ref: string, from: Element) => void }) {
+/** Shown only after a replay that moved something: how many claims no longer hold as captured, each a way to walk them. */
+function Moved({ bundle, open }: { bundle: Bundle; open: (ref: string, from: Element) => void }) {
   const at = useRef<Record<string, number>>({})
-  const results = Object.entries(bundle.replay)
-  if (!results.length) return null
-  const of = (status: Status) => results.filter(([, item]) => item.status === status)
+  const of = (status: Status) => Object.entries(bundle.replay).filter(([, item]) => item.status === status)
   const jump = (status: Status, from: Element) => {
     const claims = [...document.querySelectorAll<HTMLElement>(`.lt-article [data-claim="${status}"]`)]
     const turn = at.current[status] ?? 0
@@ -65,13 +59,9 @@ function ReplayBar({ bundle, open }: { bundle: Bundle; open: (ref: string, from:
     claim.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
     claim.animate([{ outline: "2px solid var(--ring)", outlineOffset: "4px" }, { outline: "2px solid transparent", outlineOffset: "4px" }], { duration: 1800, easing: "ease-in" })
   }
-  return (
-    <div className="lt-replay-bar" role="status" aria-label="Replay">
-      <span><span>Replayed at </span>{[...new Set(results.map(([, item]) => shortSha(item.targetSha)))].map((sha) => <code key={sha}>{sha}</code>)}</span>
-      {(["fresh", "changed", "stale"] as const).map((status) => <span key={status} className="lt-status" data-status={status}>{of(status).length} {status}</span>)}
-      <span className="lt-jumps">{(["stale", "changed"] as const).map((status) => of(status).length > 0 && <button key={status} type="button" onClick={(event) => jump(status, event.currentTarget)}>Next {status}</button>)}</span>
-    </div>
-  )
+  return (["stale", "changed"] as const).map((status) => of(status).length > 0 && (
+    <button key={status} type="button" className="lt-button lt-jump" aria-label={`Next ${status} claim, ${of(status).length} ${status}`} onClick={(event) => jump(status, event.currentTarget)}><span className="lt-status" data-status={status}>{of(status).length} <span>{status}</span></span></button>
+  ))
 }
 
 /** Offers a note on the text the reader has selected. */
@@ -101,16 +91,7 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
   const [source, setSource] = useState<string>()
   const [draft, setDraft] = useState<Anchor | null>(null)
   const [menu, setMenu] = useState(false)
-  const { active, titled } = useReading(bundle)
-  const bars = useRef<HTMLDivElement>(null)
-  // The bars wrap on a narrow page, so a heading a link leads to stops below what they measure and not a guess.
-  useLayoutEffect(() => {
-    const measure = () => document.documentElement.style.setProperty("--lt-bars", `${bars.current!.offsetHeight}px`)
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(bars.current!)
-    return () => observer.disconnect()
-  }, [])
+  const active = useReading(bundle)
   const trigger = useRef<Element>(undefined)
   const open = useCallback((ref: string, from: Element) => {
     if (!from.closest(".lt-drawer")) trigger.current = from
@@ -138,25 +119,20 @@ export function Shell({ bundle, document: Document }: { bundle: Bundle; document
   const captures = Object.keys(bundle.captures).length
   return (
     <LtContext value={context}>
-      <div className="lt-shell" data-drawer={source ? "" : undefined}>
-        <nav className="lt-rail" data-open={menu || undefined} aria-label="Contents">
+      <div className="lt-shell">
+        <header className="lt-top">
           <a className="lt-brand" href="#" onClick={() => setMenu(false)}><Mark /><span>{bundle.title}</span></a>
-          {contents.length > 0 && <ol>{contents.map((item) => <li key={item.id} data-depth={item.depth}><a href={`#${item.id}`} aria-current={active === item.id ? "location" : undefined} onClick={() => setMenu(false)}>{item.text}</a></li>)}</ol>}
+          {contents.length > 0 && <button type="button" className="lt-button lt-menu" aria-label="Contents" aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu aria-hidden="true" /><span>{contents.find((item) => item.id === active)?.text ?? "Contents"}</span></button>}
+          <Moved bundle={bundle} open={open} />
+          {captures > 0 && <button type="button" className="lt-button" aria-label={`Evidence, ${captures} captures`} onClick={(event) => (source === INDEX ? close() : open(INDEX, event.currentTarget))}><FileSearch aria-hidden="true" /><span>Evidence</span> <small>{captures}</small></button>}
+          <FeedbackBar bundle={bundle} draft={draft} setDraft={setDraft} />
+          <button type="button" className="lt-button" aria-label={`Use the ${theme === "dark" ? "light" : "dark"} theme`} data-theme-toggle="" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</button>
+        </header>
+        <nav className="lt-rail" data-open={menu || undefined} aria-label="Contents">
+          <ol>{contents.map((item) => <li key={item.id} data-depth={item.depth}><a href={`#${item.id}`} aria-current={active === item.id ? "location" : undefined} onClick={() => setMenu(false)}>{item.text}</a></li>)}</ol>
         </nav>
         {menu && <div className="lt-scrim" data-menu="" onClick={() => setMenu(false)} />}
-        <div className="lt-main">
-          <div ref={bars} className="lt-bars">
-          <header className="lt-top">
-            <button type="button" className="lt-button lt-menu" aria-label="Contents" aria-expanded={menu} onClick={() => setMenu(true)}><Menu aria-hidden="true" /></button>
-            <span className="lt-top-title" data-hidden={titled || undefined}>{bundle.title}</span>
-            {captures > 0 && <button type="button" className="lt-button" aria-label={`Evidence, ${captures} captures`} onClick={(event) => (source === INDEX ? close() : open(INDEX, event.currentTarget))}><FileSearch aria-hidden="true" /><span>Evidence</span> <small>{captures}</small></button>}
-            <FeedbackBar bundle={bundle} draft={draft} setDraft={setDraft} />
-            <button type="button" className="lt-button" aria-label={`Use the ${theme === "dark" ? "light" : "dark"} theme`} data-theme-toggle="" onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun aria-hidden="true" /> : <Moon aria-hidden="true" />}</button>
-          </header>
-          <ReplayBar bundle={bundle} open={open} />
-          </div>
-          <main><Article document={Document} /></main>
-        </div>
+        <main><Article document={Document} /></main>
         <SelectionNote note={setDraft} />
         <div className="lt-scrim" data-open={source ? "" : undefined} onClick={close} />
         <ProvenanceDrawer source={source} close={close} browse={() => setSource(INDEX)} />

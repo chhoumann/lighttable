@@ -224,6 +224,9 @@ export function claimStatus(ref: Ref, replay: ReplayResult | undefined, value: J
   return { status: replay.status === "stale" ? "stale" : same ? "fresh" : "changed", ...(after !== undefined && !same && { after }) }
 }
 
+/** What a reader calls a capture. */
+export const nameOf = (capture: Capture): string => capture.label ?? (capture.kind === "git-blob" ? `${capture.path}:${capture.startLine}-${capture.endLine}` : capture.id)
+
 export const shortSha = (sha: string) => sha.slice(0, 9)
 
 export function showValue(value: Json | undefined): string {

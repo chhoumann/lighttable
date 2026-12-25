@@ -19,7 +19,7 @@ Inside the document, every inline `<Cite>` value, chart bar, waterfall span, dif
 Clicking one opens the Provenance Drawer beside the page without losing your reading position, showing the exact command, commit SHA, exit code, digest, and highlighted output.
 
 When the codebase moves on, `lighttable replay` re-runs every repository-bound command in a fresh `git archive` export of a newer commit without editing the original captures.
-Values that moved appear inline with `now <value>` chips, broken checks or test runners that silently ran zero tests flip to `stale`, and the drawer diffs the original output against the new run side by side.
+Values that moved read `5 (from 3)` in the sentence that cites them, broken checks or test runners that silently ran zero tests flip to `stale`, and the drawer diffs the original output against the new run side by side.
 
 For `base..head` walkthroughs, `<UndiscussedFiles capture="change" />` mechanically lists every changed file from the diff that the document never names or displays.
 `lighttable build` enforces truth only: unresolved `lt:` references, tampered SHA-256 captures, invalid MDX, files outside the document folder, or leaked credentials and private emails fail the build.
@@ -97,18 +97,25 @@ Run `lighttable <command> --help` for the full flag list.
 ## Built-in components
 
 All components are registered in MDX with zero imports.
+The exact prop shapes are in the [agent skill](skills/lighttable/SKILL.md#atlas-components).
 Documents can also import local `./component.tsx` modules (with plain CSS) and local images inside the document folder.
 
 | Component | Draws |
 | --- | --- |
-| `<Cite ref label? />` | Clickable inline value or claim bound to `lt:<id>`, `#/json/pointer`, or `#L10-L20` (`#L` is refused on `git-diff`; use `#/files/0/hunks/0`). Shows `now <value>` or `stale` after replay. |
+| `<Cite ref label? />` | Clickable inline value or claim bound to `lt:<id>`, `#/json/pointer`, or `#L10-L20` (`#L` is refused on `git-diff`; use `#/files/0/hunks/0`). Reads `5 (from 3)` or `(stale)` after replay. |
 | `<Waterfall capture title? toggles? pointer? />` | Trace timeline over spans (`name`, `service`, `startMs`, `durationMs`, `status`, `matchKind`). Spans with `matchKind: "heuristic"` get striped bars and a live switch that recalculates totals. |
 | `<Chart capture xKey yKey type? title? pointer? />` | Bar (`"bar"`) or stacked (`"stacked"`) SVG chart over captured JSON rows. Clicking a bar opens its exact row and key. |
 | `<Diff capture file? view? title? />` | Syntax-highlighted `git-diff` with word-level change marks, clickable hunk headers, and live Unified / Split switching. |
 | `<Code capture highlight={[start, end]} title? />` | Syntax-highlighted `git-blob`, `file`, or `cmd` output with optional line range highlight. |
-| `<SystemMap capture title? />` | Interactive `{ nodes, edges }` graph with pan, zoom, and hover focus. Edges render solid only when `ref` points at a `cmd`, `git-diff`, or `git-blob` capture; all other edges render dashed as author-drawn. |
+| `<OnePageModel ideas summary? decisions? updates? />` | A system on one page: what it is, the few ideas that explain it, what was settled and why, and what changed since the last update. |
+| `<SystemMap nodes edges zones? />` or `<SystemMap capture />` | Zoned architecture map that switches between Before, After, Changed, and Since last update. Clicking a node shows its role, before and after, files, connections, and evidence. An underlined arrow opens the capture behind it. |
+| `<TrustMatrix hops />` | Every trust hop: caller, target, credential, what is checked, and what a refusal looks like. |
+| `<SequenceDiagram actors steps />` | Numbered messages between lifelines, with `alt`, `opt`, and `loop` frames, notes, and steps that open. A numbered list on a phone. |
+| `<StateMachine states transitions matrix? />` | Lifecycle diagram with guards and an inspector, plus a decision table for what several facts settle together. |
+| `<SchemaView tables enums? payloads? />` | Tables, columns, migration-only rules, enums, and JSON shapes, with a Changed only filter. |
+| `<ConceptCallout title refs? collapsible?>` | Teaches one idea where the reader needs it. |
 | `<UndiscussedFiles capture title? />` | Changed files in a `git-diff` that the document never mentions or shows, collapsible by file. |
-| `<Callout tone? title?>`, `<Decision title options?>` | Opt-in note (`info`, `warn`, `danger`) and choice blocks. Picking an option stages a note in the reader's Notes popover, which exports as Markdown or JSON. |
+| `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |
 | `<Html title? caption?>` / ```` ```html live ```` | Raw HTML, SVG, CSS, and JavaScript inside a sandboxed null-origin iframe (no JSX escaping) that inherits the page's live light/dark CSS tokens and fonts, labeled `Author HTML`. |
 
 ## What fails a build
