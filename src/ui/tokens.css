@@ -42,6 +42,8 @@
   --chart-5: #ee7fac;
 
   --lt-ink-2: oklch(0.4 0.022 248);
+  /* The outline of a box: 3:1 on every surface, as a shape needs. */
+  --lt-faint: oklch(0.645 0.016 248);
   --lt-soft: oklch(0.952 0.026 248);
   --lt-overlay: oklch(0.21 0.02 248 / 0.32);
   --lt-dot: oklch(0.21 0.018 248 / 0.1);
@@ -96,6 +98,7 @@
   --chart-5: #e24d8b;
 
   --lt-ink-2: oklch(0.81 0.011 248);
+  --lt-faint: oklch(0.54 0.014 248);
   --lt-soft: oklch(0.275 0.045 248);
   --lt-overlay: oklch(0 0 0 / 0.55);
   --lt-dot: oklch(0.955 0.004 248 / 0.09);

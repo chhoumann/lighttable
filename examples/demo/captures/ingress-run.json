@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "id": "ingress-run",
+  "label": "The ingress table test",
+  "kind": "cmd",
+  "command": "sh -c 'cd revos-nixos/fleet-ingress && run=$(go test -count=1 -run TestDashWorkstreamEventSplit -v .); code=$?; list=$(echo \"$run\" | grep -E \"^ +--- \"); echo \"$(echo \"$list\" | grep -c PASS) cases passed, $(echo \"$list\" | grep -c FAIL) failed\"; echo \"$list\" | sed -E \"s/^ +--- ([A-Z]+): [^/]+\\/(.*) \\(.*/\\1 \\2/\"; exit $code'",
+  "argv": [
+    "sh",
+    "-c",
+    "cd revos-nixos/fleet-ingress && run=$(go test -count=1 -run TestDashWorkstreamEventSplit -v .); code=$?; list=$(echo \"$run\" | grep -E \"^ +--- \"); echo \"$(echo \"$list\" | grep -c PASS) cases passed, $(echo \"$list\" | grep -c FAIL) failed\"; echo \"$list\" | sed -E \"s/^ +--- ([A-Z]+): [^/]+\\/(.*) \\(.*/\\1 \\2/\"; exit $code"
+  ],
+  "repo": "chhoumann/fleet",
+  "repoPath": "../fleet",
+  "ref": "fb5636456176e1016c72b3290038278835c43282",
+  "envNames": [],
+  "expectExit": 0,
+  "exitCode": 0,
+  "durationMs": 2018,
+  "stdout": "60 cases passed, 0 failed\nPASS started\nPASS paused\nPASS completed\nPASS card_closed_without_a_card\nPASS card_closed\nPASS card_fields_absent\nPASS no_owner\nPASS raw_bytes_kept\nPASS wrong_secret\nPASS unsigned\nPASS wrong_secret_on_a_bad_payload\nPASS id_absent\nPASS id_unsafe\nPASS id_too_long\nPASS id_not_a_string\nPASS workstream_id_absent\nPASS workstream_id_null\nPASS workstream_id_unsafe\nPASS status_absent\nPASS status_blank\nPASS owner_bot_absent\nPASS owner_bot_not_a_string\nPASS card_id_not_a_string\nPASS unknown_event\nPASS route_not_configured\nPASS steer_text_only\nPASS steer_attachment_only\nPASS steer_annotation_only\nPASS steer_with_everything\nPASS steer_no_owner\nPASS steer_at_the_size_limit\nPASS steer_over_the_size_limit\nPASS steer_wrong_secret\nPASS steer_route_not_configured\nPASS steer_workstream_id_absent\nPASS steer_owner_bot_absent\nPASS steer_message_id_absent\nPASS steer_message_id_unsafe\nPASS steer_callback_url_absent\nPASS steer_callback_url_empty\nPASS steer_callback_url_relative\nPASS steer_callback_url_not_HTTPS\nPASS steer_callback_url_with_a_space\nPASS steer_prompt_absent\nPASS steer_says_nothing\nPASS steer_attachments_absent\nPASS steer_attachments_null\nPASS steer_attachments_not_objects\nPASS steer_attachment_count_absent\nPASS steer_attachment_count_negative\nPASS steer_attachment_count_wrong\nPASS steer_annotations_not_a_list\nPASS steer_annotation_count_absent\nPASS steer_annotation_count_wrong\nPASS steer_event_misspelled\nPASS lifecycle_event_ignores_steer_fields\nPASS steer\nPASS settled\nPASS steer_without_the_workstream_route\nPASS event_only_starts_like_one\n",
+  "stderr": "",
+  "capturedAt": "2026-12-25T16:08:11.678Z",
+  "sha256": "d70adf3e52cc40f2df980211281b0eb5f8743109d2010f5bbff8ced7c3165162"
+}

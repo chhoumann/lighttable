@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "steer-say",
+  "label": "Saying something in the thread",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/workstreams.ts",
+  "startLine": 834,
+  "endLine": 860,
+  "text": "/** Adds to the thread. What the owner says goes to the lead, and the same request sent again adds nothing and tries that again. */\nasync function say(context: Context, workstream: Workstream): Promise<Response> {\n  const { db, request, now, notify, enclose, isOwner } = context;\n  const raw = (await request.json().catch(() => undefined)) as Record<string, unknown> | undefined;\n  const parsed = SAID(raw);\n  if (!parsed.ok) throw invalid(parsed.path, `expected ${parsed.expected}`);\n  const { body: said = '', author, author_name } = parsed.value;\n  const body = said.trim();\n  const byOwner = isByOwner({ isOwner }, author);\n  const id = await context.receiptId(messageScope(workstream.id));\n  const known = await readMessage(db, workstream.id, id);\n  if (known) await sendAgain(context, workstream, known);\n  else {\n    const enclosed = await enclose({ attachments: raw!.attachments, annotations: raw!.annotations });\n    if (!body && enclosed.attachments.length + enclosed.annotations.length === 0) throw invalid('body', 'says nothing');\n    const message: WorkstreamMessage = {\n      id, kind: 'comment', author: byOwner ? 'user' : 'bot', author_name: byOwner ? 'You' : (author_name ?? workstream.owner_bot ?? 'Bot'), body, ...enclosed,\n      meta: null, delivery: byOwner ? 'sending' : null, delivery_error: null, created_at: now,\n    };\n    const bytes = byOwner ? deliveredBytes(steerOf(context, workstream, message)) : 0;\n    if (bytes > MAX_WEBHOOK_BYTES) throw new Refused(json({ error: `Too large to deliver: ${bytes} of ${MAX_WEBHOOK_BYTES} bytes (256 KiB). Shorten or split it.` }, 413));\n    await db.batch([insertMessage(db, workstream.id, message), db.prepare('UPDATE workstreams SET updated_at = ? WHERE id = ?').bind(now, workstream.id)]);\n    if (byOwner) await deliver(context, workstream, message, false);\n    await notify('workstream.message');\n  }\n  return json({ message: await readMessage(db, workstream.id, id), workstream: await readDetail(context, workstream.id) }, known ? 200 : 201);\n}",
+  "capturedAt": "2026-12-25T14:14:14.363Z",
+  "sha256": "f44df74d048fc8ee2be8140c2bcf2dc41592370a7991995f49b8a6d1712988a6"
+}

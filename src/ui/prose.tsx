@@ -1,30 +1,32 @@
-import { CircleAlert, Info, Split, TriangleAlert } from "lucide-react"
-import { isValidElement, useState, type ComponentProps, type ReactNode } from "react"
-import { showValue, type Capture } from "../model.ts"
+import { CircleAlert, Info, TriangleAlert } from "lucide-react"
+import { isValidElement, type ComponentProps, type ReactNode } from "react"
+import { nameOf, showValue } from "../model.ts"
 import { Chart } from "./Chart"
 import { Code, Diff, Highlighted, UndiscussedFiles } from "./code"
-import { act, fail, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
+import { act, fail, InlineCode, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
+import { ConceptCallout } from "./ConceptCallout"
 import { HtmlFrame } from "./HtmlFrame"
+import { OnePageModel } from "./OnePageModel"
+import { SchemaView } from "./SchemaView"
+import { SequenceDiagram } from "./SequenceDiagram"
+import { StateMachine } from "./StateMachine"
 import { SystemMap } from "./SystemMap"
+import { TrustMatrix } from "./TrustMatrix"
 import { Waterfall } from "./Waterfall"
 
-export function nameOf(capture: Capture): string {
-  return capture.label ?? (capture.kind === "git-blob" ? `${capture.path}:${capture.startLine}-${capture.endLine}` : capture.id)
-}
-
-/** A claim in running text. With no label it shows the exact captured value, so the number cannot drift from its source. */
+/** A claim in running text. With no label it shows the exact captured value, so the number cannot drift from its source. After a replay that moved it, the newer value leads and the captured one follows. */
 function Cite({ ref: source, label, children }: { ref: string; label?: ReactNode; children?: ReactNode }) {
   const { open } = useLt()
   if (typeof source !== "string") fail("Cite", 'needs ref="lt:<captureId>"')
   const { ref, capture, value, status, after } = useClaim(source)
-  const text = label ?? children ?? (value === undefined ? nameOf(capture) : showValue(value).slice(0, 120))
+  const own = label ?? children
+  const text = own ?? (value === undefined ? nameOf(capture) : showValue(value).slice(0, 120))
   const failed = value === undefined && capture.kind === "cmd" && capture.exitCode !== (capture.expectExit ?? 0)
-  const moved = status === "changed" && after !== undefined && typeof after !== "object"
+  const now = status === "changed" && after !== undefined && typeof after !== "object" ? showValue(after).slice(0, 40) : undefined
+  const aside = failed ? `exit ${capture.exitCode}` : now === undefined ? (status === "fresh" ? undefined : status) : own ? `now ${now}` : `from ${String(text)}`
   return (
     <span className="lt-cite" data-ref={source} data-claim={status} title={`${ref.pointer ?? (ref.lines ? `lines ${ref.lines.join("-")}` : "whole capture")} of ${capture.id}`} {...act((from) => open(source, from))}>
-      <span>{text}</span>
-      {failed && <span className="lt-chip">exit {capture.exitCode}</span>}
-      {status && status !== "fresh" && <span className="lt-chip" data-status={status}>{moved ? `now ${showValue(after).slice(0, 40)}` : status}</span>}
+      <span>{own ? text : (now ?? text)}</span>{aside && <span className="lt-from" data-status={status}> ({aside})</span>}
     </span>
   )
 }
@@ -34,26 +36,6 @@ const TONES = { info: Info, warn: TriangleAlert, danger: CircleAlert }
 function Callout({ tone = "info", title, children }: { tone?: "info" | "warn" | "danger"; title?: string; children?: ReactNode }) {
   const Icon = TONES[tone] ?? fail("Callout", `tone must be info, warn or danger, not "${tone}"`)
   return <aside className="lt-callout" data-tone={tone}><Icon aria-hidden="true" /><div>{title && <strong>{title}</strong>}{children}</div></aside>
-}
-
-/** A choice put to the reader. Picking one opens a note with the pick, so it leaves with the rest of their feedback. */
-function Decision({ title, options = [], children }: { title: string; options?: { label: string; detail?: string }[]; children?: ReactNode }) {
-  const { note } = useLt()
-  const [picked, setPicked] = useState<string>()
-  if (typeof title !== "string") fail("Decision", "needs a title")
-  if (!Array.isArray(options) || options.some((item) => typeof item?.label !== "string")) fail("Decision", "options must be a list of { label, detail? }")
-  return (
-    <aside className="lt-callout" data-tone="decision">
-      <Split aria-hidden="true" />
-      <div><strong>{title}</strong>
-      {children}
-      {options.length > 0 && <div className="lt-options">{options.map((item) => (
-        <button key={item.label} type="button" aria-pressed={picked === item.label} onClick={() => { setPicked(item.label); note({ id: "", label: `Decision: ${title}`, quote: item.label }) }}>
-          <b>{item.label}</b>{item.detail && <span>{item.detail}</span>}
-        </button>
-      ))}</div>}</div>
-    </aside>
-  )
 }
 
 const textOf = (node: ReactNode): string => (typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join("") : isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "")
@@ -79,11 +61,13 @@ function Image(props: ComponentProps<"img">) {
 /** What a document can use without an import. Its own components win over these. */
 export const components = {
   Cite: located(Cite), Waterfall: located(Waterfall), Chart: located(Chart), Diff: located(Diff), Code: located(Code), UndiscussedFiles: located(UndiscussedFiles), SystemMap: located(SystemMap),
-  HtmlFrame: located(HtmlFrame), Html: located(HtmlFrame), Callout: located(Callout), Decision: located(Decision), StatusBadge: located(StatusBadge),
+  OnePageModel: located(OnePageModel), TrustMatrix: located(TrustMatrix), SequenceDiagram: located(SequenceDiagram), StateMachine: located(StateMachine), SchemaView: located(SchemaView), ConceptCallout: located(ConceptCallout),
+  HtmlFrame: located(HtmlFrame), Html: located(HtmlFrame), Callout: located(Callout), StatusBadge: located(StatusBadge),
   h1: heading("h1"), h2: heading("h2"), h3: heading("h3"), h4: heading("h4"),
   a: Anchor,
   // Where the compiler sends an <a> or <img> whose address is computed.
   LtAnchor: located(Anchor), LtImage: located(Image),
   table: (props: ComponentProps<"table">) => <div className="lt-table" tabIndex={0}><table {...props} /></div>,
   pre: Pre,
+  code: InlineCode,
 }

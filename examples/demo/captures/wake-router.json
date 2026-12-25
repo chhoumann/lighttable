@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "id": "wake-router",
+  "label": "fleet#394: what the lead is told",
+  "kind": "git-diff",
+  "repo": "chhoumann/fleet",
+  "base": "13df588a349ee5dfe9c8137f6486f3c133fd9191",
+  "head": "fb5636456176e1016c72b3290038278835c43282",
+  "path": "revos-nixos/rouse-dash-feed-wake.py",
+  "files": [
+    {
+      "path": "revos-nixos/rouse-dash-feed-wake.py",
+      "status": "M",
+      "additions": 16,
+      "deletions": 1,
+      "hunks": [
+        "@@ -82,7 +82,7 @@ def with_workstream_summary(envelope: Mapping[str, Any]) -> dict[str, Any] | Non\n         return None\n     workstream_id = state.get(\"workstream_id\")\n     title = state.get(\"workstream_title\")\n-    if event in (\"workstream.stalled\", \"workstream.braked\") and isinstance(title, str) and title.strip():\n+    if event in (\"workstream.stalled\", \"workstream.braked\", \"workstream.steer\") and isinstance(title, str) and title.strip():\n         workstream_id = f\"{workstream_id} ({' '.join(title.split())})\"\n     if event == \"workstream.braked\":\n         return {\n",
+        "@@ -93,6 +93,21 @@ def with_workstream_summary(envelope: Mapping[str, Any]) -> dict[str, Any] | Non\n                 \"Review the Dash Workstream and its Orca Item. This is an escalation only. Do not redispatch.\"\n             ),\n         }\n+    if event == \"workstream.steer\":\n+        # The relay leaves lists out and flattens the text, so point to the stored event.\n+        subject = f\"workstream:{state.get('workstream_id')}:{state.get('id')}\"\n+        callback = state.get(\"callback_url\")\n+        reply = \"\"\n+        if isinstance(callback, str) and callback.strip():\n+            reply = f' Reply with POST {\"\".join(callback.split())} (Bearer DASH_FEED_TOKEN, JSON {{\"body\": \"<reply>\"}}).'\n+        return {\n+            **envelope,\n+            \"summary\": (\n+                f\"Christian sent a Mission Thread steer message on Dash Workstream {workstream_id}. \"\n+                \"Read its full steer_prompt, attachments and annotations via \"\n+                f\"rouse events --subject {subject} --json and act on it.{reply}\"\n+            ),\n+        }\n     return {\n         **envelope,\n         \"summary\": (\n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:15.221Z",
+  "sha256": "4f248567b0ed0c4858401ad51f1ba62de84984f8cd3a6e64d968aca06e48d1b9"
+}

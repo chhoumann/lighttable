@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "id": "hub-receipt",
+  "label": "FeedHub writes the outcome back and tells every client",
+  "kind": "git-diff",
+  "repo": "chhoumann/dash",
+  "base": "a51e6b965f583d61079cb1fe030028969b363829",
+  "head": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/feed-hub.ts",
+  "files": [
+    {
+      "path": "src/feed-hub.ts",
+      "status": "M",
+      "additions": 8,
+      "deletions": 0,
+      "hunks": [
+        "@@ -25,6 +25,7 @@ import type { FeedPlacement, FeedRead } from './shared/feed-types';\n import type { OrcaItem } from './shared/orca-types';\n import type { Trace } from './trace';\n import type { Env } from './types';\n+import { setDeliveryStmt } from './workstreams';\n \n /**\n  * How long the hub remembers what changed, for a client that comes back with the last `seq` it saw. The feed itself\n",
+        "@@ -152,6 +153,13 @@ export class FeedHub extends DurableObject<Env> {\n       admit: (payload, isCounted) => admitLapse(this.env, payload, isCounted, Date.now()),\n       arrived: (payload, acceptedAt) => lapseArrived(this.env.FEED_DB, payload, acceptedAt),\n       returned: (payload) => lapseReturned(this.env.FEED_DB, payload, Date.now()),\n+    }, async (messageId, delivery, error) => {\n+      try {\n+        const { meta } = await setDeliveryStmt(this.env.FEED_DB, messageId, delivery, error).run();\n+        if (meta.changes > 0) await this.publish('workstream.message');\n+      } catch (err) {\n+        logError({ event: 'workstream.delivery_note_failed', component: 'feed-hub', message_id: messageId, ...errorFields(err) });\n+      }\n     });\n   }\n \n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:14.810Z",
+  "sha256": "a767c6fc3dbc6ee8b121ca4570ba4588d628970c2f1fca1f8a7790717de4b8d8"
+}

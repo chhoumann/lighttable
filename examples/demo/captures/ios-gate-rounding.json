@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "id": "ios-gate-rounding",
+  "label": "The iOS gate rounds to the 0.01 pt it reports",
+  "kind": "git-diff",
+  "repo": "chhoumann/dash",
+  "base": "a51e6b965f583d61079cb1fe030028969b363829",
+  "head": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "ios/FramelineGate/invariants.mjs",
+  "files": [
+    {
+      "path": "ios/FramelineGate/invariants.mjs",
+      "status": "M",
+      "additions": 9,
+      "deletions": 4,
+      "hunks": [
+        "@@ -22,7 +22,7 @@\n //   home/composer                  Home's composer     .../field, .../send, and .../mic, .../photo, .../paperclip and .../clipboard with an .../icon each\n //   segments                       Switch of the Inbox .../count\n //   proposal-<workstream>          Proposal or its confirmation .../icon, .../title, .../reason, .../start, .../dismiss, or .../started, .../undo\n-//   workstream                     Pushed workstream   .../title, .../fraction, .../brief, .../fold (More or Less), .../step-<step>/title, .../card-<card>, .../complete, .../standing-<n>, .../verdict, .../pull-<key>, .../shared-<workstream>-<key>\n+//   workstream                     Pushed workstream   .../title, .../lead, .../brief, .../fold (More or Less), .../step-<step>/title, .../card-<card>, .../complete, .../standing-<n>, .../unreached, .../answer, .../memory, .../verdict, .../check-<n>/criterion, .../summary, .../judge, .../proof, .../found-<step>/title, .../accept-<step>, .../drop-<step>, .../finished, .../said, .../undo-<step>, .../still-<step>, .../reopen, .../ask-fix, .../add-step, .../add-check, .../over, .../hide, .../group-<name>/name, and inside one .../clip-<key>/film-<key>, .../offline-<key>/title, .../shot-<n> in a row that scrolls, .../artifact-<key>, .../pull-<key>, .../shared-<workstream>-<key>\n //   detail/workstream-<id>         Link to a workstream .../workstream, .../fraction\n //   <scope>/el-<element>           FeedSpec element    callout: .../title, .../text; media: .../tile-<n>, .../image, and .../chapters with .../timeline, .../timeline/tick-<n>, .../clock and .../pills/chapter-<n> in a row that scrolls\n //   <scope>/comment-<event>        Activity comment    .../author, .../age, .../body, and its notes .../note-<n> with .../about, .../words, .../picture and .../player\n",
+        "@@ -623,16 +623,21 @@ function workstreamTargets(frame) {\n   const controls = frame.nodes.filter((n) => {\n     if (n.role !== \"button\" || n.opacity === 0) return false;\n     const name = last(n.id);\n-    return [\"segments\", \"fold\", \"complete\"].includes(name) || /^(step|card|workstream|pull|shared)-/.test(name) || (/(^|\\/)(proposal-[^/]+|workstream)$/.test(parentOf(n.id)) && [\"start\", \"dismiss\", \"undo\"].includes(name));\n+    return [\"segments\", \"fold\", \"complete\", \"reopen\", \"finished\", \"over\", \"hide\", \"memory\", \"proof\", \"retry\", \"add-step\", \"add-check\", \"ask-fix\"].includes(name) || /^(step|card|workstream|pull|shared|accept|drop|undo|shot|tile|artifact)-/.test(name) || (/(^|\\/)(proposal-[^/]+|workstream)$/.test(parentOf(n.id)) && [\"start\", \"dismiss\", \"undo\"].includes(name));\n   });\n   let worst = null;\n-  const found = (amount, nodes, what) => {\n+  const found = (exact, nodes, what) => {\n+    // Of two rounded rects, and without what binary fractions add to that.\n+    const amount = Number(fmt(exact));\n     if (amount > EPS && (!worst || amount > worst.amount)) worst = { amount, nodes, region: nodes[0].layoutBox, measure: { what, node: nodes[0].id } };\n   };\n   for (const [i, n] of controls.entries()) {\n     const box = n.layoutBox;\n     found(WORKSTREAM_TARGET - Math.min(box.width, box.height), [n], \"too small by\");\n-    found(Math.max(-box.x, right(box) - frame.viewport.width), [n], \"off the screen by\");\n+    // A frame with a least width keeps to the room it was offered, also when the words in it do not.\n+    // A picture in a row to swipe through is off the screen until it is swiped to, and as large there.\n+    if (!last(n.id).startsWith(\"shot-\")) for (const one of [n, ...frame.nodes.filter((t) => t.role === \"text\" && t.id.startsWith(`${n.id}/`))])\n+      found(Math.max(-one.layoutBox.x, right(one.layoutBox) - frame.viewport.width), [one], \"off the screen by\");\n     for (const other of controls.slice(i + 1)) {\n       const b = other.layoutBox;\n       const apart = Math.max(b.x - right(box), box.x - right(b), b.y - bottom(box), box.y - bottom(b));\n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:14.969Z",
+  "sha256": "6f822e673513ccbb362a4cccb6ad2a5a1ee31a7b7a8be704423250caff624f48"
+}

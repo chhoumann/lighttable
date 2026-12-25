@@ -1,0 +1,27 @@
+{
+  "v": 1,
+  "id": "dash-facts",
+  "label": "Dash before and after, counted",
+  "kind": "cmd",
+  "command": "node -e 'const { existsSync, readdirSync, readFileSync } = require(\"node:fs\")\nconst migrations = readdirSync(\"migrations\").filter((name) => name.endsWith(\".sql\"))\nconst sql = migrations.map((name) => readFileSync(\"migrations/\" + name, \"utf8\")).join(\"\\n\")\nconst cases = \"fixtures/workstreams/standing.json\"\nconsole.log(JSON.stringify({\n  migrations: migrations.length,\n  workstreamTables: sql.match(/CREATE TABLE workstream\\w*/g).length,\n  standingCases: existsSync(cases) ? JSON.parse(readFileSync(cases, \"utf8\")).cases.length : 0,\n}))'",
+  "argv": [
+    "node",
+    "-e",
+    "const { existsSync, readdirSync, readFileSync } = require(\"node:fs\")\nconst migrations = readdirSync(\"migrations\").filter((name) => name.endsWith(\".sql\"))\nconst sql = migrations.map((name) => readFileSync(\"migrations/\" + name, \"utf8\")).join(\"\\n\")\nconst cases = \"fixtures/workstreams/standing.json\"\nconsole.log(JSON.stringify({\n  migrations: migrations.length,\n  workstreamTables: sql.match(/CREATE TABLE workstream\\w*/g).length,\n  standingCases: existsSync(cases) ? JSON.parse(readFileSync(cases, \"utf8\")).cases.length : 0,\n}))"
+  ],
+  "repo": "chhoumann/dash",
+  "repoPath": "../dash",
+  "ref": "a51e6b965f583d61079cb1fe030028969b363829",
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 23,
+  "stdout": "{\"migrations\":23,\"workstreamTables\":3,\"standingCases\":0}\n",
+  "stderr": "",
+  "json": {
+    "migrations": 23,
+    "workstreamTables": 3,
+    "standingCases": 0
+  },
+  "capturedAt": "2026-12-25T14:14:16.237Z",
+  "sha256": "3d75c949764846c0ac4ac5d66e8cc7c420649c826e2d220fb25470424938cd13"
+}

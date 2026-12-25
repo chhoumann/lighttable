@@ -1,0 +1,75 @@
+---
+title: Every other component
+---
+
+# Every other component
+
+A delivery is attempted up to <Cite ref="lt:policy#/retries" /> times before it is given up, and waits <Cite ref="lt:policy#/worstCaseMs" /> ms in the worst case. [The budget check](lt:budget) holds that under two seconds, and [the retry tests](lt:tests) cover both the last attempt and the first.
+
+<Callout title="This page exists for the browser tests">
+  Between them, it and the demo use every component there is.
+</Callout>
+
+## A trace
+
+Two log lines carry no trace id. They were matched by their timestamps, and the switch takes them out.
+
+<Waterfall capture="trace" title="One batch" />
+
+## Charts
+
+<Chart capture="latency" type="stacked" xKey="day" yKey={["first", "second", "third"]} title="Deliveries by the attempt that succeeded" />
+
+<Chart capture="latency" xKey="day" yKey="third" title="Deliveries that needed a third attempt" />
+
+## A diff and its code
+
+The wait now doubles each time, and `src/delivery/retry.ts` adds up to a quarter of it at random.
+
+<Diff capture="change" file="src/delivery/retry.ts" />
+
+<Code capture="backoff" highlight={[8, 11]} />
+
+<UndiscussedFiles capture="change" />
+
+## A captured map
+
+<SystemMap capture="map" title="From the console to the receiver" />
+
+An underlined arrow opens the capture that backs it.
+
+## Raw HTML
+
+<Html title="Backoff, attempt by attempt" caption="Waits double from 200 ms.">
+  <style>
+    .rows { display: grid; gap: 10px; padding: 20px 22px; border-radius: 12px; background: var(--muted); }
+    .bar { height: 12px; border-radius: 3px; background: var(--chart-1); }
+    label { display: flex; gap: 12px; font-size: 13px; color: var(--muted-foreground); }
+  </style>
+  <div class="rows">
+    <div id="rows" class="rows" style="padding: 0"></div>
+    <label>Attempts <input id="n" type="range" min="2" max="5" value="3"></label>
+  </div>
+  <script>
+    const n = document.getElementById("n")
+    const draw = () => { document.getElementById("rows").innerHTML = Array.from({ length: +n.value - 1 }, (_, i) => `<div class="bar" style="width:${2 ** i * 12}%"></div>`).join("") }
+    n.addEventListener("input", draw)
+    draw()
+  </script>
+</Html>
+
+A fence works too, and needs no closing tag:
+
+```html live caption="Three attempts inside the two-second budget"
+<svg viewBox="0 0 640 56" role="img" aria-label="Attempts on a time line">
+  <line x1="0" x2="640" y1="28" y2="28" stroke="var(--border)" />
+  <g fill="var(--chart-3)"><circle cx="8" cy="28" r="7" /><circle cx="70" cy="28" r="7" /><circle cx="195" cy="28" r="7" /></g>
+</svg>
+```
+
+## A table
+
+| Question | Where it stands |
+| --- | --- |
+| Batches | Sent in order, one at a time |
+| Alerts | They count failed deliveries |

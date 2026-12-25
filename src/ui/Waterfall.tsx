@@ -56,7 +56,7 @@ export function Waterfall({ capture: name, title, toggles, pointer }: { capture:
 
   return (
     <Figure
-      kind="waterfall" title={title ?? capture.label ?? "Trace"} source={`lt:${capture.id}`} status={status}
+      kind="waterfall" title={title ?? capture.label ?? "Trace"} source={`lt:${capture.id}`} status={status} wide
     >
       {assumptions.length > 0 && <div className="lt-toggles">{assumptions.map((item, i) => (
         <label key={item.label}>

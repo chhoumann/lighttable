@@ -154,7 +154,7 @@ export function DiffLines({ lines, view, language, fold = false }: { lines: Diff
   )
 }
 
-export const fileStat = (file: DiffFile) => <span className="lt-stat">{file.binary ? "binary" : <><ins>+{file.additions}</ins><del>-{file.deletions}</del></>}</span>
+const fileStat = (file: DiffFile) => <span className="lt-stat">{file.binary ? "binary" : <><ins>+{file.additions}</ins><del>-{file.deletions}</del></>}</span>
 
 /** One file's hunks. Each hunk header opens that hunk's record. */
 export function FileHunks({ file, at, view = "unified" }: { file: DiffFile; at?: string; view?: View }) {
@@ -174,8 +174,8 @@ export function Hunk({ hunk, path, at, view = "unified" }: { hunk: string; path:
 }
 
 /** Files as disclosures. A closed one renders no lines, so a large diff costs only what is open. */
-function Files({ files, base, initial, view }: { files: { file: DiffFile; index: number }[]; base: string; initial: boolean; view?: View }) {
-  const [open, setOpen] = useState(() => new Set(initial ? files.map(({ index }) => index) : []))
+export function Files({ files, base, initial, view }: { files: { file: DiffFile; index: number }[]; base: string; initial: number[]; view?: View }) {
+  const [open, setOpen] = useState(() => new Set(initial))
   return (
     <div className="lt-files">{files.map(({ file, index }) => (
       <details key={index} open={open.has(index)} onToggle={(event) => {
@@ -202,10 +202,10 @@ export function Diff({ capture: name, file: only, title, view: initial = "unifie
   const single = only === undefined ? undefined : files[0]!
   return (
     <Figure
-      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status}
+      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status} wide
       tools={<>{single && fileStat(single.file)}<span className="lt-segments" role="group" aria-label="Diff view">{(["unified", "split"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item === "split" ? "Split" : "Unified"}</button>)}</span></>}
     >
-      {single ? <FileHunks file={single.file} at={`lt:${capture.id}#/files/${single.index}`} view={view} /> : <Files files={files} base={`lt:${capture.id}`} initial={size <= 200} view={view} />}
+      {single ? <FileHunks file={single.file} at={`lt:${capture.id}#/files/${single.index}`} view={view} /> : <Files files={files} base={`lt:${capture.id}`} initial={size <= 200 ? files.map(({ index }) => index) : []} view={view} />}
     </Figure>
   )
 }
@@ -230,7 +230,7 @@ export function UndiscussedFiles({ capture: name, title = "Changed files this pa
   return (
     <Figure kind="undiscussed" title={title} source={`lt:${capture.id}`} status={status}>
       <p className="lt-quiet">{files.length ? `${files.length} of ${capture.files.length} changed files. Open one to read its diff.` : `None: all ${capture.files.length} changed files are mentioned or shown.`}</p>
-      <Files files={files} base={`lt:${capture.id}`} initial={false} />
+      <Files files={files} base={`lt:${capture.id}`} initial={[]} />
     </Figure>
   )
 }

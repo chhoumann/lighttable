@@ -71,7 +71,7 @@ const COMMANDS: Command[] = [
       { name: "ref", value: "<ref>", help: "The commit for cmd and git-blob (default HEAD)." },
       { name: "base", value: "<ref>", help: "git-diff: the commit before." },
       { name: "head", value: "<ref>", help: "git-diff: the commit after (default HEAD)." },
-      { name: "path", value: "<file>", help: "git-blob: a path in the repo. file: a local file." },
+      { name: "path", value: "<file>", help: "git-blob: a path in the repo. git-diff: only this file or folder. file: a local file." },
       { name: "lines", value: "<a-b>", help: "git-blob: only these lines." },
       { name: "setup", value: "<shell>", help: "cmd: run this in the export first, here and on replay, e.g. an install." },
       { name: "env", value: "<K|K=V>", repeat: true, help: "cmd: K passes this shell's value and records the name only; K=V is recorded whole." },

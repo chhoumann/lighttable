@@ -1,0 +1,25 @@
+{
+  "v": 1,
+  "id": "ingress-validator",
+  "label": "fleet#394: what makes a steer valid",
+  "kind": "git-diff",
+  "repo": "chhoumann/fleet",
+  "base": "13df588a349ee5dfe9c8137f6486f3c133fd9191",
+  "head": "fb5636456176e1016c72b3290038278835c43282",
+  "path": "revos-nixos/fleet-ingress/main.go",
+  "files": [
+    {
+      "path": "revos-nixos/fleet-ingress/main.go",
+      "status": "M",
+      "additions": 36,
+      "deletions": 3,
+      "hunks": [
+        "@@ -16,6 +16,7 @@ import (\n \t\"mime\"\n \t\"net\"\n \t\"net/http\"\n+\t\"net/url\"\n \t\"os\"\n \t\"os/signal\"\n \t\"path/filepath\"\n",
+        "@@ -753,9 +754,35 @@ func dashFeedEventName(body []byte) string {\n // dashIDPattern is what the rouse routes accept as an ID.\n var dashIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)\n \n-// validWorkstreamPayload checks the lifecycle webhook that Dash sends for a\n-// workstream. card_id and card_title may be null. owner_bot may be empty, since\n-// a workstream can have no owner. The wake router then picks its fallback chat.\n+// workstreamSteer holds the fields that only workstream.steer carries: what\n+// Christian wrote in the Mission Thread, and where its lead answers.\n+type workstreamSteer struct {\n+\tMessageID       string                       `json:\"message_id\"`\n+\tSteerPrompt     *string                      `json:\"steer_prompt\"`\n+\tAttachmentCount *int                         `json:\"attachment_count\"`\n+\tAttachments     []map[string]json.RawMessage `json:\"attachments\"`\n+\tAnnotationCount *int                         `json:\"annotation_count\"`\n+\tAnnotations     []map[string]json.RawMessage `json:\"annotations\"`\n+\tCallbackURL     string                       `json:\"callback_url\"`\n+}\n+\n+// valid accepts an empty prompt only beside an attachment or annotation.\n+func (s workstreamSteer) valid() bool {\n+\tif !dashIDPattern.MatchString(s.MessageID) || s.SteerPrompt == nil ||\n+\t\ts.Attachments == nil || s.AttachmentCount == nil || *s.AttachmentCount != len(s.Attachments) ||\n+\t\ts.Annotations == nil || s.AnnotationCount == nil || *s.AnnotationCount != len(s.Annotations) {\n+\t\treturn false\n+\t}\n+\tif strings.TrimSpace(*s.SteerPrompt) == \"\" && len(s.Attachments)+len(s.Annotations) == 0 {\n+\t\treturn false\n+\t}\n+\tcallback, err := url.Parse(s.CallbackURL)\n+\treturn err == nil && callback.Scheme == \"https\" && callback.Host != \"\" && !strings.ContainsAny(s.CallbackURL, \" \\t\\r\\n\")\n+}\n+\n+// validWorkstreamPayload checks the webhook that Dash sends for a workstream.\n+// card_id and card_title may be null. owner_bot may be empty, since a workstream\n+// can have no owner. The wake router then picks its fallback chat.\n func validWorkstreamPayload(body []byte) bool {\n \tvar p struct {\n \t\tID              string  `json:\"id\"`\n",
+        "@@ -773,6 +800,12 @@ func validWorkstreamPayload(body []byte) bool {\n \t}\n \tswitch p.Event {\n \tcase \"workstream.started\", \"workstream.paused\", \"workstream.completed\", \"workstream.card_closed\", \"workstream.stalled\", \"workstream.braked\":\n+\tcase \"workstream.steer\":\n+\t\t// Decoded apart, so that these fields never matter to the other events.\n+\t\tvar steer workstreamSteer\n+\t\tif !decodeSingleJSON(body, &steer) || !steer.valid() {\n+\t\t\treturn false\n+\t\t}\n \tdefault:\n \t\treturn false\n \t}\n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:15.052Z",
+  "sha256": "b712450a29e859e26b5af2871e042c86a21046bffe527e1a5c77d59e135e2651"
+}

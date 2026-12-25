@@ -7,7 +7,7 @@ import { before, describe, test } from "node:test"
 import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
 import { ranNoTests } from "../src/tests.ts"
 import { scales } from "./scales.ts"
-import { bundleOf, commit, demo, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
+import { bundleOf, commit, components, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
 
 /* The built command, end to end. Tests run side by side: each waits on processes of its own. */
 
@@ -85,6 +85,27 @@ describe("lighttable", { concurrency: 4 }, () => {
       await rejects(doc, /index\.mdx:1:1: <Chart>: "count" in row 0 of "rows" is not a number/)
     })
 
+    test("an atlas component names what is wrong in its data, and evidence nobody has opened yet still counts", async () => {
+      const graph = (node: string, edge = "") => `<SystemMap nodes={[{ id: "a" }, { id: "b", ${node} }]} edges={[${edge}]} />`
+      await Promise.all(([
+        [graph('refs: "lt:gone"'), /index\.mdx:1:50: lt:gone: there is no capture "gone"/],
+        [graph('change: "new"'), /index\.mdx:1:1: <SystemMap>: nodes\[1\]\.change must be added, modified or removed, not "new"/],
+        [graph('zone: "Edge"'), /<SystemMap>: node "a" needs a zone, since others have one/],
+        [graph("", '{ from: "a", to: "c" }'), /<SystemMap>: edge 0 names "c", which is not a node/],
+        ['<TrustMatrix hops={[{ from: "a", to: "b", credential: "key", enforces: "scope" }]} />', /<TrustMatrix>: hops\[0\] needs rejects/],
+        ['<SequenceDiagram actors={[{ id: "a" }, { id: "b" }]} steps={[{ frame: "alt", branches: [{ when: "x", steps: [{ from: "a", to: "z", label: "go" }] }] }]} />', /<SequenceDiagram>: steps\[0\]\.branches\[0\]\.steps\[0\] names "z", which is not an actor/],
+        ['<StateMachine matrix={{ axes: ["Lease", "Fence"], groups: [{ rules: [{ when: ["held"], then: "write" }] }] }} />', /<StateMachine>: matrix\.groups\[0\]\.rules\[0\]\.when needs one value for each of Lease, Fence/],
+        ['<SchemaView tables={[{ name: "orders", columns: [{ name: "id" }] }]} />', /<SchemaView>: tables\[0\]\.columns\[0\] needs type/],
+        ["<OnePageModel ideas={[]} />", /<OnePageModel>: needs ideas/],
+        ["<ConceptCallout>x</ConceptCallout>", /<ConceptCallout>: needs a title/],
+        ['<Decision title="Ship it?" />', /there is no component <Decision>/],
+      ] as const).map(([source, message]) => rejects(document(source), message)))
+      // Data from a file of its own is not in the document's text, so the component itself checks it.
+      const doc = document('import nodes from "./nodes.json"\n\n<SystemMap nodes={nodes} />')
+      write(doc, { "nodes.json": JSON.stringify([{ id: "a", refs: ["lt:gone"] }]) })
+      await rejects(doc, /index\.mdx:3:1: <SystemMap>: node "a": lt:gone: there is no capture "gone"/)
+    })
+
     test("a credential or private address fails, named by place and never repeated", async () => {
       const token = `ghp_${"a1B2".repeat(9)}`
       const { output } = await rejects(document(`# Hi\n\n${token}\n`), /index\.mdx:3:1: this looks like a credential/)
@@ -137,6 +158,21 @@ describe("lighttable", { concurrency: 4 }, () => {
       const inline = await lighttable(["capture", "--dir", doc, "--id", "inline", "--repo", repo, "--env", `SHOP_TOKEN=${secret}`, "--", "true"])
       assert.equal(inline.code, 2)
       assert.ok(!inline.output.includes(secret))
+    })
+
+    test("a git diff can keep one file of a large change, says so, and refuses one that did not change", async () => {
+      const { repo, first } = newRepo({ "src/a.ts": "1\n", "src/[b].ts": "1\n", "c.ts": "1\n" })
+      commit(repo, { "src/a.ts": "2\n", "src/[b].ts": "2\n" })
+      const doc = document("[One](lt:one#/files/0) of [them](lt:folder)")
+      const diff = (id: string, only: string) => lighttable(["capture", "--dir", doc, "--id", id, "--kind", "git-diff", "--repo", repo, "--base", first, "--path", only])
+      ok(await diff("one", "src/[b].ts"))
+      ok(await diff("folder", "src"))
+      const kept = (id: string) => { const { path, files } = readCaptureFile(doc, id, "git-diff"); return [path, files.map((file) => file.path)] }
+      assert.deepEqual([kept("one"), kept("folder")], [["src/[b].ts", ["src/[b].ts"]], ["src", ["src/[b].ts", "src/a.ts"]]])
+      const refused = await diff("none", "c.ts")
+      assert.equal(refused.code, 2)
+      assert.match(refused.stderr, /does not change "c\.ts"/)
+      ok(await build(doc))
     })
 
     test("a git diff keeps every file's status, counts and verbatim hunks, whatever the user's git config", async () => {
@@ -559,7 +595,7 @@ describe("lighttable", { concurrency: 4 }, () => {
   })
 
   test("a static build holds nothing of the dev toolbar, and dev serves it with live reload", async () => {
-    const doc = demo()
+    const doc = components()
     ok(await build(doc))
     const files = readdirSync(path.join(doc, "dist"), { recursive: true, withFileTypes: true }).filter((item) => item.isFile()).map((item) => path.join(item.parentPath, item.name))
     for (const file of files) assert.doesNotMatch(readFileSync(file, "latin1"), /agentation|__events/i, file)
@@ -589,7 +625,7 @@ describe("lighttable", { concurrency: 4 }, () => {
       const source = readFileSync(index, "utf8")
       writeFileSync(index, `${source}\n[x](lt:missing)\n`)
       await until(/event: problem[\s\S]*index\.mdx:\d+:1: lt:missing/)
-      writeFileSync(index, source.replace("Why checkout waits on retries", "Renamed"))
+      writeFileSync(index, source.replace("Every other component", "Renamed"))
       await until(/event: reload/)
       assert.match(await (await fetch(url)).text(), /<title>Renamed<\/title>/)
       for (const path of ["..%2f..%2fpackage.json", "fonts", "fonts/", "%"]) assert.equal((await fetch(`${url}${path}`)).status, 404, path)
