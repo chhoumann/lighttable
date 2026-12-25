@@ -13,7 +13,7 @@ Run commands via `npx lighttable` after `npm i -D @chhoumann/lighttable`, or sta
 
 - **System explainers:** trace how a subsystem behaves using captured outputs, code slices, and interactive visuals.
 - **Incident and telemetry deep dives:** lay out traces, latency splits, and failing commands where every number opens the raw capture.
-- **`base..head` change walkthroughs:** explain a meaningful diff, show verified runs, and expose untouched files mechanically with `<UndiscussedFiles>`.
+- **`base..head` change walkthroughs:** explain a meaningful diff, show verified runs, and expose undiscussed changed files mechanically with `<UndiscussedFiles>`.
 
 ## Commands
 
@@ -52,7 +52,7 @@ Commands with `--repo` run in an isolated export with no `.git`, no preinstalled
 lighttable replay --dir doc [--repo ../app] [--ref main] [--ids a,b] [--jobs 4]
 ```
 
-Re-runs `cmd` captures recorded with `--repo` in fresh per-command exports of `--ref` without editing originals, writing signed `captures/replay.json`:
+Re-runs `cmd` captures recorded with `--repo` in fresh per-command exports of `--ref` without editing originals, writing `captures/replay.json` with a SHA-256 digest:
 
 - `fresh`: same output and exit code, or `--expect-exit` still holds (and JSON output did not change). A single-value `<Cite>` stays `fresh` if its value did not move inside changed output.
 - `changed`: same exit code with different output, or a failing run that moved exit codes. Primitive claims show an inline `now <value>` chip.
