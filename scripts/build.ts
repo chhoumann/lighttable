@@ -10,7 +10,6 @@
   Everything but Vite is bundled, so an install brings one dependency, and a
   document that imports nothing never loads it.
 */
-import react from "@vitejs/plugin-react"
 import { chmodSync, copyFileSync, existsSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { builtinModules } from "node:module"
 import path from "node:path"
@@ -22,9 +21,10 @@ const source = (file: string) => path.join(ROOT, "src", file)
 const out = path.join(ROOT, "dist")
 const app = path.join(out, "app")
 
-/** Compiled packages keep an empty directive from their type comments, which means nothing. */
+/** Empty directives from type comments and React's "use client" have no effect in these standalone bundles. */
 const onwarn: NonNullable<NonNullable<InlineConfig["build"]>["rolldownOptions"]>["onwarn"] = (warning, warn) => {
-  if (warning.code !== "MODULE_LEVEL_DIRECTIVE") warn(warning)
+  if (warning.code === "MODULE_LEVEL_DIRECTIVE" && /directive "(?:use client)?"/.test(warning.message)) return
+  warn(warning)
 }
 
 /** Every package a bundle took code from, for the license file that ships beside it. */
@@ -43,12 +43,12 @@ const collect: Plugin = {
   },
 }
 
-const shared = { configFile: false, root: ROOT, base: "./", publicDir: false, logLevel: "warn", plugins: [react(), collect], define: { "process.env.NODE_ENV": '"production"' } } satisfies InlineConfig
+const shared = { configFile: false, root: ROOT, base: "./", publicDir: false, logLevel: "warn", plugins: [collect], define: { "process.env.NODE_ENV": '"production"' } } satisfies InlineConfig
 const script = (input: string, name: string): InlineConfig => ({
   ...shared,
   build: {
     outDir: app, emptyOutDir: false, target: "es2023", cssCodeSplit: false, chunkSizeWarningLimit: Infinity,
-    rolldownOptions: { input: source(input), output: { format: "iife", entryFileNames: name, assetFileNames: (asset) => (asset.names.some((item) => item.endsWith(".css")) ? "app.css" : "fonts/[name][extname]") } },
+    rolldownOptions: { onwarn, input: source(input), output: { format: "iife", entryFileNames: name, assetFileNames: (asset) => (asset.names.some((item) => item.endsWith(".css")) ? "app.css" : "fonts/[name][extname]") } },
   },
 })
 const node = (input: string, dir: string, name: string, banner?: string): InlineConfig => ({
