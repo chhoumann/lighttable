@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "refunds",
+  "label": "Migration 0007",
+  "kind": "file",
+  "sourcePath": "migrations/0007_refunds.sql",
+  "text": "-- Refunds get a table of their own, and an order that has money on it can no longer be deleted.\nCREATE TABLE refunds (\n  id uuid PRIMARY KEY,\n  payment_id uuid NOT NULL REFERENCES payments (id) ON DELETE RESTRICT,\n  amount_cents bigint NOT NULL CHECK (amount_cents > 0),\n  reason text NOT NULL,\n  created_at timestamptz NOT NULL DEFAULT now()\n);\n\nALTER TABLE payments\n  DROP CONSTRAINT payments_order_id_fkey,\n  ADD CONSTRAINT payments_order_id_fkey FOREIGN KEY (order_id) REFERENCES orders (id) ON DELETE RESTRICT;\n\nDROP TABLE manual_refunds;\n",
+  "capturedAt": "2026-12-27T23:45:13.940Z",
+  "sha256": "cbb1540f54e8999dbd7c4c8b4459f97fb9085d6a6edc21690a0d91f3eec3a54e"
+}

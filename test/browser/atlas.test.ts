@@ -197,6 +197,9 @@ describe("the atlas", { concurrency: 4 }, () => {
       await opens('.lt-concept [data-ref="lt:standing-fixture"]', /a pass from before the last change is stale/)
       await opens('[data-kind="trust"] [data-ref="lt:ingress-auth"]', /hmac\.Equal/)
       await opens('[data-kind="states"] .lt-standing [data-ref="lt:standing-gates"]', /No Definition of Done/)
+      await opens('[data-kind="schema"] .lt-migrations [data-ref="lt:migration-leases"]', /ALTER TABLE feed_cards ADD COLUMN lease_until/)
+      await opens('[data-kind="schema"] .lt-erd-label[data-relation="workstream_cards feed_cards"]', /card_id. has no foreign key/)
+      await tab.click('[data-kind="schema"] [data-table="feed_cards"]')
       await opens('[data-kind="schema"] .lt-rules [data-ref="lt:migration-tables#L53-L60"]', /CREATE TRIGGER workstream_card_crossed/)
       // A step and a transition say more first, and cite from their panel.
       await tab.click('.lt-message[data-step="4"]')
@@ -247,17 +250,8 @@ describe("the atlas", { concurrency: 4 }, () => {
     })
   })
 
-  test("a schema can show only what changed, and the 30 cases unfold", async () => {
+  test("the 30 cases unfold", async () => {
     await opened(session, demo(), async (tab) => {
-      const tables = () => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.dataset.table!, [...table.querySelectorAll(".lt-columns tbody th code")].map((name) => name.textContent)])))
-      const all = await tables()
-      assert.deepEqual(Object.entries(all).map(([name, columns]) => [name, columns.length]), [["workstream_verdicts", 11], ["workstream_messages", 12], ["workstreams", 20], ["workstream_checklist_items", 10], ["workstream_cards", 2]])
-      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLDetailsElement>("[data-table]")].map((table) => [table.open, table.querySelector("summary .lt-tag")!.textContent])), [[true, "New table"], [true, "New table"], [true, "Altered"], [true, "Altered"], [false, "Unchanged"]])
-      await tab.click('[data-kind="schema"] .lt-segments button:nth-child(2)')
-      assert.deepEqual(await tables(), { workstream_verdicts: all.workstream_verdicts, workstream_messages: all.workstream_messages, workstreams: ["ledger_revision", "orca_item_uid", "judging_json", "completion_json", "deleted_at"], workstream_checklist_items: ["aside", "drop_reason"] }, "a new table stays whole, and an altered one shows its changed columns")
-      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll("[data-table] summary small")].map((item) => item.textContent)), ["11 columns", "12 columns", "5 of 20 columns", "2 of 10 columns"], "a filtered table says how much of it is shown")
-      const constraint = (table: string, column: string) => tab.evaluate((table, column) => [...document.querySelectorAll(`[data-table="${table}"] tbody tr`)].find((row) => row.querySelector("code")!.textContent === column)!.querySelector('[data-label="Constraints"]')!.textContent, table, column)
-      assert.deepEqual([await constraint("workstream_verdicts", "summary"), await constraint("workstream_verdicts", "proof_url"), await constraint("workstream_verdicts", "id")], ["not null", "nullable", "primary key"])
       const cases = () => tab.evaluate(() => { const table = document.querySelector<HTMLDetailsElement>("details.lt-standing")!; return [table.open, [...table.querySelectorAll("tbody tr:not(.lt-group)")].filter((row) => row.checkVisibility()).length] })
       assert.deepEqual(await cases(), [false, 0])
       await tab.click("details.lt-standing > summary")
@@ -305,6 +299,12 @@ describe("the atlas", { concurrency: 4 }, () => {
             part.dispatchEvent(new MouseEvent("click", { bubbles: true }))
             await frame()
             for (const link of part.closest("figure")!.querySelectorAll("section.lt-inspector [data-ref]")) await read(link)
+          }
+          // A schema shows the columns of one table at a time.
+          for (const table of document.querySelectorAll("[data-table]")) {
+            table.dispatchEvent(new MouseEvent("click", { bubbles: true }))
+            await frame()
+            for (const link of document.querySelectorAll(".lt-table-detail [data-ref]")) await read(link)
           }
           return { seen: [...seen].sort(), problems }
         })
@@ -360,9 +360,9 @@ describe("the atlas", { concurrency: 4 }, () => {
       await tab.evaluate(() => document.querySelector('[data-node="lead"]')!.scrollIntoView({ block: "center" }))
       assert.ok(await tab.evaluate(() => { const { top, bottom } = document.querySelector('[data-kind="map"] .lt-segments')!.getBoundingClientRect(); return top >= 52 && bottom < 120 }), "the views stay under the bar")
       // The label and what it names are two columns. Code inside a sentence is not a third.
-      await tab.evaluate(() => { for (const fold of document.querySelectorAll<HTMLDetailsElement>("[data-table]")) fold.open = true })
+      await tab.click('[data-table="workstream_messages"]')
       const cell = await tab.evaluate(() => {
-        const row = [...document.querySelectorAll('[data-table="workstream_messages"] tbody tr')].find((item) => item.querySelector("th")!.textContent!.trim() === "delivery")!
+        const row = [...document.querySelectorAll('[data-detail="workstream_messages"] tbody tr')].find((item) => item.querySelector("th")!.textContent!.trim() === "delivery")!
         const cell = row.querySelector('[data-label="Meaning"]')!
         const words = document.createRange()
         words.selectNodeContents(cell)
@@ -423,7 +423,7 @@ describe("the atlas", { concurrency: 4 }, () => {
       assert.deepEqual([...lit], ["lt:fleet-facts#/events", "lt:fleet-facts#/storedFields", "lt:dash-facts#/standingCases", "lt:dash-facts#/workstreamTables"], "one at a time, down the page")
       // The index says what was replayed and where, a commit at a time.
       await tab.click('.lt-top [aria-label^="Evidence"]')
-      assert.equal(await tab.evaluate(() => document.querySelector(".lt-replayed > span")!.textContent), "Replayed 2 of 32 captures at dash@998aeb6a4, fleet@fb5636456")
+      assert.equal(await tab.evaluate(() => document.querySelector(".lt-replayed > span")!.textContent), "Replayed 2 of 35 captures at dash@998aeb6a4, fleet@fb5636456")
     })
   })
 

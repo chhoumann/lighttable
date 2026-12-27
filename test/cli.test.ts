@@ -87,6 +87,7 @@ describe("lighttable", { concurrency: 4 }, () => {
 
     test("an atlas component names what is wrong in its data, and evidence nobody has opened yet still counts", async () => {
       const graph = (node: string, edge = "") => `<SystemMap nodes={[{ id: "a" }, { id: "b", ${node} }]} edges={[${edge}]} />`
+      const schema = (more: string, column = "", table = "") => `<SchemaView tables={[{ name: "orders", columns: [{ name: "id", type: "uuid" }] }, { name: "payments", change: "removed", ${table} columns: [{ name: "order_id", type: "uuid", ${column} }] }]} ${more} />`
       await Promise.all(([
         [graph('refs: "lt:gone"'), /index\.mdx:1:50: lt:gone: there is no capture "gone"/],
         [graph('change: "new"'), /index\.mdx:1:1: <SystemMap>: nodes\[1\]\.change must be added, modified or removed, not "new"/],
@@ -96,6 +97,15 @@ describe("lighttable", { concurrency: 4 }, () => {
         ['<SequenceDiagram actors={[{ id: "a" }, { id: "b" }]} steps={[{ frame: "alt", branches: [{ when: "x", steps: [{ from: "a", to: "z", label: "go" }] }] }]} />', /<SequenceDiagram>: steps\[0\]\.branches\[0\]\.steps\[0\] names "z", which is not an actor/],
         ['<StateMachine matrix={{ axes: ["Lease", "Fence"], groups: [{ rules: [{ when: ["held"], then: "write" }] }] }} />', /<StateMachine>: matrix\.groups\[0\]\.rules\[0\]\.when needs one value for each of Lease, Fence/],
         ['<SchemaView tables={[{ name: "orders", columns: [{ name: "id" }] }]} />', /<SchemaView>: tables\[0\]\.columns\[0\] needs type/],
+        [schema('relations={[{ from: "payments(orders_id)", to: "orders(id)" }]}'), /<SchemaView>: relations\[0\]\.from names "payments\(orders_id\)", and payments has no column "orders_id"/],
+        [schema('relations={[{ from: "payments(order_id)", to: "orders" }]}'), /<SchemaView>: relations\[0\] needs a column at both ends/],
+        [schema('relations={[{ from: "payments(order_id)", to: "orders(id)", cardinality: "many" }]}'), /cardinality must be N:1, 1:1, 1:N or N:N, not "many"/],
+        [schema('migrations={[{ name: "1", touches: ["refunds"] }]}'), /<SchemaView>: migrations\[0\]\.touches names "refunds", and there is no table "refunds"/],
+        // Neither the table that opens nor the view it opens in decides what is checked.
+        ...["columns", "relations", "migrations", "rules"].map((part) => [
+          part === "columns" ? schema("", 'refs: "lt:gone"') : part === "rules" ? schema("", "", 'rules: [{ name: "i", rule: "x", change: "removed", refs: "lt:gone" }],') : schema(part === "relations" ? 'relations={[{ from: "payments(order_id)", to: "orders(id)", change: "removed", refs: "lt:gone" }]}' : 'migrations={[{ name: "1", touches: ["orders"], refs: "lt:gone" }]}'),
+          /lt:gone: there is no capture "gone"/,
+        ] as const),
         ["<OnePageModel ideas={[]} />", /<OnePageModel>: needs ideas/],
         ["<ConceptCallout>x</ConceptCallout>", /<ConceptCallout>: needs a title/],
         ['<Decision title="Ship it?" />', /there is no component <Decision>/],

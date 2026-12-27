@@ -534,9 +534,11 @@ export function cornersOf(hops: Hop[]): [main: number, cross: number][] {
 const ROUND = 9
 
 /** An SVG path with its corners rounded off. `down` lays the flow down the page. */
-export function pathOf(hops: Hop[], down: boolean): string {
-  const at = ([main, cross]: readonly [number, number]) => (down ? `${round(cross)},${round(main)}` : `${round(main)},${round(cross)}`)
-  const corners = cornersOf(hops).filter((corner, i, all) => !i || Math.hypot(corner[0] - all[i - 1]![0], corner[1] - all[i - 1]![1]) > 0.5)
+export const pathOf = (hops: Hop[], down: boolean) => roundPath(cornersOf(hops).map(([main, cross]) => (down ? [cross, main] : [main, cross])))
+
+export function roundPath(points: [x: number, y: number][]): string {
+  const at = ([x, y]: readonly [number, number]) => `${round(x)},${round(y)}`
+  const corners = points.filter((corner, i, all) => !i || Math.hypot(corner[0] - all[i - 1]![0], corner[1] - all[i - 1]![1]) > 0.5)
   return corners.map((corner, i) => {
     const [before, after] = [corners[i - 1], corners[i + 1]]
     if (!before || !after) return `${i ? "L" : "M"}${at(corner)}`

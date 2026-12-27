@@ -116,7 +116,7 @@ Documents can also import local `./component.tsx` modules (with plain CSS) and l
 | `<TrustMatrix hops />` | Every trust hop: caller, target, credential, enforced checks, and refusal behavior. |
 | `<SequenceDiagram actors steps />` | Numbered message flows across lifelines, with `alt`, `opt`, and `loop` frames, notes, and inspectable steps. Collapses to a numbered list on mobile. |
 | `<StateMachine states transitions matrix? />` | Lifecycle graph with guards, effects, and an inspector, plus an optional decision table (foldable for long tables). |
-| `<SchemaView tables enums? payloads? />` | Tables, columns, migration-only rules, enums, and JSON payloads, with a Changed only filter. |
+| `<SchemaView tables relations? migrations? enums? payloads? />` | Tables as boxes joined by their foreign keys (`N:1, CASCADE → RESTRICT`), in Before, After, and Combined views. Picking a migration lights up what it touches, and picking a table lists its columns, constraints, and evidence. |
 | `<ConceptCallout title refs? collapsible?>` | Short first-principles explanation placed inline where a design question comes up. |
 | `<UndiscussedFiles capture title? />` | Lists changed files from a `git-diff` that the atlas never mentions or displays, collapsible per file. |
 | `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |

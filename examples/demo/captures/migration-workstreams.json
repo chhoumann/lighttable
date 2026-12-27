@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "migration-workstreams",
+  "label": "Migration 0021: Workstreams, their cards and their steps",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "migrations/0021_workstreams.sql",
+  "startLine": 5,
+  "endLine": 38,
+  "text": "CREATE TABLE workstreams (\n  id TEXT PRIMARY KEY,\n  title TEXT NOT NULL,\n  brief TEXT,\n  final_check TEXT,\n  reason TEXT,\n  status TEXT NOT NULL CHECK (status IN ('proposed', 'active', 'paused', 'completed')),\n  owner_bot TEXT,\n  created_at TEXT NOT NULL,\n  updated_at TEXT NOT NULL\n);\n\n-- Most cards are in none. One card can serve several workstreams, and one workstream takes cards of any bot.\n-- `card_id` has no foreign key, like every other table about cards.\nCREATE TABLE workstream_cards (\n  workstream_id TEXT NOT NULL REFERENCES workstreams (id) ON DELETE CASCADE,\n  card_id TEXT NOT NULL,\n  PRIMARY KEY (workstream_id, card_id)\n);\nCREATE INDEX idx_workstream_cards_card ON workstream_cards (card_id);\n\n-- What is left to do. A step can be there long before a card is. The card of a step is also in `workstream_cards`.\nCREATE TABLE workstream_checklist_items (\n  id TEXT PRIMARY KEY,\n  workstream_id TEXT NOT NULL REFERENCES workstreams (id) ON DELETE CASCADE,\n  title TEXT NOT NULL,\n  next_actor TEXT NOT NULL CHECK (next_actor IN ('me', 'bot')),\n  bot TEXT,\n  card_id TEXT,\n  done INTEGER NOT NULL DEFAULT 0 CHECK (done IN (0, 1)),\n  position INTEGER NOT NULL\n);\nCREATE INDEX idx_workstream_checklist_items_workstream ON workstream_checklist_items (workstream_id, position);\nCREATE INDEX idx_workstream_checklist_items_card ON workstream_checklist_items (card_id);",
+  "capturedAt": "2026-12-27T23:44:44.510Z",
+  "sha256": "e14eea2a59903e87baac47448a10c4bce5f96b192227182dd1950c1dc590c5fc"
+}

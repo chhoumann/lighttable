@@ -38,6 +38,63 @@ The wait now doubles each time, and `src/delivery/retry.ts` adds up to a quarter
 
 An underlined arrow opens the capture that backs it.
 
+## A schema
+
+Refunds get a table of their own, and an order that was paid can no longer be deleted.
+
+<SchemaView title="Orders and the money on them" tables={[
+  { name: "customers", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "email", type: "text", constraints: "unique", nullable: false },
+  ] },
+  { name: "orders", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "customer_id", type: "uuid", nullable: false },
+    { name: "total_cents", type: "bigint", nullable: false, before: { type: "integer" }, note: "A large order in yen is more than an integer holds.", refs: "lt:bigint#L2" },
+    { name: "discount_cents", type: "bigint", nullable: false, default: "0", change: "added" },
+    { name: "placed_at", type: "timestamptz", nullable: false },
+  ] },
+  { name: "products", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "name", type: "text", nullable: false },
+  ] },
+  { name: "order_lines", columns: [
+    { name: "order_id", type: "uuid", constraints: "primary key", nullable: false },
+    { name: "product_id", type: "uuid", constraints: "primary key", nullable: false },
+    { name: "quantity", type: "integer", nullable: false },
+    { name: "coupon_code", type: "text", nullable: true, change: "removed" },
+  ] },
+  { name: "payments", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "order_id", type: "uuid", nullable: false },
+    { name: "amount_cents", type: "bigint", nullable: false, before: { type: "integer" } },
+    { name: "provider_ref", type: "text", constraints: "unique", nullable: false },
+  ] },
+  { name: "refunds", change: "added", note: "One row for each refund the provider accepted.", refs: "lt:refunds#L2-L8", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "payment_id", type: "uuid", nullable: false },
+    { name: "amount_cents", type: "bigint", constraints: "check > 0", nullable: false },
+    { name: "reason", type: "text", nullable: false },
+    { name: "created_at", type: "timestamptz", nullable: false, default: "now()" },
+  ] },
+  { name: "manual_refunds", change: "removed", columns: [
+    { name: "id", type: "uuid", constraints: "primary key" },
+    { name: "payment_id", type: "uuid", nullable: false },
+    { name: "amount_cents", type: "integer", nullable: false },
+  ] },
+]} relations={[
+  { from: "orders(customer_id)", to: "customers(id)", onDelete: "RESTRICT" },
+  { from: "order_lines(order_id)", to: "orders(id)", onDelete: "CASCADE" },
+  { from: "order_lines(product_id)", to: "products(id)", onDelete: "RESTRICT" },
+  { from: "payments(order_id)", to: "orders(id)", onDelete: "RESTRICT", before: { onDelete: "CASCADE" }, refs: "lt:refunds#L10-L12" },
+  { from: "refunds(payment_id)", to: "payments(id)", onDelete: "RESTRICT", refs: "lt:refunds#L4" },
+  { from: "manual_refunds(payment_id)", to: "payments(id)", onDelete: "CASCADE" },
+]} migrations={[
+  { name: "0007", title: "Refunds", touches: ["refunds", "payments(order_id)", "manual_refunds"], refs: "lt:refunds" },
+  { name: "0008", title: "Money in bigint", touches: ["orders(total_cents)", "payments(amount_cents)"], refs: "lt:bigint" },
+  { name: "0009", title: "One discount", touches: ["orders(discount_cents)", "order_lines(coupon_code)"], refs: "lt:discount" },
+]} />
+
 ## Raw HTML
 
 <Html title="Backoff, attempt by attempt" caption="Waits double from 200 ms.">

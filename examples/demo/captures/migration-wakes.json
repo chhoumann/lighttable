@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "migration-wakes",
+  "label": "Migration 0022: what a Workstream needs to wake its lead",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "migrations/0022_workstream_wakes.sql",
+  "startLine": 3,
+  "endLine": 8,
+  "text": "-- One document in Stash, which only the lead of the workstream writes.\nALTER TABLE workstreams ADD COLUMN memory_url TEXT;\n\n-- The id of a wake is made from it, so one that has to be sent again has the same id. Set anew with every change of `status`,\n-- and once a wake was delivered and is asked for again. A workstream from before this has none, which is as good a key.\nALTER TABLE workstreams ADD COLUMN status_key TEXT;",
+  "capturedAt": "2026-12-27T23:44:44.662Z",
+  "sha256": "b78a5d724d62d4ddf3d59eadafb40cb60dc803928c3f6409c3e40775aa3ad2cc"
+}

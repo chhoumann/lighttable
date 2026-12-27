@@ -312,12 +312,12 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 
 ## What is stored
 
-Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables, seven columns, two indexes, and one trigger, bringing Dash to <Cite ref="lt:dash-facts#/workstreamTables" /> Workstream tables. Every new column is nullable or carries a default, so the previous Worker build can keep writing during rollout.
+Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables, seven columns, two indexes, and one trigger, bringing Dash to <Cite ref="lt:dash-facts#/workstreamTables" /> Workstream tables. Every new column is nullable or carries a default, so the previous Worker build can keep writing during rollout. Migrations `0021` to `0023` came before this change and built what it extends.
 
 <SchemaView tables={[
   { name: "workstream_verdicts", change: "added", note: "Append-only record of independent judge verdicts, ordered newest last.", refs: { ref: "lt:migration-tables#L19-L33", label: "Migration 0024, lines 19 to 33" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "workstream_id", type: "TEXT", nullable: false },
     { name: "outcome", type: "TEXT", constraints: "check in ('pass', 'fail')", nullable: false },
     { name: "summary", type: "TEXT", nullable: false },
     { name: "criteria_json", type: "TEXT", default: "'[]'", note: "Per-criterion status: pass, fail, or unchecked.", nullable: false },
@@ -330,7 +330,7 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
   ], rules: [{ name: "idx_workstream_verdicts_workstream", rule: "Composite index on `workstream_id`, `judged_at`." }] },
   { name: "workstream_messages", change: "added", note: "Mission Thread entries: owner and bot comments interleaved with plan-change activity lines.", refs: { ref: "lt:migration-tables#L35-L51", label: "Migration 0024, lines 35 to 51" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key", note: "Shared with the webhook delivery ID for idempotency." },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "workstream_id", type: "TEXT", nullable: false },
     { name: "kind", type: "TEXT", constraints: "check in ('comment', 'activity')", nullable: false },
     { name: "author", type: "TEXT", constraints: "check in ('user', 'bot', 'system')", nullable: false },
     { name: "author_name", type: "TEXT", nullable: false },
@@ -363,10 +363,10 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
     { name: "judging_json", type: "TEXT", nullable: true, change: "added", note: "Active judge claim and timestamp." },
     { name: "completion_json", type: "TEXT", nullable: true, change: "added", note: "Audit record of how the Workstream closed." },
     { name: "deleted_at", type: "TEXT", nullable: true, change: "added", note: "Soft-delete timestamp; preserves thread and verdicts for Undo and blocks ID reuse." },
-  ], rules: [{ name: "workstream_card_crossed", change: "added", rule: "Trigger on `feed_cards`. Whenever a linked card transitions to done or reopens, `ledger_revision` increments in SQL so updates from any code path invalidate stale verdicts.", refs: { ref: "lt:migration-tables#L53-L60", label: "The trigger" } }] },
+  ] },
   { name: "workstream_checklist_items", refs: { ref: "lt:migration-columns#L15-L17", label: "Migration 0024, lines 15 to 17" }, columns: [
     { name: "id", type: "TEXT", constraints: "primary key" },
-    { name: "workstream_id", type: "TEXT", constraints: "references workstreams(id), on delete cascade", nullable: false },
+    { name: "workstream_id", type: "TEXT", nullable: false },
     { name: "title", type: "TEXT", nullable: false },
     { name: "next_actor", type: "TEXT", constraints: "check in ('me', 'bot')", nullable: false },
     { name: "bot", type: "TEXT", nullable: true },
@@ -377,9 +377,31 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
     { name: "drop_reason", type: "TEXT", nullable: true, change: "added" },
   ] },
   { name: "workstream_cards", columns: [
-    { name: "workstream_id", type: "TEXT", constraints: ["primary key", "references workstreams(id), on delete cascade"], nullable: false },
+    { name: "workstream_id", type: "TEXT", constraints: "primary key", nullable: false },
     { name: "card_id", type: "TEXT", constraints: "primary key", nullable: false },
   ] },
+  { name: "feed_cards", note: "One row per card. Shown with the 8 of its 37 columns that Workstreams, leases and the trigger use.", columns: [
+    { name: "id", type: "TEXT", constraints: "primary key" },
+    { name: "status", type: "TEXT", default: "'active'", nullable: false },
+    { name: "intent", type: "TEXT", nullable: true },
+    { name: "lease_until", type: "TEXT", nullable: true, note: "Deadline of whatever holds the card." },
+    { name: "lease_gen", type: "INTEGER", default: "0", nullable: false },
+    { name: "lapses", type: "INTEGER", default: "0", nullable: false },
+    { name: "progress_at", type: "TEXT", nullable: true },
+    { name: "lease_run_json", type: "TEXT", nullable: true, note: "The session at work." },
+  ], rules: [{ name: "workstream_card_crossed", change: "added", rule: "Trigger. Whenever a linked card transitions to done or reopens, `ledger_revision` increments in SQL so updates from any code path invalidate stale verdicts.", refs: { ref: "lt:migration-tables#L53-L60", label: "The trigger" } }] },
+]} relations={[
+  { from: "workstream_verdicts(workstream_id)", to: "workstreams(id)", onDelete: "CASCADE", refs: { ref: "lt:migration-tables#L22", label: "Migration 0024, line 22" } },
+  { from: "workstream_messages(workstream_id)", to: "workstreams(id)", onDelete: "CASCADE", refs: { ref: "lt:migration-tables#L39", label: "Migration 0024, line 39" } },
+  { from: "workstream_checklist_items(workstream_id)", to: "workstreams(id)", onDelete: "CASCADE", refs: { ref: "lt:migration-workstreams#L29", label: "Migration 0021, line 29" } },
+  { from: "workstream_cards(workstream_id)", to: "workstreams(id)", onDelete: "CASCADE", refs: { ref: "lt:migration-workstreams#L20", label: "Migration 0021, line 20" } },
+  { from: "workstream_checklist_items(card_id)", to: "feed_cards(id)", enforced: false, refs: { ref: "lt:migration-workstreams#L26-L33", label: "Migration 0021, lines 26 to 33" } },
+  { from: "workstream_cards(card_id)", to: "feed_cards(id)", enforced: false, refs: { ref: "lt:migration-workstreams#L18-L21", label: "Migration 0021, lines 18 to 21" } },
+]} migrations={[
+  { name: "0021", title: "Workstreams", touches: ["workstreams", "workstream_cards", "workstream_checklist_items"], refs: { ref: "lt:migration-workstreams", label: "Lines 5 to 38" } },
+  { name: "0022", title: "Wakes", touches: ["workstreams(memory_url, status_key)"], refs: { ref: "lt:migration-wakes", label: "Lines 3 to 8" } },
+  { name: "0023", title: "Leases", touches: ["workstreams(lease_until, lease_gen, lapses, progress_at)", "feed_cards(lease_until, lease_gen, lapses, progress_at, lease_run_json)"], refs: { ref: "lt:migration-leases", label: "Lines 3 to 18" } },
+  { name: "0024", title: "Mission Room", change: "added", touches: ["workstream_verdicts", "workstream_messages", "workstreams(ledger_revision, orca_item_uid, judging_json, completion_json, deleted_at)", "workstream_checklist_items(aside, drop_reason)", "feed_cards(workstream_card_crossed)"], refs: [{ ref: "lt:migration-columns", label: "Lines 1 to 18" }, { ref: "lt:migration-tables", label: "Lines 19 to 60" }] },
 ]} enums={[
   { name: "outcome", change: "added", values: ["pass", "fail"] },
   { name: "delivery", change: "added", values: ["sending", "delivered", "failed"] },

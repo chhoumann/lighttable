@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "discount",
+  "label": "Migration 0009",
+  "kind": "file",
+  "sourcePath": "migrations/0009_one_discount.sql",
+  "text": "-- A discount is on the order, so a line no longer has a coupon of its own.\nALTER TABLE orders ADD COLUMN discount_cents bigint NOT NULL DEFAULT 0;\nALTER TABLE order_lines DROP COLUMN coupon_code;\n",
+  "capturedAt": "2026-12-27T23:45:14.201Z",
+  "sha256": "01de2ce61407a56f3ba00a86defd82f408132da58fa292b9490a4150ff7d34db"
+}

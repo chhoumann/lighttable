@@ -58,7 +58,7 @@ describe("pages of their own", { concurrency: 4 }, () => {
     try {
       await tab.configure({ ...CASES[0] })
       await tab.load(pathToFileURL(path.join(built, "dist/index.html")).href)
-      assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-figure").length), 7)
+      assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-figure").length), 8)
       assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
     } finally {
       await tab.close()
@@ -281,7 +281,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         assert.ok(await tab.evaluate(() => document.querySelector("iframe")!.getBoundingClientRect().top > innerHeight * 3))
         await noOverflow("the page")
         await shot("page")
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map"])
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map", "schema"])
         // Words keep to a column down the middle, and a wide figure takes the canvas around it.
         const { lefts, words, wide, canvas } = await tab.evaluate(() => {
           const box = (item: Element) => item.getBoundingClientRect()

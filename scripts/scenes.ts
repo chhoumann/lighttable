@@ -36,7 +36,7 @@ export const SCENES: Scene[] = [
   { name: "trust", at: '[data-kind="trust"]', shows: { wide: [[".lt-trust tbody tr:not(.lt-group)", 5]], phone: [[".lt-trust tbody tr:not(.lt-group)", 2]] } },
   { name: "sequence", at: `#a-judge-decides-and-the-plan-moves-on + ${sequence}`, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
   { name: "states", at: states, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 4], [".lt-standing tbody tr", 1]] } },
-  { name: "schema", at: '[data-kind="schema"]', click: ['[data-kind="schema"] .lt-segments button:nth-child(2)'], shows: { wide: [[".lt-columns tbody tr", 11]], phone: [[".lt-columns tbody tr", 3]] } },
+  { name: "schema", at: '[data-kind="schema"]', shows: { wide: [[".lt-erd-table", 6], [".lt-erd-label", 6]], phone: [[".lt-migrations button[aria-pressed]", 5], [".lt-erd-table", 1]] } },
   { name: "evidence", at: "#what-is-stored", click: ['.lt-cite[data-ref="lt:dash-facts#/workstreamTables"]'], shows: { wide: [[run, 3]], phone: [[run, 3]] } },
   { name: "detail-part", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-map-body`, around: 16, only: "wide", shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-part`, 5]] } },
   { name: "detail-panel", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-inspector`, around: 16, only: "wide", shows: { wide: [[`${map} .lt-part`, 5]] } },
@@ -63,7 +63,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
     const cut = (item: Element, room: number) => { const { top, bottom } = box(item); return (top < foot && bottom > foot - room) || (!item.closest(".lt-drawer, .lt-rail, .lt-top, .lt-actors") && top < head - 1 && bottom > head + 1) }
 
     // The picture ends between two lines: what its edge would run through stays out of it, border and all.
-    const units = ".lt-article > :is(p, h2, h3, .lt-concept), tr, .lt-ideas > li > *, .lt-message, .lt-aside, .lt-step, .lt-step-when, .lt-card > button, .lt-card li, .lt-cards h5, .lt-table-note > *, .lt-legend, .lt-updates h4, .lt-updates li, .lt-rules > li, .lt-tables summary, .lt-standing > h4, .lt-row, .lt-rail li, .lt-drawer :is(h3, p, dl > div)"
+    const units = ".lt-article > :is(p, h2, h3, .lt-concept), tr, .lt-ideas > li > *, .lt-message, .lt-aside, .lt-step, .lt-step-when, .lt-card > button, .lt-card li, .lt-cards h5, .lt-table-note > *, .lt-legend, .lt-updates h4, .lt-updates li, .lt-rules > li, .lt-table-detail > header, .lt-erd-name, .lt-erd-row, .lt-erd-more, .lt-erd-label, .lt-standing > h4, .lt-row, .lt-rail li, .lt-drawer :is(h3, p, dl > div)"
     for (const unit of document.querySelectorAll<HTMLElement | SVGElement>(units)) {
       const parts = unit.matches("tr") && getComputedStyle(unit).display !== "table-row" ? [...unit.children] as HTMLElement[] : [unit]
       // A card goes with its name, and a row with its lines.
