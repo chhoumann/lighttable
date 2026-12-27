@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Bootstrap v0.4.0 or retry an existing release at main HEAD
+        description: Retry an existing release at main HEAD
         required: true
         type: string
 
@@ -22,7 +22,7 @@ defaults:
 
 jobs:
   plan:
-    name: Release Please and bootstrap
+    name: Release Please
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
@@ -32,18 +32,8 @@ jobs:
     outputs:
       tag: ${{ steps.target.outputs.tag }}
     steps:
-      - name: Hold Release Please until the baseline is live
-        if: github.event_name == 'push'
-        id: baseline
-        run: |
-          curl -fsS https://registry.npmjs.org/@chhoumann/lighttable -o registry.json
-          if jq -e '.versions["0.4.0"]' registry.json >/dev/null; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "Waiting for the v0.4.0 bootstrap dispatch on main." >> "$GITHUB_STEP_SUMMARY"
-          fi
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
-        if: steps.baseline.outputs.ready == 'true'
+        if: github.event_name == 'push'
         id: release
         with:
           config-file: release-please-config.json
@@ -76,7 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     environment: npm
     permissions:
-      contents: write # Create the initial GitHub release at the verified SHA.
+      contents: read
       id-token: write # Request OIDC credentials for npm and Sigstore.
     env:
       TAG: ${{ needs.plan.outputs.tag }}
@@ -95,12 +85,6 @@ jobs:
           tar xOf lighttable.tgz package/package.json | jq -e --arg tag "$TAG" '
             .name == "@chhoumann/lighttable" and ("v" + .version) == $tag and
             .repository.url == "git+https://github.com/chhoumann/lighttable.git"'
-          if [[ "$TAG" == v0.4.0 && "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG")
-            if [[ "$refs" == '[]' ]]; then
-              gh release create "$TAG" -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --generate-notes
-            fi
-          fi
           gh release view "$TAG" -R "$GITHUB_REPOSITORY"
           sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
           [[ "$sha" == "$GITHUB_SHA" ]]
@@ -113,14 +97,6 @@ jobs:
             echo "$TAG is already on npm. Proceeding to live verification." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          if ! printf '%s\n' 11.5.1 "$(npm --version)" | sort -VC; then
-            curl -fsS https://registry.npmjs.org/npm/-/npm-11.21.3.tgz -o npm.tgz
-            echo 'ee5fc68e724c4bdba38db9d96d9c661d4e736e4be7001ae44d2fbbaa52159514  npm.tgz' | sha256sum -c
-            tar xzf npm.tgz
-            ln -s "$PWD/package/bin/npm-cli.js" "$PWD/npm"
-            export PATH="$PWD:$PATH"
-          fi
-          printf '%s\n' 11.5.1 "$(npm --version)" | sort -VC
           npm publish ./lighttable.tgz --provenance --access public --ignore-scripts
 
   live:
