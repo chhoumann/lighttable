@@ -276,8 +276,9 @@ button.lt-erd-label:hover { color: var(--primary); }
 .lt-erd-type > [data-apart] { display: block; }
 .lt-erd-tie { display: flex; grid-column: 3 / -1; white-space: nowrap; color: var(--lt-ink-2); font: 500 12px/18px var(--font-sans); }
 .lt-erd-more { flex: none; margin-left: calc(var(--keys) + 32px); color: var(--muted-foreground); font-family: var(--font-sans); }
-/* What a migration leaves alone goes grey and loses its fill. It can still be read. */
-.lt-erd .lt-erd-table[data-dim]:not([aria-pressed="true"]) { background: none; box-shadow: inset 0 0 0 1px var(--input); }
+/* What a migration leaves alone goes grey and sinks into the canvas. It can still be read. */
+.lt-erd .lt-erd-table[data-dim] { background: var(--muted); }
+.lt-erd .lt-erd-table[data-dim]:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--input); }
 .lt-erd :is(.lt-erd-table, .lt-erd-row, .lt-erd-label, .lt-erd-more, .lt-erd-tie)[data-dim], .lt-erd-row[data-dim] > .lt-erd-tie { color: var(--muted-foreground); }
 .lt-erd :is(.lt-erd-row, .lt-erd-label)[data-dim] { background: none; }
 .lt-erd .lt-erd-label[data-dim] { background: var(--muted); font-weight: 400; }
