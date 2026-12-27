@@ -1,19 +1,16 @@
 /*
   Fails when a term that must never appear in this repo does: in any tracked
-  or untracked-not-ignored file, in a file's path, in any commit message or
-  author line in `git log --all`, or in any line or path that one of those
-  commits added, even when a later commit removed it. It also fails on the
-  em dash character.
-
-    node scripts/check-clean.ts            the repo this script lives in
-    node scripts/check-clean.ts --dir <d>  every file under <d>, no git
+  or untracked-not-ignored file, in a file's path, in any message or author
+  line of the commits below, or in any line or path that one of those commits
+  added, even when a later commit removed it. It also fails on the em dash
+  character.
 
   The terms are stored base64-encoded and decoded at run time, because this
   file is scanned too. A finding names a term by its position in the decoded
   list, counting from 0, so the check never prints one.
 */
 import { spawnSync } from "node:child_process"
-import { readdirSync, readFileSync, statSync } from "node:fs"
+import { readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 
@@ -22,6 +19,9 @@ const ENCODED =
 /** The terms that ordinary words contain (as in "central" and "decline"), so they match only as whole words. */
 const WHOLE_WORDS = "RW50cmEKQ2xpbmU="
 const EM_DASH = String.fromCharCode(0x2014)
+
+/** What is published or about to be. `--all` would add refs that never leave this machine, such as an editor's checkpoints. */
+const COMMITS = ["HEAD", "--remotes", "--tags"]
 
 const decode = (encoded: string) => Buffer.from(encoded, "base64").toString("utf8").split("\n")
 
@@ -61,29 +61,18 @@ function scanFile(file: string, shown: string): Finding[] {
   return [...pathFindings, ...scanText(bytes.toString("utf8"), shown)]
 }
 
-function walk(dir: string): string[] {
-  return readdirSync(dir).flatMap((name) => {
-    const file = path.join(dir, name)
-    return statSync(file).isDirectory() ? walk(file) : [file]
-  })
-}
-
-function scanDir(dir: string): Finding[] {
-  return walk(dir).flatMap((file) => scanFile(file, path.relative(dir, file)))
-}
-
 function git(repo: string, args: string[]): string {
   const result = spawnSync("git", ["-C", repo, "-c", "core.quotePath=false", ...args], { encoding: "utf8", maxBuffer: 256 * 1024 * 1024 })
   if (result.status !== 0) throw new Error(`git ${args.join(" ")} failed: ${result.stderr}`)
   return result.stdout
 }
 
-/** The lines and paths every commit in `git log --all` added, so a term that a later commit removed still fails. */
+/** The lines and paths every commit added, so a term that a later commit removed still fails. */
 function scanHistory(repo: string): Finding[] {
   const findings: Finding[] = []
   let commit = ""
   // Without rename detection a renamed or copied file counts as added, so its new path is scanned.
-  for (const line of git(repo, ["log", "--all", "--no-renames", "--diff-filter=A", "--name-only", "--format=%x1e%H"]).split("\n")) {
+  for (const line of git(repo, ["log", ...COMMITS, "--no-renames", "--diff-filter=A", "--name-only", "--format=%x1e%H"]).split("\n")) {
     if (line.startsWith("\x1e")) commit = line.slice(1, 13)
     else if (line) findings.push(...scanLine(line, `commit ${commit} ${line} (path)`, 0))
   }
@@ -91,7 +80,7 @@ function scanHistory(repo: string): Finding[] {
   let file = ""
   let at = 0
   let inHunk = false
-  for (const line of git(repo, ["log", "--all", "-p", "-U0", "--no-color", "--find-renames", "--format=%x1e%H"]).split("\n")) {
+  for (const line of git(repo, ["log", ...COMMITS, "-p", "-U0", "--no-color", "--find-renames", "--format=%x1e%H"]).split("\n")) {
     if (line.startsWith("\x1e")) {
       commit = line.slice(1, 13)
       inHunk = false
@@ -121,7 +110,7 @@ function scanRepo(repo: string): Finding[] {
       throw error
     }
   })
-  const log = git(repo, ["log", "--all", "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e"])
+  const log = git(repo, ["log", ...COMMITS, "--format=%H%x1f%an <%ae>%x1f%cn <%ce>%x1f%B%x1e"])
   for (const entry of log.split("\x1e").map((item) => item.trim()).filter(Boolean)) {
     const [sha = "", author = "", committer = "", message = ""] = entry.split("\x1f")
     const commit = sha.slice(0, 12)
@@ -130,17 +119,8 @@ function scanRepo(repo: string): Finding[] {
   return [...findings, ...scanHistory(repo)]
 }
 
-function main(argv: string[]): number {
-  const at = argv.indexOf("--dir")
-  if (argv.length > 0 && (at !== 0 || argv.length !== 2)) {
-    console.error("Usage: node scripts/check-clean.ts [--dir <path>]")
-    return 2
-  }
-  const target = at === 0 ? path.resolve(argv[1]!) : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
-  const findings = at === 0 ? scanDir(target) : scanRepo(target)
-  for (const finding of findings) console.log(`${finding.where}:${finding.line}: ${typeof finding.term === "number" ? `forbidden term ${finding.term}` : "em dash"}`)
-  console.log(findings.length ? `check:clean FAIL: ${findings.length} finding${findings.length === 1 ? "" : "s"} in ${target}` : `check:clean PASS: ${target}`)
-  return findings.length ? 1 : 0
-}
-
-process.exitCode = main(process.argv.slice(2))
+const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const findings = scanRepo(repo)
+for (const finding of findings) console.log(`${finding.where}:${finding.line}: ${typeof finding.term === "number" ? `forbidden term ${finding.term}` : "em dash"}`)
+console.log(findings.length ? `check:clean FAIL: ${findings.length} finding${findings.length === 1 ? "" : "s"} in ${repo}` : `check:clean PASS: ${repo}`)
+process.exitCode = findings.length ? 1 : 0
