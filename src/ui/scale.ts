@@ -20,16 +20,23 @@ export function ticks(min: number, max: number, count: number): number[] {
   return Array.from({ length: Math.ceil(max / step) - first + 1 }, (_, i) => Number(((first + i) * step).toPrecision(12)))
 }
 
-/** An element's width, before paint and as it changes. Node renders at `initial`. */
+/** An element's width, before paint and as it changes, and the most it has had in a window as wide as this one. Node renders at `initial`. */
 export function useWidth<T extends Element>(initial: number) {
   const ref = useRef<T>(null)
-  const [width, setWidth] = useState(initial)
+  const [size, setSize] = useState({ width: initial, most: initial, window: 0 })
   useLayoutEffect(() => {
-    const measure = () => ref.current && setWidth(Math.max(160, Math.floor(ref.current.getBoundingClientRect().width)))
+    const measure = () => {
+      if (!ref.current) return
+      const width = Math.max(160, Math.floor(ref.current.getBoundingClientRect().width))
+      setSize((old) => {
+        const most = old.window === innerWidth ? Math.max(old.most, width) : width
+        return old.width === width && old.most === most && old.window === innerWidth ? old : { width, most, window: innerWidth }
+      })
+    }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(ref.current!)
     return () => observer.disconnect()
   }, [])
-  return [ref, width] as const
+  return [ref, size.width, size.most] as const
 }

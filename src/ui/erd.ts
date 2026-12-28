@@ -1,5 +1,5 @@
 import type { Change } from "./atlas"
-import { textWidth } from "./measure.ts"
+import { textWidth, wrapText } from "./measure.ts"
 
 /*
   What a schema diagram shows in each view, and where. Tables stand in
@@ -86,13 +86,31 @@ export function settle<T extends Table, R extends Relation>(given: T[], links: R
 
 /** What the label of a relation says: how many rows meet how many, and what a delete does. `from` is what it said before. */
 export function labelOf(view: View, { cardinality, onDelete, enforced, before }: Relation): { value: string; from?: string }[] {
-  const rule = enforced === false ? { value: "not enforced" } : valueIn(view, onDelete ?? "", before?.onDelete)
+  const { value, from } = enforced === false ? { value: "not enforced" } : valueIn(view, onDelete ?? "", before?.onDelete)
+  // A rule that is gone is still what changed.
+  const rule = from === undefined ? { value } : { value: value || "none", from: from || "none" }
   return [valueIn(view, cardinality, before?.cardinality), ...(rule.value ? [rule] : [])]
+}
+
+/**
+ * What one of several migrations touches: the columns and rules of each table it reaches. A table named without columns stands
+ * for those that no other migration names, so the one that made a table does not claim what a later one added to it.
+ */
+export function touchedBy(steps: Spot[][], at: number, tables: Table[]): Map<string, Set<string>> {
+  const touched = new Map<string, Set<string>>()
+  for (const { table: name, columns } of steps[at]!) {
+    const table = tables.find((item) => item.name === name)!
+    const others = new Set(steps.flatMap((step, i) => (i === at ? [] : step)).filter((spot) => spot.table === name).flatMap((spot) => spot.columns))
+    const reached = columns.length ? columns : [...table.columns, ...table.rules].map((part) => part.name).filter((part) => !others.has(part))
+    touched.set(name, new Set([...(touched.get(name) ?? []), ...reached]))
+  }
+  return touched
 }
 
 /** The arrow of a label is drawn, not typed. */
 const ARROW = 20
 export const LABEL = { height: 20, size: 12, pad: 7 }
+const sayOf = (parts: ReturnType<typeof labelOf>) => parts.map(({ value, from }) => (from === undefined ? value : `${from} \u2192 ${value}`)).join(", ")
 export const labelWidth = (parts: ReturnType<typeof labelOf>) => Math.ceil(textWidth(parts.map(({ value, from }) => `${from ?? ""}${value}`).join(", "), LABEL.size)) + parts.filter(({ from }) => from !== undefined).length * ARROW + 2 * LABEL.pad
 
 interface Row {
@@ -103,15 +121,21 @@ interface Row {
   change?: Change
   /** Where the type has lines of its own, since both do not fit on one: how many characters each holds. */
   wraps?: number
-  /** Relations whose labels stand in the row, where there is no room beside the box. */
-  ties: number[]
+  /** Relations whose labels stand in the row, where there is no room beside the box, and the lines each takes. */
+  ties: { at: number; lines: number }[]
   height: number
+}
+
+/** Boxes in one column, each this wide. Where lines have no room beside them, a label says which table it is about. */
+export interface Stack {
+  width: number
+  isLined: boolean
 }
 
 export interface Card {
   rows: Row[]
-  /** How many columns it only counts. */
-  more: number
+  /** The columns it only counts. */
+  more: string[]
   /** The room for its key marks. */
   keys: number
   /** The height of its name. */
@@ -119,57 +143,65 @@ export interface Card {
   height: number
 }
 
-/** Every letter of the code font is this wide, by its size. */
-const MONO = 0.6
+/** A letter of the code font is 7.5 or 7.8 pixels wide here, and some builds of Chrome round that up to a whole one. */
+const LETTER = 8
 const HEAD = 40
 const ROW = 22
 export const SUB = 18
 const FOOT = 7
 /** What a row holds beside its words and its keys: its sign and the air between. */
 const FRAME = 54
-const keysOf = (rows: Pick<Row, "key">[]) => (rows.some((row) => (row.key?.length ?? 0) > 2) ? 34 : 18)
+/** The same for a row whose parts stand one below the other. */
+const EDGE = 44
+/** How far a label in a row may run into the air at its end, as in the stylesheet. */
+const SPILL = 8
+/** Beside less than this, a box in a stack has no room for a name and its type, and gets it from the lines. */
+const LEAST = 220
 /** Past this many columns the ones that did not change are only counted. Eight already take a quarter of a laptop's window. */
 const FOLD_OVER = 8
 
 const typeText = ({ value, from }: { value: string; from?: string }) => (from === undefined ? value : `${value} (from ${from})`)
-const rowWidth = (row: Pick<Row, "name" | "type">, keys: number) => FRAME + keys + (row.name.length + (row.type ? typeText(row.type).length : 0)) * 12.5 * MONO
+const rowWidth = (row: Pick<Row, "name" | "type">, keys: number) => FRAME + keys + (row.name.length + (row.type ? typeText(row.type).length : 0)) * LETTER
 
 /**
  * What the box of a table lists. A column that did not change, joins nothing and is in no migration may only be counted, and
- * that is up to the table and never to the view. `width` is that of a box in a stack, where labels stand in the rows.
+ * that is up to the table and never to the view. In a stack, labels stand in the rows.
  */
-export function cardOf(table: Table, view: View, relations: Relation[], named: ReadonlySet<string>, width?: number): Card {
+export function cardOf(table: Table, view: View, relations: Relation[], named: ReadonlySet<string>, stack?: Stack): Card {
+  const width = stack?.width
   // In a new or a dropped table every part is, and marking each would say nothing.
   const isWhole = table.change === "added" || table.change === "removed"
   const joined = new Set(relations.flatMap(({ from, to }) => [from, to]).filter((end) => end.table === table.name).flatMap((end) => end.columns))
   const keeps = (column: Column) => column.isKey || joined.has(column.name) || named.has(column.name) || (!isWhole && column.change !== undefined)
-  const spare = table.columns.filter((column) => !keeps(column)).length
-  const folds = spare > 1 && (width !== undefined || (!isWhole && table.columns.length > FOLD_OVER))
+  const spare = table.columns.filter((column) => !keeps(column)).map((column) => column.name)
+  const folds = spare.length > 1 && (width !== undefined || (!isWhole && table.columns.length > FOLD_OVER))
   const marked = (change: Change | undefined) => (view === "combined" && !isWhole ? change : undefined)
+  const foreign = relations.flatMap((relation, at) => (isIn(view, relation.change) && relation.from.table === table.name ? [{ relation, at }] : []))
+  const keys = table.columns.some((column) => column.isKey && foreign.some(({ relation: { from, enforced } }) => enforced !== false && from.columns.includes(column.name))) ? 34 : 18
   const plain = table.columns.filter((column) => isIn(view, column.change) && (!folds || keeps(column))).map((column): Omit<Row, "height"> => {
-    const own = relations.flatMap((relation, i) => (isIn(view, relation.change) && relation.from.table === table.name && relation.from.columns.at(-1) === column.name ? [i] : []))
-    const isForeign = relations.some((relation) => relation.enforced !== false && isIn(view, relation.change) && relation.from.table === table.name && relation.from.columns.includes(column.name))
-    return { name: column.name, kind: "column", type: valueIn(view, column.type, column.before?.type), key: [column.isKey && "PK", isForeign && "FK"].filter(Boolean).join(" "), change: marked(column.change), ties: width === undefined ? [] : own }
+    const isForeign = foreign.some(({ relation: { from, enforced } }) => enforced !== false && from.columns.includes(column.name))
+    const ties = stack ? foreign.filter(({ relation }) => relation.from.columns.at(-1) === column.name).map(({ relation, at }) => ({ at, lines: wrapText(`${stack.isLined ? "" : `\u2192 ${relation.to.table}, `}${sayOf(labelOf(view, relation))}`, stack.width - EDGE - keys + SPILL, LABEL.size).length })) : []
+    return { name: column.name, kind: "column", type: valueIn(view, column.type, column.before?.type), key: [column.isKey && "PK", isForeign && "FK"].filter(Boolean).join(" "), change: marked(column.change), ties }
   })
   // An index or a trigger is worth a line where it is what changed.
   const rules = view === "combined" && !isWhole ? table.rules.filter((rule) => rule.change).map((rule): Omit<Row, "height"> => ({ name: rule.name, kind: "rule", type: { value: "rule" }, change: rule.change, ties: [] })) : []
-  const keys = keysOf(plain)
   const all = [...plain, ...rules].map((row): Row => {
-    if (width === undefined || rowWidth(row, keys) <= width) return { ...row, height: ROW + row.ties.length * SUB }
-    const wraps = Math.max(1, Math.floor((width - FRAME - keys) / (12.5 * MONO)) + 1)
+    const said = row.ties.reduce((sum, { lines }) => sum + lines, 0) * SUB
+    if (width === undefined || rowWidth(row, keys) <= width) return { ...row, height: ROW + said }
+    const wraps = Math.max(1, Math.floor((width - EDGE - keys) / LETTER))
     const lines = (text: string) => Math.ceil(text.length / wraps)
     const type = typeText(row.type!).length <= wraps ? 1 : lines(row.type!.value) + (row.type!.from === undefined ? 0 : lines(`(from ${row.type!.from})`))
-    return { ...row, wraps, height: ROW + (lines(row.name) - 1 + type + row.ties.length) * SUB }
+    return { ...row, wraps, height: ROW + (lines(row.name) - 1 + type) * SUB + said }
   })
-  const head = HEAD + (width === undefined ? 0 : (Math.ceil((table.name.length * 13 * MONO) / (width - 44)) - 1) * SUB)
-  return { rows: all, more: folds ? spare : 0, keys, head, height: head + all.reduce((sum, row) => sum + row.height, 0) + (folds ? ROW : 0) + FOOT }
+  const head = HEAD + (width === undefined ? 0 : (Math.ceil(table.name.length / Math.max(1, Math.floor((width - EDGE) / LETTER))) - 1) * SUB)
+  return { rows: all, more: folds ? spare : [], keys, head, height: head + all.reduce((sum, row) => sum + row.height, 0) + (folds ? ROW : 0) + FOOT }
 }
 
 /** How wide a table's box has to be for each of its lines to be whole. */
-export const cardWidth = (table: Table, { rows, keys }: Card) => Math.ceil(Math.max(44 + table.name.length * 13 * MONO, ...rows.map((row) => rowWidth(row, keys))))
+const cardWidth = (table: Table, { rows, keys }: Card) => Math.ceil(Math.max(EDGE + table.name.length * LETTER, ...rows.map((row) => rowWidth(row, keys))))
 
 /** The middle of the line a foreign key leaves a box on, or comes in on. */
-export function portOf(card: Card, end: Spot): number {
+function portOf(card: Card, end: Spot): number {
   let y = card.head
   for (const row of card.rows) {
     if (row.kind === "column" && row.name === end.columns.at(-1)) return y + ROW / 2
@@ -180,7 +212,7 @@ export function portOf(card: Card, end: Spot): number {
 
 /** With a box's name and foot it is a whole number of rows, so the rows of all tables are on one grid. */
 const STACK = 41
-const LANE = 13
+const LANE = 12
 /** What the sign of "many" or "one" takes at the end of a line. */
 const SIDE = 20
 /** Between a label and the first lane. */
@@ -302,10 +334,10 @@ function sidesOf(from: number, to: number) {
 const laneRoom = (lanes: number) => (lanes ? (lanes + 1) * LANE : 0)
 
 /** What a stack of boxes leaves for the lines beside it. */
-export const stackRoom = (ties: Pick<Tie, "to" | "end" | "kind">[]) => (ties.length ? SIDE + laneRoom(new Set(ties.map(({ to, end, kind }) => `${to} ${end} ${kind ?? ""}`)).size) : 0)
+const stackRoom = (ties: Pick<Tie, "to" | "end" | "kind">[]) => (ties.length ? SIDE + laneRoom(new Set(ties.map(({ to, end, kind }) => `${to} ${end} ${kind ?? ""}`)).size) : 0)
 
-/** The drawing that is quickest to take in, short and with short lines, of those no wider than `room`. None when all are wider. */
-export function layoutErd(cards: { id: string; w: number; h: number }[], ties: Tie[], room: number, shift = 0): Plan | undefined {
+/** The drawing that is quickest to take in, short and with short lines, of those no wider than `room`. When all are wider, the narrowest. */
+function layoutErd(cards: { id: string; w: number; h: number }[], ties: Tie[], room: number, shift = 0): Plan {
   const card = new Map(cards.map((item) => [item.id, item]))
   /** Lines to one place share it. */
   const goal = (tie: Tie) => `${tie.to} ${tie.end} ${tie.kind ?? ""}`
@@ -344,8 +376,7 @@ export function layoutErd(cards: { id: string; w: number; h: number }[], ties: T
     const runs = ties.reduce((sum, tie) => sum + Math.abs(boxes.get(tie.from)!.y + tie.start - boxes.get(tie.to)!.y - tie.end), 0)
     return { columns, sides, channels, boxes, starts, width: x + channels.at(-1)!.width, height, effort: height + runs / Math.max(1, ties.length) }
   })
-  const best = placed.filter(({ width }) => width <= room).sort((a, b) => a.effort - b.effort || a.columns.length - b.columns.length)[0]
-  if (!best) return undefined
+  const best = placed.sort((a, b) => Math.max(a.width, room) - Math.max(b.width, room) || a.effort - b.effort || a.columns.length - b.columns.length)[0]!
   const { columns, sides, channels, boxes, starts } = best
   const at = (id: string, offset: number) => boxes.get(id)!.y + offset
 
@@ -429,6 +460,32 @@ export function layoutErd(cards: { id: string; w: number; h: number }[], ties: T
   for (const box of boxes.values()) box.y -= top
   for (const route of routes) if (route.past) route.past.y -= top
   return { width: best.width, height: Math.max(best.height, ...ys.map((y) => y + LANE)) - top, boxes, routes }
+}
+
+/** The columns of a table that some migration names. */
+export const namedIn = (named: Spot[], table: string) => new Set(named.filter((spot) => spot.table === table).flatMap((spot) => spot.columns))
+
+/** Where on its two boxes a relation starts and ends. */
+export const endsOf = ({ from, to }: Relation, cards: ReadonlyMap<string, Card>) => ({ from: from.table, to: to.table, start: portOf(cards.get(from.table)!, from), end: portOf(cards.get(to.table)!, to) })
+
+/** Around a drawing, and around a stack, on both sides together. */
+const PAD = { wide: 48, stack: 24 }
+
+/** The drawing of a schema for a page this wide. Every schema has one: side by side, else in a stack with lines beside it, else in one without. */
+export function planErd(tables: Table[], relations: Relation[], named: Spot[], width: number): { plan: Plan; stack?: Stack } {
+  const lay = (stack?: Stack) => {
+    const cards = new Map(tables.map((table) => [table.name, cardOf(table, "combined", relations, namedIn(named, table.name), stack)]))
+    const ties = stack?.isLined === false ? [] : relations.map((relation) => ({ ...endsOf(relation, cards), label: stack ? 0 : labelWidth(labelOf("combined", relation)), kind: relation.change }))
+    return { ties, boxes: tables.map((table) => { const card = cards.get(table.name)!; return { id: table.name, w: stack?.width ?? cardWidth(table, card), h: card.height } }) }
+  }
+  const wide = lay()
+  const plan = layoutErd(wide.boxes, wide.ties, width - PAD.wide)
+  if (plan.width <= width - PAD.wide) return { plan }
+  const room = width - PAD.stack
+  const beside = room - stackRoom(lay({ width: room, isLined: true }).ties)
+  const stack = beside >= LEAST ? { width: beside, isLined: true } : { width: room, isLined: false }
+  const { ties, boxes } = lay(stack)
+  return { plan: layoutErd(boxes, ties, room), stack }
 }
 
 /** The corners of a relation in a view, where its two columns can stand higher than in the combined one. */

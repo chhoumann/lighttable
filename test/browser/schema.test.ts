@@ -55,6 +55,8 @@ describe("a schema", { concurrency: 4 }, () => {
           await tab.evaluate((at) => document.querySelector(at)!.scrollIntoView(), SCHEMA)
           if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-schema-${name}-${item.toLowerCase()}.png`))
         }
+        // A label in a row has as many lines as were kept for it.
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-erd-tie")].filter((item) => { const range = document.createRange(); range.selectNodeContents(item); return item.clientHeight - range.getBoundingClientRect().height > 9 }).map((item) => item.textContent)), [], name)
         for (const width of [1100, 760, 520]) {
           await tab.configure({ ...viewport, width })
           await still(tab)
@@ -91,7 +93,14 @@ describe("a schema", { concurrency: 4 }, () => {
           await tab.click(step(n))
           assert.deepEqual(await lit(), touched, `migration ${n}`)
         }
-        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll('[data-table="workstreams"] .lt-erd-row:not([data-dim]) .lt-erd-column')].map((item) => item.textContent)), ["ledger_revision", "orca_item_uid", "judging_json", "completion_json", "deleted_at"])
+        // A migration lights the columns of its own SQL, and none that another one added.
+        const columns = (table: string) => tab.evaluate((table) => [...document.querySelectorAll(`[data-table="${table}"] :is(.lt-erd-row, .lt-erd-more):not([data-dim])`)].map((row) => (row.querySelector(".lt-erd-column") ?? row).textContent), table)
+        assert.deepEqual(await columns("workstreams"), ["ledger_revision", "orca_item_uid", "judging_json", "completion_json", "deleted_at"])
+        await tab.click(step(1))
+        assert.deepEqual([await columns("workstreams"), await columns("workstream_checklist_items"), await columns("workstream_cards")], [["id", "8 more columns"], ["id", "workstream_id", "card_id", "5 more columns"], ["workstream_id", "card_id"]])
+        await tab.click(step(3))
+        assert.deepEqual([await columns("workstreams"), await columns("feed_cards")], [["lease_until", "lease_gen", "lapses", "progress_at"], ["lease_until", "lease_gen", "lapses", "progress_at", "lease_run_json"]])
+        await tab.click(step(4))
         await tab.click(step(4))
         assert.deepEqual(await lit(), every)
         await tab.click(step(2))
@@ -100,6 +109,74 @@ describe("a schema", { concurrency: 4 }, () => {
       }, viewport)
     })
   }
+
+  for (const viewport of [CASES[0], CASES[2]]) {
+    test(`the columns below are of a table the migration touches, and one it leaves alone stays quiet: ${viewport.id}`, async () => {
+      await opened(session, demo(), async (tab) => {
+        const step = (n: number) => `${SCHEMA} .lt-migrations > div:nth-child(${n + 1}) > button`
+        assert.equal(await detail(tab), "workstream_verdicts")
+        await tab.click(step(3))
+        assert.equal(await detail(tab), "workstreams")
+        await tab.click('[data-table="feed_cards"]')
+        await still(tab)
+        await tab.click(step(3))
+        await tab.click(step(3))
+        assert.equal(await detail(tab), "feed_cards", "a table it touches stays picked")
+        await still(tab)
+        await tab.click('[data-table="workstream_verdicts"]')
+        assert.equal(await detail(tab), "workstream_verdicts")
+        await still(tab)
+        const looks = (table: string) => tab.evaluate((table) => { const item = document.querySelector(`[data-table="${table}"]`)!; const { backgroundColor, color, boxShadow } = getComputedStyle(item); return { backgroundColor, color, boxShadow } }, table)
+        const [picked, other, lit] = [await looks("workstream_verdicts"), await looks("workstream_messages"), await looks("workstreams")]
+        assert.deepEqual([picked.backgroundColor, picked.color], [other.backgroundColor, other.color])
+        assert.notEqual(picked.backgroundColor, lit.backgroundColor)
+        assert.notEqual(picked.boxShadow, other.boxShadow, "it can still be told that it is picked")
+        // What the view leaves out is not picked.
+        await view(tab, "Before")
+        await tab.click(step(4))
+        assert.equal(await detail(tab), "workstreams")
+      }, viewport)
+    })
+  }
+
+  test("evidence beside the page moves no table, and leaves the label it backs in view", async () => {
+    await opened(session, demo(), async (tab) => {
+      const places = () => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-table]")].map(({ dataset, style }) => [dataset.table, style.left, style.top]))
+      const all = await places()
+      for (const relation of ["workstream_messages workstreams", "workstream_cards feed_cards"]) {
+        await tab.click(`[data-relation="${relation}"]`)
+        await still(tab)
+        assert.equal(await tab.evaluate(() => document.querySelector(".lt-drawer[data-open]") !== null), true)
+        assert.deepEqual(await places(), all)
+        assert.deepEqual(await tab.evaluate((relation) => {
+          const [label, frame, drawer] = [document.querySelector(`[data-relation="${relation}"]`)!, document.querySelector(".lt-erd")!, document.querySelector(".lt-drawer")!].map((item) => item.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect]
+          return [label.left >= frame.left, label.right <= frame.right, frame.right <= drawer.left, document.documentElement.scrollWidth - document.documentElement.clientWidth]
+        }, relation), [true, true, true, 0])
+        await press(tab, "Escape")
+        await still(tab)
+        assert.deepEqual(await places(), all)
+        assert.equal(await tab.evaluate(() => { const frame = document.querySelector(".lt-erd")!; return frame.scrollWidth - frame.clientWidth }), 0)
+      }
+    })
+  })
+
+  test("a schema with many foreign keys, or long rules, is whole on any screen", async () => {
+    const names = Array.from({ length: 26 }, (_, i) => `target_table_${i}`)
+    const doc = page(`<SchemaView tables={[{ name: "events", columns: [{ name: "id", type: "uuid", constraints: "primary key" }, ${names.map((name) => `{ name: "${name}_id", type: "uuid" }`).join()}] }, ${names.map((name) => `{ name: "${name}", columns: [{ name: "id", type: "uuid", constraints: "primary key" }] }`).join()}]} relations={[${names.map((name) => `{ from: "events(${name}_id)", to: "${name}(id)", onDelete: "SET DEFAULT", before: { onDelete: "NO ACTION" } }`).join()}]} />`)
+    await opened(session, doc, async (tab) => {
+      // 196 leaves a figure 160, the least one is drawn for.
+      for (const width of [390, 196, 700, 1440]) {
+        await tab.configure({ ...CASES[2], mobile: width < 700, width })
+        await still(tab)
+        // On the narrowest, the page's own bar does not fit either.
+        assert.deepEqual((await problems(tab)).filter((problem) => width > 196 || problem !== "the page scrolls sideways"), [], `at ${width} pixels`)
+        assert.equal(await tab.evaluate(() => document.querySelectorAll("[data-table]").length), 27)
+      }
+      await tab.configure(CASES[2])
+      await still(tab)
+      assert.equal(await tab.evaluate(() => document.querySelector(".lt-erd-tie")!.textContent), " target_table_0, N:1, NO ACTION  SET DEFAULT", "with no line to follow, a label says where it leads")
+    }, CASES[2])
+  })
 
   for (const viewport of [CASES[0], CASES[2]]) {
     test(`a picked table lists its columns, by pointer and by key: ${viewport.id}`, async () => {
@@ -137,5 +214,15 @@ describe("a schema", { concurrency: 4 }, () => {
       assert.equal(await tab.evaluate(() => new Set([...document.querySelectorAll<HTMLElement>("[data-table]")].map((item) => item.style.top)).size), 1, "three small tables stand in one row")
     })
     await opened(session, page(`<SchemaView tables={[${table("a")}]} />`), async (tab) => assert.deepEqual(await parts(tab), [0, 0, 0, 0, 0, 0, 1]))
+    // One table is drawn where there is something to see: a line to itself, or what a migration touched.
+    const node = '{ name: "nodes", columns: [{ name: "id", type: "uuid" }, { name: "parent_id", type: "uuid" }] }'
+    await opened(session, page(`<SchemaView tables={[${node}]} relations={[{ from: "nodes(parent_id)", to: "nodes(id)", onDelete: "SET NULL" }]} />`), async (tab) => {
+      assert.deepEqual(await parts(tab), [1, 1, 2, 0, 0, 0, 1])
+      assert.deepEqual(await problems(tab), [])
+    })
+    await opened(session, page(`<SchemaView tables={[${node}]} migrations={[{ name: "1", touches: ["nodes"] }, { name: "2", touches: ["nodes(parent_id)"] }]} />`), async (tab) => {
+      await tab.click(".lt-migrations > div:nth-child(2) > button")
+      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-erd-row:not([data-dim]) .lt-erd-column")].map((item) => item.textContent)), ["id"])
+    })
   })
 })

@@ -231,8 +231,8 @@ button.lt-card-link { padding-block: 9px; }
 .lt-migrations .lt-refs { padding: 5px 12px 0; }
 
 /* Tables and the foreign keys between them. Every place and size comes from erd.ts. */
-.lt-erd { display: grid; place-content: center; padding: 24px 0; border-radius: 12px; background: var(--muted) radial-gradient(circle, var(--lt-dot) 1px, transparent 1.4px) 0 0 / 20px 20px; overflow: hidden; }
-.lt-erd[data-stacked] { padding: 12px 0; }
+.lt-erd { display: grid; place-content: safe center; padding: 24px; border-radius: 12px; background: var(--muted) radial-gradient(circle, var(--lt-dot) 1px, transparent 1.4px) 0 0 / 20px 20px; overflow: auto hidden; overscroll-behavior-x: contain; }
+.lt-erd[data-stacked] { padding: 12px; }
 .lt-erd > div { position: relative; }
 .lt-erd svg { position: absolute; inset: 0; overflow: visible; }
 .lt-erd .lt-line { stroke: var(--muted-foreground); stroke-linecap: round; transition: stroke 0.15s, opacity 0.15s; }
@@ -242,9 +242,8 @@ button.lt-card-link { padding-block: 9px; }
 .lt-erd .lt-line[data-change="modified"] { stroke: var(--lt-changed-mark); }
 .lt-erd .lt-line[data-change="removed"] { stroke: var(--lt-stale-mark); }
 .lt-erd .lt-line[data-dim] { stroke: var(--input); stroke-width: 1; }
-.lt-erd-label { position: absolute; display: flex; align-items: center; justify-content: center; border-radius: 5px; background: var(--muted); color: var(--lt-ink-2); font-weight: 500; line-height: 20px; white-space: pre; transition: color 0.15s; }
-.lt-erd :is(.lt-erd-label, .lt-erd-tie) > span { display: inline-flex; align-items: center; white-space: pre; }
-.lt-erd :is(.lt-erd-label, .lt-erd-tie) svg { position: static; width: 12px; height: 12px; margin: 0 4px; }
+.lt-erd-label { position: absolute; border-radius: 5px; text-align: center; background: var(--muted); color: var(--lt-ink-2); font-weight: 500; line-height: 20px; white-space: pre; transition: color 0.15s; }
+.lt-erd :is(.lt-erd-label, .lt-erd-tie) svg { position: static; display: inline; width: 12px; height: 12px; vertical-align: -2px; }
 button.lt-erd-label { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
 button.lt-erd-label:hover { color: var(--primary); }
 .lt-erd-label[data-change="modified"] { background: var(--lt-changed-soft); }
@@ -274,11 +273,12 @@ button.lt-erd-label:hover { color: var(--primary); }
 .lt-erd-row[data-tall] > .lt-erd-column { padding: 2px 0; line-height: 18px; word-break: break-all; }
 .lt-erd-row[data-tall] > .lt-erd-type { grid-column: 3; line-height: 18px; text-align: left; white-space: normal; word-break: break-all; }
 .lt-erd-type > [data-apart] { display: block; }
-.lt-erd-tie { display: flex; grid-column: 3 / -1; white-space: nowrap; color: var(--lt-ink-2); font: 500 12px/18px var(--font-sans); }
+.lt-erd-tie { grid-column: 3 / -1; margin-right: -8px; overflow-wrap: anywhere; color: var(--lt-ink-2); font: 500 12px/18px var(--font-sans); }
 .lt-erd-more { flex: none; margin-left: calc(var(--keys) + 32px); color: var(--muted-foreground); font-family: var(--font-sans); }
 /* What a migration leaves alone goes grey and sinks into the canvas. It can still be read. */
 .lt-erd .lt-erd-table[data-dim] { background: var(--muted); }
-.lt-erd .lt-erd-table[data-dim]:not([aria-pressed="true"]) { box-shadow: inset 0 0 0 1px var(--input); }
+.lt-erd .lt-erd-table[data-dim] { box-shadow: inset 0 0 0 1px var(--input); }
+.lt-erd .lt-erd-table[data-dim][aria-pressed="true"] { box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 60%, var(--input)); }
 .lt-erd :is(.lt-erd-table, .lt-erd-row, .lt-erd-label, .lt-erd-more, .lt-erd-tie)[data-dim], .lt-erd-row[data-dim] > .lt-erd-tie { color: var(--muted-foreground); }
 .lt-erd :is(.lt-erd-row, .lt-erd-label)[data-dim] { background: none; }
 .lt-erd .lt-erd-label[data-dim] { background: var(--muted); font-weight: 400; }

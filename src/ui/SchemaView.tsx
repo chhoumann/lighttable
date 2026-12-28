@@ -3,7 +3,7 @@ import { Cell, ChangeTag, claimsOf, listOf, Prose, Refs, SIGNS, type Change, typ
 import { Highlighted } from "./code"
 import { Figure, fail, useLt } from "./context"
 import { Erd, type DrawnRelation } from "./Erd"
-import { isIn, settle, spotOf, valueIn, type View } from "./erd.ts"
+import { isIn, settle, spotOf, touchedBy, valueIn, type View } from "./erd.ts"
 
 type Text = string | string[]
 
@@ -127,7 +127,8 @@ export function SchemaView({ title, tables: given, relations: links, migrations:
   const inView = <T extends { change?: Change }>(items: T[]) => items.filter((item) => isIn(view, item.change))
   const tag = (change: Change | undefined, label?: string) => view === "combined" && change && <ChangeTag change={change} label={label} />
   const shown = inView(tables)
-  const table = shown.find((item) => item.name === picked) ?? shown.find((item) => item.change) ?? shown[0]
+  const lit = step === undefined ? undefined : touchedBy(migrations.map((item) => item.touches), step, tables)
+  const table = shown.find((item) => item.name === picked) ?? shown.find((item) => lit?.has(item.name)) ?? shown.find((item) => item.change) ?? shown[0]
   const marks = view === "combined" ? (["added", "modified", "removed"] as const).filter((change) => [...tables, ...tables.flatMap((item) => [...item.columns, ...item.rules]), ...relations].some((part) => part.change === change)) : []
 
   return (
@@ -139,14 +140,18 @@ export function SchemaView({ title, tables: given, relations: links, migrations:
         <div><button type="button" aria-pressed={step === undefined} onClick={() => setStep(undefined)}><strong>All migrations</strong></button></div>
         {migrations.map((item, i) => (
           <div key={item.name}>
-            <button type="button" aria-pressed={step === i} onClick={() => setStep(step === i ? undefined : i)}><code>{item.name}</code>{item.title && <strong>{item.title}</strong>}{item.change && <ChangeTag change={item.change} />}</button>
+            <button type="button" aria-pressed={step === i} onClick={() => {
+              setStep(step === i ? undefined : i)
+              // The columns below the drawing are of a table it touches.
+              if (step !== i && !item.touches.some((touched) => touched.table === table?.name)) setPicked(item.touches.find((touched) => shown.some(({ name }) => name === touched.table))?.table)
+            }}><code>{item.name}</code>{item.title && <strong>{item.title}</strong>}{item.change && <ChangeTag change={item.change} />}</button>
             <Refs claims={item.claims} />
           </div>
         ))}
       </div>}
-      {tables.length > 1 && <>
+      {(tables.length > 1 || relations.length > 0 || migrations.length > 0) && <>
         <Erd
-          name={title ?? "Schema"} tables={tables} relations={relations} view={view} named={migrations.flatMap((item) => item.touches)} lit={step === undefined ? undefined : migrations[step]!.touches} picked={table?.name ?? ""}
+          name={title ?? "Schema"} tables={tables} relations={relations} view={view} named={migrations.flatMap((item) => item.touches)} lit={lit} picked={table?.name ?? ""}
           onPick={(name) => {
             setPicked(name)
             // Its columns are under the drawing. Enough of them comes into view to see that they are there.
