@@ -321,6 +321,12 @@ button.lt-erd-label:hover { color: var(--primary); }
 .lt-concept summary { display: flex; align-items: center; gap: 8px; }
 .lt-concept summary ~ .lt-concept-body { padding-left: 23px; }
 
+/* Paper does not scroll, so there a drawing is made as small as the page is narrow. The tangent of an angle divides one length by another. */
+@media print {
+  .lt-erd { container-type: inline-size; break-inside: avoid; overflow: visible; }
+  .lt-erd > div { zoom: min(1, tan(atan2(100cqw, var(--width)))); }
+}
+
 @media (max-width: 760px) {
   .lt-grid-table, .lt-grid-table :is(tbody, tr, th, td) { display: block; width: auto !important; }
   .lt-grid-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

@@ -32,7 +32,10 @@ export function Erd({ name, tables, relations, view, named, lit, picked, onPick 
   useLayoutEffect(() => {
     const box = frame.current!
     if (box.scrollWidth <= box.clientWidth) return
-    const [own, part] = [box.getBoundingClientRect(), (cited.current?.isConnected ? cited.current : box.querySelector('[aria-pressed="true"]')!).getBoundingClientRect()]
+    // Before a schema's first migration there is no table to bring into view.
+    const target = cited.current?.isConnected ? cited.current : box.querySelector('[aria-pressed="true"]')
+    if (!target) return
+    const [own, part] = [box.getBoundingClientRect(), target.getBoundingClientRect()]
     box.scrollLeft += part.left + part.width / 2 - own.left - own.width / 2
   }, [width])
 
@@ -53,7 +56,7 @@ export function Erd({ name, tables, relations, view, named, lit, picked, onPick 
 
   return (
     <div ref={frame} className="lt-erd" data-stacked={stack && (stack.isLined ? "lines" : "")} role="group" aria-label={name}>
-      <div style={{ width: plan.width, height: plan.height }}>
+      <div style={{ width: plan.width, height: plan.height, "--width": `${plan.width}px` } as CSSProperties}>
         <svg width={plan.width} height={plan.height} aria-hidden="true">
           {[...lines].sort((a, b) => rank(a) - rank(b)).map(({ relation, i, ends, change }) => {
             const way = wayOf(plan, i, ends)

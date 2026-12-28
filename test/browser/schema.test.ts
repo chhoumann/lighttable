@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { writeFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { components, demo, document as page } from "../fixture.ts"
@@ -157,6 +158,41 @@ describe("a schema", { concurrency: 4 }, () => {
         await still(tab)
         assert.deepEqual(await places(), all)
         assert.equal(await tab.evaluate(() => { const frame = document.querySelector(".lt-erd")!; return frame.scrollWidth - frame.clientWidth }), 0)
+      }
+    })
+  })
+
+  test("evidence opens beside a schema that did not exist before", async () => {
+    const doc = components()
+    const table = (name: string, columns: string[]) => `{ name: "${name}", change: "added", columns: [${["id", ...columns].map((column) => `{ name: "${column}", type: "timestamp with time zone" }`).join()}] }`
+    writeFileSync(path.join(doc, "index.mdx"), `# New\n\n[The budget check](lt:budget) holds.\n\n<SchemaView tables={[${table("accounts", [])}, ${table("memberships", ["account_id", "person_id"])}, ${table("people", ["team_id"])}, ${table("teams", [])}]} relations={[{ from: "memberships(account_id)", to: "accounts(id)" }, { from: "memberships(person_id)", to: "people(id)" }, { from: "people(team_id)", to: "teams(id)" }]} migrations={[{ name: "1", touches: ["accounts"], refs: "lt:refunds" }]} />\n\nAfter it.\n`)
+    await opened(session, doc, async (tab) => {
+      await view(tab, "Before")
+      for (const link of [".lt-article p .lt-cite", ".lt-migrations .lt-ref"]) {
+        await tab.click(link)
+        await still(tab)
+        assert.deepEqual(tab.problems.exceptions, [], link)
+        assert.match(await tab.evaluate(() => document.querySelector(".lt-article")?.textContent ?? "a blank page"), /^New.*After it\./s)
+        assert.deepEqual(await tab.evaluate(() => { const frame = document.querySelector(".lt-erd")!; return [document.querySelector(".lt-drawer[data-open]") !== null, frame.scrollWidth > frame.clientWidth] }), [true, true], "the drawer leaves the drawing less room than it takes")
+        await press(tab, "Escape")
+      }
+    })
+  })
+
+  test("on paper the drawing is as wide as the page at most, and on one page", async () => {
+    await opened(session, demo(), async (tab) => {
+      const drawn = () => tab.evaluate(() => {
+        const box = (item: Element) => item.getBoundingClientRect()
+        const [frame, parts] = [box(document.querySelector(".lt-erd")!), [...document.querySelectorAll(".lt-erd-table, .lt-erd-label")].map(box)]
+        return { room: frame.right - Math.max(...parts.map(({ right }) => right)), below: frame.bottom - Math.max(...parts.map(({ bottom }) => bottom)), left: Math.min(...parts.map(({ left }) => left)) - frame.left, wide: frame.width, splits: getComputedStyle(document.querySelector(".lt-erd")!).breakInside }
+      })
+      // What an A4 and a Letter page leave between their margins, upright and on their side.
+      await tab.send("Emulation.setEmulatedMedia", { media: "print" })
+      for (const width of [718, 740, 1047, 1440]) {
+        await tab.send("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 0, mobile: false })
+        const { room, below, left, wide, splits } = await drawn()
+        assert.ok(room >= 0 && left >= 0 && below >= 0 && below < 60, `at ${width}: ${JSON.stringify({ room, below, left, wide })}`)
+        assert.equal(splits, "avoid")
       }
     })
   })
