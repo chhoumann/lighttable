@@ -304,7 +304,21 @@ export class Tab {
     await writeFile(file, Buffer.from(data, "base64"))
   }
 
+  /** Until nothing moves. Making room for the drawer draws every figure again, which a busy machine takes its time over. An edge fade follows its scroller, not the clock, and never finishes. */
+  async still() {
+    await this.evaluate(async () => {
+      const place = () => [scrollY, ...Object.values(document.querySelector(".lt-article")?.getBoundingClientRect().toJSON() ?? {})].join()
+      for (let quiet = 0, last = ""; quiet < 8; last = place()) {
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+        quiet = place() === last ? quiet + 1 : 0
+      }
+      await Promise.allSettled(document.getAnimations().filter((item) => item.timeline === document.timeline).map((item) => item.finished))
+    })
+  }
+
+  /** A click aims only once nothing is moving, or it lands on what has come to be there. */
   async click(selector: string) {
+    await this.still()
     const point = await this.evaluate((sel: string) => {
       const el = document.querySelector(sel)
       if (!el) return null
