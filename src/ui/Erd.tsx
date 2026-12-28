@@ -111,7 +111,7 @@ export function Erd({ name, tables, relations, view, named, lit, picked, onPick 
                   </span>
                 )
               })}
-              {card.more.length > 0 && <span className="lt-erd-more" data-dim={!isLit({ table: table.name, columns: card.more }) || undefined}>{card.more.length} more columns</span>}
+              {card.more.length > 0 && <span className="lt-erd-more" data-dim={!isLit({ table: table.name, columns: card.more }) || undefined} data-lit={(lit && isLit({ table: table.name, columns: card.more })) || undefined}>{card.more.length} more columns</span>}
             </button>
           )
         })}
