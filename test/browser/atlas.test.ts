@@ -173,6 +173,7 @@ describe("the atlas", { concurrency: 4 }, () => {
           await press(tab, "Escape")
         }
         // A part the next view leaves out takes its panel with it.
+        await still(tab)
         await tab.click('[data-node="artifacts"]')
         await view(tab, "Before")
         assert.equal(await inspector(tab, "map"), null)
