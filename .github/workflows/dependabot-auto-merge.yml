@@ -43,7 +43,7 @@ jobs:
     permissions:
       actions: read # Check the latest workflow runs for this head SHA.
       contents: write # Squash the verified commit.
-      pull-requests: write # Enable auto-merge.
+      pull-requests: write # Merge the pull request.
     steps:
       - name: Wait for CI and website checks before merging
         env:
@@ -51,7 +51,6 @@ jobs:
           PR_URL: ${{ github.event.pull_request.html_url }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          # main has no required checks, so --auto can merge immediately.
           for workflow in ci.yml website.yml; do
             runs="repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs"
             while true; do
@@ -66,4 +65,5 @@ jobs:
               esac
             done
           done
-          gh pr merge --auto --squash "$PR_URL" --match-head-commit "$HEAD_SHA"
+          # --auto needs a protected branch, which main is not.
+          gh pr merge --squash "$PR_URL" --match-head-commit "$HEAD_SHA"

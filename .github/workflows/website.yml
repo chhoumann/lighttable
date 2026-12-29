@@ -1,16 +1,6 @@
 name: website
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - website/**
-      - examples/demo/**
-      - src/**
-      - skills/**
-      - package.json
-      - pnpm-lock.yaml
-      - .github/workflows/website.yml
   workflow_dispatch:
   pull_request:
 
