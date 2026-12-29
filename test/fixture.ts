@@ -93,12 +93,16 @@ export function oneSided(repo: string): string {
   return commit(repo, ONE_SIDED.after)
 }
 
-/** The demo, copied, so a test can build it without touching the checkout. */
-export function demo(): string {
-  const doc = path.join(tempDir("demo"), "demo")
-  cpSync(path.join(ROOT, "examples/demo"), doc, { recursive: true, filter: (file) => path.basename(file) !== "dist" })
+/** A document of this repo, copied, so a test can build it without touching the original. */
+function copied(from: string): string {
+  const doc = path.join(tempDir("doc"), path.basename(from))
+  cpSync(path.join(ROOT, from), doc, { recursive: true, filter: (file) => path.basename(file) !== "dist" })
   return doc
 }
+/** The atlas of a real pull request, which uses every atlas component. */
+export const demo = () => copied("examples/demo")
+/** A page with every other component, and a replay in which claims moved and broke. */
+export const components = () => copied("test/components")
 
 const readJson = <T>(file: string) => JSON.parse(readFileSync(file, "utf8")) as T
 export const readCaptureFile = <K extends Capture["kind"]>(doc: string, id: string, _kind: K) => readJson<Extract<Capture, { kind: K }>>(path.join(doc, "captures", `${id}.json`))

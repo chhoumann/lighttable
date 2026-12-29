@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "revision-test",
+  "label": "What raises the ledger revision",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "test/mission-room.test.ts",
+  "startLine": 115,
+  "endLine": 142,
+  "text": "      ['a tick', () => send('owner', 'PATCH', one, { done: true }), 1],\n      ['the same tick', () => send('owner', 'PATCH', one, { done: true }), 0],\n      ['a name of a step', () => send('bot', 'PATCH', two, { title: 'Second' }), 1],\n      ['another place', () => send('bot', 'PATCH', two, { position: 0 }), 1],\n      ['a step that is dropped', () => send('bot', 'PATCH', two, { state: 'dropped' }), 1],\n      ['the reason for that', () => send('owner', 'PATCH', two, { state: 'dropped', drop_reason: 'Too much' }), 0],\n      ['a step that is taken up again', () => send('owner', 'PATCH', two, { state: 'open' }), 1],\n      ['a discovery', () => send('bot', 'POST', `${at}/checklist`, { title: 'Hm', state: 'found' }, 201), 0],\n      ['a discovery with another name', async () => send('bot', 'PATCH', await discovery(), { title: 'Hmm' }), 0],\n      ['a discovery that is dropped', async () => send('owner', 'PATCH', await discovery(), { state: 'dropped' }), 0],\n      ['and put back', async () => send('owner', 'PATCH', await discovery(), { state: 'found' }), 0],\n      ['a discovery that is accepted', async () => send('owner', 'PATCH', await discovery(), { state: 'open' }), 1],\n      ['a card more', () => send('bot', 'POST', `${at}/cards`, { card_id: other.id }), 1],\n      ['the same card', () => send('bot', 'POST', `${at}/cards`, { card_id: other.id }), 0],\n      ['a comment on a card', () => send('bot', 'POST', `/api/feed/cards/${card.id}/comments`, { body: 'Hi', author: 'bot', kind: 'comment' }, 201), 0],\n      ['a card that its bot has finished', () => send('bot', 'PATCH', `/api/feed/cards/${card.id}`, { status: 'active', intent: 'done' }), 1],\n      ['the owner settling that', () => act('done'), 0],\n      ['the card coming back', () => send('bot', 'PATCH', `/api/feed/cards/${card.id}`, { status: 'active', intent: 'action', title: 'Again', rename_reason: 'The topic moved on' }), 1],\n      ['a card less', () => send('bot', 'DELETE', `${at}/cards/${other.id}`), 1],\n      ['a step less', () => send('bot', 'DELETE', one), 1],\n      ['a message', () => send('bot', 'POST', `${at}/messages`, { body: 'On it' }, 201), 0],\n      ['a verdict', () => judge(id), 0],\n      ['a pause', () => send('owner', 'PATCH', at, { status: 'paused' }), 0],\n    ];\n    const found: Record<string, number> = {};\n    for (const [name, run] of steps) found[name] = await by(run);\n    expect(found).toEqual(Object.fromEntries(steps.map(([name, , change]) => [name, change])));\n  });",
+  "capturedAt": "2026-12-25T14:14:13.944Z",
+  "sha256": "561989de42e3e3e74ce9476753906bb1fe4828c4076c2533bd66a938975f9a70"
+}

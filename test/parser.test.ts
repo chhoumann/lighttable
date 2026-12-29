@@ -52,6 +52,18 @@ describe("references", () => {
   })
 })
 
+describe("references in a component's data", () => {
+  test("are found with their places, in props and in what the document declares", () => {
+    const source = 'export const nodes = [\n  { id: "a", refs: "lt:one", files: ["src/a.ts"] },\n  { id: "b", refs: ["lt:two#/x", { ref: "lt:three", label: "Three" }] },\n]\n\n<SystemMap nodes={nodes} edges={[{ from: "a", to: "b", refs: `lt:four` }]} />\n\n<ConceptCallout title="Why?" refs="lt:five">\n  Because.\n</ConceptCallout>\n\n<ConceptCallout title="How?" refs={["lt:six"]} />\n'
+    assert.deepEqual(parseDocument(source).references.map(({ ref, line, column }) => [ref, line, column]), [["lt:one", 2, 20], ["lt:two#/x", 3, 21], ["lt:three", 3, 41], ["lt:four", 6, 62], ["lt:five", 8, 1], ["lt:six", 12, 1]])
+    assert.ok(parseDocument(source).mentions.has("src/a.ts"), "a file a part names is one the page discusses")
+  })
+
+  test("are only text where the data says something else", () => {
+    assert.deepEqual(refs('<TrustMatrix hops={[{ from: "a", to: "b", credential: "lt:broken", enforces: "refs: lt:broken", rejects: "x" }]} />\n\n{/* { refs: "lt:broken" } */}'), [])
+  })
+})
+
 describe("references in HTML", () => {
   test("an anchor to a capture is checked and drawn as a claim, in flow and in an expression", () => {
     const source = 'x\n\nSee <a href="lt:missing" class="b">this</a>.\n\n{[1].map((n) => <a key={n} href="lt:other">that</a>)}\n'
@@ -151,6 +163,7 @@ test("a bare address inside a link stays text, so no link holds another", () => 
 
 test("figures get ids of their own, also two from one capture", () => {
   const ids = [...compiled('# Diff change src a ts\n\n<Diff capture="change" file="src/a.ts" />\n\n<Diff capture="change" file="src/b.ts" />\n\n<Chart capture="r" xKey="a" yKey="b" />\n\n<Chart capture="r" xKey="a" yKey="c" />').matchAll(/(?:anchor|id): "([^"]+)"/g)].map((match) => match[1])
+  assert.match(compiled('<StateMachine title="Order status" states={[{ id: "a" }]} />'), /anchor: "statemachine-order-status"/)
   assert.deepEqual(ids, ["diff-change-src-a-ts", "diff-change-src-a-ts-2", "diff-change-src-b-ts", "chart-r", "chart-r-2"])
 })
 

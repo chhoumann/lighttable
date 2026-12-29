@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "steer-deliver",
+  "label": "Two ways to reach the lead",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/workstreams.ts",
+  "startLine": 792,
+  "endLine": 819,
+  "text": "/** Notes whether the lead was told. What was delivered stays so, whatever is heard of an earlier attempt. */\nexport const setDeliveryStmt = (db: D1Database, id: string, delivery: WorkstreamDelivery, error: string | null): D1PreparedStatement =>\n  db.prepare(\"UPDATE workstream_messages SET delivery = ?, delivery_error = ? WHERE id = ? AND delivery != 'delivered'\").bind(delivery, error, id);\n\nconst steerOf = ({ request, now }: Context, { id, title, status, owner_bot }: Workstream, message: WorkstreamMessage): WorkstreamSteerPayload => ({\n  id: message.id, event: 'workstream.steer', workstream_id: id, workstream_title: title, status, owner_bot: owner_bot ?? '', card_id: null, card_title: null, timestamp: now,\n  message_id: message.id, steer_prompt: message.body, attachment_count: message.attachments.length, attachments: message.attachments, annotation_count: message.annotations.length, annotations: message.annotations,\n  callback_url: `${new URL(request.url).origin}${WORKSTREAMS_PATH}/${id}/messages`,\n});\n\n/**\n * Tells the lead what the owner said: on the Orca item it works from, or else with a signed wake, which the hub delivers and\n * then notes on the message itself. Both know an attempt they had already by the id of the message.\n */\nasync function deliver(context: Context, workstream: Workstream, message: WorkstreamMessage, isAgain: boolean): Promise<void> {\n  const { db, steerItem, wake } = context;\n  const steer = steerOf(context, workstream, message);\n  const note = [message.body, `Said in the thread of the Dash workstream ${workstream.title}. Answer with POST ${steer.callback_url}`].filter(Boolean).join('\\n\\n');\n  const told = workstream.orca_item_uid ? await steerItem(workstream.orca_item_uid, { request_id: message.id, note, attachments: message.attachments, annotations: message.annotations }) : null;\n  if (told && told.told !== 'gone') {\n    await setDeliveryStmt(db, message.id, told.told, told.error).run();\n    return;\n  }\n  const handed = await wake(steer, isAgain);\n  if (handed === 'delivered') await setDeliveryStmt(db, message.id, 'delivered', null).run();\n  if (handed === 'off') await setDeliveryStmt(db, message.id, 'failed', `No way to ${workstream.owner_bot ?? 'its lead'} is set up`).run();\n  if (handed === 'failed') await setDeliveryStmt(db, message.id, 'failed', 'Dash could not hand it over').run();\n}",
+  "capturedAt": "2026-12-25T14:14:14.285Z",
+  "sha256": "799430554846d46d70d36c7c0973ed5be6e900041cfc3ca82a39d9666ce074bf"
+}

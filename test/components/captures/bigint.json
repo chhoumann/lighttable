@@ -1,0 +1,10 @@
+{
+  "v": 1,
+  "id": "bigint",
+  "label": "Migration 0008",
+  "kind": "file",
+  "sourcePath": "migrations/0008_money_in_bigint.sql",
+  "text": "-- One large order in yen is more than an integer of cents holds.\nALTER TABLE orders ALTER COLUMN total_cents TYPE bigint;\nALTER TABLE payments ALTER COLUMN amount_cents TYPE bigint;\n",
+  "capturedAt": "2026-12-27T23:45:14.092Z",
+  "sha256": "e29799f603d2afec6e41683146d76255be79b958327dd68dd398a53efbaebfd9"
+}

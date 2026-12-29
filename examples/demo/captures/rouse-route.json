@@ -1,0 +1,24 @@
+{
+  "v": 1,
+  "id": "rouse-route",
+  "label": "fleet#394: seven more stored fields",
+  "kind": "git-diff",
+  "repo": "chhoumann/fleet",
+  "base": "13df588a349ee5dfe9c8137f6486f3c133fd9191",
+  "head": "fb5636456176e1016c72b3290038278835c43282",
+  "path": "revos-nixos/dash-workstream-route.yaml",
+  "files": [
+    {
+      "path": "revos-nixos/dash-workstream-route.yaml",
+      "status": "M",
+      "additions": 9,
+      "deletions": 2,
+      "hunks": [
+        "@@ -9,7 +9,7 @@\n       id:\n         regex: \"^[A-Za-z0-9._-]{1,128}$\"\n       event:\n-        in: [\"workstream.started\", \"workstream.paused\", \"workstream.completed\", \"workstream.card_closed\", \"workstream.stalled\", \"workstream.braked\"]\n+        in: [\"workstream.started\", \"workstream.paused\", \"workstream.completed\", \"workstream.card_closed\", \"workstream.stalled\", \"workstream.braked\", \"workstream.steer\"]\n       workstream_id:\n         regex: \"^[A-Za-z0-9._-]{1,128}$\"\n     # One subject per delivery, so a queued wake never folds into a later one.\n",
+        "@@ -24,7 +24,14 @@\n       card_id: card_id\n       card_title: card_title\n       timestamp: timestamp\n+      message_id: message_id\n+      steer_prompt: steer_prompt\n+      attachment_count: attachment_count\n+      attachments: attachments\n+      annotation_count: annotation_count\n+      annotations: annotations\n+      callback_url: callback_url\n     policy:\n-      quiet: [timestamp]\n+      quiet: [timestamp, message_id, steer_prompt, attachment_count, attachments, annotation_count, annotations]\n       max_noisy_wakes: 0\n     targets: [orca-dash-feed]\n"
+      ]
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:15.132Z",
+  "sha256": "67d85fc3f74e29a17f5d9b849d11c316dc7512051186dd088f3a714372754175"
+}

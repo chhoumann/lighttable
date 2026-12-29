@@ -1,0 +1,23 @@
+{
+  "v": 1,
+  "id": "router-run",
+  "label": "The wake router and config tests",
+  "kind": "cmd",
+  "command": "sh -c 'PYTHONPATH=.:revos-nixos python3 -m unittest test_rouse_wake.RouseDashFeedRouterTests test_rouse_wake.RouseConfigAssemblyTests'",
+  "argv": [
+    "sh",
+    "-c",
+    "PYTHONPATH=.:revos-nixos python3 -m unittest test_rouse_wake.RouseDashFeedRouterTests test_rouse_wake.RouseConfigAssemblyTests"
+  ],
+  "repo": "chhoumann/fleet",
+  "repoPath": "../fleet",
+  "ref": "fb5636456176e1016c72b3290038278835c43282",
+  "envNames": [],
+  "expectExit": 0,
+  "exitCode": 0,
+  "durationMs": 562,
+  "stdout": "",
+  "stderr": "......rouse-dash-feed-wake: invalid JSON envelope: Expecting value: line 1 column 1 (char 0)\nrouse-dash-feed-wake: envelope must be a JSON object\n..............\n----------------------------------------------------------------------\nRan 20 tests in 0.387s\n\nOK\n",
+  "capturedAt": "2026-12-25T14:14:17.241Z",
+  "sha256": "0f1b82cb0c7a6d3aed96a1250e3dbd031584d48c5fb182b5bdf1f259b91c4e93"
+}

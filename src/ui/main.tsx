@@ -4,6 +4,7 @@ import { Shell } from "./Shell"
 import "./fonts.css"
 import "./tokens.css"
 import "./app.css"
+import "./atlas.css"
 
 globalThis.Lighttable = {
   ...runtime,

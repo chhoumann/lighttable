@@ -1,11 +1,11 @@
 import { ArrowLeft, Check, ChevronRight, Copy, X } from "lucide-react"
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { compareLines } from "../diff.ts"
-import { captureJson, captureText, pointerKey, pointerParts, shortSha, showValue, type Capture, type CmdCapture, type Json, type ReplayResult } from "../model.ts"
+import { captureJson, captureText, nameOf, pointerKey, pointerParts, shortSha, showValue, type Capture, type CmdCapture, type Json, type ReplayResult } from "../model.ts"
 import { plainText } from "../text.ts"
-import { DiffLines, FileHunks, fileStat, Hunk, Lines, textRows, type Row } from "./code"
+import { DiffLines, FileHunks, Files, Hunk, Lines, textRows, type Row } from "./code"
 import { FilePath, StatusBadge, useClaim, useLt } from "./context"
-import { nameOf } from "./prose"
+import { useWidth } from "./scale"
 import { useCopy } from "./useCopy"
 
 /** The drawer's first page: every capture, cited or not. */
@@ -61,7 +61,7 @@ function More({ title, children }: { title: string; children: ReactNode }) {
 }
 
 function Fact({ name, copy, children }: { name: string; copy?: string; children: ReactNode }) {
-  return <div><dt>{name}</dt><dd data-fact={name}>{children}{copy && <CopyButton name={name} text={copy} />}</dd></div>
+  return <div><dt>{name}{copy && <CopyButton name={name} text={copy} />}</dt><dd data-fact={name}>{children}</dd></div>
 }
 
 function Facts({ capture }: { capture: Capture }) {
@@ -75,6 +75,7 @@ function Facts({ capture }: { capture: Capture }) {
         <Fact name="Captured"><time dateTime={capture.capturedAt} title={capture.capturedAt}>{new Date(capture.capturedAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</time></Fact>
       </dl>
       <dl className="lt-facts" data-wide="">
+        {capture.kind === "git-diff" && capture.path && <Fact name="Only"><code>{capture.path}</code></Fact>}
         {capture.kind === "file" && <Fact name="File"><code>{capture.sourcePath}</code></Fact>}
         {capture.kind === "git-blob" && <Fact name="File"><code>{capture.path}#L{capture.startLine}-L{capture.endLine}</code></Fact>}
         {place && <Fact name="Source" copy={full}><code title={full}>{place}</code></Fact>}
@@ -88,13 +89,16 @@ function Facts({ capture }: { capture: Capture }) {
 function Replay({ capture, replay }: { capture: CmdCapture; replay: ReplayResult }) {
   const lines = useMemo(() => compareLines(bothStreams(capture), bothStreams(replay.replayed)), [capture, replay])
   const same = lines.every((line) => line.kind === "context")
+  const [box, width] = useWidth<HTMLElement>(600)
+  // Side by side, two outputs in less than this wrap every few words.
+  const view = width < 560 ? "unified" : "split"
   return (
-    <section className="lt-replay">
+    <section ref={box} className="lt-replay">
       <h3>Replayed at <code>{shortSha(replay.targetSha)}</code></h3>
       <p>{replay.reason}</p>
-      {!same && <div className="lt-compare">
+      {!same && <div className="lt-compare" data-view={view}>
         <div aria-hidden="true"><span>Original <span className="lt-muted">exit {replay.original.exitCode}</span></span><span>Replayed <span className="lt-muted">exit {replay.replayed.exitCode}</span></span></div>
-        <DiffLines lines={lines} view="split" fold />
+        <DiffLines lines={lines} view={view} fold />
       </div>}
     </section>
   )
@@ -104,10 +108,16 @@ function Evidence({ capture, pointer, lines }: { capture: Capture; pointer?: str
   if (capture.kind === "git-diff") {
     const [, fileAt, hunkAt] = /^\/files\/(\d+)(?:\/hunks\/(\d+))?/.exec(pointer ?? "") ?? []
     const file = capture.files[Number(fileAt)]
-    if (!file) return pointer ? <Lines rows={jsonRows({ ...(captureJson(capture) as object), files: capture.files.map(({ hunks: _, ...rest }) => rest) } as unknown as Json, pointer)} wrap /> : <ul className="lt-list">{capture.files.map((item) => <li key={item.path}><FilePath path={item.path} />{fileStat(item)}</li>)}</ul>
+    if (!file && !pointer) {
+      // The first file is always open, and the rest while they are short enough to read past.
+      let lines = 0
+      const initial = capture.files.flatMap((item, i) => ((lines += item.additions + item.deletions) <= 300 || !i ? [i] : []))
+      return <Files files={capture.files.map((file, index) => ({ file, index }))} base={`lt:${capture.id}`} initial={initial} />
+    }
+    if (!file) return <Lines rows={jsonRows({ ...(captureJson(capture) as object), files: capture.files.map(({ hunks: _, ...rest }) => rest) } as unknown as Json, pointer)} wrap />
     return <><FilePath path={file.path} />{hunkAt === undefined ? <FileHunks file={file} /> : <Hunk hunk={file.hunks[Number(hunkAt)]!} path={file.path} />}</>
   }
-  if (capture.kind === "git-blob") return <Lines rows={textRows(capture.text, { first: capture.startLine, path: capture.path, hit: lines })} />
+  if (capture.kind === "git-blob") return <Lines rows={textRows(capture.text, { first: capture.startLine, path: capture.path, hit: lines })} wrap />
   if (capture.kind === "file") return <Lines rows={capture.json !== undefined && !lines ? jsonRows(capture.json, pointer) : textRows(captureText(capture), { path: capture.sourcePath, hit: lines })} wrap />
   return <Lines rows={outputRows(lines ? { ...capture, json: undefined } : capture, pointer, lines)} wrap />
 }
@@ -119,10 +129,11 @@ function Source({ source }: { source: string }) {
   const moved = capture.kind === "cmd" && replay && replay.status !== "fresh"
   return (
     <>
-      {cited && <div className="lt-claim" data-status={status}><code>{ref.pointer ?? `L${ref.lines!.join("-L")}`}</code><div><strong>{showValue(value)}</strong>{after !== undefined && <span>now <strong>{showValue(after)}</strong></span>}</div></div>}
+      {cited && <div className="lt-claim" data-status={status}><code>{ref.pointer ?? `L${ref.lines!.join("-L")}`}</code><div><strong>{showValue(after ?? value)}</strong>{after !== undefined && <span>(from {showValue(value)})</span>}</div></div>}
+      {/* What moved is why the reader is here. How it was measured comes after. */}
+      {capture.kind === "cmd" && moved && <Replay capture={capture} replay={replay} />}
       {capture.kind === "cmd" && <Command name="Command" text={capture.command} />}
       <Facts capture={capture} />
-      {capture.kind === "cmd" && moved && <Replay capture={capture} replay={replay} />}
       <section className="lt-evidence"><h3>{moved ? "Original output" : capture.kind === "cmd" ? "Output" : "Evidence"}</h3><Evidence capture={capture} pointer={ref.pointer} lines={ref.lines} /></section>
       {capture.kind === "cmd" && capture.stderr && capture.stdout && <More title="Standard error"><Lines rows={textRows(plainText(capture.stderr))} wrap /></More>}
       {capture.kind === "cmd" && capture.setup && <More title="Setup, run in the export first"><pre className="lt-pre"><code>{capture.setup}</code></pre></More>}
@@ -139,7 +150,16 @@ function Title({ source }: { source: string }) {
 
 function Index({ open }: { open: (ref: string, from: Element) => void }) {
   const { bundle } = useLt()
+  const replays = Object.values(bundle.replay)
+  /** Each commit with its repository, since two of them can be about two. */
+  const places = [...new Set(Object.entries(bundle.replay).map(([id, item]) => {
+    const capture = bundle.captures[id]
+    const repo = capture?.kind === "cmd" ? capture.repo?.split("/").at(-1) : undefined
+    return `${repo ? `${repo}@` : ""}${shortSha(item.targetSha)}`
+  }))]
   return (
+    <>
+    {replays.length > 0 && <p className="lt-replayed"><span>Replayed {replays.length} of {Object.keys(bundle.captures).length} captures at {places.map((place, i) => <Fragment key={place}>{i > 0 && ", "}<code>{place}</code></Fragment>)}</span>{(["fresh", "changed", "stale"] as const).filter((status) => replays.some((item) => item.status === status)).map((status) => <span key={status} className="lt-status" data-status={status}>{replays.filter((item) => item.status === status).length} {status}</span>)}</p>}
     <ul className="lt-index">{Object.values(bundle.captures).map((item) => (
       <li key={item.id}><button type="button" onClick={(event) => open(`lt:${item.id}`, event.currentTarget)}>
         <b>{nameOf(item)}</b>
@@ -148,10 +168,11 @@ function Index({ open }: { open: (ref: string, from: Element) => void }) {
         {bundle.replay[item.id] && <StatusBadge status={bundle.replay[item.id]!.status} />}
       </button></li>
     ))}</ul>
+    </>
   )
 }
 
-/** The primary source of one claim. It docks beside the page, or covers its foot on a phone, and never reflows it. */
+/** The primary source of one claim. On a wide window the page makes room beside it. On a narrower one it covers the page, or its foot on a phone, until it is closed. */
 export function ProvenanceDrawer({ source, close, browse }: { source: string | undefined; close: () => void; browse: () => void }) {
   const { open } = useLt()
   // Closing slides out what was showing, so the last source stays drawn until the drawer is gone.
@@ -164,10 +185,10 @@ export function ProvenanceDrawer({ source, close, browse }: { source: string | u
     closer.current?.focus({ preventScroll: true })
     const box = body.current!
     box.scrollTop = 0
-    // Brings the cited lines into the listing's own scroller; scrollIntoView would move the page too.
-    const hit = box.querySelector<HTMLElement>(".lt-evidence [data-hit]")
-    const scroller = hit?.closest<HTMLElement>(".lt-lines-scroll")
-    if (hit && scroller) scroller.scrollTop += hit.getBoundingClientRect().top - scroller.getBoundingClientRect().top - 44
+    // Brings the cited lines into view when they start below it; scrollIntoView would move the page too. A value the top already states needs no search.
+    const hit = !box.querySelector(".lt-claim") && box.querySelector<HTMLElement>(".lt-evidence [data-hit]")
+    const below = hit ? hit.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom : 0
+    if (below > 0) box.scrollTop = below + box.clientHeight * 0.6
   }, [source])
   return (
     <aside className="lt-drawer" role="dialog" aria-label={source === INDEX ? "Evidence" : "Provenance"} data-open={source !== undefined || undefined} inert={source === undefined}>

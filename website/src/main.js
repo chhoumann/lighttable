@@ -53,7 +53,7 @@ function setupSheet() {
   const tabsWrap = document.querySelector("[data-tabs-wrap]")
   const tabs = [...tablist.querySelectorAll('[role="tab"]')]
   const indicator = tablist.querySelector(".tab-indicator")
-  const link = document.querySelector("[data-tab-link]")
+  const links = document.querySelectorAll("[data-tab-link]")
   const prevButton = document.querySelector("[data-step-prev]")
   const nextButton = document.querySelector("[data-step-next]")
   const stepCount = document.querySelector("[data-step-count]")
@@ -96,7 +96,7 @@ function setupSheet() {
       other.setAttribute("aria-selected", String(other === tab))
       other.tabIndex = other === tab ? 0 : -1
     }
-    if (link) link.href = tab.dataset.href
+    for (const link of links) link.href = tab.dataset.href
     if (stepCount) stepCount.textContent = `${index + 1} of ${tabs.length}`
     if (focus) tab.focus()
     place()

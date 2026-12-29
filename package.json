@@ -1,7 +1,7 @@
 {
   "name": "@chhoumann/lighttable",
   "version": "0.7.0",
-  "description": "Write in Markdown and point at evidence. Lighttable turns MDX and captured commands, diffs and code into one static page where every claim opens its source.",
+  "description": "Architecture atlases for big changes: the system before and after, every flow, trust boundary and table, with each claim one click from the code, diff or run behind it.",
   "type": "module",
   "license": "MIT",
   "author": "Christian Bager Bach Houmann",
@@ -14,6 +14,7 @@
     "provenance": true
   },
   "keywords": [
+    "architecture",
     "mdx",
     "evidence",
     "provenance",
@@ -48,6 +49,7 @@
     "test": "npm run build && npm run check:clean && node --test test/*.test.ts",
     "test:browser": "npm run build && node --test test/browser/*.test.ts",
     "bench": "node scripts/bench-parser.ts",
+    "shots": "npm run build && node scripts/shots.ts",
     "prepack": "npm run build",
     "check:pack": "node scripts/verify-pack.mjs"
   },

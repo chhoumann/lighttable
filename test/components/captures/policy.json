@@ -1,0 +1,26 @@
+{
+  "v": 1,
+  "id": "policy",
+  "label": "The retry policy, read from the code",
+  "kind": "cmd",
+  "command": "node scripts/policy.mjs",
+  "argv": [
+    "node",
+    "scripts/policy.mjs"
+  ],
+  "repo": "acme/courier",
+  "repoPath": "../courier",
+  "ref": "3ca36844cced850720812b369196dc234ac31c6a",
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 49,
+  "stdout": "{\"retries\":3,\"baseMs\":200,\"worstCaseMs\":600}\n",
+  "stderr": "",
+  "json": {
+    "retries": 3,
+    "baseMs": 200,
+    "worstCaseMs": 600
+  },
+  "capturedAt": "2026-12-25T14:14:50.727Z",
+  "sha256": "e21c315f8ccdbf4bf8a9764e3aabf2925a1afedaf87b88264dd27653d1c4a2e9"
+}

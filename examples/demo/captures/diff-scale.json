@@ -1,0 +1,37 @@
+{
+  "v": 1,
+  "id": "diff-scale",
+  "label": "How big the change is",
+  "kind": "cmd",
+  "command": "node -e 'const { execFileSync } = require(\"node:child_process\")\nconst measure = (repo, commit) => {\n  const git = (...args) => execFileSync(\"git\", [\"-C\", repo, \"diff\", \"--no-renames\", \"--diff-algorithm=myers\", ...args, commit + \"^1\", commit], { encoding: \"utf8\" }).trim().split(\"\\n\")\n  const rows = git(\"--numstat\").map((line) => line.split(\"\\t\"))\n  const status = (letter) => git(\"--name-status\").filter((line) => line.startsWith(letter)).length\n  const sum = (at) => rows.reduce((total, row) => total + Number(row[at]), 0)\n  return { files: rows.length, additions: sum(0), deletions: sum(1), added: status(\"A\"), deleted: status(\"D\"), modified: status(\"M\") }\n}\nconsole.log(JSON.stringify({ dash: measure(\"dash\", \"998aeb6a\"), fleet: measure(\"fleet\", \"fb563645\") }))'",
+  "argv": [
+    "node",
+    "-e",
+    "const { execFileSync } = require(\"node:child_process\")\nconst measure = (repo, commit) => {\n  const git = (...args) => execFileSync(\"git\", [\"-C\", repo, \"diff\", \"--no-renames\", \"--diff-algorithm=myers\", ...args, commit + \"^1\", commit], { encoding: \"utf8\" }).trim().split(\"\\n\")\n  const rows = git(\"--numstat\").map((line) => line.split(\"\\t\"))\n  const status = (letter) => git(\"--name-status\").filter((line) => line.startsWith(letter)).length\n  const sum = (at) => rows.reduce((total, row) => total + Number(row[at]), 0)\n  return { files: rows.length, additions: sum(0), deletions: sum(1), added: status(\"A\"), deleted: status(\"D\"), modified: status(\"M\") }\n}\nconsole.log(JSON.stringify({ dash: measure(\"dash\", \"998aeb6a\"), fleet: measure(\"fleet\", \"fb563645\") }))"
+  ],
+  "envNames": [],
+  "exitCode": 0,
+  "durationMs": 95,
+  "stdout": "{\"dash\":{\"files\":120,\"additions\":9427,\"deletions\":1715,\"added\":12,\"deleted\":1,\"modified\":107},\"fleet\":{\"files\":6,\"additions\":227,\"deletions\":11,\"added\":0,\"deleted\":0,\"modified\":6}}\n",
+  "stderr": "",
+  "json": {
+    "dash": {
+      "files": 120,
+      "additions": 9427,
+      "deletions": 1715,
+      "added": 12,
+      "deleted": 1,
+      "modified": 107
+    },
+    "fleet": {
+      "files": 6,
+      "additions": 227,
+      "deletions": 11,
+      "added": 0,
+      "deleted": 0,
+      "modified": 6
+    }
+  },
+  "capturedAt": "2026-12-25T14:14:15.389Z",
+  "sha256": "fd93587c82d1533002dbf1969552308891f12e4d8b50fea469269b0f5e2906b2"
+}

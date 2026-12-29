@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "ingress-auth",
+  "label": "fleet-ingress checks the signature, then the event",
+  "kind": "git-blob",
+  "repo": "chhoumann/fleet",
+  "ref": "fb5636456176e1016c72b3290038278835c43282",
+  "path": "revos-nixos/fleet-ingress/main.go",
+  "startLine": 1097,
+  "endLine": 1141,
+  "text": "\t\tcase dashFeedPath:\n\t\t\tif !dashFeedEnabled {\n\t\t\t\thttp.NotFound(w, r)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tif r.Method != http.MethodPost {\n\t\t\t\tw.Header().Set(\"Allow\", http.MethodPost)\n\t\t\t\tw.WriteHeader(http.StatusMethodNotAllowed)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tgotMAC, rawSig, ok := parseHMACSignature(r, dashFeedSigHeader, dashFeedSigPrefix)\n\t\t\tif !ok {\n\t\t\t\trecordAuthError(w, hmacHeaderFailureReason(r, dashFeedSigHeader))\n\t\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\t\treturn\n\t\t\t}\n\n\t\t\tbody, ok := readBoundedBody(w, r.Body, dashFeedMaxBody)\n\t\t\tif !ok {\n\t\t\t\treturn\n\t\t\t}\n\t\t\tmac := hmac.New(sha256.New, dashFeedKey)\n\t\t\t_, _ = mac.Write(body)\n\t\t\tif !hmac.Equal(gotMAC, mac.Sum(nil)) {\n\t\t\t\trecordAuthError(w, \"invalid_sig\")\n\t\t\t\tw.WriteHeader(http.StatusUnauthorized)\n\t\t\t\treturn\n\t\t\t}\n\t\t\tupstream := dashFeedUpstream\n\t\t\tevent := dashFeedEventName(body)\n\t\t\tif strings.HasPrefix(event, \"workstream.\") {\n\t\t\t\t// The dash-feed route would drop these without an error.\n\t\t\t\tif dashWorkstreamUpstream == \"\" {\n\t\t\t\t\thttp.NotFound(w, r)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tif !validWorkstreamPayload(body) {\n\t\t\t\t\tw.WriteHeader(http.StatusBadRequest)\n\t\t\t\t\treturn\n\t\t\t\t}\n\t\t\t\tupstream = dashWorkstreamUpstream\n\t\t\t} else if dashFeedSettledUpstream != \"\" && event == \"feed.settled\" {\n\t\t\t\tupstream = dashFeedSettledUpstream\n\t\t\t}\n\t\t\tforwardHook(w, r, &dashFeedClient, upstream, body, dashFeedSigHeader, rawSig, dashFeedMaxRespBody, dashFeedTimeout)",
+  "capturedAt": "2026-12-25T14:14:14.721Z",
+  "sha256": "6a5d8ef094bf20f3adcaecb540afb145bc6cd04daefc3155b702d256f00b0652"
+}

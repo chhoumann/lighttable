@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "standing-fixture",
+  "label": "Case 6 of the 30 shared cases",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "fixtures/workstreams/standing.json",
+  "startLine": 239,
+  "endLine": 289,
+  "text": "  {\n   \"name\": \"a pass from before the last change is stale\",\n   \"change\": {\n    \"checklist\": [\n     {\n      \"id\": \"over\",\n      \"title\": \"Over\",\n      \"next_actor\": \"bot\",\n      \"bot\": null,\n      \"card_id\": null,\n      \"ticked\": true,\n      \"state\": \"done\",\n      \"done\": true,\n      \"drop_reason\": null,\n      \"position\": 0\n     }\n    ],\n    \"verdict\": {\n     \"id\": \"v\",\n     \"outcome\": \"pass\",\n     \"state\": \"pass\",\n     \"summary\": \"Said so\",\n     \"criteria\": [],\n     \"proof_url\": null,\n     \"proof_label\": null,\n     \"judge\": \"ProofBot\",\n     \"build_or_commit\": null,\n     \"ledger_revision\": 3,\n     \"judged_at\": \"2026-12-25T10:30:00.000Z\"\n    }\n   },\n   \"expected\": {\n    \"status\": \"active\",\n    \"pulse\": [\n     {\n      \"state\": \"waiting\",\n      \"what\": \"for a new check\"\n     }\n    ],\n    \"verdict\": \"Passed, plan changed since\",\n    \"blockers\": [\n     \"The plan changed since it passed\"\n    ],\n    \"done\": 1,\n    \"total\": 1,\n    \"checks\": [\n     \"unchecked\"\n    ],\n    \"complete\": \"Complete on an older pass\"\n   }\n  },",
+  "capturedAt": "2026-12-25T14:14:13.649Z",
+  "sha256": "0407eb01f89dbed4f55db216ca678b9e798eabcc3c0c31b4dbeb7b9ed683cc62"
+}

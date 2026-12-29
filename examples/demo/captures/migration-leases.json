@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "migration-leases",
+  "label": "Migration 0023: leases on cards and Workstreams",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "migrations/0023_leases.sql",
+  "startLine": 3,
+  "endLine": 18,
+  "text": "-- `lease_until` is the deadline of a card that is `steering`, `working` or `waiting`, and null on any other. `lease_gen` counts\n-- up with every progress, so a chat that still has an older one knows that the card moved on. `lapses` counts the wakes since then.\n-- `progress_at` is when that progress was made. `lease_run_json` is the session at work: { harness, host, session }.\nALTER TABLE feed_cards ADD COLUMN lease_until TEXT;\nALTER TABLE feed_cards ADD COLUMN lease_gen INTEGER NOT NULL DEFAULT 0;\nALTER TABLE feed_cards ADD COLUMN lapses INTEGER NOT NULL DEFAULT 0;\nALTER TABLE feed_cards ADD COLUMN progress_at TEXT;\nALTER TABLE feed_cards ADD COLUMN lease_run_json TEXT;\n\nCREATE INDEX idx_feed_cards_lease_until ON feed_cards (lease_until) WHERE lease_until IS NOT NULL;\n\n-- The same for the lead of an active workstream whose next step is a bot's while no bot holds a card of it.\nALTER TABLE workstreams ADD COLUMN lease_until TEXT;\nALTER TABLE workstreams ADD COLUMN lease_gen INTEGER NOT NULL DEFAULT 0;\nALTER TABLE workstreams ADD COLUMN lapses INTEGER NOT NULL DEFAULT 0;\nALTER TABLE workstreams ADD COLUMN progress_at TEXT;",
+  "capturedAt": "2026-12-27T23:44:44.824Z",
+  "sha256": "15edcf13df4a0445b3dc06870c1255aed7a77edaef80719536357d9975fca030"
+}

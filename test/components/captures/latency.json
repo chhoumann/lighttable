@@ -1,0 +1,54 @@
+{
+  "v": 1,
+  "id": "latency",
+  "label": "Deliveries per day, by attempt",
+  "kind": "file",
+  "sourcePath": "latency.json",
+  "text": "[{\"day\":\"Mon\",\"first\":412,\"second\":38,\"third\":6},{\"day\":\"Tue\",\"first\":398,\"second\":61,\"third\":14},{\"day\":\"Wed\",\"first\":405,\"second\":44,\"third\":7},{\"day\":\"Thu\",\"first\":431,\"second\":35,\"third\":4},{\"day\":\"Fri\",\"first\":467,\"second\":52,\"third\":9},{\"day\":\"Sat\",\"first\":288,\"second\":19,\"third\":2},{\"day\":\"Sun\",\"first\":251,\"second\":15,\"third\":0}]",
+  "json": [
+    {
+      "day": "Mon",
+      "first": 412,
+      "second": 38,
+      "third": 6
+    },
+    {
+      "day": "Tue",
+      "first": 398,
+      "second": 61,
+      "third": 14
+    },
+    {
+      "day": "Wed",
+      "first": 405,
+      "second": 44,
+      "third": 7
+    },
+    {
+      "day": "Thu",
+      "first": 431,
+      "second": 35,
+      "third": 4
+    },
+    {
+      "day": "Fri",
+      "first": 467,
+      "second": 52,
+      "third": 9
+    },
+    {
+      "day": "Sat",
+      "first": 288,
+      "second": 19,
+      "third": 2
+    },
+    {
+      "day": "Sun",
+      "first": 251,
+      "second": 15,
+      "third": 0
+    }
+  ],
+  "capturedAt": "2026-12-25T14:14:51.337Z",
+  "sha256": "8dc809d8e48ad66a77c2f00aaf1f320cefb61713607693ea1282b4e327b1a167"
+}

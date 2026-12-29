@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "migration-columns",
+  "label": "Migration 0024: seven new columns",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "migrations/0024_workstream_mission_room.sql",
+  "startLine": 1,
+  "endLine": 18,
+  "text": "-- Migration 0024: what a workstream is judged by, what was found on the way, and what was said about it.\n-- Every column has a default that leaves a workstream from before this as it was, and the Worker before this one reads on.\n\n-- Goes up with every change to the goal, the final check, a step or a linked card, so that a verdict can tell what it was about.\nALTER TABLE workstreams ADD COLUMN ledger_revision INTEGER NOT NULL DEFAULT 1;\n-- The Orca item its lead works from. What the owner says here goes straight to it.\nALTER TABLE workstreams ADD COLUMN orca_item_uid TEXT;\n-- Who is judging it now: `{judge, ledger_revision, started_at}`.\nALTER TABLE workstreams ADD COLUMN judging_json TEXT;\n-- How it was completed: `{at, has_passed, left}`, where `left` are the rows that were open and that the owner let be.\nALTER TABLE workstreams ADD COLUMN completion_json TEXT;\n-- One that was deleted keeps its thread and its verdicts, so that Undo brings back all of it.\nALTER TABLE workstreams ADD COLUMN deleted_at TEXT;\n\n-- What `done` cannot say: a discovery nobody has decided on, and a step that was dropped. Null is a step that is open or done.\nALTER TABLE workstream_checklist_items ADD COLUMN aside TEXT CHECK (aside IN ('found', 'dropped'));\nALTER TABLE workstream_checklist_items ADD COLUMN drop_reason TEXT;\n",
+  "capturedAt": "2026-12-25T14:14:13.135Z",
+  "sha256": "00678d899aa8a24053f88851cdb2a2845fef1a63223b11d60551758579d66dbb"
+}

@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "feed-auth",
+  "label": "Who may call the feed API",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/feed-auth.ts",
+  "startLine": 20,
+  "endLine": 37,
+  "text": "/**\n * Dual auth seam for `/api/feed/*`:\n * - Bot producers: `Authorization: Bearer <DASH_FEED_TOKEN>` (constant-time)\n * - Browser owner: existing Cloudflare Access `owner` JWT (or localhost dev bypass)\n * Missing or invalid credentials return 401 JSON. The caller checks that an owner's write is same-origin.\n */\nexport async function authenticateFeed(request: Request, env: Env): Promise<{ ok: true; kind: 'owner' | 'feed_bot' } | { ok: false }> {\n  const authHeader = request.headers.get('Authorization');\n  if (authHeader !== null) {\n    const ok = await verifyBearerToken(authHeader, env.DASH_FEED_TOKEN);\n    return ok ? { ok: true, kind: 'feed_bot' } : { ok: false };\n  }\n  const access = await authenticate(request, env);\n  if (access.ok && access.principal.kind === 'owner') {\n    return { ok: true, kind: 'owner' };\n  }\n  return { ok: false };\n}",
+  "capturedAt": "2026-12-25T14:14:14.527Z",
+  "sha256": "45bb00e7f3ffa9699c0b65f67767e313819dc812b1503686fd9fceda55cb60b6"
+}

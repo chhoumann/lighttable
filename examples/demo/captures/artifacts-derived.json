@@ -1,0 +1,14 @@
+{
+  "v": 1,
+  "id": "artifacts-derived",
+  "label": "Artifacts are worked out on every read",
+  "kind": "git-blob",
+  "repo": "chhoumann/dash",
+  "ref": "998aeb6a4b25a3d5cf9dbd0a5a194e15cfb738a0",
+  "path": "src/shared/workstream-artifacts.ts",
+  "startLine": 96,
+  "endLine": 120,
+  "text": "  const none = new Map<string, string>();\n  for (const { proof_url, proof_label } of [...sources.verdicts].reverse()) {\n    if (!proof_url) continue;\n    const file = files.get(proof_url);\n    const src = file && safeMediaUrl(proof_url);\n    if (src) addFile(src, isVideoAttachment(file), proof_label ?? 'Proof', { is_proof: true });\n    else addLinks(proof_url, new Map(proof_label ? [proof_url, ...[...refsIn(proof_url).values()].map(({ url }) => url)].map((url) => [url, proof_label]) : []), { is_proof: true });\n  }\n  for (const { attachments, body } of [...sources.messages].reverse()) {\n    addAttached(attachments, firstWords(body));\n    addLinks(body, none, {});\n  }\n  for (const card of [...sources.cards].reverse()) {\n    const { id, title, spec, actions, events } = card;\n    const more = { card_id: id };\n    const labels = labelsOf(card);\n    const plain = flattenMarkdownToPlainText(title);\n    for (const { src, isVideo, poster, alt, caption, ratio } of shotsOf({ id, spec, events } as unknown as FeedCard, resources)) {\n      addFile(src, isVideo, flattenMarkdownToPlainText(alt || caption || '') || plain, { poster, ratio, ...more });\n    }\n    for (const text of [title, JSON.stringify(spec), JSON.stringify(actions), ...events.map(({ body }) => body).reverse()]) addLinks(text, labels, more);\n  }\n  for (const key of refsIn(sources.memory_url ?? '').keys()) found.delete(key);\n  return [...found.values()];\n}",
+  "capturedAt": "2026-12-25T14:14:14.608Z",
+  "sha256": "20ffc3a1a6ee39cb64c7cfb6070cbf93c3d12273ee9be6d2d0972a6908f4daf4"
+}

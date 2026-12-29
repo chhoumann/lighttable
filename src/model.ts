@@ -57,6 +57,8 @@ export interface DiffCapture extends CaptureBase {
   repo: string
   base: string
   head: string
+  /** The one file or folder it was narrowed to. The commits can change more. */
+  path?: string
   files: DiffFile[]
 }
 
@@ -223,6 +225,9 @@ export function claimStatus(ref: Ref, replay: ReplayResult | undefined, value: J
   const same = after !== undefined && canonical(after) === canonical(value)
   return { status: replay.status === "stale" ? "stale" : same ? "fresh" : "changed", ...(after !== undefined && !same && { after }) }
 }
+
+/** What a reader calls a capture. */
+export const nameOf = (capture: Capture): string => capture.label ?? (capture.kind === "git-blob" ? `${capture.path}:${capture.startLine}-${capture.endLine}` : capture.id)
 
 export const shortSha = (sha: string) => sha.slice(0, 9)
 

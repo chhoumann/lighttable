@@ -38,7 +38,9 @@ export interface ParsedDocument {
 
 /** Components a document uses without an import. Those with a capture take it as `capture`. */
 const DRAWS = new Set(["Waterfall", "Chart", "Diff", "Code", "UndiscussedFiles", "SystemMap"])
-const COMPONENTS: ReadonlySet<string> = new Set([...DRAWS, "Cite", "HtmlFrame", "Html", "Callout", "Decision", "StatusBadge"])
+/** Drawn from what the document says, with evidence in `ref` and `refs`. */
+const ATLAS = new Set(["OnePageModel", "TrustMatrix", "SequenceDiagram", "StateMachine", "SchemaView", "ConceptCallout"])
+const COMPONENTS: ReadonlySet<string> = new Set([...DRAWS, ...ATLAS, "Cite", "HtmlFrame", "Html", "Callout", "StatusBadge"])
 
 // An mdast or estree node, read structurally: the walk only follows children and named fields.
 type Node = { type: string; [key: string]: any }
@@ -53,9 +55,18 @@ interface Element {
 /** The text of an attribute that is written out. A computed one is checked when the page renders. */
 function literal(value: any): string | undefined {
   if (typeof value === "string") return value
-  const expression = value?.type === "Literal" ? value : value?.type === "JSXExpressionContainer" ? value.expression : value?.data?.estree?.body?.[0]?.expression
+  const expression = value?.type === "Literal" || value?.type === "TemplateLiteral" ? value : value?.type === "JSXExpressionContainer" ? value.expression : value?.data?.estree?.body?.[0]?.expression
   if (expression?.type === "TemplateLiteral" && expression.quasis.length === 1) return expression.quasis[0].value.cooked
   return typeof expression?.value === "string" ? expression.value : undefined
+}
+
+/** The texts written out in an attribute or a property that takes one or a list, each with the node that holds it. */
+function listed(value: any): { text: string; node: Node }[] {
+  const expression = value?.type === "JSXExpressionContainer" ? value.expression : (value?.data?.estree?.body?.[0]?.expression ?? value)
+  return (expression?.type === "ArrayExpression" ? expression.elements : [expression]).flatMap((node: any) => {
+    const text = literal(node)
+    return text === undefined ? [] : [{ text, node }]
+  })
 }
 
 const positionOf = (node: Node): Position => (node.position ? { line: node.position.start.line, column: node.position.start.column } : node.loc ? { line: node.loc.start.line, column: node.loc.start.column + 1 } : { line: 1, column: 1 })
@@ -345,6 +356,13 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
         Object.assign(node, { value: undefined }, frame(html, pairs(tag), node.position))
         break
       }
+      case "Property": {
+        // What a component's data cites and names, such as { refs: ["lt:policy"], files: ["src/retry.ts"] }.
+        const key = node.key.name ?? node.key.value
+        if (key === "ref" || key === "refs") for (const { text, node: item } of listed(node.value)) if (text.startsWith("lt:")) references.push({ ref: text, by: "link", ...positionOf(item) })
+        if (key === "files") for (const { text } of listed(node.value)) mentions.add(text)
+        break
+      }
       case "ImportDeclaration":
         parsed.imports = true
         break
@@ -376,10 +394,14 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
     const ref = element.attribute("ref")
     const capture = element.attribute("capture")
     if (ref?.startsWith("lt:") || (ref !== undefined && name === "Cite")) references.push({ ref, by: name, ...at })
+    if (ATLAS.has(name)) {
+      const refs = node.attributes.find((item: any) => item.name === "refs" || item.name?.name === "refs")
+      for (const { text } of refs ? listed(refs.value) : []) if (text.startsWith("lt:")) references.push({ ref: text, by: name, ...at })
+    }
     if (capture !== undefined && DRAWS.has(name)) references.push({ ref: capture.startsWith("lt:") ? capture : `lt:${capture}`, by: name, ...at, ...(name === "Diff" && file && { file }) })
     // A component that fails to draw can then say which line asked for it, and a note on it can lead back to it alone.
     if (COMPONENTS.has(name)) element.add("at", `${at.line}:${at.column}`)
-    if (DRAWS.has(name)) element.add("anchor", slug([name, capture, file, element.attribute("pointer")].filter(Boolean).join(" ")))
+    if (DRAWS.has(name) || ATLAS.has(name)) element.add("anchor", slug([name, capture ?? element.attribute("title"), file, element.attribute("pointer")].filter(Boolean).join(" ")))
   }
 
   try {

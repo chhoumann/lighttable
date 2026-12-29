@@ -1,0 +1,107 @@
+{
+  "v": 1,
+  "id": "map",
+  "label": "Service map",
+  "kind": "file",
+  "sourcePath": "map.json",
+  "text": "{\"nodes\":[{\"id\":\"console\",\"label\":\"Console\",\"group\":\"web\"},{\"id\":\"queue\",\"label\":\"Queue\",\"group\":\"queue\"},{\"id\":\"consumer\",\"label\":\"Consumer\",\"group\":\"queue\",\"ref\":\"lt:change#/files/5\"},{\"id\":\"retry\",\"label\":\"Retry\",\"group\":\"delivery\",\"ref\":\"lt:backoff\"},{\"id\":\"policy\",\"label\":\"Retry policy\",\"group\":\"delivery\",\"ref\":\"lt:policy\"},{\"id\":\"receiver\",\"label\":\"Receiver\",\"group\":\"outside\"},{\"id\":\"archive\",\"label\":\"Archive\",\"group\":\"archive\"},{\"id\":\"alerts\",\"label\":\"Alerts\",\"group\":\"ops\"}],\"edges\":[{\"from\":\"console\",\"to\":\"queue\",\"label\":\"adds batches\"},{\"from\":\"queue\",\"to\":\"consumer\",\"label\":\"hands over\"},{\"from\":\"consumer\",\"to\":\"retry\",\"label\":\"sends through\",\"ref\":\"lt:change#/files/5\"},{\"from\":\"retry\",\"to\":\"policy\",\"label\":\"reads the cap\",\"ref\":\"lt:policy\"},{\"from\":\"retry\",\"to\":\"receiver\",\"label\":\"POST /batch\",\"ref\":\"lt:tests\"},{\"from\":\"consumer\",\"to\":\"archive\",\"label\":\"writes\"},{\"from\":\"console\",\"to\":\"archive\",\"label\":\"shows old batches\"},{\"from\":\"console\",\"to\":\"alerts\",\"label\":\"reports failures\"},{\"from\":\"receiver\",\"to\":\"consumer\",\"label\":\"confirms\"}]}",
+  "json": {
+    "nodes": [
+      {
+        "id": "console",
+        "label": "Console",
+        "group": "web"
+      },
+      {
+        "id": "queue",
+        "label": "Queue",
+        "group": "queue"
+      },
+      {
+        "id": "consumer",
+        "label": "Consumer",
+        "group": "queue",
+        "ref": "lt:change#/files/5"
+      },
+      {
+        "id": "retry",
+        "label": "Retry",
+        "group": "delivery",
+        "ref": "lt:backoff"
+      },
+      {
+        "id": "policy",
+        "label": "Retry policy",
+        "group": "delivery",
+        "ref": "lt:policy"
+      },
+      {
+        "id": "receiver",
+        "label": "Receiver",
+        "group": "outside"
+      },
+      {
+        "id": "archive",
+        "label": "Archive",
+        "group": "archive"
+      },
+      {
+        "id": "alerts",
+        "label": "Alerts",
+        "group": "ops"
+      }
+    ],
+    "edges": [
+      {
+        "from": "console",
+        "to": "queue",
+        "label": "adds batches"
+      },
+      {
+        "from": "queue",
+        "to": "consumer",
+        "label": "hands over"
+      },
+      {
+        "from": "consumer",
+        "to": "retry",
+        "label": "sends through",
+        "ref": "lt:change#/files/5"
+      },
+      {
+        "from": "retry",
+        "to": "policy",
+        "label": "reads the cap",
+        "ref": "lt:policy"
+      },
+      {
+        "from": "retry",
+        "to": "receiver",
+        "label": "POST /batch",
+        "ref": "lt:tests"
+      },
+      {
+        "from": "consumer",
+        "to": "archive",
+        "label": "writes"
+      },
+      {
+        "from": "console",
+        "to": "archive",
+        "label": "shows old batches"
+      },
+      {
+        "from": "console",
+        "to": "alerts",
+        "label": "reports failures"
+      },
+      {
+        "from": "receiver",
+        "to": "consumer",
+        "label": "confirms"
+      }
+    ]
+  },
+  "capturedAt": "2026-12-25T14:14:51.399Z",
+  "sha256": "2c99a3bfbf72df3bce7369225461541cf4e39b00182d5535c5d83f349df87f33"
+}

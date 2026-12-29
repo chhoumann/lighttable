@@ -1,0 +1,80 @@
+{
+  "v": 1,
+  "id": "trace",
+  "label": "Trace of one batch",
+  "kind": "file",
+  "sourcePath": "trace.json",
+  "text": "{\"spans\":[{\"id\":\"c1\",\"name\":\"deliver batch\",\"service\":\"worker\",\"startMs\":0,\"durationMs\":1486,\"matchKind\":\"exact\"},{\"id\":\"c2\",\"name\":\"load batch\",\"service\":\"queue\",\"startMs\":12,\"durationMs\":88,\"matchKind\":\"exact\"},{\"id\":\"c3\",\"name\":\"send, attempt 1\",\"service\":\"delivery\",\"startMs\":104,\"durationMs\":800,\"matchKind\":\"exact\",\"status\":\"error\",\"detail\":\"The receiver did not answer within 800 ms\"},{\"id\":\"c4\",\"name\":\"log: receiver timeout\",\"service\":\"delivery\",\"startMs\":905,\"durationMs\":1,\"matchKind\":\"heuristic\"},{\"id\":\"c5\",\"name\":\"wait before attempt 2\",\"service\":\"delivery\",\"startMs\":906,\"durationMs\":231,\"matchKind\":\"exact\"},{\"id\":\"c6\",\"name\":\"send, attempt 2\",\"service\":\"delivery\",\"startMs\":1137,\"durationMs\":274,\"matchKind\":\"exact\"},{\"id\":\"c7\",\"name\":\"log: cache refreshed\",\"service\":\"queue\",\"startMs\":1180,\"durationMs\":2,\"matchKind\":\"heuristic\"},{\"id\":\"c8\",\"name\":\"write receipt\",\"service\":\"archive\",\"startMs\":1414,\"durationMs\":61,\"matchKind\":\"exact\"}]}",
+  "json": {
+    "spans": [
+      {
+        "id": "c1",
+        "name": "deliver batch",
+        "service": "worker",
+        "startMs": 0,
+        "durationMs": 1486,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c2",
+        "name": "load batch",
+        "service": "queue",
+        "startMs": 12,
+        "durationMs": 88,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c3",
+        "name": "send, attempt 1",
+        "service": "delivery",
+        "startMs": 104,
+        "durationMs": 800,
+        "matchKind": "exact",
+        "status": "error",
+        "detail": "The receiver did not answer within 800 ms"
+      },
+      {
+        "id": "c4",
+        "name": "log: receiver timeout",
+        "service": "delivery",
+        "startMs": 905,
+        "durationMs": 1,
+        "matchKind": "heuristic"
+      },
+      {
+        "id": "c5",
+        "name": "wait before attempt 2",
+        "service": "delivery",
+        "startMs": 906,
+        "durationMs": 231,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c6",
+        "name": "send, attempt 2",
+        "service": "delivery",
+        "startMs": 1137,
+        "durationMs": 274,
+        "matchKind": "exact"
+      },
+      {
+        "id": "c7",
+        "name": "log: cache refreshed",
+        "service": "queue",
+        "startMs": 1180,
+        "durationMs": 2,
+        "matchKind": "heuristic"
+      },
+      {
+        "id": "c8",
+        "name": "write receipt",
+        "service": "archive",
+        "startMs": 1414,
+        "durationMs": 61,
+        "matchKind": "exact"
+      }
+    ]
+  },
+  "capturedAt": "2026-12-25T14:14:51.272Z",
+  "sha256": "d0ee98f06747c24853daaff53ce656aad2dc9f7d2b9a58f04093892fb66a257c"
+}
