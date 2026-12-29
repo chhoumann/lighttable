@@ -33,7 +33,7 @@ const run = ".lt-drawer[data-open] :is(.lt-claim, .lt-command, .lt-replay)"
 
 export const SCENES: Scene[] = [
   { name: "map", at: map, shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-legend`, 1]], phone: [[`${map} .lt-segments`, 1], [`${map} .lt-card`, 3]] } },
-  { name: "model", at: '[data-kind="model"]', shows: { wide: [[".lt-ideas > li", 5], [".lt-settled tbody tr", 5]], phone: [[".lt-ideas > li", 3]] } },
+  { name: "model", at: '[data-kind="model"]', shows: { wide: [[".lt-ideas > li", 5], [".lt-settled tbody tr", 3]], phone: [[".lt-ideas > li", 3]] } },
   { name: "trust", at: '[data-kind="trust"]', shows: { wide: [[".lt-trust tbody tr:not(.lt-group)", 5]], phone: [[".lt-trust tbody tr:not(.lt-group)", 2]] } },
   { name: "sequence", at: judgeSequence, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
   { name: "states", at: states, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 4], [".lt-standing tbody tr", 1]] } },

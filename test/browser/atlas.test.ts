@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { demo, document as page, ROOT } from "../fixture.ts"
+import { components, demo, document as page, ROOT } from "../fixture.ts"
 import { waitFor, type Tab } from "./chrome.ts"
 import { browser, CASES, opened, press, SHOTS, still } from "./session.ts"
 
@@ -244,11 +244,46 @@ describe("the atlas", { concurrency: 4 }, () => {
     })
   }
 
-  test("every heading starts at one edge, the edge of the figures", async () => {
-    await opened(session, demo(), async (tab) => {
-      assert.equal(await tab.evaluate(() => new Set([...document.querySelectorAll(".lt-article > :is(h1, h2, h3, [data-wide], .lt-table)")].map((item) => Math.round(item.getBoundingClientRect().left))).size), 1)
+  for (const width of [1440, 1920]) {
+    test(`the page is one column with one edge, in the middle of the window: ${width}`, async () => {
+      for (const doc of [demo(), components()]) await opened(session, doc, async (tab) => {
+        const page = await tab.evaluate(() => {
+          const box = (item: Element) => item.getBoundingClientRect()
+          const wide = (selector: string) => Math.max(0, ...[...document.querySelectorAll(selector)].map((item) => Math.round(box(item).width)))
+          const [brand, last] = [box(document.querySelector(".lt-brand")!), box(document.querySelector("[data-theme-toggle] svg")!)]
+          return {
+            edges: [...new Set([...document.querySelectorAll(".lt-article > *, .lt-segments, .lt-figure-title")].map((item) => Math.round(box(item).left)))],
+            text: wide(".lt-article > :is(p, ul)"), box: wide(".lt-article > .lt-concept, .lt-updates"), table: wide(".lt-article table, .lt-table, [data-kind='model']"), drawing: wide(".lt-figure"),
+            columns: getComputedStyle(document.querySelector(".lt-ideas") ?? document.body).gridTemplateColumns.split(" ").length,
+            margins: Math.abs(brand.left - (document.documentElement.clientWidth - last.right)),
+          }
+        })
+        assert.equal(page.edges.length, 1, `everything starts at ${page.edges}`)
+        assert.ok(page.text <= 660 && page.box <= 704 && page.table <= 960 && page.drawing <= 1160, JSON.stringify(page))
+        assert.ok(page.columns <= 2, "ideas are read, not squeezed")
+        assert.ok(page.margins <= 20, `the two sides differ by ${page.margins}`)
+      }, { ...CASES[0], width } as unknown as (typeof CASES)[number])
     })
-  })
+  }
+
+  for (const width of [320, 390, 760, 1100, 1440, 1920]) {
+    test(`the controls of a figure stand above all of it, and fit: ${width}`, async () => {
+      for (const doc of [demo(), components()]) await opened(session, doc, async (tab) => {
+        await still(tab)
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-segments")].flatMap((controls) => {
+          const [at, figure, buttons] = [controls.getBoundingClientRect(), controls.closest("figure")!, [...controls.children]]
+          const drawn = [...figure.children].filter((item) => item.localName !== "figcaption" && item.getBoundingClientRect().height)
+          const kind = figure.dataset.kind
+          return [
+            ...(drawn.some((item) => item.getBoundingClientRect().top < at.bottom + 8) ? [`${kind}: something stands beside its controls`] : []),
+            ...(Math.abs(at.left - figure.getBoundingClientRect().left) > 0.5 || at.right > figure.getBoundingClientRect().right + 0.5 ? [`${kind}: its controls leave its edges`] : []),
+            ...buttons.filter((item) => item.scrollWidth > item.clientWidth || item.getBoundingClientRect().right > at.right).map((item) => `${kind}: "${item.textContent}" is cut`),
+          ]
+        })), [])
+        assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0)
+      }, { ...CASES[width < 700 ? 2 : 0], width } as unknown as (typeof CASES)[number])
+    })
+  }
 
   test("the 30 cases unfold", async () => {
     await opened(session, demo(), async (tab) => {

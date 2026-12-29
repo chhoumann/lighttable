@@ -89,7 +89,7 @@ export function SequenceDiagram({ title, actors: given, steps: listed }: { title
   )
   const props = { actors, steps, labelOf, opens, picked, panel }
   return (
-    <Figure kind="sequence" title={title} wide>
+    <Figure kind="sequence" title={title} wide="canvas">
       <div ref={box}>{column >= NARROWEST ? <Lanes {...props} width={width} column={column} name={title ?? "Sequence"} /> : <Listed {...props} />}</div>
     </Figure>
   )
@@ -122,7 +122,7 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
   const left = (width - column * actors.length) / 2
   const at = (id: string) => left + column * (actors.findIndex((actor) => actor.id === id) + 0.5)
   const edge = actors.at(-1)!.id
-  const heads = actors.map((actor) => ({ actor, lines: wrapText(actor.label, column - 44, 13.5), subs: actor.sub ? wrapText(actor.sub, column - 44, 12) : [] }))
+  const heads = actors.map((actor) => ({ actor, lines: wrapText(actor.label, column - 44, 13), subs: actor.sub ? wrapText(actor.sub, column - 44, 12) : [] }))
   const tall = Math.max(...heads.map(({ lines, subs }) => 20 + lines.length * 18 + subs.length * 16))
 
   /** How far to each side a step reaches, so a frame can hold it. */
@@ -155,7 +155,7 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
       const kind = textWidth(step.frame, 12) + 14
       step.branches.forEach((branch, i) => {
         const start = low + 12 + (i ? 0 : kind + 8)
-        const lines = wrapText(branch.when, high - start - 12, 12.5)
+        const lines = wrapText(branch.when, high - start - 12, 13)
         const deep = lines.length * 16 + 15
         // A bar of its own, so no lifeline runs through what it says.
         parts.push(<path key={`b${i}`} className="lt-branch" d={i ? `M${low},${y} H${high} v${deep} H${low} z` : `M${low},${y + deep} v${10 - deep} a10,10 0 0 1 10,-10 H${high - 10} a10,10 0 0 1 10,10 v${deep - 10} z`} />, <text key={`t${i}`} className="lt-when">{lines.map((line, k) => <tspan key={k} x={start} y={y + 20 + k * 16}>{line}</tspan>)}</text>)
@@ -170,7 +170,7 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
     }
     if ("note" in step) {
       const [low, high] = over(step)
-      const lines = wrapText(step.note, high - low - 28, 12.5)
+      const lines = wrapText(step.note, high - low - 28, 13)
       marks.push(<g key={key} className="lt-aside"><rect x={low} y={y} width={high - low} height={lines.length * LINE + 16} rx="8" /><text>{lines.map((line, i) => <tspan key={i} x={low + 14} y={y + 21 + i * LINE}>{line}</tspan>)}</text></g>)
       y += lines.length * LINE + 30
       return

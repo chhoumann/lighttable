@@ -97,10 +97,10 @@ export function Graph(props: GraphProps) {
   const pad = zones.length ? 20 : PAD
   const room = width - 2 * pad
   // A box is never narrower than its longest word, up to what a path or a name in code can take.
-  const words = nodes.flatMap((node) => node.label.split(/\s+/)).map((word) => textWidth(word, 13.5) + 28 + (signed ? 16 : 0))
+  const words = nodes.flatMap((node) => node.label.split(/\s+/)).map((word) => textWidth(word, 13) + 28 + (signed ? 16 : 0))
   const box = Math.max(shape === "state" ? 156 : 180, Math.min(220, Math.ceil(Math.max(...words))))
   const inner = box - 28
-  const drawn = nodes.map((node) => ({ ...node, lines: wrapText(node.label, inner - (signed ? 16 : 0), 13.5), subs: node.sub ? wrapText(node.sub, inner, 12) : [] }))
+  const drawn = nodes.map((node) => ({ ...node, lines: wrapText(node.label, inner - (signed ? 16 : 0), 13), subs: node.sub ? wrapText(node.sub, inner, 12) : [] }))
   const tall = Math.max(...drawn.map((node) => 22 + node.lines.length * LINE + node.subs.length * SUB_LINE))
   const loops = new Map(nodes.map((node) => [node.id, links.flatMap((link, i) => (link.from === node.id && link.to === node.id ? [i] : []))]))
   const key = JSON.stringify([drawn.map((node) => [node.id, node.zone, node.lines, node.subs]), links.map((link) => [link.from, link.to, [link.label, link.other].sort(), link.marked]), zones, signed])
@@ -210,7 +210,7 @@ export function Graph(props: GraphProps) {
   /** A band's name stands at its left, or at its right when an arrow comes down where it would be. */
   const nameAt = (zone: string) => {
     const y = span(zone)[0] - BAND.head + 20
-    const wide = textWidth(zone, 12.5)
+    const wide = textWidth(zone, 12)
     const [left, right] = [-home.x / fit + 10, (width - home.x) / fit - 10 - wide]
     const passed = (x: number) => layout.routes.some(({ hops }) => cornersOf(hops).some(([main, cross], i, all) => i > 0 && cross > x - 8 && cross < x + wide + 8 && Math.min(main, all[i - 1]![0]) < y + 5 && Math.max(main, all[i - 1]![0]) > y - 14))
     return { x: passed(left) && !passed(right) ? right : left, y }

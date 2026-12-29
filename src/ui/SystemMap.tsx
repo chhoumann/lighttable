@@ -43,7 +43,7 @@ interface MapEdge {
 const VIEWS = { before: "Before", after: "After", changed: "Changed", since: "Since last update" }
 type View = keyof typeof VIEWS
 /** What the panel beside a map takes with the gap before it, as in the stylesheet. Both follow from one width, so a map is never drawn for a room it has for a frame. */
-const PANEL = 328
+const PANEL = 288
 const GROUPS: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
 
 // The two sources below are called and not mounted, so what they find wrong still carries the document's line. See `located`.
@@ -97,7 +97,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
   const { picked, pick, close, trigger } = useInspected<string>()
   const node = nodes.find((item) => item.id === picked && !seen(view, item).hidden)
   // Below this the map would have to shrink to make room for the panel.
-  const beside = width >= 1180
+  const beside = width >= 1120
   const labelOf = (id: string) => nodes.find((item) => item.id === id)!.label
   const shown = nodes.map((item) => ({ ...item, now: seen(view, item) })).filter(({ now }) => !now.hidden)
   const groups = shown.some(({ now }) => now.change)
@@ -109,7 +109,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
 
   return (
     <Figure
-      kind="map" title={title} source={source} status={status} wide
+      kind="map" title={title} source={source} status={status} wide="canvas"
       tools={views.length > 0 && <span className="lt-segments" role="group" aria-label="Map view">{views.map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{VIEWS[item]}</button>)}</span>}
     >
       <div ref={box} className="lt-map-body" data-beside={beside || undefined}>

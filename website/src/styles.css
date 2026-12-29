@@ -65,6 +65,10 @@
   --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
 
+  --r-1: 4px;
+  --r-2: 8px;
+  --r-3: 10px;
+  --r-4: 12px;
   --gutter: 24px;
   --wide: 70rem;
   --measure: 38rem;
@@ -214,10 +218,10 @@ pre {
 
 :where(p, li, figcaption) code {
   padding: 0.1em 0.34em;
-  border-radius: 4px;
+  border-radius: var(--r-1);
   background: var(--fill);
   color: var(--ink);
-  font-size: 0.85em;
+  font-size: 14px;
   letter-spacing: 0;
   overflow-wrap: anywhere;
 }
@@ -280,7 +284,7 @@ pre {
   justify-content: center;
   height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--r-2);
   color: var(--ink-2);
   font-size: 15px;
   text-decoration: none;
@@ -336,7 +340,7 @@ pre {
 
 .hero h1 {
   max-width: 15.5em;
-  font-size: clamp(2.35rem, 1.3rem + 4vw, 4rem);
+  font-size: round(clamp(2.35rem, 1.3rem + 4vw, 4rem), 1px);
   line-height: 1.04;
   letter-spacing: -0.042em;
   text-wrap: balance;
@@ -371,7 +375,7 @@ pre {
   gap: 8px;
   height: 48px;
   padding: 0 18px 0 22px;
-  border-radius: 10px;
+  border-radius: var(--r-3);
   background: var(--ink);
   color: var(--bg);
   font-size: 16px;
@@ -398,7 +402,7 @@ pre {
   display: flex;
   align-items: center;
   min-height: 48px;
-  border-radius: 10px;
+  border-radius: var(--r-3);
   background: var(--fill);
 }
 
@@ -421,7 +425,7 @@ pre {
   height: 40px;
   margin: 4px;
   flex: none;
-  border-radius: 6px;
+  border-radius: var(--r-2);
   color: var(--ink-3);
   transition: color 150ms ease, transform 160ms var(--ease-out);
 }
@@ -472,7 +476,7 @@ pre {
 .tab {
   height: 40px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: var(--r-2);
   color: var(--ink-3);
   font-size: 15px;
   font-weight: 500;
@@ -503,7 +507,7 @@ pre {
   display: grid;
   aspect-ratio: 1440 / 900;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--bg);
   box-shadow: var(--frame-shadow);
 }
@@ -644,7 +648,7 @@ pre {
 .section h2 {
   max-width: 12em;
   font-size: 34px;
-  line-height: 1.12;
+  line-height: 38px;
   letter-spacing: -0.034em;
   text-wrap: balance;
 }
@@ -660,7 +664,8 @@ pre {
   grid-template-columns: minmax(0, 1fr);
   gap: 22px;
   min-width: 0;
-  padding-top: 4px;
+  /* The first line stands on that of the heading beside it. */
+  padding-top: 12px;
 }
 
 .prose > p {
@@ -680,7 +685,7 @@ pre {
 }
 
 .pillars li {
-  font-size: 15.5px;
+  font-size: 16px;
   line-height: 1.58;
   counter-increment: pillar;
 }
@@ -690,7 +695,7 @@ pre {
   display: block;
   color: var(--ink-3);
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -731,7 +736,7 @@ pre {
 .feature-shot {
   min-width: 0;
   overflow: hidden;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--bg);
   box-shadow: var(--frame-shadow);
 }
@@ -750,7 +755,7 @@ pre {
 .concept {
   min-width: 0;
   padding: 26px 30px 16px;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--fill);
 }
 
@@ -769,7 +774,7 @@ pre {
   display: grid;
   gap: 8px;
   margin: 0;
-  font-size: 15.5px;
+  font-size: 16px;
 }
 
 .status-legend div {
@@ -817,16 +822,16 @@ pre {
 .transcript figcaption {
   margin-top: 10px;
   color: var(--ink-3);
-  font-size: 14.5px;
+  font-size: 14px;
 }
 
 .code {
   padding: 24px 28px;
   overflow-x: auto;
-  border-radius: 12px;
+  border-radius: var(--r-4);
   background: var(--fill);
   color: var(--ink);
-  font-size: 13.5px;
+  font-size: 14px;
   letter-spacing: 0;
   line-height: 1.72;
   white-space: pre-wrap;
@@ -915,7 +920,7 @@ pre {
 
 .command-label {
   color: var(--ink);
-  font-size: 15.5px;
+  font-size: 16px;
   font-weight: 500;
 }
 
@@ -928,7 +933,7 @@ pre {
 .footer-row {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   gap: 8px 14px;
   font-size: 15px;
 }
@@ -1113,7 +1118,7 @@ pre {
 
   .command code {
     padding-left: 16px;
-    font-size: 13.5px;
+    font-size: 14px;
   }
 
   .copy {
@@ -1133,8 +1138,8 @@ pre {
 
   .tabs-wrap {
     margin-bottom: 10px;
-    -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 28px)), transparent);
-    mask-image: linear-gradient(to right, transparent, #000 var(--fade-left, 0px), #000 calc(100% - var(--fade-right, 28px)), transparent);
+    -webkit-mask-image: linear-gradient(to right, transparent, var(--ink) var(--fade-left, 0px), var(--ink) calc(100% - var(--fade-right, 28px)), transparent);
+    mask-image: linear-gradient(to right, transparent, var(--ink) var(--fade-left, 0px), var(--ink) calc(100% - var(--fade-right, 28px)), transparent);
   }
 
   .tabs-wrap[data-scroll-left] {
@@ -1228,6 +1233,7 @@ pre {
 
   .section h2 {
     font-size: 28px;
+    line-height: 32px;
   }
 
   .section.stacked {
@@ -1251,7 +1257,7 @@ pre {
     margin-inline: calc(-1 * var(--gutter));
     padding: 20px var(--gutter);
     border-radius: 0;
-    font-size: 12.5px;
+    font-size: 13px;
   }
 
   .footer {

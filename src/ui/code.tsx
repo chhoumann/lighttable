@@ -202,8 +202,8 @@ export function Diff({ capture: name, file: only, title, view: initial = "unifie
   const single = only === undefined ? undefined : files[0]!
   return (
     <Figure
-      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status} wide
-      tools={<>{single && fileStat(single.file)}<span className="lt-segments" role="group" aria-label="Diff view">{(["unified", "split"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item === "split" ? "Split" : "Unified"}</button>)}</span></>}
+      kind="diff" title={title ?? single?.file.path ?? `${files.length} changed files`} path={!title && single !== undefined} source={`lt:${capture.id}`} status={status} wide="table" aside={single && fileStat(single.file)}
+      tools={<span className="lt-segments" role="group" aria-label="Diff view">{(["unified", "split"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{item === "split" ? "Split" : "Unified"}</button>)}</span>}
     >
       {single ? <FileHunks file={single.file} at={`lt:${capture.id}#/files/${single.index}`} view={view} /> : <Files files={files} base={`lt:${capture.id}`} initial={size <= 200 ? files.map(({ index }) => index) : []} view={view} />}
     </Figure>
@@ -217,7 +217,7 @@ export function Code({ capture: name, highlight: hit, title }: { capture: string
   const path = capture.kind === "git-blob" ? capture.path : capture.kind === "file" ? capture.sourcePath : undefined
   const rows = textRows(captureText(capture), { first: capture.kind === "git-blob" ? capture.startLine : 1, path, hit })
   if (hit && !rows.some((row) => row.hit)) fail("Code", `highlight lines ${hit.join("-")} are outside capture "${capture.id}"`)
-  return <Figure kind="code" title={title ?? capture.label ?? path ?? capture.id} path={!title && !capture.label && path !== undefined} source={`lt:${capture.id}`} status={status}><Lines rows={rows} /></Figure>
+  return <Figure kind="code" title={title ?? capture.label ?? path ?? capture.id} path={!title && !capture.label && path !== undefined} source={`lt:${capture.id}`} status={status} wide="table"><Lines rows={rows} /></Figure>
 }
 
 /** What the document leaves out. The build computes the list, so the author cannot forget to mention it. */
@@ -228,7 +228,7 @@ export function UndiscussedFiles({ capture: name, title = "Changed files this pa
   const missing = new Set(bundle.undiscussedFiles[capture.id])
   const files = capture.files.map((file, index) => ({ file, index })).filter(({ file }) => missing.has(file.path))
   return (
-    <Figure kind="undiscussed" title={title} source={`lt:${capture.id}`} status={status}>
+    <Figure kind="undiscussed" title={title} source={`lt:${capture.id}`} status={status} wide="table">
       <p className="lt-quiet">{files.length ? `${files.length} of ${capture.files.length} changed files. Open one to read its diff.` : `None: all ${capture.files.length} changed files are mentioned or shown.`}</p>
       <Files files={files} base={`lt:${capture.id}`} initial={[]} />
     </Figure>

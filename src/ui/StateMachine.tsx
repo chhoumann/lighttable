@@ -56,7 +56,7 @@ export function StateMachine({ title, states: given = [], transitions: moves = [
   const labelOf = (id: string) => states.find((item) => item.id === id)!.label
   const leaving = state && transitions.filter((item) => item.from === state.id)
   return (
-    <Figure kind="states" title={title} wide>
+    <Figure kind="states" title={title} wide="canvas">
       {states.length > 0 && <Graph
         name={title ?? "Lifecycle"} shape="state" signed={[...states, ...transitions].some((item) => item.change)} picked={picked}
         nodes={states.map((item) => ({ id: item.id, label: item.label, change: item.change, status: item.claims[0]?.status, start: item.initial, end: item.terminal }))}

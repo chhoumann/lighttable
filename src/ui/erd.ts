@@ -143,14 +143,14 @@ export interface Card {
   height: number
 }
 
-/** A letter of the code font is 7.5 or 7.8 pixels wide here, and some builds of Chrome round that up to a whole one. */
-const LETTER = 8
+/** A letter of the code font is 7.2 pixels wide in a row and 7.8 in a name. Some builds of Chrome round that to a whole one. */
+const LETTER = { row: 7.5, name: 8 }
 const HEAD = 40
 const ROW = 22
 export const SUB = 18
 const FOOT = 7
 /** What a row holds beside its words and its keys: its sign and the air between. */
-const FRAME = 54
+const FRAME = 50
 /** The same for a row whose parts stand one below the other. */
 const EDGE = 44
 /** How far a label in a row may run into the air at its end, as in the stylesheet. */
@@ -161,7 +161,7 @@ const LEAST = 220
 const FOLD_OVER = 8
 
 const typeText = ({ value, from }: { value: string; from?: string }) => (from === undefined ? value : `${value} (from ${from})`)
-const rowWidth = (row: Pick<Row, "name" | "type">, keys: number) => FRAME + keys + (row.name.length + (row.type ? typeText(row.type).length : 0)) * LETTER
+const rowWidth = (row: Pick<Row, "name" | "type">, keys: number) => FRAME + keys + (row.name.length + (row.type ? typeText(row.type).length : 0)) * LETTER.row
 
 /**
  * What the box of a table lists. A column that did not change, joins nothing and is in no migration may only be counted, and
@@ -177,7 +177,7 @@ export function cardOf(table: Table, view: View, relations: Relation[], named: R
   const folds = spare.length > 1 && (width !== undefined || (!isWhole && table.columns.length > FOLD_OVER))
   const marked = (change: Change | undefined) => (view === "combined" && !isWhole ? change : undefined)
   const foreign = relations.flatMap((relation, at) => (isIn(view, relation.change) && relation.from.table === table.name ? [{ relation, at }] : []))
-  const keys = table.columns.some((column) => column.isKey && foreign.some(({ relation: { from, enforced } }) => enforced !== false && from.columns.includes(column.name))) ? 34 : 18
+  const keys = table.columns.some((column) => column.isKey && foreign.some(({ relation: { from, enforced } }) => enforced !== false && from.columns.includes(column.name))) ? 36 : 18
   const plain = table.columns.filter((column) => isIn(view, column.change) && (!folds || keeps(column))).map((column): Omit<Row, "height"> => {
     const isForeign = foreign.some(({ relation: { from, enforced } }) => enforced !== false && from.columns.includes(column.name))
     const ties = stack ? foreign.filter(({ relation }) => relation.from.columns.at(-1) === column.name).map(({ relation, at }) => ({ at, lines: wrapText(`${stack.isLined ? "" : `\u2192 ${relation.to.table}, `}${sayOf(labelOf(view, relation))}`, stack.width - EDGE - keys + SPILL, LABEL.size).length })) : []
@@ -188,17 +188,17 @@ export function cardOf(table: Table, view: View, relations: Relation[], named: R
   const all = [...plain, ...rules].map((row): Row => {
     const said = row.ties.reduce((sum, { lines }) => sum + lines, 0) * SUB
     if (width === undefined || rowWidth(row, keys) <= width) return { ...row, height: ROW + said }
-    const wraps = Math.max(1, Math.floor((width - EDGE - keys) / LETTER))
+    const wraps = Math.max(1, Math.floor((width - EDGE - keys) / LETTER.row))
     const lines = (text: string) => Math.ceil(text.length / wraps)
     const type = typeText(row.type!).length <= wraps ? 1 : lines(row.type!.value) + (row.type!.from === undefined ? 0 : lines(`(from ${row.type!.from})`))
     return { ...row, wraps, height: ROW + (lines(row.name) - 1 + type) * SUB + said }
   })
-  const head = HEAD + (width === undefined ? 0 : (Math.ceil(table.name.length / Math.max(1, Math.floor((width - EDGE) / LETTER))) - 1) * SUB)
+  const head = HEAD + (width === undefined ? 0 : (Math.ceil(table.name.length / Math.max(1, Math.floor((width - EDGE) / LETTER.name))) - 1) * SUB)
   return { rows: all, more: folds ? spare : [], keys, head, height: head + all.reduce((sum, row) => sum + row.height, 0) + (folds ? ROW : 0) + FOOT }
 }
 
 /** How wide a table's box has to be for each of its lines to be whole. */
-const cardWidth = (table: Table, { rows, keys }: Card) => Math.ceil(Math.max(EDGE + table.name.length * LETTER, ...rows.map((row) => rowWidth(row, keys))))
+const cardWidth = (table: Table, { rows, keys }: Card) => Math.ceil(Math.max(EDGE + table.name.length * LETTER.name, ...rows.map((row) => rowWidth(row, keys))))
 
 /** The middle of the line a foreign key leaves a box on, or comes in on. */
 function portOf(card: Card, end: Spot): number {
@@ -214,7 +214,7 @@ function portOf(card: Card, end: Spot): number {
 const STACK = 41
 const LANE = 12
 /** What the sign of "many" or "one" takes at the end of a line. */
-const SIDE = 20
+const SIDE = 18
 /** Between a label and the first lane. */
 const AIR = 10
 /** Closer than this, two lines read as one. */
@@ -469,7 +469,7 @@ export const namedIn = (named: Spot[], table: string) => new Set(named.filter((s
 export const endsOf = ({ from, to }: Relation, cards: ReadonlyMap<string, Card>) => ({ from: from.table, to: to.table, start: portOf(cards.get(from.table)!, from), end: portOf(cards.get(to.table)!, to) })
 
 /** Around a drawing, and around a stack, on both sides together. */
-const PAD = { wide: 48, stack: 24 }
+const PAD = { wide: 32, stack: 24 }
 
 /** The drawing of a schema for a page this wide. Every schema has one: side by side, else in a stack with lines beside it, else in one without. */
 export function planErd(tables: Table[], relations: Relation[], named: Spot[], width: number): { plan: Plan; stack?: Stack } {

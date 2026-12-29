@@ -113,19 +113,20 @@ export function InlineCode({ children }: { children?: ReactNode }) {
   return <code>{children.split(/(?<=[/._:-])(?=[^/._:\s-])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</code>
 }
 
-/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. One without a title follows a heading that already names it. A wide one takes the whole canvas and not only the column of text. */
-export function Figure({ kind, title, path = false, source, status, wide = false, children, tools }: { kind: string; title?: string; path?: boolean; source?: string; status?: Status; wide?: boolean; children: ReactNode; tools?: ReactNode }) {
+/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. One without a title follows a heading that already names it. Its controls, `tools`, stand on a line of their own, and what they say of it, `aside`, beside its name. A table or a drawing is `wide`. */
+export function Figure({ kind, title, path = false, source, status, wide, children, tools, aside }: { kind: string; title?: string; path?: boolean; source?: string; status?: Status; wide?: "table" | "canvas"; children: ReactNode; tools?: ReactNode; aside?: ReactNode }) {
   const { open } = useLt()
   const id = useFigureId(kind, `${source ?? ""}-${title ?? ""}`)
   return (
-    <figure className="lt-figure" id={id} data-kind={kind} data-wide={wide || undefined} data-claim={status}>
-      {(title || tools || status || source) && <figcaption>
+    <figure className="lt-figure" id={id} data-kind={kind} data-wide={wide} data-claim={status}>
+      {(title || tools || aside || status || source) && <figcaption>
         {title && <><span className="lt-figure-title">{path ? <FilePath path={title} /> : title}</span><NoteButton anchor={{ id, label: title }} /></>}
-        <span className="lt-figure-end">
-          {tools}
+        {(aside || status || source) && <span className="lt-figure-end">
+          {aside}
           {status && <StatusBadge status={status} />}
           {source && <button type="button" className="lt-source" onClick={(event) => open(source, event.currentTarget)}>{source}</button>}
-        </span>
+        </span>}
+        {tools && <span className="lt-toolbar">{tools}</span>}
       </figcaption>}
       {children}
     </figure>

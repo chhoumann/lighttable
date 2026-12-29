@@ -27,7 +27,7 @@ export function TrustMatrix({ title, hops: given }: { title?: string; hops: Trus
   if (!hops.length) fail("TrustMatrix", "needs hops: a list of { from, to, credential, enforces, rejects }")
   const groups = [...new Set(hops.map((hop) => hop.boundary))]
   return (
-    <Figure kind="trust" title={title} wide>
+    <Figure kind="trust" title={title} wide="table">
       <table className="lt-grid-table lt-trust" role="table">
         <thead><tr role="row">{COLUMNS.map((name) => <th key={name} role="columnheader" scope="col">{name}</th>)}</tr></thead>
         {groups.map((boundary) => (

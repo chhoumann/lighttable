@@ -34,7 +34,7 @@ export function OnePageModel({ title, summary, children, ideas: given, ideasTitl
   const news = updates?.items.map((item, i) => (typeof item === "string" ? { text: item, claims: [] } : { text: item.text, claims: claims(`updates.items[${i}]`, item.refs) }))
   const tradeoffs = decisions.some((item) => item.tradeoff)
   return (
-    <Figure kind="model" title={title} wide>
+    <Figure kind="model" title={title} wide="table">
       {(summary || children) && <div className="lt-summary">{summary && <p><Prose>{summary}</Prose></p>}{children}</div>}
       {(ideasTitle || summary || children) && <h4 className="lt-model-title">{ideasTitle ?? `${COUNT[ideas.length] ?? ideas.length} idea${ideas.length === 1 ? " that explains" : "s that explain"} most of it`}</h4>}
       <ol className="lt-ideas">{ideas.map((idea, i) => <li key={i}><h5>{idea.title}</h5><p><Prose>{idea.body}</Prose></p><Refs claims={idea.claims} /></li>)}</ol>

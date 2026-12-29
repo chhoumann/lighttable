@@ -133,7 +133,7 @@ export function SchemaView({ title, tables: given, relations: links, migrations:
 
   return (
     <Figure
-      kind="schema" title={title} wide
+      kind="schema" title={title} wide="canvas"
       tools={isChanged && <span className="lt-segments" role="group" aria-label="Schema view">{(["before", "after", "combined"] as const).map((item) => <button key={item} type="button" aria-pressed={view === item} onClick={() => setView(item)}>{VIEWS[item]}</button>)}</span>}
     >
       {migrations.length > 0 && <div className="lt-migrations" role="group" aria-label="Migrations">

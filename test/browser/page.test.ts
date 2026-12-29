@@ -282,16 +282,16 @@ describe("the page", { concurrency: CASES.length }, () => {
         await noOverflow("the page")
         await shot("page")
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-figure")].map((item) => item.getAttribute("data-kind"))), ["waterfall", "chart", "chart", "diff", "code", "undiscussed", "map", "schema"])
-        // Words keep to a column down the middle, and a wide figure takes the canvas around it.
-        const { lefts, words, wide, canvas } = await tab.evaluate(() => {
+        // All of it starts at one edge, and is as wide as its kind is read, where the window has the room.
+        const { lefts, widths, canvas } = await tab.evaluate(() => {
           const box = (item: Element) => item.getBoundingClientRect()
           const [article, parts] = [document.querySelector(".lt-article")!, [...document.querySelectorAll(".lt-article > *")]]
-          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left - (box(article).right - box(item).right))), words: parts.filter((item) => !item.matches("[data-wide], :is(h1, h2, h3, .lt-table)")).map((item) => box(item).width), wide: parts.filter((item) => item.matches("[data-wide]")).map((item) => box(item).width), canvas: box(article).width }
+          const widest = (selector: string) => Math.max(...parts.filter((item) => item.matches(selector)).map((item) => Math.round(box(item).width)))
+          return { lefts: parts.map((item) => Math.round(box(item).left - box(article).left)), canvas: Math.round(box(article).width), widths: ["p", ".lt-callout, .lt-html, .lt-figure:not([data-wide])", "[data-wide='table']", "[data-wide='canvas']"].map(widest) }
         })
-        assert.deepEqual([...new Set(lefts)], [0], "as much room to the left as to the right")
-        assert.ok(words.every((width) => width <= 740), "words keep to a readable column")
-        assert.deepEqual([...new Set(wide)], [canvas])
-        assert.ok(viewport.mobile ? canvas === 354 : canvas >= 1240, `the canvas is ${canvas} wide`)
+        assert.deepEqual([...new Set(lefts)], [0], "one edge on the left")
+        assert.deepEqual(widths, [660, 704, 960, 1160].map((width) => Math.min(width, canvas)))
+        assert.equal(canvas, viewport.mobile ? 354 : 1160)
 
         // One bar, once: with the page scrolled, nothing else spans its top, and the chrome names the document a single time.
         await tab.evaluate(() => scrollTo(0, 1200))
