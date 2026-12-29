@@ -1,5 +1,5 @@
 import { ArrowRight, Maximize2, Minus, Plus } from "lucide-react"
-import { useEffect, useId, useMemo, useRef, useState } from "react"
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from "react"
 import type { Status } from "../model.ts"
 import { SIGNS, type Change } from "./atlas"
 import { act } from "./context"
@@ -225,7 +225,7 @@ export function Graph(props: GraphProps) {
   return (
     <div ref={frame} className="lt-map" data-zoned={zones.length > 0 || undefined} data-changes={signed || undefined} data-shape={shape} style={{ height }}>
       <svg
-        width={width} height={height} role="group" aria-label={name} data-moved={moved ? "" : undefined} data-still={!movable || undefined}
+        width={width} height={height} style={{ "--width": `${width}px` } as CSSProperties} role="group" aria-label={name} data-moved={moved ? "" : undefined} data-still={!movable || undefined}
         onPointerDown={(event) => { if (movable) drag.current = { x: event.clientX, y: event.clientY, view, far: false } }}
         onPointerMove={(event) => {
           const from = drag.current

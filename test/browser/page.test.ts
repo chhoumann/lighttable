@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { commit, components, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
+import { commit, components, demo, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
 import { Tab, waitFor } from "./chrome.ts"
 import { browser, CASES, opened, press, SHIFT, SHOTS, still } from "./session.ts"
 
@@ -140,6 +140,56 @@ describe("pages of their own", { concurrency: 4 }, () => {
         await closeDrawer(tab)
       }
     })
+  })
+
+  test("on paper nothing floats, and the last page ends with the document", async () => {
+    for (const doc of [demo(), components()]) await opened(session, doc, async (tab) => {
+      await tab.evaluate(() => scrollTo(0, 5000))
+      await tab.send("Emulation.setEmulatedMedia", { media: "print" })
+      // An A4 page upright, one on its side, and an A3 one, which has room for the contents.
+      for (const width of [718, 1047, 1512]) {
+        await tab.send("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 0, mobile: false })
+        assert.deepEqual(await tab.evaluate(() => {
+          const floats = [...document.querySelectorAll("body *")].filter((item) => item.checkVisibility({ visibilityProperty: true }) && /fixed|sticky/.test(getComputedStyle(item).position) && !item.closest(".lt-lines")).map((item) => item.className)
+          const below = document.documentElement.scrollHeight - document.querySelector(".lt-article")!.getBoundingClientRect().bottom - scrollY
+          return { floats, below: Math.abs(below) <= 1 ? 0 : below }
+        }), { floats: [], below: 0 }, `${width} pixels`)
+      }
+      // A page is laid out for paper in one go, so no script draws a figure again for it.
+      await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.ResizeObserver = class { observe() {} disconnect() {} unobserve() {} }" })
+      await tab.send("Emulation.setEmulatedMedia", { media: "screen" })
+      await tab.configure(CASES[0])
+      await tab.reload()
+      await tab.send("Emulation.setEmulatedMedia", { media: "print" })
+      await tab.send("Emulation.setDeviceMetricsOverride", { width: 718, height: 1000, deviceScaleFactor: 0, mobile: false })
+      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-map, .lt-lanes, .lt-erd")].flatMap((item) => {
+        const page = document.querySelector(".lt-article")!.getBoundingClientRect()
+        const { left, right } = (item.matches(".lt-lanes") ? item : item.firstElementChild!).getBoundingClientRect()
+        const beside = item.closest(".lt-map-body")?.querySelector("nav")?.checkVisibility()
+        return right > page.right + 1 || left < page.left - 1 || beside ? [`${item.className} from ${left} to ${right} on a page from ${page.left} to ${page.right}`] : []
+      })), [], "every drawing is whole")
+    })
+  })
+
+  test("a finger has 44 pixels to hit, with nothing in the way", async () => {
+    for (const doc of [demo(), components()]) await opened(session, doc, async (tab) => {
+      assert.deepEqual(await tab.evaluate(async () => {
+        const missed: string[] = []
+        for (const item of document.querySelectorAll<HTMLElement>(".lt-segments button, button.lt-hunk-header, .lt-source, .lt-files summary, .lt-migrations button, .lt-ref, .lt-table td > .lt-cite:only-child, .lt-brand")) {
+          // A word in a sentence is as tall as its line.
+          if (!item.checkVisibility() || (item.matches("td > *") && item.textContent !== item.parentElement!.textContent)) continue
+          if (!item.closest(".lt-top")) item.scrollIntoView({ block: "center", behavior: "instant" })
+          // A name on two lines is hit on either.
+          const { left, width, top, height } = item.getBoundingClientRect()
+          const reach = Math.max(height, 44) / 2 - 1
+          for (const y of [-reach, 0, reach]) {
+            const hit = document.elementFromPoint(left + Math.min(width / 2, 20), top + height / 2 + y)
+            if (!hit || !item.contains(hit)) { missed.push(`${item.className || item.localName} "${item.textContent!.slice(0, 24)}" at ${y}`); break }
+          }
+        }
+        return missed
+      }), [])
+    }, CASES[2])
   })
 
   for (const viewport of CASES) {

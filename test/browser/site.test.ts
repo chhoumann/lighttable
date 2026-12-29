@@ -70,6 +70,18 @@ describe("the website", { concurrency: CASES.length }, () => {
         for (const [name, drawn, declared] of others) assert.ok(drawn && declared, `${name} is ${drawn ? "declared" : "drawn"} at another shape than it has`)
         // What the page teaches in place is text, at a size to read.
         assert.ok(await tab.evaluate(() => parseFloat(getComputedStyle(document.querySelector(".concept p")!).fontSize) >= 14 && document.querySelector(".concept")!.checkVisibility()))
+        // The words of a row in the footer stand on one line. An empty box stands on the line of the words beside it.
+        assert.ok(await tab.evaluate(() => {
+          const lines = [...document.querySelectorAll(".footer-row :is(.brand > span, .version, .footer-links a)")].map((item) => {
+            const mark = document.createElement("span")
+            mark.style.display = "inline-block"
+            item.prepend(mark)
+            const at = { top: item.getBoundingClientRect().top, line: mark.getBoundingClientRect().bottom }
+            mark.remove()
+            return at
+          })
+          return lines.every((a) => lines.every((b) => Math.abs(a.line - b.line) < 0.3 || Math.abs(a.line - b.line) > 15))
+        }), "the footer's words share a baseline")
         await whole("the landing page")
         if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-site.png`))
 

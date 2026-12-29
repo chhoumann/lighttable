@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react"
+import { useId, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from "react"
 import { claimsOf, Inspector, listOf, Prose, Refs, useInspected, type Claim, type RefsProp } from "./atlas"
 import { act, Figure, fail, useLt } from "./context"
 import { textWidth, wrapText } from "./measure.ts"
@@ -203,7 +203,7 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
   steps.forEach((step) => draw(step, 0))
   const bottom = y
   return (
-    <div className="lt-lanes">
+    <div className="lt-lanes" style={{ "--width": `${width}px` } as CSSProperties}>
     {/* Who is who stays in view, however long the exchange. */}
     <div className="lt-actors"><svg className="lt-sequence" width={width} height={tall + 8} role="group" aria-label={`Who takes part in ${name}`}>{heads.map(({ actor, lines, subs }) => {
       const top = (tall - lines.length * 18 - subs.length * 16) / 2 + 13.5

@@ -930,6 +930,17 @@ pre {
   margin-top: 128px;
 }
 
+/* The mark has no baseline of its own, so the name carries that of the row. */
+.footer-row > .brand {
+  align-items: baseline;
+  min-height: 0;
+  padding-block: 10px;
+}
+
+.footer-row .brand-mark {
+  align-self: center;
+}
+
 .footer-row {
   display: flex;
   flex-wrap: wrap;

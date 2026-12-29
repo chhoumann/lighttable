@@ -387,9 +387,9 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-article .lt-ref { padding-block: 11px; }
   .lt-source { padding-block: 12px; }
   .lt-source { min-width: 44px; margin-block: -12px; text-align: right; }
+  .lt-figure > figcaption { row-gap: 14px; }
   .lt-files summary, .lt-toggles label { min-height: 44px; }
-  button.lt-hunk-header { position: relative; }
-  button.lt-hunk-header::after { content: ""; position: absolute; inset: -8px 0; }
+  button.lt-hunk-header { min-height: 44px; margin-bottom: 0; }
   .lt-article .lt-ref svg { top: 15px; }
   .lt-table td > .lt-cite:only-child { position: relative; }
   .lt-table td > .lt-cite:only-child::after { content: ""; position: absolute; inset: -10px 0; }
@@ -420,5 +420,15 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-figure-end { gap: 4px 12px; }
   .lt-feedback > section { position: fixed; top: 52px; right: 12px; }
   .lt-drawer { inset: auto 0 0; width: 100%; height: 88dvh; border: 0; border-radius: var(--lt-r-4) var(--lt-r-4) 0 0; translate: 0 48px; }
+}
+/* On paper nothing floats over the text, the contents and the evidence stay behind, and the document ends where its last line does. */
+@media print {
+  :root { --lt-side: 0px; }
+  .lt-top { position: static; }
+  :is(.lt-rail, .lt-drawer, .lt-scrim, .lt-selection-note) { display: none; }
+  .lt-shell main { padding: 24px 20px 0 !important; }
+  .lt-article > :last-child { margin-bottom: 0; }
+  /* A name stays with what it names. */
+  .lt-article :is(h1, h2, h3, h4, figcaption, .lt-migrations) { break-after: avoid; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0s !important; } }
