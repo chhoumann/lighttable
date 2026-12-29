@@ -97,7 +97,7 @@ Pick the smallest set of views that makes the key point clear; you will rarely u
 
 ### Atlas components
 
-For explaining how a system is built and what a change does to it. Each component takes its data as props, spans the wide canvas, and works across light, dark, desktop, and mobile views.
+For explaining how a system is built and what a change does to it. Each component takes its data as props, scales to its own layout width (up to 1160px for diagrams, 960px for structured blocks like `<OnePageModel>` and `<TrustMatrix>`, and 704px for `<ConceptCallout>`), and works across light, dark, desktop, and mobile views.
 
 Shared by all of them:
 

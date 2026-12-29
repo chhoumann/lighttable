@@ -90,7 +90,7 @@ Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker,
 
 ## The system, before and after
 
-The map below splits Dash and its fleet into five layers, from the owner's apps at the top down to the lead bot on its Mac. Green marks new parts, amber marks parts that changed, and clicking any box or underlined arrow opens its before-and-after notes and backing code.
+The map below splits Dash and its fleet into five layers, from the owner's apps at the top down to the lead bot on its Mac. Green marks new parts, amber marks parts that changed, and clicking any box or underlined arrow opens its notes, with before-and-after details where it changed and backing code where captured.
 
 <SystemMap zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
 
@@ -106,7 +106,7 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ## Five ideas behind it
 
-The map above shows which services changed across the Worker, both apps, and the fleet boundary. Underneath those edits are five design rules that keep verdicts, live status, artifacts, and message delivery from drifting out of sync. Read the numbered ideas first for the mental model, then scan the decisions table below them to see what each choice costs and what landed since the previous review round.
+The map above shows which services changed across the Worker, both apps, and the fleet boundary. Underneath those edits are five design rules that keep verdicts, live status, artifacts, and message delivery from drifting out of sync. Read the numbered ideas first for the mental model, then scan the decisions table to see what each choice costs and the Changed since box below it for what landed since the previous review round.
 
 <OnePageModel
   ideas={[
@@ -132,7 +132,7 @@ The map above shows which services changed across the Worker, both apps, and the
 
 ## Five pillars of the Mission Room
 
-Before Dash #309, a Workstream page held a brief, a flat checklist, and linked pull requests. There was no structured way to record whether an independent judge verified the work, triage extra tasks a bot uncovered mid-flight, or message the lead bot directly. The Mission Room splits those jobs into five pillars, each mapped to a dedicated section on web and iPhone:
+Before Dash #309, a Workstream page held a brief, a flat checklist, a free-text final check, and linked pull requests. There was no structured way to record whether an independent judge verified the work, triage extra tasks a bot uncovered mid-flight, or message the lead bot directly. The Mission Room organizes those jobs around five pillars on web and iPhone:
 
 | Pillar | Role |
 | --- | --- |
@@ -144,7 +144,7 @@ Before Dash #309, a Workstream page held a brief, a flat checklist, and linked p
 
 ## Who trusts whom
 
-Moving from a static checklist to an interactive Mission Room means requests now cross four boundaries: from apps and bots into Cloudflare, inside Cloudflare storage, out to the fleet on `revos`, and over SSH to the lead bot's Mac. Each hop narrows what the caller is allowed to do so a bot cannot complete its own Workstream and a malformed steer fails fast instead of looping in the outbox. Read the matrix from top to bottom for the credential, validation checks, and refusal response at every boundary.
+Workstreams operate across Dash's four existing trust boundaries: from apps and bots into Cloudflare, inside Cloudflare storage, out to the fleet on `revos`, and over SSH to the lead bot's Mac. Three of the eight hops below are new or changed for direct steering and bot replies; across all of them, each hop narrows what the caller is allowed to do so a bot cannot complete its own Workstream and a malformed steer fails fast instead of looping in the outbox. Read the matrix from top to bottom for the credential, validation checks, and refusal response at every boundary.
 
 <TrustMatrix hops={[
   { boundary: "Into Dash", from: "Browser", to: "Worker", credential: "Cloudflare Access token", enforces: ["Valid signature, audience, issuer, and expiry", "Writes must match the same origin"], rejects: "`401` on an invalid or missing token; `403` on a cross-origin write.", refs: "lt:feed-auth" },
@@ -163,7 +163,7 @@ Moving from a static checklist to an interactive Mission Room means requests now
 
 ## Three flows, end to end
 
-The trust matrix shows what each hop accepts or refuses on its own. The three sequence diagrams below trace how those hops work together during the main Mission Room actions: steering the lead bot, verifying and closing a Workstream, and triaging a bot discovery. Dashed arrows mark responses, red arrows mark refusals, and clicking any underlined step opens its backing code or detail note.
+The trust matrix shows what each hop accepts or refuses on its own. The three sequence diagrams below trace how those hops work together during the main Mission Room actions: steering the lead bot, verifying and closing a Workstream, and triaging a bot discovery. On a wide screen, dashed arrows mark responses and red arrows mark refusals; on a phone, the same sequence reads as a numbered list. Clicking any underlined step opens its backing code or detail note.
 
 ### The owner writes to the lead
 
@@ -259,11 +259,11 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
 
 ## How things change state
 
-Three separate lifecycles govern a Mission Room: the Workstream itself, each checklist step inside it, and the verdict on its current plan. Keeping them separate avoids tangled flags: step edits move `ledger_revision`, that counter decides whether a verdict is fresh or stale, and the Workstream's standing function combines all three into one completion gate. Click any state or transition arrow below to inspect its guards, effects, and backing code.
+Three separate lifecycles govern a Mission Room: the Workstream itself, each checklist step inside it, and the verdict on its current plan. Keeping them separate avoids tangled flags: step edits move `ledger_revision`, that counter decides whether a verdict is fresh or stale, and the Workstream's standing function combines them into one standing: the gate, what blocks completion, and the live status line. Click any state or transition arrow below to inspect its guards, effects, and backing code.
 
 ### Where a Workstream stands
 
-A Workstream moves across four stored statuses, from `proposed` through `active` and `paused` to `completed`. Closing an `active` Workstream now passes through the completion gate (or an explicit owner override), and if a step opens later that was not left open at completion, [`asItStands`](lt:plan-change) derives the Workstream back to `active` on read. Beneath the lifecycle diagram, the decision table evaluates the final check, latest verdict, and active judge claim from top to bottom: the first matching row sets the gate, its blockers, and the label on the Complete button.
+A Workstream moves across four stored statuses, from `proposed` through `active` and `paused` to `completed`. Closing an `active` Workstream now passes through the completion gate (or an explicit owner override), and if a step opens later that was not left open at completion, [`asItStands`](lt:plan-change) derives the Workstream back to `active` on read. Beneath the lifecycle diagram, the decision table evaluates the final check, latest verdict, and active judge claim from top to bottom: the first matching row sets the gate. Open steps and undecided discoveries block completion separately, even after a pass.
 
 <StateMachine states={[
   { id: "proposed", label: "Proposed", initial: true, detail: "Any bot can propose a Workstream; only the owner can start it." },
