@@ -90,6 +90,8 @@ Dash #309 (commit `998aeb6a`) rebuilds Workstreams across the Cloudflare Worker,
 
 ## The system, before and after
 
+The map below splits Dash and its fleet into five layers, from the owner's apps at the top down to the lead bot on its Mac. Green marks new parts, amber marks parts that changed, and clicking any box or underlined arrow opens its before-and-after notes and backing code.
+
 <SystemMap zones={["Apps", "Worker", "State", "Fleet", "Lead's Mac"]} nodes={nodes} edges={edges} />
 
 **Before**, a Workstream was a checklist of steps with a free-text final check. Nothing tracked whether anyone had verified the work, and messaging the lead bot meant routing through a card.
@@ -103,6 +105,8 @@ The lead bot posts replies back through the same authenticated API as every othe
 </ConceptCallout>
 
 ## Five ideas behind it
+
+The map above shows which services changed across the Worker, both apps, and the fleet boundary. Underneath those edits are five design rules that keep verdicts, live status, artifacts, and message delivery from drifting out of sync. Read the numbered ideas first for the mental model, then scan the decisions table below them to see what each choice costs and what landed since the previous review round.
 
 <OnePageModel
   ideas={[
@@ -128,6 +132,8 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ## Five pillars of the Mission Room
 
+Before Dash #309, a Workstream page held a brief, a flat checklist, and linked pull requests. There was no structured way to record whether an independent judge verified the work, triage extra tasks a bot uncovered mid-flight, or message the lead bot directly. The Mission Room splits those jobs into five pillars, each mapped to a dedicated section on web and iPhone:
+
 | Pillar | Role |
 | --- | --- |
 | North star and final check | States the goal and concrete pass criteria. Without a final check, the Workstream reads "No Definition of Done". |
@@ -137,6 +143,8 @@ The lead bot posts replies back through the same authenticated API as every othe
 | Artifacts | Videos, screenshots, previews, pull requests, and docs, [deduplicated on every read](lt:artifacts-derived). |
 
 ## Who trusts whom
+
+Moving from a static checklist to an interactive Mission Room means requests now cross four boundaries: from apps and bots into Cloudflare, inside Cloudflare storage, out to the fleet on `revos`, and over SSH to the lead bot's Mac. Each hop narrows what the caller is allowed to do so a bot cannot complete its own Workstream and a malformed steer fails fast instead of looping in the outbox. Read the matrix from top to bottom for the credential, validation checks, and refusal response at every boundary.
 
 <TrustMatrix hops={[
   { boundary: "Into Dash", from: "Browser", to: "Worker", credential: "Cloudflare Access token", enforces: ["Valid signature, audience, issuer, and expiry", "Writes must match the same origin"], rejects: "`401` on an invalid or missing token; `403` on a cross-origin write.", refs: "lt:feed-auth" },
@@ -155,7 +163,11 @@ The lead bot posts replies back through the same authenticated API as every othe
 
 ## Three flows, end to end
 
+The trust matrix shows what each hop accepts or refuses on its own. The three sequence diagrams below trace how those hops work together during the main Mission Room actions: steering the lead bot, verifying and closing a Workstream, and triaging a bot discovery. Dashed arrows mark responses, red arrows mark refusals, and clicking any underlined step opens its backing code or detail note.
+
 ### The owner writes to the lead
+
+When the owner posts in the Mission Thread, the Worker stores the message in D1 as `sending` under the client's idempotency key so retries never create duplicate rows. If the lead bot already has an open Orca work item, the Worker steers that item directly and stops; otherwise FeedHub's outbox signs and posts a `workstream.steer` webhook through `fleet-ingress` and Rouse to the Mac relay. The lower `alt` block splits the two webhook outcomes: an accepted event flips the message to `delivered` on every open app, while a refusal or repeated delivery failure marks it `failed` and exposes Retry under the same ID.
 
 <SequenceDiagram actors={[
   { id: "app", label: "Owner's app", sub: "web or iPhone" }, { id: "worker", label: "Worker" }, { id: "hub", label: "FeedHub", sub: "and its outbox" }, { id: "ingress", label: "fleet-ingress" }, { id: "rouse", label: "Rouse" }, { id: "lead", label: "Lead bot" },
@@ -183,6 +195,8 @@ The lead bot posts replies back through the same authenticated API as every othe
 ]} />
 
 ### A judge decides, and the plan moves on
+
+An independent judge reads the Workstream at a specific `ledger_revision` and submits a pass or fail verdict bound to that number without changing the plan itself. If anything modifies the plan afterward, such as accepting a discovery, `ledger_revision` increments and the stored verdict turns stale automatically on the next read. The `alt` block below contrasts the two close paths once a verdict is stale: an API caller without an override receives `409` with every blocker listed, while the owner can confirm in the app with `override: true` to close the Workstream and record `has_passed: false`.
 
 <SequenceDiagram actors={[
   { id: "judge", label: "Judge", sub: "independent bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "app", label: "Owner's app" }, { id: "caller", label: "API caller", sub: "script, no UI" },
@@ -212,6 +226,8 @@ The lead bot posts replies back through the same authenticated API as every othe
 </ConceptCallout>
 
 ### A bot logs a discovery
+
+When a bot uncovers extra work mid-flight, it posts a checklist item in the `found` state (`aside = 'found'`). Storing a discovery does not increment `ledger_revision` because an unreviewed suggestion is not part of the plan yet, though FeedHub notifies open apps so the Workstream surfaces a "Needs you" prompt right away. In the `alt` block below, Accept folds the item into the plan and bumps `ledger_revision` (making any prior pass stale), whereas Drop records a reason and leaves the revision untouched so an existing pass stays valid.
 
 <SequenceDiagram actors={[
   { id: "bot", label: "Bot" }, { id: "worker", label: "Worker" }, { id: "d1", label: "D1" }, { id: "hub", label: "FeedHub" }, { id: "app", label: "Web and iPhone" },
@@ -243,7 +259,11 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
 
 ## How things change state
 
+Three separate lifecycles govern a Mission Room: the Workstream itself, each checklist step inside it, and the verdict on its current plan. Keeping them separate avoids tangled flags: step edits move `ledger_revision`, that counter decides whether a verdict is fresh or stale, and the Workstream's standing function combines all three into one completion gate. Click any state or transition arrow below to inspect its guards, effects, and backing code.
+
 ### Where a Workstream stands
+
+A Workstream moves across four stored statuses, from `proposed` through `active` and `paused` to `completed`. Closing an `active` Workstream now passes through the completion gate (or an explicit owner override), and if a step opens later that was not left open at completion, [`asItStands`](lt:plan-change) derives the Workstream back to `active` on read. Beneath the lifecycle diagram, the decision table evaluates the final check, latest verdict, and active judge claim from top to bottom: the first matching row sets the gate, its blockers, and the label on the Complete button.
 
 <StateMachine states={[
   { id: "proposed", label: "Proposed", initial: true, detail: "Any bot can propose a Workstream; only the owner can start it." },
@@ -266,7 +286,7 @@ Undo also had a race during fade-out: clicking a fading toast twice re-inserted 
   { when: ["written", "older fail", "no"], then: "Failed, plan changed since" },
 ] }] }} />
 
-Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-facts#/standingCases" /> shared cases hold the web and iPhone apps to the exact same gate outcomes and copy.
+Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-facts#/standingCases" /> shared cases hold the TypeScript and Swift implementations to the exact same verdict wording, blockers, button label, and status line. Expand the table below to inspect all 30 scenarios grouped by what needs attention next.
 
 <StateMachine matrix={{ title: "All 30 shared cases", fold: true, refs: ["lt:swift-parity-test", "lt:standing-fixture"], axes: ["Case", "Verdict", "Blockers", "Button"], outcome: "Status", groups: cases }} />
 
@@ -275,6 +295,8 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 </ConceptCallout>
 
 ### A step, from found to done
+
+Checklist items now track four states so bot discoveries and dropped scope stay distinct from active work. Every transition that adds, finishes, reopens, or removes a planned step increments `ledger_revision` by one, whereas dropping a `found` discovery leaves the revision unchanged because it never joined the plan. A `done` step cannot be dropped directly (the API returns `409` until it is reopened), and steps linked to a card follow that card's open or closed state automatically.
 
 <StateMachine states={[
   { id: "found", label: "Found", initial: true, change: "added", detail: "An undecided discovery flagged by a bot. Not part of the plan yet, but blocks clean completion.", refs: "lt:migration-columns" },
@@ -291,6 +313,8 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 ]} />
 
 ### A verdict, fresh and stale
+
+Verdicts start empty until an independent judge posts a `pass` (requiring proof and zero failed criteria) or a `fail` against the current plan revision. The `Stale` state shown below is never stored in D1: every verdict row is append-only, and each read treats a verdict as stale whenever its recorded `ledger_revision` is lower than the Workstream's current revision. Once stale, only a fresh verdict submitted against the latest revision clears the warning.
 
 <StateMachine states={[
   { id: "none", label: "No verdict", initial: true },
@@ -313,6 +337,8 @@ Dash previously had no cross-platform standing fixtures. Now <Cite ref="lt:dash-
 ## What is stored
 
 Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables, seven columns, two indexes, and one trigger, bringing Dash to <Cite ref="lt:dash-facts#/workstreamTables" /> Workstream tables. Every new column is nullable or carries a default, so the previous Worker build can keep writing during rollout. Migrations `0021` to `0023` came before this change and built what it extends.
+
+Click any table below to inspect its columns, constraints, and indexes, or pick a migration pill (`0021` through `0024`) to highlight what that migration added. On `feed_cards`, the `workstream_card_crossed` trigger increments `ledger_revision` directly in SQL whenever a linked card finishes or reopens, so no application path can forget to invalidate an older verdict. The enums and JSON payloads beneath the diagram document the exact shapes stored in `judging_json`, `completion_json`, `criteria_json`, and `meta_json`.
 
 <SchemaView tables={[
   { name: "workstream_verdicts", change: "added", note: "Append-only record of independent judge verdicts, ordered newest last.", refs: { ref: "lt:migration-tables#L19-L33", label: "Migration 0024, lines 19 to 33" }, columns: [
@@ -415,6 +441,8 @@ Migration `0024` (`migrations/0024_workstream_mission_room.sql`) adds two tables
 ]} />
 
 ## Verification and rollout boundary
+
+The table below pairs CI receipts from both pull request heads with targeted local re-runs captured at the exact commits (`998aeb6a` for Dash and `fb563645` for `fleet#394`). Click any result to open the raw status payload or test output, then read the rollout note beneath the table for what was merged but not yet live when this atlas was built.
 
 | Check | Result |
 | --- | --- |

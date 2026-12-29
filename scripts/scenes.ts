@@ -27,14 +27,15 @@ export interface Scene {
 const map = '[data-kind="map"]'
 const states = '[data-kind="states"]'
 const sequence = '[data-kind="sequence"]'
-const steps = `#a-judge-decides-and-the-plan-moves-on + ${sequence} :is(.lt-message, .lt-step)`
+const judgeSequence = `#a-judge-decides-and-the-plan-moves-on ~ ${sequence}:not(#a-bot-logs-a-discovery ~ *)`
+const steps = `${judgeSequence} :is(.lt-message, .lt-step)`
 const run = ".lt-drawer[data-open] :is(.lt-claim, .lt-command, .lt-replay)"
 
 export const SCENES: Scene[] = [
   { name: "map", at: map, shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-legend`, 1]], phone: [[`${map} .lt-segments`, 1], [`${map} .lt-card`, 3]] } },
   { name: "model", at: '[data-kind="model"]', shows: { wide: [[".lt-ideas > li", 5], [".lt-settled tbody tr", 5]], phone: [[".lt-ideas > li", 3]] } },
   { name: "trust", at: '[data-kind="trust"]', shows: { wide: [[".lt-trust tbody tr:not(.lt-group)", 5]], phone: [[".lt-trust tbody tr:not(.lt-group)", 2]] } },
-  { name: "sequence", at: `#a-judge-decides-and-the-plan-moves-on + ${sequence}`, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
+  { name: "sequence", at: judgeSequence, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
   { name: "states", at: states, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 4], [".lt-standing tbody tr", 1]] } },
   { name: "schema", at: '[data-kind="schema"]', shows: { wide: [[".lt-erd-table", 6], [".lt-erd-label", 6]], phone: [[".lt-migrations button[aria-pressed]", 5], [".lt-erd-table", 1]] } },
   { name: "evidence", at: "#what-is-stored", click: ['.lt-cite[data-ref="lt:dash-facts#/workstreamTables"]'], shows: { wide: [[run, 3]], phone: [[run, 3]] } },

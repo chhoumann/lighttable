@@ -18,6 +18,8 @@ Two log lines carry no trace id. They were matched by their timestamps, and the 
 
 ## Charts
 
+Use a stacked chart to compare how parts make up a daily total, and a single-series bar chart to isolate one slice. Clicking any bar opens the underlying captured JSON row.
+
 <Chart capture="latency" type="stacked" xKey="day" yKey={["first", "second", "third"]} title="Deliveries by the attempt that succeeded" />
 
 <Chart capture="latency" xKey="day" yKey="third" title="Deliveries that needed a third attempt" />
@@ -34,9 +36,9 @@ The wait now doubles each time, and `src/delivery/retry.ts` adds up to a quarter
 
 ## A captured map
 
-<SystemMap capture="map" title="From the console to the receiver" />
+A `<SystemMap>` can also load its nodes and edges directly from a captured JSON file instead of inline props. Click any node to inspect its details, or click an underlined arrow to open the capture that backs it.
 
-An underlined arrow opens the capture that backs it.
+<SystemMap capture="map" title="From the console to the receiver" />
 
 ## A schema
 
@@ -97,6 +99,8 @@ Refunds get a table of their own, and an order that was paid can no longer be de
 
 ## Raw HTML
 
+When a bespoke calculation or interactive widget does not fit a built-in view, `<Html>` runs plain HTML, SVG, CSS, and JavaScript inside a sandboxed iframe that inherits the page's live theme tokens.
+
 <Html title="Backoff, attempt by attempt" caption="Waits double from 200 ms.">
   <style>
     .rows { display: grid; gap: 10px; padding: 20px 22px; border-radius: 12px; background: var(--muted); }
@@ -125,6 +129,8 @@ A fence works too, and needs no closing tag:
 ```
 
 ## A table
+
+Plain Markdown tables work alongside interactive views for short summaries that do not need a custom diagram.
 
 | Question | Where it stands |
 | --- | --- |
