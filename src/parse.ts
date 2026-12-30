@@ -19,6 +19,13 @@ interface Reference extends Position {
   file?: string
 }
 
+/** What a page shows in place of a file the document names. */
+export interface Asset {
+  url: string
+  width?: number
+  height?: number
+}
+
 interface Problem extends Position {
   message: string
 }
@@ -115,6 +122,15 @@ function elementOf(node: Node): Element | undefined {
     attribute: (wanted) => literal(node.attributes.find((item: any) => nameOf(item) === wanted)?.value),
     add: (key, value) => void node.attributes.push(inner ? { type: "JSXAttribute", name: { type: "JSXIdentifier", name: key }, value: { type: "Literal", value } } : { type: "mdxJsxAttribute", name: key, value }),
   }
+}
+
+const isImage = (node: Node) => node.type === "image" || node.type === "imageReference"
+
+/** The images of a paragraph that holds nothing else, each on a line of its own. */
+function imagesAlone(node: Node): Node[] | undefined {
+  if (node.type !== "paragraph" || !node.children.some(isImage)) return undefined
+  const between = (child: Node) => child.type === "break" || (child.type === "text" && /^\s*\n\s*$/.test(child.value))
+  return node.children.every((child: Node, i: number) => (i % 2 ? between(child) : isImage(child))) ? node.children.filter(isImage) : undefined
 }
 
 const textOf = (node: Node): string => (typeof node.value === "string" && !node.type.startsWith("mdx") ? node.value : node.children ? (node.children as Node[]).map(textOf).join("") : "")
@@ -293,8 +309,8 @@ function remarkHtml(this: { data(): any }) {
 
 const SHARED: ProcessorOptions = { remarkPlugins: [remarkGfm, remarkHtml as never], development: false }
 
-/** `asset` gives an image's published address, or undefined for one to leave as it is. */
-export function parseDocument(source: string, { format = "mdx", asset }: { format?: "mdx" | "md"; asset?: (url: string, at: Position) => string | undefined } = {}): ParsedDocument {
+/** `asset` gives the published address of what a `tag` shows, or undefined for one to leave as it is. */
+export function parseDocument(source: string, { format = "mdx", asset }: { format?: "mdx" | "md"; asset?: (url: string, at: Position, tag: string) => Asset | undefined } = {}): ParsedDocument {
   const { body, title } = frontmatter(source)
   const parsed: ParsedDocument = { title, toc: [], references: [], mentions: new Set(), problems: [], imports: false, code: "" }
   const { toc, references, mentions, problems } = parsed
@@ -303,11 +319,16 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
   const slug = slugger()
   // A definition's address can serve links and images, and either may come first.
   const definitions = new Map<string, Node>()
-  const drawn: { node: Node; at: Position; url: string; set(url: string): void }[] = []
-  const image = (node: Node, at: Position, url: string, set: (url: string) => void) => drawn.push({ node, at, url, set })
+  const drawn: { node: Node; at: Position; tag: string; url: string; set(asset: Asset): void }[] = []
+  const figures = new Set<Node>()
 
   const visit = (node: Node, linked: boolean) => {
     const at = positionOf(node)
+    if (node.children) node.children = node.children.flatMap((child: Node) => {
+      const images = imagesAlone(child)
+      for (const image of images ?? []) figures.add(image)
+      return images ?? [child]
+    })
     if (node.children && !linked) node.children = node.children.flatMap((child: Node) => (child.type === "text" ? linkify(child) : [child]))
     switch (node.type) {
       case "heading": {
@@ -318,16 +339,20 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
         break
       }
       case "definition":
-        definitions.set(node.identifier, node)
+        // The first of a name is the one that counts.
+        if (!definitions.has(node.identifier)) definitions.set(node.identifier, node)
         break
       case "link":
         if (node.url.startsWith("lt:")) references.push({ ref: node.url, by: "link", ...at })
         break
       case "image":
-        image(node, at, node.url, (url) => (node.url = url))
-        break
       case "imageReference":
-        drawn.push({ node, at, url: "", set: () => {} })
+        // One in a link does what the link does. Any other opens at its full size.
+        node.data = { hName: linked ? "img" : figures.has(node) ? "LtFigure" : "LtZoom", hProperties: linked ? { className: ["lt-picture"] } : {} }
+        drawn.push({ node, at, tag: "img", url: node.url ?? "", set: ({ url, width, height }) => {
+          if (node.type === "image") node.url = url
+          Object.assign(node.data.hProperties, { width, height })
+        } })
         break
       case "JSXElement": {
         const tag = elementOf(node.openingElement)!
@@ -382,7 +407,13 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
       const src = element.attribute("src")
       for (const item of node.attributes) {
         if (item.name === "src" || item.name?.name === "src") {
-          if (src !== undefined) image(node, at, src, (url) => (item.value = node.type === "JSXOpeningElement" ? { type: "Literal", value: url } : url))
+          if (src !== undefined) drawn.push({ node, at, tag: name, url: src, set: ({ url, width, height }) => {
+            item.value = node.type === "JSXOpeningElement" ? { type: "Literal", value: url } : url
+            // An author who gives either one, or spreads what may be one, has the last word.
+            if (!width || !height || node.attributes.some((other: any) => ["width", "height", undefined].includes(other.name?.name ?? other.name))) return
+            element.add("width", String(width))
+            element.add("height", String(height))
+          } })
         } else if (typeof item.value !== "string") continue
         else if (item.name === "class") item.name = "className"
         else if (item.name === "style") item.value = styleObject(item.value)
@@ -423,15 +454,18 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
       // In document order, so ids, contents and problems come out as a reader meets them.
       for (let i = children.length - 1; i >= 0; i--) stack.push({ node: children[i]!, linked })
     }
-    const pictured = new Set<Node>()
-    for (const { node, at, url, set } of drawn) {
+    const pictured = new Map<Node, Asset>()
+    for (const { node, at, tag, url, set } of drawn) {
       const definition = node.type === "imageReference" ? definitions.get(node.identifier) : undefined
       if (node.type === "imageReference" && !definition) continue
       const address: string = definition?.url ?? url
-      if (address.startsWith("lt:")) problems.push({ message: `an image cannot show the capture ${address}; use <Code>, <Diff> or <Chart>, or link to it`, ...at })
-      else if (!definition) set(asset?.(address, at) ?? address)
-      else if (!pictured.has(definition)) definition.url = asset?.(address, at) ?? address
-      if (definition) pictured.add(definition)
+      const capture = address.startsWith("lt:")
+      if (capture) problems.push({ message: `an image cannot show the capture ${address}; use <Code>, <Diff> or <Chart>, or link to it`, ...at })
+      const shown = (definition && pictured.get(definition)) ?? (capture ? undefined : asset?.(address, at, tag)) ?? { url: address }
+      set(shown)
+      if (!definition) continue
+      definition.url = shown.url
+      pictured.set(definition, shown)
     }
     for (const node of definitions.values()) if (node.url.startsWith("lt:") && !pictured.has(node)) references.push({ ref: node.url, by: "link", ...positionOf(node) })
     references.sort((a, b) => a.line - b.line || a.column - b.column)

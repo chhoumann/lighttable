@@ -124,7 +124,7 @@ const COMMANDS: Command[] = [
   {
     name: "build",
     summary: "Check every reference and build a static page.",
-    details: "Any Markdown is a valid document. The build fails only on an lt: reference without evidence, a capture changed after it was taken, MDX that does not render, a leaked secret, or a file from outside the document folder.",
+    details: "Any Markdown is a valid document. The build fails only on an lt: reference without evidence, a capture changed after it was taken, MDX that does not render, an image a browser could not show, a leaked secret, or a file from outside the document folder.",
     positionals: [],
     flags: [DIR, OUT],
     async run(args) {

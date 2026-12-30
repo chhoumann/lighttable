@@ -69,12 +69,17 @@ function writeCapture(doc: string, capture: Unsigned<CmdCapture> | Unsigned<Diff
   return readCapture(doc, capture.id)
 }
 
+/** Whether a path leads out of a folder. */
+export function escapes(dir: string, file: string): boolean {
+  const relative = path.relative(dir, file)
+  return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)
+}
+
 /** The real path of a file a page may publish: a regular one that is in the document folder itself, whatever links lead there. */
 export function publishable(doc: string, file: string): { file: string } | { problem: "missing" | "outside" } {
   if (!existsSync(file)) return { problem: "missing" }
   const real = realpathSync(file)
-  const relative = path.relative(realpathSync(doc), real)
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return { problem: "outside" }
+  if (escapes(realpathSync(doc), real)) return { problem: "outside" }
   return statSync(real).isFile() ? { file: real } : { problem: "missing" }
 }
 

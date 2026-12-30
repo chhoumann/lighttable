@@ -328,12 +328,13 @@
         <h2 id="gates-heading">Broken proof fails the build</h2>
         <div class="prose">
           <p>
-            <code>lighttable build</code> verifies five invariants and reports the exact file, line, and column of any failure.
+            <code>lighttable build</code> verifies six invariants and reports the exact file, line, and column of any failure.
           </p>
           <ol class="gate-list">
             <li><strong>Every <code>lt:</code> reference resolves.</strong> Missing captures, bad JSON pointers, and out-of-range lines fail the build, even inside panels nobody has opened.</li>
             <li><strong>No capture was altered after recording.</strong> Every <code>captures/*.json</code>, <code>.raw</code> payload, and <code>replay.json</code> must match its SHA-256 digest.</li>
             <li><strong>Every view renders cleanly.</strong> Syntax errors, unknown components, and invalid props fail before any HTML is written.</li>
+            <li><strong>Every image can be shown.</strong> A missing or unreadable file, a file that is not an image, or an address other than a local path, <code>https://</code>, or <code>data:image/</code>, fails the build.</li>
             <li><strong>Nothing escapes the document folder.</strong> Images, local imports, stylesheets, and symlinks outside the folder are blocked.</li>
             <li><strong>No secrets or private emails leak.</strong> Credentials, URL passwords, and non-example email addresses in prose, captures, replay output, or assets fail the build.</li>
           </ol>

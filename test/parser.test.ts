@@ -76,9 +76,50 @@ describe("references in HTML", () => {
   })
   test("an image takes its address from a definition too", () => {
     const seen: string[] = []
-    const { code } = parseDocument("![x][d] ![y](b.png)\n\n[d]: a.png", { asset: (url) => (seen.push(url), `./media/${url}`) })
+    const { code } = parseDocument("![x][d] ![y](b.png)\n\n[d]: a.png", { asset: (url) => (seen.push(url), { url: `./media/${url}` }) })
     assert.deepEqual(seen, ["a.png", "b.png"])
     assert.match(code, /src: "\.\/media\/a\.png"[\s\S]*src: "\.\/media\/b\.png"/)
+  })
+})
+
+describe("images", () => {
+  const asset = (url: string) => ({ url: `./media/${url}`, width: 30, height: 20 })
+  /** The component that draws each image, with its props. */
+  const drawn = (source: string, format?: "md") => {
+    const { code, problems } = parseDocument(source, { format, asset })
+    assert.deepEqual(problems, [])
+    return [...code.matchAll(/_jsx\((?:_components\.)?(LtFigure|LtZoom|img|"img"), \{([^}]*)\}/g)].map(([, name, props]) => [name!.replaceAll('"', ""), Object.fromEntries([...props!.matchAll(/(\w+): "([^"]*)"/g)].map(([, key, value]) => [key, value]))])
+  }
+  const size = { width: "30", height: "20" }
+
+  test("one on a line of its own is a figure, outside any paragraph, and its title comes along", () => {
+    for (const format of [undefined, "md"] as const) {
+      assert.deepEqual(drawn('![A b](a.png "Its caption")', format), [["LtFigure", { src: "./media/a.png", alt: "A b", title: "Its caption", ...size }]])
+      assert.deepEqual(drawn("![x][d]\n![y](b.png)\n\n- ![z](c.png)\n\n[d]: a.png 'T'", format).map(([name, props]) => [name, (props as { src: string }).src]), [["LtFigure", "./media/a.png"], ["LtFigure", "./media/b.png"], ["LtFigure", "./media/c.png"]])
+      assert.doesNotMatch(parseDocument("![x](a.png)", { format, asset }).code, /_components\.p\b/)
+    }
+  })
+  test("one in a sentence, a cell, or beside another stays in its line", () => {
+    for (const source of ["See ![x](a.png) here", "![x](a.png) ![x](a.png)", "| a |\n| - |\n| ![x](a.png) |", "# ![x](a.png)", "![x](a.png)<br />"]) assert.ok(drawn(source).length && drawn(source).every(([name]) => name === "LtZoom"), source)
+  })
+  test("one in a link leaves the click to the link", () => {
+    assert.deepEqual(drawn("[![x](a.png)](https://a.example)"), [["img", { className: "lt-picture", src: "./media/a.png", alt: "x", ...size }]])
+  })
+  test("an <img> stays what its author wrote, with the size it left out", () => {
+    assert.deepEqual(drawn('<img src="a.png" alt="x" />\n\n{[<img key="1" src="a.png" />]}'), [["img", { src: "./media/a.png", alt: "x", ...size }], ["img", { src: "./media/a.png", ...size }]])
+    for (const own of ['width="9"', "height={9}", "{...props}"]) assert.doesNotMatch(parseDocument(`export const props = {}\n\n<img src="a.png" ${own} />`, { asset }).code, /"30"|"20"/, own)
+  })
+  test("of two definitions with one name the first counts, as it does on the page", () => {
+    const seen: string[] = []
+    const { code } = parseDocument("![x][d] ![y][D]\n\n[d]: a.png\n[d]: b.png", { asset: (url) => (seen.push(url), asset(url)) })
+    assert.deepEqual(seen, ["a.png"])
+    assert.match(code, /src: "\.\/media\/a\.png"/)
+  })
+  test("each is looked up once under the address it was written with, whatever uses it", () => {
+    const seen: string[] = []
+    const { code } = parseDocument('![x][d] ![y][d] [z][d]\n\n<video src="v.mp4" />\n\n[d]: a.png', { asset: (url, _at, tag) => (seen.push(`${tag} ${url}`), asset(url)) })
+    assert.deepEqual(seen, ["img a.png", "video v.mp4"])
+    assert.equal(code.match(/src: "\.\/media\/a\.png"/g)?.length, 2)
   })
 })
 

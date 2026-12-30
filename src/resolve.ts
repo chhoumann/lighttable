@@ -1,17 +1,19 @@
 import { createHash } from "node:crypto"
 import { existsSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import path from "node:path"
-import { captureIds, publishable, readCapture, readReplay } from "./capture.ts"
+import { captureIds, escapes, publishable, readCapture, readReplay } from "./capture.ts"
 import { hunkLines } from "./diff.ts"
-import { parseRef, pointerKey, resolveRef, TruthError, type Bundle, type Capture, type DiffCapture, type Json, type ReplayResult } from "./model.ts"
+import { readImage } from "./image.ts"
+import { IMAGE_ADDRESSES, imageAddress, parseRef, pointerKey, resolveRef, TruthError, type Bundle, type Capture, type DiffCapture, type Json, type ReplayResult } from "./model.ts"
 import { parseDocument } from "./parse.ts"
 import { decodeText, findLeaks, plainText } from "./text.ts"
 
 /*
   Joins a parsed document to its evidence. It has no opinion on the prose. A
-  build fails for five reasons only: a reference that names no evidence, a
-  capture changed after it was taken, MDX that cannot render, a leaked
-  secret, and a file from outside the document folder.
+  build fails for six reasons only: a reference that names no evidence, a
+  capture changed after it was taken, MDX that cannot render, an image a
+  browser could not show, a leaked secret, and a file from outside the
+  document folder.
 */
 
 export const BUNDLE_FILE = ".lighttable.json"
@@ -122,18 +124,25 @@ export function resolve(doc: string): Resolved {
   const media = new Map<string, string>()
   const parsed = parseDocument(readFileSync(entry.file, "utf8"), {
     format: name.endsWith(".mdx") ? "mdx" : "md",
-    asset(url, { line, column }) {
-      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return undefined
-      const found = publishable(doc, path.join(doc, decodeText(url.split(/[?#]/, 1)[0]!)))
-      if ("problem" in found) {
-        if (found.problem === "outside") errors.push(`${name}:${line}:${column}: ${url} is outside the document folder, so the page cannot publish it`)
-        else warnings.push(`${name}:${line}:${column}: ${url ? `there is no file ${url} in the document folder` : "this image names no file"}`)
-        return undefined
-      }
+    asset(url, { line, column }, tag) {
+      const refuse = (message: string) => void errors.push(`${name}:${line}:${column}: ${message}`)
+      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return tag === "img" && !imageAddress(url) ? refuse(`${url.slice(0, 80)} is no address for an image; use the path of a file in the document folder, ${IMAGE_ADDRESSES}`) : undefined
+      const named = path.join(doc, decodeText(url.split(/[?#]/, 1)[0]!))
+      // The path must stay in the folder as it is written, and the file it leads to must too.
+      const found = escapes(doc, named) ? { problem: "outside" } : publishable(doc, named)
+      if ("problem" in found) return refuse(found.problem === "outside" ? `${url} is outside the document folder, so the page cannot publish it` : url ? `there is no file ${url} in the document folder` : `this ${tag === "img" ? "image" : `<${tag}>`} names no file`)
       const { file } = found
-      const target = `media/${createHash("sha256").update(readFileSync(file)).digest("hex").slice(0, 10)}${path.extname(file)}`
+      let bytes: Buffer
+      try {
+        bytes = readFileSync(file)
+      } catch (error) {
+        return refuse(`${url} cannot be read: ${(error as Error).message}`)
+      }
+      const image = tag === "img" ? readImage(bytes) : undefined
+      if (tag === "img" && !image) return refuse(`${url} is not an image a page can show: that is a PNG, JPEG, WebP or GIF, or an SVG with xmlns="http://www.w3.org/2000/svg"`)
+      const target = `media/${createHash("sha256").update(bytes).digest("hex").slice(0, 10)}${image ? `.${image.type}` : path.extname(file)}`
       media.set(target, file)
-      return `./${target}`
+      return { url: `./${target}`, width: image?.width, height: image?.height }
     },
   })
   for (const { message, line, column } of parsed.problems) errors.push(`${name}:${line}:${column}: ${message}`)

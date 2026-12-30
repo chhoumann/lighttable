@@ -135,7 +135,25 @@ Shared by all of them:
   ]} />
 ```
 
-Documents may also import local `./component.tsx` modules (with plain CSS beside them, no Sass/Less) and display local images inside `<docDir>`.
+Documents may also import local `./component.tsx` modules (with plain CSS beside them, no Sass/Less).
+
+## Images
+
+```mdx
+![Checkout screen with coupon discount applied](shots/checkout.png "Checkout screen after coupon discount")
+
+![Gateway routing paths between edge and origin](diagrams/routing.svg "Gateway routing paths")
+
+[![Latency chart showing p99 drop after cache change](charts/latency.png)](lt:latency)
+```
+
+- Write alt text that states what the image shows, using standard Markdown (`![alt](shots/checkout.png "Optional caption")`) anywhere Markdown works, including inside `<Callout>` and `<ConceptCallout>`.
+- Keep local paths relative to the document file and inside the document folder (no `../` or symlinks escaping the folder); write spaces as `![alt](<a file.png>)` or `%20`.
+- Use PNG, JPEG, WebP, GIF, or SVG (the type is read from file bytes, not the filename, and SVGs require `xmlns="http://www.w3.org/2000/svg"`); in the dark theme, images sit on a light surface so transparent diagrams drawn in dark ink stay readable.
+- Put an image on a line of its own to render a figure with its title as the caption, or inside a sentence or table cell to keep it inline with its title shown on hover and in the lightbox.
+- Leave an image unlinked for the lightbox (clicking opens it, a second click opens screenshots bigger than the window at full size, and Escape, the close button, or a click beside it closes it), or wrap it in a link such as `[![alt](chart.png)](lt:latency)` to keep the click for the link.
+- Prefer local files so the build copies them into `dist/media/` with width and height set; `https://` (stays on the web, needs a network connection, unknown size) and `data:image/...` are accepted, while missing, unreadable, invalid, or out-of-folder files and `http:`, `file:`, `javascript:`, or other schemes fail the build with `file:line:column`.
+- Do not put images inside `<Html>` blocks (they are sandboxed and cannot load document files or web images), and use `<img src="./shot.png" />` only when you want no figure or lightbox, with `src` written out literally rather than computed. Only `src` is checked and copied, so do not name local files in `srcSet` or a `<video poster>`.
 
 ## Freeform `<Html>` and ```` ```html live ````
 
@@ -162,8 +180,9 @@ Each block runs in a sandboxed null-origin iframe (`sandbox="allow-scripts"`, au
 1. An unresolved `lt:` reference or a `<Diff file>` missing from the diff.
 2. A tampered `captures/<id>.json`, `.raw`, or `replay.json` SHA-256 digest.
 3. Invalid MDX or a component render/prop error (rendered once in Node before emitting files; `index.md` accepts plain Markdown).
-4. Any image, import, CSS asset, or capture symlink resolving outside `<docDir>`.
-5. Leaked credentials, URL passwords, or private emails in prose, captures, replay output, images, or imported assets (`*.example`, `*.test`, `users.noreply.github.com`, systemd units, versions, and decorators pass).
+4. An image that is missing, unreadable, not a PNG, JPEG, WebP, GIF, or SVG, or at an address other than a local path, `https://`, or `data:image/`.
+5. Any image, import, CSS asset, or capture symlink resolving outside `<docDir>`.
+6. Leaked credentials, URL passwords, or private emails in prose, captures, replay output, images, or imported assets (`*.example`, `*.test`, `users.noreply.github.com`, systemd units, versions, and decorators pass).
 
 `lighttable dev` adds the [Agentation](https://www.agentation.com/) critique toolbar for local editing; `lighttable build` and `serve` strip it completely (`0` bytes).
 
