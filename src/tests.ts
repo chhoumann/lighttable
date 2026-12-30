@@ -67,12 +67,14 @@ function goEvent(line: string): { Action: string; Package: string; Test?: string
   }
 }
 
-/** Whether a title is the path of a file that defines tests for Node's runner. One without any is itself the test, and its pass counts. */
+/** Whether a title is the path of a file that defines tests for Node's runner, or has nothing in it to run. Any other script is itself the test, and its pass counts. */
 function isTestFile(folder: string, title: string): boolean {
   if (!/\.[cm]?[jt]sx?$/.test(title)) return false
   // An export's own path is written as <export> in what a command printed.
   const file = path.resolve(folder, title.replace(/^<export>\//, ""))
-  return (statSync(file, { throwIfNoEntry: false })?.isFile() ?? false) && readFileSync(file, "utf8").includes("node:test")
+  if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return false
+  const source = readFileSync(file, "utf8")
+  return source.includes("node:test") || !source.replace(/\/\*[^]*?\*\/|\/\/.*/g, "").trim()
 }
 
 /**
