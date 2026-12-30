@@ -153,7 +153,7 @@ Documents may also import local `./component.tsx` modules (with plain CSS beside
 - Put an image on a line of its own to render a figure with its title as the caption, or inside a sentence or table cell to keep it inline with its title shown on hover and in the lightbox.
 - Leave an image unlinked for the lightbox (clicking opens it, a second click opens screenshots bigger than the window at full size, and Escape, the close button, or a click beside it closes it), or wrap it in a link such as `[![alt](chart.png)](lt:latency)` to keep the click for the link.
 - Prefer local files so the build copies them into `dist/media/` with width and height set; `https://` (stays on the web, needs a network connection, unknown size) and `data:image/...` are accepted, while missing, unreadable, invalid, or out-of-folder files and `http:`, `file:`, `javascript:`, or other schemes fail the build with `file:line:column`.
-- Do not put images inside `<Html>` blocks (they are sandboxed and cannot load document files or web images), and use `<img src="./shot.png" />` only when you want no figure or lightbox, with `src` written out literally rather than computed.
+- Do not put images inside `<Html>` blocks (they are sandboxed and cannot load document files or web images), and use `<img src="./shot.png" />` only when you want no figure or lightbox, with `src` written out literally rather than computed. Only `src` is checked and copied, so do not name local files in `srcSet` or a `<video poster>`.
 
 ## Freeform `<Html>` and ```` ```html live ````
 

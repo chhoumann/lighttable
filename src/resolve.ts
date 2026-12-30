@@ -4,7 +4,7 @@ import path from "node:path"
 import { captureIds, escapes, publishable, readCapture, readReplay } from "./capture.ts"
 import { hunkLines } from "./diff.ts"
 import { readImage } from "./image.ts"
-import { imageAddress, parseRef, pointerKey, resolveRef, TruthError, type Bundle, type Capture, type DiffCapture, type Json, type ReplayResult } from "./model.ts"
+import { IMAGE_ADDRESSES, imageAddress, parseRef, pointerKey, resolveRef, TruthError, type Bundle, type Capture, type DiffCapture, type Json, type ReplayResult } from "./model.ts"
 import { parseDocument } from "./parse.ts"
 import { decodeText, findLeaks, plainText } from "./text.ts"
 
@@ -126,7 +126,7 @@ export function resolve(doc: string): Resolved {
     format: name.endsWith(".mdx") ? "mdx" : "md",
     asset(url, { line, column }, tag) {
       const refuse = (message: string) => void errors.push(`${name}:${line}:${column}: ${message}`)
-      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return tag === "img" && !imageAddress(url) ? refuse(`${url.slice(0, 80)} is no address for an image; use the path of a file in the document folder, or an https:// address`) : undefined
+      if (/^(?:[a-z][a-z\d+.-]*:|\/|#)/i.test(url)) return tag === "img" && !imageAddress(url) ? refuse(`${url.slice(0, 80)} is no address for an image; use the path of a file in the document folder, ${IMAGE_ADDRESSES}`) : undefined
       const named = path.join(doc, decodeText(url.split(/[?#]/, 1)[0]!))
       // The path must stay in the folder as it is written, and the file it leads to must too.
       const found = escapes(doc, named) ? { problem: "outside" } : publishable(doc, named)

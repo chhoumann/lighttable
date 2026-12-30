@@ -138,6 +138,7 @@ Clicking an image opens a lightbox (with a second click to open screenshots bigg
 The build copies local images into `dist/media/`, writes their width and height so nothing moves while they load, and fails with `file:line:column` on missing, invalid, or out-of-folder files or disallowed URL schemes.
 In the dark theme, images sit on a light surface so transparent diagrams drawn in dark ink stay readable.
 `https://` images stay on the web without known dimensions, `<img src="./shot.png" />` is copied without a figure or lightbox, and `<Html>` blocks cannot load document files or web images.
+Only `src` is checked and copied: a local file named in `srcSet` or a `<video poster>` does not reach the page.
 
 ## What fails a build
 

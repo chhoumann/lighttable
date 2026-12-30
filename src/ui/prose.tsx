@@ -1,6 +1,6 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react"
 import { isValidElement, type ComponentProps, type ReactNode } from "react"
-import { imageAddress, nameOf, showValue } from "../model.ts"
+import { IMAGE_ADDRESSES, imageAddress, nameOf, showValue } from "../model.ts"
 import { Chart } from "./Chart"
 import { Code, Diff, Highlighted, UndiscussedFiles } from "./code"
 import { act, fail, InlineCode, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
@@ -59,6 +59,8 @@ const Anchor = ({ href = "", children, ...rest }: ComponentProps<"a">) =>
 function Image(props: ComponentProps<"img">) {
   const { src } = props
   if (src?.startsWith("lt:")) fail("img", `an image cannot show the capture ${src}; use <Code>, <Diff> or <Chart>, or link to it`)
+  // What an imported file becomes.
+  if (/^data:/i.test(src ?? "") && !imageAddress(src!)) fail("img", `${src!.slice(0, 40)} is not an image a page can show: that is a PNG, JPEG, WebP, GIF or SVG, from an imported file, ${IMAGE_ADDRESSES}`)
   if (src && !src.startsWith("blob:") && !imageAddress(src)) fail("img", `no build can find the file of the computed address ${src.slice(0, 80)}; write it out as src="...", or import the file and use that`)
   return <img {...props} />
 }

@@ -24,7 +24,7 @@ const DRAWINGS = {
 function gallery(): string {
   const doc = page([
     "# Pictures", "Before the first.", '![The system map](shot.png "The map as a reader first sees it.")', `![A phone](tall.webp "${LONG}")`, '![Two boxes](ink.svg "Dark ink, no background")',
-    "A small one ![dot](png.png) in a sentence, and [![linked](gif.gif)](https://a.example).", "| Kind | Picture |\n| --- | --- |\n| Cell | ![in a cell](jpg.jpg) |",
+    "A small one ![dot](png.png) in a sentence, and [![linked](gif.gif)](https://a.example).", "| Kind | Picture |\n| --- | --- |\n| Cell | ![in a cell](jpg.jpg) |\n| Drawing | ![drawn in a cell](percent.svg) |",
     ...Object.keys({ ...IMAGES, ...DRAWINGS }).map((name) => `![${name}](${name})`), '<img src="shot.png" alt="As HTML" />', "After the last.",
   ].join("\n\n"))
   write(doc, DRAWINGS)
@@ -58,16 +58,17 @@ describe("images", { concurrency: 2 }, () => {
           const { width, height } = image.getBoundingClientRect()
           return { name: image.alt, loaded: image.complete && image.naturalWidth > 0, given: [image.getAttribute("width"), image.getAttribute("height")].map(Number), natural: [image.naturalWidth, image.naturalHeight], stretched: Math.abs(width / height / (image.naturalWidth / image.naturalHeight) - 1) > 0.03, drawn: [Math.round(width), Math.round(height)] }
         }))
-        assert.equal(images.length, 7 + Object.keys(IMAGES).length + Object.keys(DRAWINGS).length)
+        assert.equal(images.length, 8 + Object.keys(IMAGES).length + Object.keys(DRAWINGS).length)
         for (const { name, loaded, given, natural, stretched, drawn } of images) {
           assert.ok(loaded, `${name} loads`)
           // Chrome calls any drawing that has only a shape 300 pixels wide, and the build takes the size from its viewBox.
-          const box = { "Two boxes": [480, 160], "ink.svg": [480, 160], "percent.svg": [200, 50] }[name]
+          const box = { "Two boxes": [480, 160], "ink.svg": [480, 160], "percent.svg": [200, 50], "drawn in a cell": [200, 50] }[name]
           assert.deepEqual(given, box ?? natural, `${name} has its own size`)
           assert.ok(!stretched, `${name} keeps its shape: ${drawn}`)
           assert.ok(name === "As HTML" || drawn[1]! <= 640, `${name} leaves room for the text: ${drawn}`)
         }
         assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0)
+        assert.deepEqual(await tab.evaluate((selector) => { const { padding, backgroundColor } = getComputedStyle(document.querySelector(selector)!); return [padding, backgroundColor === getComputedStyle(document.querySelector(`${selector} img`)!).backgroundColor] }, zoomOf("drawn in a cell")), ["4px", true], "ink in a line keeps off the edge of its paper")
         assert.equal(await tab.evaluate(() => document.querySelectorAll("p figure, a button, a.lt-zoom").length), 0)
         if (SHOTS) for (const [name, alt] of [["wide", "The system map"], ["tall", "A phone"], ["drawing", "Two boxes"], ["inline", "dot"]] as const) {
           await tab.evaluate((selector) => document.querySelector(selector)!.scrollIntoView({ block: "center", behavior: "instant" }), zoomOf(alt))
@@ -121,6 +122,53 @@ describe("images", { concurrency: 2 }, () => {
       await press(tab, "Enter")
       await gone(tab)
     })
+  })
+
+  test("the way to every pixel comes and goes with the size of the window", async () => {
+    await opened(session, gallery(), async (tab) => {
+      const resize = (width: number, height: number) => tab.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 0, mobile: false })
+      const full = (selector: string) => tab.evaluate((selector) => { const button = document.querySelector<HTMLButtonElement>(selector)!; return [!button.disabled, button.ariaPressed] }, selector)
+      const button = `${LIGHTBOX} [aria-label="Full size"]`
+      const until = (offered: boolean) => waitFor(async () => (await full(button))[0] === offered, { what: `the full size ${offered ? "on" : "off"} offer` })
+      await tab.click(zoomOf("The system map"))
+      await lit(tab)
+      await until(false)
+      await resize(700, 900)
+      await until(true)
+      await tab.click(button)
+      const { width, natural } = await lit(tab)
+      assert.equal(width, natural[0]! / 2)
+      await resize(1440, 900)
+      await tab.still()
+      assert.deepEqual(await full(button), [true, "true"], "the way back stays open")
+      await tab.click(button)
+      await until(false)
+    })
+  })
+
+  for (const viewport of CASES.slice(0, 2)) test(`an image that links to evidence is ringed under the pointer, and nothing shows behind it: ${viewport.id}`, async () => {
+    const doc = page('Before.\n\nThe shape of it: [![ink](ink.svg)](lt:one) and [![shot](shot.png)](lt:one) and [words](lt:one) and [![web](shot.png)](https://a.example).')
+    write(doc, { "ink.svg": svg('viewBox="0 0 120 40" fill="none" stroke="#17202a"', '<rect x=".5" y=".5" width="119" height="39"/>') })
+    copyFileSync(path.join(ROOT, "docs/media/demo-hero-light.png"), path.join(doc, "shot.png"))
+    ok(await lighttable(["capture", "--dir", doc, "--id", "one", "--", process.execPath, "-e", "console.log(1)"]))
+    await opened(session, doc, async (tab) => {
+      const point = async (alt: string) => {
+        const { x, y } = await tab.evaluate((alt) => { const image = document.querySelector(`img[alt="${alt}"]`)!; image.scrollIntoView({ block: "center", behavior: "instant" }); const box = image.getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 } }, alt)
+        await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y })
+        await tab.still()
+        return tab.evaluate((alt) => {
+          const image = document.querySelector(`img[alt="${alt}"]`)!
+          const [own, around] = [getComputedStyle(image), getComputedStyle(image.parentElement!)]
+          return { hovered: image.matches(":hover"), ring: own.boxShadow.includes("0px 0px 0px 2px"), radius: own.borderRadius, align: own.verticalAlign, behind: [around.backgroundColor, around.boxShadow] }
+        }, alt)
+      }
+      for (const alt of ["ink", "shot", "web"]) {
+        assert.deepEqual(await point(alt), { hovered: true, ring: true, radius: "4px", align: "middle", behind: ["rgba(0, 0, 0, 0)", "none"] }, alt)
+        if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-linked-${alt}.png`))
+      }
+      await tab.click('img[alt="ink"]')
+      assert.ok(await tab.evaluate(() => document.querySelector(".lt-drawer[data-open]") !== null), "and opens the evidence")
+    }, viewport)
   })
 
   test("Escape closes the image and leaves the drawer behind it open", async () => {

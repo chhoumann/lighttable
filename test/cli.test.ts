@@ -599,11 +599,21 @@ describe("lighttable", { concurrency: 4 }, () => {
           assert.ok(stderr.includes(`index.mdx:1:1: ${url} is no address for an image`), stderr)
         }
       }
+      assert.match((await build(document("![x][d]\n\n[d]: javascript:alert(1)\n[d]: https://a.example/x.png"))).stderr, /javascript:alert\(1\) is no address for an image; .*https:\/\/ address, or data:image\/ with png, jpeg, webp, gif or svg\+xml/)
       // An entity can hide a line break in a scheme, and what is left is the path of a file that is not there.
       assert.match((await build(document("![x](java&#10;script:alert)"))).stderr, /there is no file java\nscript:alert/)
       const doc = document(`![x](https://a.example/x.png?y=1#z) ![x](${data})\n\n<img src="HTTPS://a.example/x.png" />\n`)
       ok(await build(doc))
       assert.ok(!existsSync(path.join(doc, "dist/media")))
+    })
+
+    test("an image that is imported and of no kind a page shows is told which kinds are", async () => {
+      const doc = document('import photo from "./photo.avif"\n\n<img src={photo} />')
+      write(doc, { "photo.avif": "\0\0\0 ftypavif" })
+      const { code, stderr } = await build(doc)
+      assert.equal(code, 1)
+      assert.match(stderr, /index\.mdx:3:1: <img>: data:image\/avif\S* is not an image a page can show: that is a PNG, JPEG, WebP, GIF or SVG/)
+      assert.doesNotMatch(stderr, /import the file/)
     })
 
     test("a page carries every image it shows, whole, and names no file it does not carry", async () => {

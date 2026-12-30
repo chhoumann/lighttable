@@ -109,6 +109,12 @@ describe("images", () => {
     assert.deepEqual(drawn('<img src="a.png" alt="x" />\n\n{[<img key="1" src="a.png" />]}'), [["img", { src: "./media/a.png", alt: "x", ...size }], ["img", { src: "./media/a.png", ...size }]])
     for (const own of ['width="9"', "height={9}", "{...props}"]) assert.doesNotMatch(parseDocument(`export const props = {}\n\n<img src="a.png" ${own} />`, { asset }).code, /"30"|"20"/, own)
   })
+  test("of two definitions with one name the first counts, as it does on the page", () => {
+    const seen: string[] = []
+    const { code } = parseDocument("![x][d] ![y][D]\n\n[d]: a.png\n[d]: b.png", { asset: (url) => (seen.push(url), asset(url)) })
+    assert.deepEqual(seen, ["a.png"])
+    assert.match(code, /src: "\.\/media\/a\.png"/)
+  })
   test("each is looked up once under the address it was written with, whatever uses it", () => {
     const seen: string[] = []
     const { code } = parseDocument('![x][d] ![y][d] [z][d]\n\n<video src="v.mp4" />\n\n[d]: a.png', { asset: (url, _at, tag) => (seen.push(`${tag} ${url}`), asset(url)) })

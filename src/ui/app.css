@@ -289,9 +289,14 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 .lt-image figcaption { max-width: var(--lt-column); margin-top: 10px; }
 :is(.lt-image, .lt-lightbox) figcaption { color: var(--muted-foreground); font-size: 13px; line-height: 20px; text-wrap: pretty; }
 .lt-picture { background: var(--lt-paper); color-scheme: light; }
-a > .lt-picture { border-radius: var(--lt-r-1); vertical-align: middle; }
+/* In a link to a page or to evidence. The ring says it opens, where a sentence would light up its words. */
+:is(a, .lt-cite > span) > .lt-picture { border-radius: var(--lt-r-1); vertical-align: middle; transition: box-shadow 0.12s; }
+:is(a, .lt-cite > span):hover > .lt-picture { box-shadow: 0 0 0 2px var(--primary); }
+.lt-cite:hover > span:first-child:has(> img) { background: none; box-shadow: none; }
+:is(a, .lt-cite > span) > .lt-picture[src$=".svg"] { box-sizing: content-box; max-width: calc(100% - 8px); padding: 4px; }
 .lt-zoom { display: inline-block; max-width: 100%; border-radius: var(--lt-r-1); overflow: hidden; vertical-align: middle; cursor: zoom-in; }
 .lt-zoom img { display: block; border-radius: 0; }
+.lt-zoom:has([src$=".svg"]) { padding: 4px; background: var(--lt-paper); }
 .lt-image .lt-zoom { display: block; width: fit-content; border-radius: var(--radius); background: var(--lt-paper); box-shadow: var(--lt-sheet); transition: box-shadow 0.12s; }
 /* A drawing often runs to its very edge. A screenshot has a margin of its own. */
 .lt-image .lt-zoom:has([src$=".svg"]) { padding: 20px; }

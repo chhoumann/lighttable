@@ -15,8 +15,9 @@ interface Picture {
 const TALLEST = 640
 
 /** Shown large over the page until Escape, the button or a click beside it closes it. */
-function Lightbox({ picture: { title, ...image }, close }: { picture: Picture; close: () => void }) {
+function Lightbox({ of: { title, ...image }, close }: { of: Picture; close: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null)
+  const picture = useRef<HTMLImageElement>(null)
   // The width at which one pixel of the image is one of the screen, when it is shown smaller than that.
   const [sharp, setSharp] = useState<number>()
   const [full, setFull] = useState(false)
@@ -24,10 +25,17 @@ function Lightbox({ picture: { title, ...image }, close }: { picture: Picture; c
   useLayoutEffect(() => dialog.current!.showModal(), [])
   // A drawing is sharp at any size, so it takes all the room there is.
   const fit = image.src.endsWith(".svg") && image.width ? { width: `min(100vw - 48px, (100dvh - 144px) * ${Number(image.width) / Number(image.height)})` } : undefined
-  const measure = ({ naturalWidth, clientWidth }: HTMLImageElement) => {
+  const measure = () => {
+    const { naturalWidth, clientWidth } = picture.current!
     const width = naturalWidth / devicePixelRatio
-    setSharp(width > clientWidth + 1 ? width : undefined)
+    // At full size there is nothing to compare it with, and the way back stays open.
+    setSharp(full || width > clientWidth + 1 ? width : undefined)
   }
+  useLayoutEffect(() => {
+    measure()
+    window.addEventListener("resize", measure)
+    return () => window.removeEventListener("resize", measure)
+  }, [full])
   return createPortal(
     <dialog
       ref={dialog} className="lt-lightbox" aria-label={image.alt || "Image"} onClose={close}
@@ -38,7 +46,7 @@ function Lightbox({ picture: { title, ...image }, close }: { picture: Picture; c
       <button type="button" className="lt-icon" aria-label="Close" onClick={() => dialog.current!.close()}><X aria-hidden="true" /></button>
       <figure>
         <button type="button" aria-label="Full size" aria-pressed={full} disabled={!sharp} onClick={() => setFull(!full)}>
-          <img {...image} className="lt-picture" decoding="sync" referrerPolicy="no-referrer" style={full ? { width: sharp } : fit} onLoad={(event) => measure(event.currentTarget)} />
+          <img ref={picture} {...image} className="lt-picture" decoding="sync" referrerPolicy="no-referrer" style={full ? { width: sharp } : fit} onLoad={measure} />
         </button>
         {title && <figcaption>{title}</figcaption>}
       </figure>
@@ -57,7 +65,7 @@ export function Zoom({ captioned, ...picture }: Picture & { captioned?: boolean 
         {/* A page's address is its owner's business, not that of whoever hosts an image. */}
         <img {...image} className="lt-picture" referrerPolicy="no-referrer" style={width && height ? { width: Math.min(width, (TALLEST * width) / height) } : undefined} />
       </button>
-      {open && <Lightbox picture={picture} close={() => setOpen(false)} />}
+      {open && <Lightbox of={picture} close={() => setOpen(false)} />}
     </>
   )
 }

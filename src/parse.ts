@@ -339,7 +339,8 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
         break
       }
       case "definition":
-        definitions.set(node.identifier, node)
+        // The first of a name is the one that counts.
+        if (!definitions.has(node.identifier)) definitions.set(node.identifier, node)
         break
       case "link":
         if (node.url.startsWith("lt:")) references.push({ ref: node.url, by: "link", ...at })
