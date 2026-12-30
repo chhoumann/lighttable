@@ -38,7 +38,7 @@ function Lightbox({ picture: { title, ...image }, close }: { picture: Picture; c
       <button type="button" className="lt-icon" aria-label="Close" onClick={() => dialog.current!.close()}><X aria-hidden="true" /></button>
       <figure>
         <button type="button" aria-label="Full size" aria-pressed={full} disabled={!sharp} onClick={() => setFull(!full)}>
-          <img {...image} className="lt-picture" referrerPolicy="no-referrer" style={full ? { width: sharp } : fit} onLoad={(event) => measure(event.currentTarget)} />
+          <img {...image} className="lt-picture" decoding="sync" referrerPolicy="no-referrer" style={full ? { width: sharp } : fit} onLoad={(event) => measure(event.currentTarget)} />
         </button>
         {title && <figcaption>{title}</figcaption>}
       </figure>
