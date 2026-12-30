@@ -83,7 +83,7 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 <Diff capture="retry" view="split" />
 ````
 
-`lighttable build` writes `doc/dist/index.html`, a single self-contained page you can host anywhere or open straight from disk.
+`lighttable build` writes a static folder, `doc/dist`: `index.html` with the scripts, styles, fonts and media it loads beside it. Host the whole folder anywhere, or open its `index.html` straight from disk.
 
 ## Commands
 
