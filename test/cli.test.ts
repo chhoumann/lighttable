@@ -7,6 +7,7 @@ import { before, describe, test } from "node:test"
 import { claimStatus, parseRef, resolveRef, type Capture } from "../src/model.ts"
 import { ranNoTests } from "../src/tests.ts"
 import { scales } from "./scales.ts"
+import { IMAGES, svg as picture } from "./images.ts"
 import { bundleOf, commit, components, document, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, readReplayFile, ROOT, run, tempDir, write } from "./fixture.ts"
 
 /* The built command, end to end. Tests run side by side: each waits on processes of its own. */
@@ -437,7 +438,16 @@ describe("lighttable", { concurrency: 4 }, () => {
     for (const [name, source, message, prepare] of [
       ["an image that is a link out of the folder", "# Hi\n\n![x](pic.png)", /index\.mdx:3:1: pic\.png is outside the document folder/, (doc) => symlinkSync(path.join(outside, "secret.png"), path.join(doc, "pic.png"))],
       ["an image beside the folder", `# Hi\n\n![x](../${path.basename(outside)}/secret.png)`, /index\.mdx:3:1: \.\.\/.*secret\.png is outside the document folder/],
-      ["an image whose name no scan list knows", "![x](./.env)", /\.env:1:5: this looks like a credential/, (doc) => write(doc, { ".env": `KEY=${token}` })],
+      ["an image that is a link to a folder outside", "![x](pics/secret.png)", /index\.mdx:1:1: pics\/secret\.png is outside the document folder/, (doc) => symlinkSync(outside, path.join(doc, "pics"))],
+      ["an image outside that is not even there", "![x](../../nowhere.png)", /index\.mdx:1:1: \.\.\/\.\.\/nowhere\.png is outside the document folder/],
+      ["an image outside, percent-encoded", "![x](%2e%2e/nowhere.png)", /index\.mdx:1:1: %2e%2e\/nowhere\.png is outside the document folder/],
+      ["an image whose path comes back in through a link outside", `![x](../${path.basename(outside)}/back/a.svg)`, /index\.mdx:1:1: .*a\.svg is outside the document folder/, (doc) => {
+        write(doc, { "a.svg": picture("") })
+        symlinkSync(doc, path.join(outside, "back"))
+      }],
+      ["an <img> beside the folder", '<img src="../nowhere.png" />', /index\.mdx:1:1: \.\.\/nowhere\.png is outside the document folder/],
+      ["an image with a secret", "![x](a.svg)", /a\.svg:1:\d+: this looks like a credential/, (doc) => write(doc, { "a.svg": picture("", `<text>${token}</text>`) })],
+      ["a file that is no image", "![x](./.env)", /index\.mdx:1:1: \.\/\.env is not an image a page can show/, (doc) => write(doc, { ".env": "KEY=1" })],
       ["a document that is a link out of the folder", "# replaced", /index\.mdx is a link to a file outside the document folder/, (doc) => {
         rmSync(path.join(doc, "index.mdx"))
         symlinkSync(path.join(outside, "index.mdx"), path.join(doc, "index.mdx"))
@@ -543,6 +553,7 @@ describe("lighttable", { concurrency: 4 }, () => {
       for (const [source, message] of [
         ["{['missing'].map((n) => <a key={n} href={`lt:${n}`}>x</a>)}", /index\.mdx:3:\d+: lt:missing: there is no capture "missing"/],
         ["export const link = { href: 'lt:missing' }\n\n<a {...link}>x</a>", /index\.mdx:5:1: lt:missing/],
+        ["{['a'].map((n) => <img key={n} src={`./${n}.png`} />)}", /index\.mdx:3:\d+: <img>: no build can find the file of the computed address \.\/a\.png/],
         ["export const n = 'one'\n\n<img src={`lt:${n}`} />", /index\.mdx:5:1: <img>: an image cannot show the capture lt:one/],
       ] as const) {
         const { code, stderr } = await build(document(`# Hi\n\n${source}\n`))
@@ -559,11 +570,56 @@ describe("lighttable", { concurrency: 4 }, () => {
       ok(await build(doc))
     })
 
-    test("an image that names no file is reported where it is, and the rest still builds", async () => {
+    test("an image that names no file stops the build where it is", async () => {
       const doc = document("# Hi\n\n![a]()\n\n![b](?q)\n\n![c](folder)\n\n![d](gone.png)\n")
       write(doc, { "folder/x.txt": "x" })
-      const { stderr } = ok(await build(doc))
-      assert.deepEqual(stderr.trim().split("\n").map((line) => line.replace("note: ", "")), ["index.mdx:3:1: this image names no file", "index.mdx:5:1: there is no file ?q in the document folder", "index.mdx:7:1: there is no file folder in the document folder", "index.mdx:9:1: there is no file gone.png in the document folder"])
+      const { code, stderr } = await build(doc)
+      assert.equal(code, 1)
+      assert.ok(!existsSync(path.join(doc, "dist")))
+      assert.deepEqual(stderr.trim().split("\n").slice(1), ["index.mdx:3:1: this image names no file", "index.mdx:5:1: there is no file ?q in the document folder", "index.mdx:7:1: there is no file folder in the document folder", "index.mdx:9:1: there is no file gone.png in the document folder"])
+    })
+
+    test("a file that is damaged, of another kind or unreadable stops the build too", async () => {
+      const doc = document("![a](cut.png) ![b](plain.svg) ![c](photo.avif) ![d](locked.png)")
+      write(doc, { "plain.svg": '<svg viewBox="0 0 1 1"/>', "photo.avif": "\0\0\0 ftypavif" })
+      writeFileSync(path.join(doc, "cut.png"), IMAGES["png.png"].subarray(0, 20))
+      writeFileSync(path.join(doc, "locked.png"), IMAGES["png.png"], { mode: 0 })
+      const { code, stderr } = await build(doc)
+      assert.equal(code, 1)
+      for (const [at, name] of [[1, "cut.png"], [15, "plain.svg"], [31, "photo.avif"]]) assert.ok(stderr.includes(`index.mdx:1:${at}: ${name} is not an image a page can show`), stderr)
+      assert.match(stderr, /index\.mdx:1:48: locked\.png cannot be read: EACCES/)
+    })
+
+    test("an image has an https address, holds its own picture, or is a file: nothing else", async () => {
+      const data = `data:image/png;base64,${IMAGES["png.png"].toString("base64")}`
+      for (const url of ["javascript:alert(1)", "JaVaScRiPt:alert(1)", "vbscript:x", "file:///etc/hostname", "data:text/html,x", "data:image/x-unknown,x", "blob:x", "http://a.example/x.png", "//a.example/x.png", "/etc/hostname", "https:x.png", "#x"]) {
+        for (const source of [`![x](${url})`, `![x][d]\n\n[d]: ${url}`, `<img src="${url}" />`]) {
+          const { code, stderr } = await build(document(source))
+          assert.equal(code, 1, source)
+          assert.ok(stderr.includes(`index.mdx:1:1: ${url} is no address for an image`), stderr)
+        }
+      }
+      // An entity can hide a line break in a scheme, and what is left is the path of a file that is not there.
+      assert.match((await build(document("![x](java&#10;script:alert)"))).stderr, /there is no file java\nscript:alert/)
+      const doc = document(`![x](https://a.example/x.png?y=1#z) ![x](${data})\n\n<img src="HTTPS://a.example/x.png" />\n`)
+      ok(await build(doc))
+      assert.ok(!existsSync(path.join(doc, "dist/media")))
+    })
+
+    test("a page carries every image it shows, whole, and names no file it does not carry", async () => {
+      const names = Object.keys(IMAGES)
+      const doc = document([...names.map((name) => `![${name}](pics/${name} "One")`), "![d](a%20drawing.svg)", '<img src="./pics/png.png" />', "- ![again][d]", "[d]: <a drawing.svg>"].join("\n\n"))
+      write(doc, { "a drawing.svg": picture('viewBox="0 0 40 10"'), "pics/x.txt": "" })
+      for (const name of names) writeFileSync(path.join(doc, "pics", name), IMAGES[name as keyof typeof IMAGES])
+      ok(await build(doc))
+      const dist = path.join(doc, "dist")
+      const js = readFileSync(path.join(dist, readdirSync(dist).find((name) => /^document-.*\.js$/.test(name))!), "utf8").split("JSON.parse(")[0]!
+      const sources = [...js.matchAll(/src: "([^"]*)"/g)].map(([, src]) => src!)
+      assert.equal(sources.length, names.length + 3)
+      for (const src of sources) assert.match(src, /^\.\/media\/[0-9a-f]{10}\.(?:png|jpg|gif|webp|svg)$/)
+      names.forEach((name, i) => assert.deepEqual(readFileSync(path.join(dist, sources[i]!)), IMAGES[name as keyof typeof IMAGES], name))
+      assert.equal(readdirSync(path.join(dist, "media")).length, names.length + 1, "a file shown twice travels once")
+      assert.equal(js.match(/width: "\d+",\s+height: "\d+"/g)?.length, sources.length)
     })
 
     test("a build into the document folder can run again", async () => {

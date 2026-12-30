@@ -131,6 +131,9 @@ export interface Ref {
   lines?: [number, number]
 }
 
+/** The addresses an image can have besides a file of the document: one on the web, or one that holds the picture itself. Neither can run anything in an <img>. */
+export const imageAddress = (url: string) => /^(?:https:\/\/[^/]|data:image\/(?:png|jpeg|gif|webp|svg\+xml)[;,])/i.test(url)
+
 /** An error in the document or its evidence that must fail the build. */
 export class TruthError extends Error {}
 

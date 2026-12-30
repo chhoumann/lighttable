@@ -70,7 +70,7 @@ main { padding: 36px calc(var(--lt-side) + 20px) 160px calc(var(--lt-side) + var
 .lt-article { font-size: 16px; line-height: 1.65; letter-spacing: -0.003em; }
 .lt-article > * { min-width: 0; max-width: var(--lt-column); }
 .lt-article > :is(.lt-figure, .lt-html, .lt-concept, .lt-callout, .lt-pre) { max-width: var(--lt-box); }
-.lt-article > :is([data-wide="table"], .lt-table, h1, h2, h3), .lt-article :is(.lt-standing, .lt-table-detail, .lt-schema-part) { max-width: var(--lt-table); }
+.lt-article > :is([data-wide="table"], .lt-table, .lt-image, h1, h2, h3), .lt-article :is(.lt-standing, .lt-table-detail, .lt-schema-part) { max-width: var(--lt-table); }
 .lt-article > [data-wide="canvas"] { max-width: var(--lt-canvas); }
 .lt-article > :first-child { margin-top: 0; }
 .lt-article :is(h1, h2, h3, h4) { font-weight: 600; letter-spacing: -0.022em; line-height: 1.3; text-wrap: balance; }
@@ -282,6 +282,30 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 .lt-html iframe { display: block; width: 100%; border: 0; color-scheme: inherit; }
 .lt-html figcaption { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; margin-top: 6px; color: var(--muted-foreground); font-size: 13px; line-height: 20px; }
 .lt-html figcaption span:last-child { flex: none; font-size: 12px; }
+
+/* Pictures. Each lies on paper, so a see-through drawing reads the same in both themes and draws itself for a light one. */
+.lt-image { margin: 32px 0 36px; }
+.lt-image figcaption { max-width: var(--lt-column); margin-top: 10px; }
+:is(.lt-image, .lt-lightbox) figcaption { color: var(--muted-foreground); font-size: 13px; line-height: 20px; text-wrap: pretty; }
+.lt-picture { background: var(--lt-paper); color-scheme: light; }
+.lt-zoom { display: inline-block; max-width: 100%; border-radius: var(--lt-r-1); overflow: hidden; vertical-align: middle; cursor: zoom-in; }
+.lt-zoom img { display: block; border-radius: 0; }
+.lt-image .lt-zoom { display: block; width: fit-content; border-radius: var(--radius); background: var(--lt-paper); box-shadow: var(--lt-sheet); transition: box-shadow 0.12s; }
+/* A drawing often runs to its very edge. A screenshot has a margin of its own. */
+.lt-image .lt-zoom:has([src$=".svg"]) { padding: 20px; }
+.lt-lightbox { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; padding: 56px 24px 24px; border: 0; background: none; color: var(--foreground); overflow: auto; overscroll-behavior: contain; }
+.lt-lightbox[open] { display: grid; animation: lt-pop 0.14s var(--lt-ease); }
+.lt-lightbox::backdrop { background: color-mix(in oklch, var(--background) 92%, transparent); backdrop-filter: blur(10px); }
+.lt-lightbox > .lt-icon { position: fixed; top: 12px; right: 12px; z-index: 1; background: var(--background); }
+.lt-lightbox figure { min-width: 0; margin: auto; }
+.lt-lightbox figure button { display: block; cursor: default; }
+.lt-lightbox figure button:enabled { cursor: zoom-in; }
+.lt-lightbox figure button[aria-pressed="true"] { cursor: zoom-out; }
+.lt-lightbox img { display: block; width: auto; height: auto; max-width: calc(100vw - 48px); max-height: calc(100dvh - 144px); border-radius: var(--lt-r-1); box-shadow: var(--lt-sheet); }
+.lt-lightbox img[src$=".svg"] { padding: 20px; object-fit: contain; }
+.lt-lightbox button[aria-pressed="true"] img { max-width: none; max-height: none; }
+/* As wide as the picture, however long it is. */
+.lt-lightbox figcaption { width: 0; min-width: 100%; margin-top: 12px; }
 
 /* Provenance */
 .lt-drawer { position: fixed; inset: 0 0 0 auto; z-index: 40; display: flex; flex-direction: column; width: min(var(--lt-drawer), 94vw); border-left: 1px solid var(--border); background: var(--background); translate: 24px 0; opacity: 0; visibility: hidden; transition: translate 0.26s var(--lt-ease), opacity 0.18s, visibility 0.26s; }

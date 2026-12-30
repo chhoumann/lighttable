@@ -26,7 +26,7 @@ Clicking any citation slides the evidence drawer open beside the page, and press
 Capture a command at the base commit and run `lighttable replay` at the head, and inline values read `5 (from 3)` with both runs in the drawer.
 Replay again after `main` moves forward, and broken claims mark themselves `(stale)`, including test runs that exited 0 while running zero tests.
 
-`lighttable build` fails if a reference does not resolve, a capture was modified, a component fails to render, an asset escapes the document folder, or a secret would be published.
+`lighttable build` fails if a reference does not resolve, a capture was modified, a component fails to render, an image cannot be shown, an asset escapes the document folder, or a secret would be published.
 It never polices your prose.
 
 ## Quick start
@@ -92,7 +92,7 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 | `init <docDir>` | Create `<docDir>/index.mdx` to start from. |
 | `capture` | Record `cmd`, `git-diff`, `git-blob`, or `file` evidence once into `captures/<id>.json` (outputs past 64 KB spill to `.raw`, hashed together). Supports `--repo`, `--ref`, `--base`, `--head`, `--path`, `--lines`, `--setup`, `--env`, `--expect-exit`, `--label`, and `--replace`. |
 | `replay` | Re-run `--repo` command captures in fresh per-command `git archive` exports at `--ref` (default `HEAD`) and write `captures/replay.json` with a SHA-256 digest. Marks each capture `fresh`, `changed`, or `stale` (including zero-test silent passes). |
-| `build` | Verify all five build gates, render the document once in Node, and write a standalone static page to `--out` (default `<docDir>/dist`). |
+| `build` | Verify all six build gates, render the document once in Node, and write a standalone static page to `--out` (default `<docDir>/dist`). |
 | `dev` | Serve from a temp directory with SSE live reload, inline error messages, and the dev-only [Agentation](https://www.agentation.com/) critique toolbar (`0` bytes in `build` or `serve`). |
 | `serve` | Build `<docDir>/dist` and serve it locally on `127.0.0.1`. |
 
@@ -102,7 +102,7 @@ Run `lighttable <command> --help` for the full flag list.
 
 All components are auto-registered in MDX with zero imports.
 The exact prop shapes are in the [agent skill](skills/lighttable/SKILL.md#atlas-components).
-Documents can also import local `./component.tsx` modules (with plain CSS) and local images inside the document folder.
+Documents can also import local `./component.tsx` modules (with plain CSS).
 
 | Component | Draws |
 | --- | --- |
@@ -122,6 +122,23 @@ Documents can also import local `./component.tsx` modules (with plain CSS) and l
 | `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |
 | `<Html title? caption?>` / ```` ```html live ```` | Raw HTML, SVG, CSS, and JavaScript inside a sandboxed null-origin iframe (no JSX escaping) that inherits the page's live light/dark CSS tokens and fonts, labeled `Author HTML`. |
 
+## Images
+
+Standard Markdown images work wherever Markdown does, including inside `<Callout>` and `<ConceptCallout>`, using paths relative to the document file inside the document folder.
+
+```mdx
+![Checkout screen with coupon discount applied](shots/checkout.png "Checkout screen after coupon discount")
+
+![Gateway routing diagram](diagrams/routing.svg "Gateway routing paths")
+```
+
+Supported formats are PNG, JPEG, WebP, GIF, and SVG, read from the file's bytes (SVGs require `xmlns="http://www.w3.org/2000/svg"`).
+An image on a line of its own becomes a figure with its title as the caption, while an image in a sentence or table cell stays inline with its title on hover and in the lightbox.
+Clicking an image opens a lightbox (with a second click to open screenshots bigger than the window at full size), while an image inside a link such as `[![alt](chart.png)](lt:latency)` keeps the click for the link.
+The build copies local images into `dist/media/`, writes their width and height so nothing moves while they load, and fails with `file:line:column` on missing, invalid, or out-of-folder files or disallowed URL schemes.
+In the dark theme, images sit on a light surface so transparent diagrams drawn in dark ink stay readable.
+`https://` images stay on the web without known dimensions, `<img src="./shot.png" />` is copied without a figure or lightbox, and `<Html>` blocks cannot load document files or web images.
+
 ## What fails a build
 
 Every failure reports its exact `file:line:column`:
@@ -129,8 +146,9 @@ Every failure reports its exact `file:line:column`:
 1. An `lt:` reference with no matching capture, JSON pointer, or line range (or a `<Diff file>` missing from the diff).
 2. A capture, `.raw` payload, or `replay.json` whose bytes no longer match its SHA-256 digest.
 3. Invalid MDX syntax, an unknown component, or a component runtime or prop error (`index.md` accepts plain Markdown).
-4. Any image, import, CSS asset, or capture symlink resolving outside the document folder.
-5. Credentials, URL passwords, or private email addresses in prose, captures, replay output, images, or imported assets (`*.example`, `*.test`, `users.noreply.github.com`, systemd units, package versions, and decorators pass).
+4. An image that is missing, unreadable, not a PNG, JPEG, WebP, GIF, or SVG, or at an address other than a local path, `https://`, or `data:image/`.
+5. Any image, import, CSS asset, or capture symlink resolving outside the document folder.
+6. Credentials, URL passwords, or private email addresses in prose, captures, replay output, images, or imported assets (`*.example`, `*.test`, `users.noreply.github.com`, systemd units, package versions, and decorators pass).
 
 ## Bundled agent skill
 

@@ -46,6 +46,8 @@
   --lt-faint: oklch(0.645 0.016 248);
   --lt-soft: oklch(0.952 0.026 248);
   --lt-overlay: oklch(0.21 0.02 248 / 0.32);
+  /* What a picture lies on, in both themes: most see-through ones are drawn in dark ink. */
+  --lt-paper: oklch(1 0 0);
   --lt-dot: oklch(0.21 0.018 248 / 0.1);
   --lt-scroll: oklch(0.21 0.018 248 / 0.2);
   --lt-pop: 0 0 0 1px oklch(0.21 0.02 248 / 0.08), 0 2px 4px oklch(0.21 0.02 248 / 0.04), 0 12px 32px -8px oklch(0.21 0.02 248 / 0.16);
@@ -101,6 +103,7 @@
   --lt-faint: oklch(0.54 0.014 248);
   --lt-soft: oklch(0.275 0.045 248);
   --lt-overlay: oklch(0 0 0 / 0.55);
+  --lt-paper: oklch(0.945 0.004 248);
   --lt-dot: oklch(0.955 0.004 248 / 0.09);
   --lt-scroll: oklch(0.955 0.004 248 / 0.17);
   --lt-pop: 0 0 0 1px oklch(1 0 0 / 0.09), 0 16px 40px -8px oklch(0 0 0 / 0.6);

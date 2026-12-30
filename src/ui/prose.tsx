@@ -1,11 +1,12 @@
 import { CircleAlert, Info, TriangleAlert } from "lucide-react"
 import { isValidElement, type ComponentProps, type ReactNode } from "react"
-import { nameOf, showValue } from "../model.ts"
+import { imageAddress, nameOf, showValue } from "../model.ts"
 import { Chart } from "./Chart"
 import { Code, Diff, Highlighted, UndiscussedFiles } from "./code"
 import { act, fail, InlineCode, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
 import { ConceptCallout } from "./ConceptCallout"
 import { HtmlFrame } from "./HtmlFrame"
+import { ImageFigure, Zoom } from "./Zoom"
 import { OnePageModel } from "./OnePageModel"
 import { SchemaView } from "./SchemaView"
 import { SequenceDiagram } from "./SequenceDiagram"
@@ -38,7 +39,8 @@ function Callout({ tone = "info", title, children }: { tone?: "info" | "warn" | 
   return <aside className="lt-callout" data-tone={tone}><Icon aria-hidden="true" /><div>{title && <strong>{title}</strong>}{children}</div></aside>
 }
 
-const textOf = (node: ReactNode): string => (typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join("") : isValidElement<{ children?: ReactNode }>(node) ? textOf(node.props.children) : "")
+/** The words of what is drawn, among them the ones that stand for an image. */
+const textOf = (node: ReactNode): string => (typeof node === "string" || typeof node === "number" ? String(node) : Array.isArray(node) ? node.map(textOf).join("") : isValidElement<{ children?: ReactNode; src?: string; alt?: string }>(node) ? (node.props.src ? node.props.alt || "image" : textOf(node.props.children)) : "")
 
 const heading = (Tag: "h1" | "h2" | "h3" | "h4") => function Heading({ children, ...rest }: ComponentProps<"h2">) {
   return <Tag {...rest}>{children}{rest.id && <NoteButton anchor={{ id: rest.id, label: textOf(children) || "this section" }} />}</Tag>
@@ -53,8 +55,11 @@ function Pre({ children }: ComponentProps<"pre">) {
 const Anchor = ({ href = "", children, ...rest }: ComponentProps<"a">) =>
   href.startsWith("lt:") ? Cite({ ref: href, children: textOf(children) ? children : undefined }) : <a href={href} {...(/^https?:/.test(href) && { target: "_blank", rel: "noreferrer" })} {...rest}>{children}</a>
 
+/** An <img> whose address is computed. A build copies the files a document names, and it cannot see the name of this one. */
 function Image(props: ComponentProps<"img">) {
-  if (props.src?.startsWith("lt:")) fail("img", `an image cannot show the capture ${props.src}; use <Code>, <Diff> or <Chart>, or link to it`)
+  const { src } = props
+  if (src?.startsWith("lt:")) fail("img", `an image cannot show the capture ${src}; use <Code>, <Diff> or <Chart>, or link to it`)
+  if (src && !src.startsWith("blob:") && !imageAddress(src)) fail("img", `no build can find the file of the computed address ${src.slice(0, 80)}; write it out as src="...", or import the file and use that`)
   return <img {...props} />
 }
 
@@ -67,6 +72,8 @@ export const components = {
   a: Anchor,
   // Where the compiler sends an <a> or <img> whose address is computed.
   LtAnchor: located(Anchor), LtImage: located(Image),
+  // And an image written in Markdown: on a line of its own, and in a sentence.
+  LtFigure: ImageFigure, LtZoom: Zoom,
   table: (props: ComponentProps<"table">) => <div className="lt-table" tabIndex={0}><table {...props} /></div>,
   pre: Pre,
   code: InlineCode,
