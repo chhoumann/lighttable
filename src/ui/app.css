@@ -4,7 +4,7 @@
   /* Everything in the article starts at one edge, and is as wide as what it holds is read: a line of text, a box with such a line in it, a table, a drawing. */
   --lt-column: 660px; --lt-box: 704px; --lt-table: 960px; --lt-canvas: 1160px;
   --lt-r-0: 2px; --lt-r-1: 4px; --lt-r-2: 8px; --lt-r-3: 12px; --lt-r-4: 16px;
-  --lt-drawer: clamp(360px, calc(100vw - 930px), 640px); --lt-ease: cubic-bezier(0.2, 0, 0, 1);
+  --lt-drawer: clamp(360px, calc(100vw - 930px), 640px); --lt-foot: 44dvh; --lt-ease: cubic-bezier(0.2, 0, 0, 1);
   /* What is left on each side once the canvas has all it takes. */
   --lt-side: max(0px, calc((100vw - var(--lt-rail) - var(--lt-canvas) - 36px) / 2)); }
 html { -webkit-text-size-adjust: 100%; }
@@ -50,8 +50,8 @@ summary::-webkit-details-marker { display: none; }
 .lt-status[data-status="changed"]::before { background: var(--lt-changed-mark); }
 .lt-status[data-status="stale"]::before { background: var(--lt-stale-mark); }
 
-/* The frame: one bar over everything, the contents beside the canvas, and the canvas. */
-.lt-top { position: sticky; top: 0; z-index: 20; display: flex; align-items: center; gap: 2px; height: var(--lt-top); padding: 0 calc(var(--lt-side) + 10px) 0 calc(var(--lt-side) + 20px); border-bottom: 1px solid var(--border); background: var(--background); }
+/* The frame: one bar over everything, evidence too, since the notes open from it. The contents stand beside the canvas. */
+.lt-top { position: sticky; top: 0; z-index: 45; display: flex; align-items: center; gap: 2px; height: var(--lt-top); padding: 0 calc(var(--lt-side) + 10px) 0 calc(var(--lt-side) + 20px); border-bottom: 1px solid var(--border); background: var(--background); }
 .lt-brand { display: flex; flex: 0 1 auto; align-items: center; gap: 10px; min-width: 0; margin-right: auto; color: var(--foreground); font-size: 14px; font-weight: 600; letter-spacing: -0.012em; text-decoration: none; }
 .lt-brand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lt-mark { flex: none; width: 16px; height: 16px; fill: currentColor; }
@@ -351,9 +351,11 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 .lt-feedback li:first-child { padding-top: 0; }
 .lt-feedback li a { color: var(--foreground); font-weight: 600; text-decoration: none; }
 .lt-feedback blockquote { margin: 2px 0; padding: 0; font-size: 13px; }
+/* The reader has just selected it, and the field and its buttons stay in view below. */
+.lt-feedback form blockquote { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .lt-feedback textarea { display: block; width: 100%; margin: 8px 0 10px; padding: 9px 11px; border: 1px solid var(--input); border-radius: var(--lt-r-2); background: var(--background); font-size: 16px; line-height: 1.45; resize: vertical; }
 .lt-feedback section div:has(> .lt-button) { display: flex; gap: 8px; }
-.lt-selection-note { position: fixed; z-index: 25; background: var(--popover); box-shadow: var(--lt-pop); translate: -50%; }
+.lt-selection-note { position: fixed; z-index: 46; background: var(--popover); box-shadow: var(--lt-pop); }
 .lt-dev-problem { position: fixed; inset: auto 16px 16px; z-index: 90; margin: 0; padding: 14px 18px; border-radius: var(--lt-r-3); background: var(--lt-stale-soft); box-shadow: var(--lt-pop); color: var(--destructive); font-size: 13px; line-height: 1.6; white-space: pre-wrap; }
 
 /* Where there is room beside the drawer the page makes way for it, and both stay in use. In a window too narrow for that it stands along the foot, and the page scrolls clear of it. Only on a phone does it cover the page, until it is closed. */
@@ -362,13 +364,23 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-shell[data-evidence] main { padding: 36px calc(var(--lt-drawer) + 24px) 160px 20px; }
   .lt-shell[data-evidence] .lt-article { max-width: var(--lt-canvas); margin-inline: auto; }
   .lt-shell[data-evidence] .lt-rail { visibility: hidden; }
+  /* Notes open beside the source they are about. */
+  .lt-shell[data-evidence] .lt-feedback > section { position: fixed; top: calc(var(--lt-top) + 8px); right: calc(var(--lt-drawer) + 12px); }
+}
+@media (max-width: 1279px) {
+  /* Or above it. */
+  .lt-shell[data-evidence] .lt-feedback > section { max-height: calc(100dvh - var(--lt-foot) - var(--lt-top) - 16px); }
 }
 @media (min-width: 641px) and (max-width: 1279px) {
-  .lt-drawer { inset: auto 0 0; width: 100%; height: 44dvh; border-top: 1px solid var(--border); border-left: 0; box-shadow: var(--lt-pop); translate: 0 24px; }
-  .lt-shell[data-evidence] main { padding-bottom: calc(44dvh + 80px); }
+  .lt-drawer { inset: auto 0 0; width: 100%; height: var(--lt-foot); border-top: 1px solid var(--border); border-left: 0; box-shadow: var(--lt-pop); translate: 0 24px; }
+  .lt-shell[data-evidence] main { padding-bottom: calc(var(--lt-foot) + 80px); }
 }
 @media (max-width: 640px) {
   .lt-scrim[data-open] { opacity: 1; pointer-events: auto; }
+  /* Over the covered page the bar offers only the notes. A tap on the rest of it closes the evidence, as one on the page does. */
+  .lt-shell[data-evidence] .lt-top { border-color: var(--lt-overlay); box-shadow: inset 0 0 0 var(--lt-top) var(--lt-overlay); pointer-events: none; }
+  .lt-shell[data-evidence] .lt-top > :not(.lt-feedback) { opacity: 0.4; }
+  .lt-shell[data-evidence] .lt-feedback { pointer-events: auto; }
 }
 @media (max-width: 1099px) {
   :root { --lt-side: 0px; }
@@ -418,8 +430,10 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-rows { font-size: 12px; line-height: 20px; }
   .lt-side .lt-gutter i { min-width: 22px; padding-right: 5px; }
   .lt-figure-end { gap: 4px 12px; }
-  .lt-feedback > section { position: fixed; top: 52px; right: 12px; }
-  .lt-drawer { inset: auto 0 0; width: 100%; height: 88dvh; border: 0; border-radius: var(--lt-r-4) var(--lt-r-4) 0 0; translate: 0 48px; }
+  .lt-feedback > section { position: fixed; top: calc(var(--lt-top) + 8px); right: 12px; }
+  .lt-feedback section .lt-button { padding: 0 12px; }
+  .lt-drawer { inset: auto 0 0; width: 100%; height: min(88dvh, calc(100dvh - var(--lt-top))); border: 0; border-radius: var(--lt-r-4) var(--lt-r-4) 0 0; translate: 0 48px; }
+  .lt-shell:has(.lt-feedback > section) .lt-drawer { height: var(--lt-foot); }
 }
 /* On paper nothing floats over the text, the contents and the evidence stay behind, and the document ends where its last line does. */
 @media print {

@@ -5,7 +5,7 @@ import path from "node:path"
 import { after, before } from "node:test"
 import { pathToFileURL } from "node:url"
 import { lighttable, ok } from "../fixture.ts"
-import { Cdp, startChrome, stopProcess, Tab } from "./chrome.ts"
+import { Cdp, startChrome, stopProcess, Tab, type Viewport } from "./chrome.ts"
 
 /* What every browser suite shares: one muted Chrome per file, the four viewports, and the keyboard. */
 
@@ -49,7 +49,7 @@ export async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
 export const still = (tab: Tab) => tab.still()
 
 /** Builds a document, opens it from disk, and holds the page to having had no problem. */
-export async function opened(session: { cdp: Cdp }, doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: (typeof CASES)[number] = CASES[0]) {
+export async function opened(session: { cdp: Cdp }, doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: Viewport = CASES[0]) {
   ok(await lighttable(["build", "--dir", doc]))
   const address = pathToFileURL(path.join(doc, "dist/index.html")).href
   const tab = await Tab.open(session.cdp)

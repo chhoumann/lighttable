@@ -361,6 +361,22 @@ describe("lighttable", { concurrency: 4 }, () => {
     for (const id of Object.keys(filtered)) assert.equal(results[id]!.status, "stale", `${id}: ${results[id]!.reason}`)
   })
 
+  test("a replay is stale when a file for Node's runner is emptied but kept, and a script without node:test still counts", async () => {
+    const suite = 'import { test } from "node:test"\ntest("holds", () => {})\n'
+    const script = 'import assert from "node:assert"\nassert.ok(true)\n'
+    const { repo, first } = newRepo({ "emptied.test.mjs": suite, "comments.test.mjs": suite, "script.test.mjs": suite, "kept.test.mjs": suite })
+    const second = commit(repo, { "emptied.test.mjs": "", "comments.test.mjs": "// Moved to https://acme.example/tests\n\n/* test(\"holds\") */\n", "script.test.mjs": script })
+    const doc = tempDir("doc")
+    const runs = Object.entries({ emptied: "stale", comments: "stale", script: "fresh", kept: "fresh" }).flatMap(([name, status]) => ["spec", "tap"].map((reporter) => ({ id: `${name}-${reporter}`, status, args: [`--test-reporter=${reporter}`, `${name}.test.mjs`] })))
+    // One emptied file among others that still test something proves as much as they do.
+    runs.push({ id: "among", status: "fresh", args: ["emptied.test.mjs", "kept.test.mjs"] })
+    await Promise.all(runs.map(async ({ id, args }) => ok(await lighttable(["capture", "--dir", doc, "--id", id, "--repo", repo, "--ref", first, "--expect-exit", "0", "--", "node", "--test", ...args]))))
+    ok(await lighttable(["replay", "--dir", doc, "--ref", second]))
+    const { results } = readReplayFile(doc)
+    assert.deepEqual(Object.fromEntries(runs.map(({ id }) => [id, results[id]!.status])), Object.fromEntries(runs.map(({ id, status }) => [id, status])))
+    assert.match(results["emptied-spec"]!.reason, /ran no tests, so it proves nothing: "✔ emptied\.test\.mjs/)
+  })
+
   test("a replay is stale when the Go subtest it names is gone, though its parent still passes", async () => {
     const { repo, first } = newRepo({ "verbose.txt": GO_KEPT, "bracket.txt": GO_KEPT, "kept.txt": GO_KEPT, "many.txt": GO_KEPT + GO_KEPT })
     const doc = tempDir("doc")
