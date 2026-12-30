@@ -7,12 +7,7 @@ import { pathToFileURL } from "node:url"
 import { components as newComponents, demo as newDemo, lighttable, ok } from "../fixture.ts"
 import { Cdp, startChrome, stopProcess, Tab, type Viewport } from "./chrome.ts"
 
-/*
-  What every browser suite shares: one muted Chrome per file, the four viewports, and the keyboard.
-
-  Chrome paints a 2x screen without a GPU here, so a file with its four tabs keeps more than one CPU busy.
-  `npm run test:browser` runs one file for every two CPUs: with more, every frame a test waits for waits for a CPU.
-*/
+/* What every browser suite shares: one muted Chrome per file, the four viewports, and the keyboard. */
 
 export const CASES = [
   { id: "desktop-light", width: 1440, height: 900, mobile: false, scheme: "light" },

@@ -300,7 +300,7 @@ export class Tab {
   }
 
   async screenshot(file: string) {
-    // The same pixels in a larger file, for half the CPU time.
+    // The same pixels in a larger file, for about 60% of the CPU time.
     const { data } = await this.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })
     await writeFile(file, Buffer.from(data, "base64"))
   }

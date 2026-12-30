@@ -314,7 +314,9 @@ describe("the page", { concurrency: CASES.length }, () => {
       const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
       const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
       const shot = async (name: string) => {
-        if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
+        if (!SHOTS) return
+        await still(tab)
+        await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
       }
       // A smooth scroll that starts while another is running can lose to it.
       const settled = () => tab.evaluate(async () => {
