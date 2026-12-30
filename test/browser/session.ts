@@ -4,7 +4,7 @@ import { tmpdir } from "node:os"
 import path from "node:path"
 import { after, before } from "node:test"
 import { pathToFileURL } from "node:url"
-import { lighttable, ok } from "../fixture.ts"
+import { components as newComponents, demo as newDemo, lighttable, ok } from "../fixture.ts"
 import { Cdp, startChrome, stopProcess, Tab, type Viewport } from "./chrome.ts"
 
 /* What every browser suite shares: one muted Chrome per file, the four viewports, and the keyboard. */
@@ -48,9 +48,24 @@ export async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
 /** Waits until nothing on the page moves. */
 export const still = (tab: Tab) => tab.still()
 
+const once = <T>(make: () => T) => {
+  let made: T | undefined
+  return () => (made ??= make())
+}
+/** The two documents most tests read, one copy of each per file. A test that writes to its document takes a copy from the fixture. */
+export const demo = once(newDemo)
+export const components = once(newComponents)
+
+// Tests side by side share the build of a document they share: it is up to half a second of CPU that each would take from the others.
+const builds = new Map<string, Promise<unknown>>()
+const built = (doc: string) => {
+  if (!builds.has(doc)) builds.set(doc, lighttable(["build", "--dir", doc]).then(ok))
+  return builds.get(doc)
+}
+
 /** Builds a document, opens it from disk, and holds the page to having had no problem. */
 export async function opened(session: { cdp: Cdp }, doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: Viewport = CASES[0]) {
-  ok(await lighttable(["build", "--dir", doc]))
+  await built(doc)
   const address = pathToFileURL(path.join(doc, "dist/index.html")).href
   const tab = await Tab.open(session.cdp)
   try {

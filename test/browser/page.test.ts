@@ -3,9 +3,9 @@ import { spawn, type ChildProcess } from "node:child_process"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { commit, components, demo, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
+import { commit, components as newComponents, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
 import { Tab, waitFor } from "./chrome.ts"
-import { browser, CASES, opened, press, SHIFT, SHOTS, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still } from "./session.ts"
 
 /* The page with every component but the atlas ones, in headless Chrome. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
 
@@ -14,7 +14,7 @@ let url: string
 let server: ChildProcess
 
 before(async () => {
-  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", components()])
+  server = spawn(process.execPath, [path.join(ROOT, "dist/cli.js"), "serve", "--dir", newComponents()])
   url = await new Promise((resolve, reject) => {
     let output = ""
     server.stdout!.on("data", (chunk) => {
@@ -52,7 +52,7 @@ const pageState = (names: string[]) => {
 
 describe("pages of their own", { concurrency: 4 }, () => {
   test("a page opened straight from disk works, with no server and no errors", async () => {
-    const built = components()
+    const built = newComponents()
     ok(await lighttable(["build", "--dir", built]))
     const tab = await Tab.open(session.cdp)
     try {
@@ -305,9 +305,10 @@ describe("the page", { concurrency: CASES.length }, () => {
     test(viewport.id, { timeout: 60_000 }, async () => {
       const tab = await Tab.open(session.cdp)
       const escape = () => press(tab, "Escape")
+      const center = (selector: string) => tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
       const show = async (selector: string) => {
         await still(tab)
-        await tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
+        await center(selector)
       }
       const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
       const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
@@ -363,7 +364,7 @@ describe("the page", { concurrency: CASES.length }, () => {
 
         // A claim opens its source; Escape closes it with the page where it was and the claim in focus.
         const open = async (name: string, selector: string, expected: RegExp[], inside?: () => Promise<void>) => {
-          await show(selector)
+          await center(selector)
           const place = () => tab.evaluate((sel) => document.querySelector(sel)!.getBoundingClientRect().top, selector)
           const inPlace = async (when: string) => until(`${selector} ${when}`, async () => Math.abs(await place() - before) < 2)
           const before = await place()

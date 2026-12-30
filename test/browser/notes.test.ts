@@ -1,9 +1,9 @@
 import assert from "node:assert/strict"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { components, demo, document as page } from "../fixture.ts"
+import { document as page } from "../fixture.ts"
 import { waitFor, type Tab, type Viewport } from "./chrome.ts"
-import { browser, CASES, opened, press, SHIFT, SHOTS, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still } from "./session.ts"
 
 /* Writing a note while the evidence it is about stays open, and what a note is filed under. */
 
