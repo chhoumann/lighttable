@@ -75,7 +75,8 @@ export function Chart({ capture: name, type = "bar", xKey, yKey, title, pointer 
             ? <text key={i} x={left + band * (i + 0.5)} y={height - 8} textAnchor="middle">{label}</text>
             : <text key={i} x={left - 8} y={12 + band * (i + 0.5)} textAnchor="end"><title>{label}</title>{label.length > fits ? `${label.slice(0, fits - 2)}..` : label}</text>)}
           {bars.map((bar) => (
-            <g key={`${bar.i}-${bar.k}`} className="lt-mark" data-bar={bar.key} aria-label={`${labels[bar.i]}, ${bar.key}: ${showValue(bar.value)}. Open the source`} data-dim={(over && (over.i !== bar.i || over.k !== bar.k)) || undefined} onPointerEnter={() => setOver(bar)} onPointerLeave={() => setOver(undefined)} onFocus={() => setOver(bar)} onBlur={() => setOver(undefined)} {...act((from) => open(`lt:${capture.id}#${at}${pointerKey(bar.i)}${pointerKey(bar.key)}`, from))}>
+            // Closing the evidence gives focus back to the bar, which lights it only for the keyboard.
+            <g key={`${bar.i}-${bar.k}`} className="lt-mark" data-bar={bar.key} aria-label={`${labels[bar.i]}, ${bar.key}: ${showValue(bar.value)}. Open the source`} data-dim={(over && (over.i !== bar.i || over.k !== bar.k)) || undefined} onPointerEnter={() => setOver(bar)} onPointerLeave={() => setOver(undefined)} onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOver(bar)} onBlur={() => setOver(undefined)} {...act((from) => open(`lt:${capture.id}#${at}${pointerKey(bar.i)}${pointerKey(bar.key)}`, from))}>
               {/* The whole band is the target, so a short bar is as easy to hit as a long one. */}
               {type === "bar" && <rect className="lt-hit" {...(upright ? { x: bar.box.x - 1, y: 16, width: thick + 2, height: length } : { x: left, y: bar.box.y - 1, width: length, height: thick + 2 })} />}
               <rect {...bar.box} rx={Math.min(3, bar.box.width / 2, bar.box.height / 2)} fill={color(bar.key)} />

@@ -80,9 +80,25 @@ function Moved({ bundle, open }: { bundle: Bundle; open: (ref: string, from: Ele
   })
 }
 
+/** What a note on this place in the article is about: the figure it is in, else the heading above it. */
+function anchorOf(article: Element, place: Node): Anchor {
+  const heading = [...article.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id]")].findLast((item) => item.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING || item.contains(place))
+  const figure = (place instanceof Element ? place : place.parentElement)?.closest(".lt-figure")
+  // A figure without a title follows a heading that names it.
+  const name = figure?.querySelector(".lt-figure-title") ?? heading
+  return { id: (figure ?? heading)?.id ?? "", label: name?.textContent ?? "Selected text" }
+}
+
+/** Where the page ends in the window: at the evidence that stands along its foot, or at the window's own. */
+function footOfPage(): number {
+  const drawer = document.querySelector<HTMLElement>(".lt-drawer[data-open]")
+  return drawer?.offsetLeft === 0 ? drawer.offsetTop : innerHeight
+}
+
 /** Offers a note on the text the reader has selected. */
 function SelectionNote({ note }: { note: (anchor: Anchor) => void }) {
-  const [at, setAt] = useState<{ x: number; y: number; anchor: Anchor }>()
+  const [at, setAt] = useState<{ box: DOMRect; anchor: Anchor }>()
+  const button = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     const changed = () => {
       const selection = getSelection()
@@ -90,16 +106,25 @@ function SelectionNote({ note }: { note: (anchor: Anchor) => void }) {
       const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined
       const article = document.querySelector(".lt-article")
       if (!range || quote.length < 2 || !article?.contains(range.commonAncestorContainer)) return setAt(undefined)
-      const box = range.getBoundingClientRect()
-      const heading = [...article.querySelectorAll<HTMLElement>("h1[id], h2[id], h3[id], h4[id]")].findLast((item) => item.compareDocumentPosition(range.startContainer) & Node.DOCUMENT_POSITION_FOLLOWING || item.contains(range.startContainer))
-      setAt({ x: Math.min(innerWidth - 60, Math.max(60, box.left + box.width / 2)), y: box.bottom + 8, anchor: { id: heading?.id ?? "", label: heading?.textContent ?? "Selected text", quote: quote.slice(0, 400) } })
+      setAt({ box: range.getBoundingClientRect(), anchor: { ...anchorOf(article, range.startContainer), quote: quote.slice(0, 400) } })
     }
     document.addEventListener("selectionchange", changed)
     return () => document.removeEventListener("selectionchange", changed)
   }, [])
+  // Under the selection, or over it where the page ends first. One too tall for either has the offer at the foot.
+  useLayoutEffect(() => {
+    if (!at) return
+    const { offsetWidth: width, offsetHeight: height, style } = button.current!
+    const { left, top, right, bottom } = at.box
+    const head = document.querySelector(".lt-top")!.getBoundingClientRect().bottom + 8
+    const foot = Math.max(head, footOfPage() - 8 - height)
+    const over = top - 8 - height
+    style.top = `${bottom + 8 <= foot ? Math.max(head, bottom + 8) : over >= head ? Math.min(foot, over) : foot}px`
+    style.left = `${Math.max(8, Math.min(document.documentElement.clientWidth - 8 - width, (left + right - width) / 2))}px`
+  }, [at])
   if (!at) return null
   // mousedown would clear the selection before the click lands.
-  return <button type="button" className="lt-button lt-selection-note" style={{ left: at.x, top: at.y }} onMouseDown={(event) => event.preventDefault()} onClick={() => { note(at.anchor); getSelection()?.removeAllRanges() }}>Add note</button>
+  return <button type="button" ref={button} className="lt-button lt-selection-note" onMouseDown={(event) => event.preventDefault()} onClick={() => { note(at.anchor); getSelection()?.removeAllRanges() }}>Add note</button>
 }
 
 const topOf = (item: Element) => item.getBoundingClientRect().top
@@ -124,12 +149,11 @@ function keepAt(element: Element, at: () => number): () => void {
 
 /** Where what the reader clicked comes to rest once the drawer is open: where it was, unless the drawer is there, or its panel would be out of sight with room above the drawing to spare. */
 function besideDrawer(from: Element, top: number): number {
-  const drawer = document.querySelector<HTMLElement>(".lt-drawer")!
   // On a phone the drawer covers the page until it is closed.
   const scrim = document.querySelector(".lt-scrim[data-open]")
   if (scrim && getComputedStyle(scrim).pointerEvents === "auto") return top
   const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
-  const foot = drawer.offsetLeft === 0 ? drawer.offsetTop : innerHeight
+  const foot = footOfPage()
   const box = from.getBoundingClientRect()
   let rest = Math.min(top, foot - box.height - 16)
   const figure = from.closest(".lt-map-body")
