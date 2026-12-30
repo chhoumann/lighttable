@@ -159,11 +159,11 @@ describe("images", { concurrency: 2 }, () => {
         return tab.evaluate((alt) => {
           const image = document.querySelector(`img[alt="${alt}"]`)!
           const [own, around] = [getComputedStyle(image), getComputedStyle(image.parentElement!)]
-          return { hovered: image.matches(":hover"), ring: own.boxShadow.includes("0px 0px 0px 2px"), radius: own.borderRadius, align: own.verticalAlign, behind: [around.backgroundColor, around.boxShadow] }
+          return { hovered: image.matches(":hover"), ring: `${own.outlineWidth} ${own.outlineStyle}`, radius: own.borderRadius, align: own.verticalAlign, behind: [around.backgroundColor, around.boxShadow] }
         }, alt)
       }
       for (const alt of ["ink", "shot", "web"]) {
-        assert.deepEqual(await point(alt), { hovered: true, ring: true, radius: "4px", align: "middle", behind: ["rgba(0, 0, 0, 0)", "none"] }, alt)
+        assert.deepEqual(await point(alt), { hovered: true, ring: "2px solid", radius: "4px", align: "middle", behind: ["rgba(0, 0, 0, 0)", "none"] }, alt)
         if (SHOTS) await tab.screenshot(path.join(SHOTS, `${viewport.id}-linked-${alt}.png`))
       }
       await tab.click('img[alt="ink"]')
