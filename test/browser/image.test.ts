@@ -42,7 +42,8 @@ const shown = (tab: Tab) => tab.evaluate((selector) => {
   const { left, top, right, bottom, width, height } = image.getBoundingClientRect()
   return {
     alt: image.alt, caption: dialog.querySelector("figcaption")?.textContent, focus: document.activeElement?.getAttribute("aria-label"), width: Math.round(width), natural: [image.naturalWidth, image.naturalHeight],
-    inside: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight, square: Math.abs(width / height - image.naturalWidth / image.naturalHeight) < 0.02,
+    inside: left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight, // A drawing has a margin of paper, and fits whole inside it.
+    whole: getComputedStyle(image).objectFit === "contain" || Math.abs(width / height - image.naturalWidth / image.naturalHeight) < 0.02,
   }
 }, LIGHTBOX)
 const lit = async (tab: Tab) => (await waitFor(() => shown(tab), { what: "the lightbox" }))!
@@ -55,14 +56,16 @@ describe("images", { concurrency: 2 }, () => {
       await opened(session, gallery(), async (tab) => {
         const images = await tab.evaluate(() => [...document.querySelectorAll<HTMLImageElement>(".lt-article img")].map((image) => {
           const { width, height } = image.getBoundingClientRect()
-          return { name: image.alt, loaded: image.complete && image.naturalWidth > 0, given: [image.getAttribute("width"), image.getAttribute("height")].map(Number), natural: [image.naturalWidth, image.naturalHeight], stretched: Math.abs(width / height / (image.naturalWidth / image.naturalHeight) - 1) > 0.03, box: [Math.round(width), Math.round(height)] }
+          return { name: image.alt, loaded: image.complete && image.naturalWidth > 0, given: [image.getAttribute("width"), image.getAttribute("height")].map(Number), natural: [image.naturalWidth, image.naturalHeight], stretched: Math.abs(width / height / (image.naturalWidth / image.naturalHeight) - 1) > 0.03, drawn: [Math.round(width), Math.round(height)] }
         }))
         assert.equal(images.length, 7 + Object.keys(IMAGES).length + Object.keys(DRAWINGS).length)
-        for (const { name, loaded, given, natural, stretched, box } of images) {
+        for (const { name, loaded, given, natural, stretched, drawn } of images) {
           assert.ok(loaded, `${name} loads`)
-          assert.deepEqual(given, natural, `${name} has the size Chrome gives it`)
-          assert.ok(!stretched, `${name} keeps its shape: ${box}`)
-          assert.ok(name === "As HTML" || box[1]! <= 640, `${name} leaves room for the text: ${box}`)
+          // Chrome calls any drawing that has only a shape 300 pixels wide, and the build takes the size from its viewBox.
+          const box = { "Two boxes": [480, 160], "ink.svg": [480, 160], "percent.svg": [200, 50] }[name]
+          assert.deepEqual(given, box ?? natural, `${name} has its own size`)
+          assert.ok(!stretched, `${name} keeps its shape: ${drawn}`)
+          assert.ok(name === "As HTML" || drawn[1]! <= 640, `${name} leaves room for the text: ${drawn}`)
         }
         assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0)
         assert.equal(await tab.evaluate(() => document.querySelectorAll("p figure, a button, a.lt-zoom").length), 0)
@@ -82,7 +85,7 @@ describe("images", { concurrency: 2 }, () => {
           for (const close of ["Escape", "button", "backdrop"]) {
             await tab.click(zoomOf(alt))
             const seen = await lit(tab)
-            assert.deepEqual([seen.alt, seen.caption, seen.focus, seen.inside, seen.square], [alt, caption, "Close", true, true], `${alt}: ${JSON.stringify(seen)}`)
+            assert.deepEqual([seen.alt, seen.caption, seen.focus, seen.inside, seen.whole], [alt, caption, "Close", true, true], `${alt}: ${JSON.stringify(seen)}`)
             if (SHOTS && close === "Escape") await tab.screenshot(path.join(SHOTS, `${viewport.id}-lightbox-${alt.replaceAll(" ", "-").toLowerCase()}.png`))
             if (close === "Escape") await press(tab, "Escape")
             else if (close === "button") await tab.click(`${LIGHTBOX} [aria-label="Close"]`)

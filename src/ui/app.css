@@ -295,7 +295,7 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 .lt-image .lt-zoom:has([src$=".svg"]) { padding: 20px; }
 .lt-lightbox { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; padding: 56px 24px 24px; border: 0; background: none; color: var(--foreground); overflow: auto; overscroll-behavior: contain; }
 .lt-lightbox[open] { display: grid; animation: lt-pop 0.14s var(--lt-ease); }
-.lt-lightbox::backdrop { background: color-mix(in oklch, var(--background) 92%, transparent); backdrop-filter: blur(10px); }
+.lt-lightbox::backdrop { background: var(--background); }
 .lt-lightbox > .lt-icon { position: fixed; top: 12px; right: 12px; z-index: 1; background: var(--background); }
 .lt-lightbox figure { min-width: 0; margin: auto; }
 .lt-lightbox figure button { display: block; cursor: default; }
