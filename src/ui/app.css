@@ -285,9 +285,11 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 
 /* Pictures. Each lies on paper, so a see-through drawing reads the same in both themes and draws itself for a light one. */
 .lt-image { margin: 32px 0 36px; }
+:is(.lt-callout > div, .lt-concept-body) > .lt-image:last-child { margin-bottom: 0; }
 .lt-image figcaption { max-width: var(--lt-column); margin-top: 10px; }
 :is(.lt-image, .lt-lightbox) figcaption { color: var(--muted-foreground); font-size: 13px; line-height: 20px; text-wrap: pretty; }
 .lt-picture { background: var(--lt-paper); color-scheme: light; }
+a > .lt-picture { border-radius: var(--lt-r-1); vertical-align: middle; }
 .lt-zoom { display: inline-block; max-width: 100%; border-radius: var(--lt-r-1); overflow: hidden; vertical-align: middle; cursor: zoom-in; }
 .lt-zoom img { display: block; border-radius: 0; }
 .lt-image .lt-zoom { display: block; width: fit-content; border-radius: var(--radius); background: var(--lt-paper); box-shadow: var(--lt-sheet); transition: box-shadow 0.12s; }
