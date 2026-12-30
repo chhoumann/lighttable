@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { components, demo, document as page, ROOT } from "../fixture.ts"
+import { document as page, ROOT } from "../fixture.ts"
 import { waitFor, type Tab } from "./chrome.ts"
-import { browser, CASES, opened, press, SHOTS, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, SHOTS, still } from "./session.ts"
 
 /* The demo: the atlas of a real pull request, which uses every atlas component. */
 

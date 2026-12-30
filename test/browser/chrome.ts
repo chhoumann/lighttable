@@ -67,7 +67,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 class Disconnected extends Error {}
 
-export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 100, what, signal }: { timeout?: number; interval?: number; what: string; signal?: AbortSignal }): Promise<T> {
+export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 25, what, signal }: { timeout?: number; interval?: number; what: string; signal?: AbortSignal }): Promise<T> {
   const deadline = Date.now() + timeout
   for (;;) {
     signal?.throwIfAborted()
@@ -300,7 +300,8 @@ export class Tab {
   }
 
   async screenshot(file: string) {
-    const { data } = await this.send("Page.captureScreenshot", { format: "png" })
+    // The same pixels in a larger file, for half the CPU time.
+    const { data } = await this.send("Page.captureScreenshot", { format: "png", optimizeForSpeed: true })
     await writeFile(file, Buffer.from(data, "base64"))
   }
 

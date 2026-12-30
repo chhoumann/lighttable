@@ -2,9 +2,9 @@ import assert from "node:assert/strict"
 import { writeFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
-import { components, demo, document as page } from "../fixture.ts"
+import { components as newComponents, document as page } from "../fixture.ts"
 import type { Tab } from "./chrome.ts"
-import { browser, CASES, opened, press, SHOTS, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, SHOTS, still } from "./session.ts"
 
 /* The diagram of a schema: the tables of the demo, and a shop whose rules, types and tables moved. */
 
@@ -163,7 +163,7 @@ describe("a schema", { concurrency: 4 }, () => {
   })
 
   test("evidence opens beside a schema that did not exist before", async () => {
-    const doc = components()
+    const doc = newComponents()
     const table = (name: string, columns: string[]) => `{ name: "${name}", change: "added", columns: [${["id", ...columns].map((column) => `{ name: "${column}", type: "timestamp with time zone" }`).join()}] }`
     writeFileSync(path.join(doc, "index.mdx"), `# New\n\n[The budget check](lt:budget) holds.\n\n<SchemaView tables={[${table("accounts", [])}, ${table("memberships", ["account_id", "person_id"])}, ${table("people", ["team_id"])}, ${table("teams", [])}]} relations={[{ from: "memberships(account_id)", to: "accounts(id)" }, { from: "memberships(person_id)", to: "people(id)" }, { from: "people(team_id)", to: "teams(id)" }]} migrations={[{ name: "1", touches: ["accounts"], refs: "lt:refunds" }]} />\n\nAfter it.\n`)
     await opened(session, doc, async (tab) => {

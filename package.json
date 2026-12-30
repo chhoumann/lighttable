@@ -47,7 +47,7 @@
     "check:clean": "node scripts/check-clean.ts",
     "check:dead": "knip --no-progress",
     "test": "npm run build && npm run check:clean && node --test test/*.test.ts",
-    "test:browser": "npm run build && node --test test/browser/*.test.ts",
+    "test:browser": "npm run build && node --test --test-concurrency=$(node -p 'Math.ceil(os.availableParallelism() / 2)') test/browser/*.test.ts",
     "bench": "node scripts/bench-parser.ts",
     "shots": "npm run build && node scripts/shots.ts",
     "prepack": "npm run build",
