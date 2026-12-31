@@ -308,7 +308,8 @@ describe("the atlas", { concurrency: 4 }, () => {
   for (const viewport of [{ ...CASES[0], id: "a narrow window", width: 1200 }, CASES[2]]) {
     test(`every reference of the page opens something to read, whole: ${viewport.id}`, { timeout: 110_000 }, async () => {
       await opened(session, demo(), async (tab) => {
-        const { seen, problems } = await tab.evaluate(async () => {
+        // The walk takes up to 40 s in CI. This leaves the test the time to close its tab.
+        const { seen, problems } = await tab.evaluateWithin(80_000, async () => {
           const [seen, problems] = [new Set<string>(), [] as string[]]
           const frame = () => new Promise((resolve) => requestAnimationFrame(resolve))
           const read = async (link: Element) => {

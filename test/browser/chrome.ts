@@ -7,6 +7,12 @@ import path from "node:path"
 /* Headless Chrome over Node's own WebSocket: one browser, one session per tab. */
 
 const STOP_MS = 3000
+/**
+ * How long Chrome gets to reach a state, and so to answer one command, which is at most one step towards a state.
+ * The shortest timeout of a test is 60 s. A silent command and the two that close its tab end within 45 s, so the test
+ * fails with the name of a command and not with a bare timeout.
+ */
+export const WAIT_MS = 15_000
 
 export function chromePath(): string {
   if (process.env.CHROME_PATH) return process.env.CHROME_PATH
@@ -66,14 +72,25 @@ export async function stopProcess(child: ChildProcess | null) {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
 class Disconnected extends Error {}
+class Unanswered extends Error {}
 
-export async function waitFor<T>(check: () => Promise<T>, { timeout = 15000, interval = 25, what, signal }: { timeout?: number; interval?: number; what: string; signal?: AbortSignal }): Promise<T> {
+/** Holds Chrome to a deadline: a stuck page or a frozen browser keeps its socket open and says nothing. */
+async function answered<T>(what: string, answer: Promise<T>, timeout = WAIT_MS): Promise<T> {
+  let timer: NodeJS.Timeout
+  const late = new Promise<true>((resolve) => (timer = setTimeout(resolve, timeout, true)))
+  const silent = await Promise.race([answer.then(() => false), late]).finally(() => clearTimeout(timer))
+  // Thrown here and not in the timer, so the stack leads to the test.
+  if (silent) throw new Unanswered(`${what}: no answer from Chrome in ${timeout / 1000} s`)
+  return answer
+}
+
+export async function waitFor<T>(check: () => Promise<T>, { timeout = WAIT_MS, interval = 25, what, signal }: { timeout?: number; interval?: number; what: string; signal?: AbortSignal }): Promise<T> {
   const deadline = Date.now() + timeout
   for (;;) {
     signal?.throwIfAborted()
     const value = await check().catch((error) => {
-      // A navigation can replace an execution context. A lost socket never recovers.
-      if (error instanceof Disconnected) throw error
+      // A navigation can replace an execution context. A lost socket never recovers, and a silent Chrome has had its time.
+      if (error instanceof Disconnected || error instanceof Unanswered) throw error
     })
     if (value) return value
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}`)
@@ -118,19 +135,23 @@ export class Cdp {
 
   static async connect(url: string): Promise<Cdp> {
     const cdp = new Cdp(new WebSocket(url))
-    await new Promise((resolve, reject) => {
-      cdp.#ws.addEventListener("open", resolve, { once: true })
-      const failed = () => reject(new Error(`Could not connect to ${url}`))
-      cdp.#ws.addEventListener("error", failed, { once: true })
-      cdp.#ws.addEventListener("close", failed, { once: true })
-    })
-    return cdp
+    try {
+      await answered(`Connecting to ${url}`, new Promise((resolve, reject) => {
+        cdp.#ws.addEventListener("open", resolve, { once: true })
+        const failed = () => reject(new Error(`Could not connect to ${url}`))
+        cdp.#ws.addEventListener("error", failed, { once: true })
+        cdp.#ws.addEventListener("close", failed, { once: true })
+      }))
+      return cdp
+    } catch (error) {
+      cdp.close()
+      throw error
+    }
   }
 
   #onMessage(message: Message) {
     if (message.id !== undefined) {
       const pending = this.#pending.get(message.id)
-      this.#pending.delete(message.id)
       if (message.error) pending?.reject(new Error(`${pending.method}: ${message.error.message}`))
       else pending?.resolve(message.result)
       return
@@ -138,14 +159,18 @@ export class Cdp {
     for (const listener of this.#listeners) listener(message)
   }
 
-  send(method: string, params: object = {}, sessionId?: string): Promise<any> {
+  async send(method: string, params: object = {}, sessionId?: string, timeout?: number): Promise<any> {
     if (this.#ws.readyState !== WebSocket.OPEN) this.#disconnect()
-    if (this.#closed) return Promise.reject(this.#closed)
+    if (this.#closed) throw this.#closed
     const id = ++this.#id
-    return new Promise((resolve, reject) => {
-      this.#ws.send(JSON.stringify({ id, method, params, sessionId }))
-      this.#pending.set(id, { resolve, reject, method })
-    })
+    try {
+      return await answered(method, new Promise((resolve, reject) => {
+        this.#ws.send(JSON.stringify({ id, method, params, sessionId }))
+        this.#pending.set(id, { resolve, reject, method })
+      }), timeout)
+    } finally {
+      this.#pending.delete(id)
+    }
   }
 
   on(listener: (message: Message) => void): () => void {
@@ -261,8 +286,13 @@ export class Tab {
   }
 
   async evaluate<A extends unknown[], R>(fn: (...args: A) => R, ...args: A): Promise<Awaited<R>> {
+    return this.evaluateWithin(WAIT_MS, fn, ...args)
+  }
+
+  /** For a function that is a long walk by itself, and not one step. */
+  async evaluateWithin<A extends unknown[], R>(timeout: number, fn: (...args: A) => R, ...args: A): Promise<Awaited<R>> {
     const expression = `(${fn})(...${JSON.stringify(args)})`
-    const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })
+    const { result, exceptionDetails } = await this.cdp.send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, this.sessionId, timeout)
     if (exceptionDetails) throw new Error(`Page evaluation failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`)
     return result.value
   }
