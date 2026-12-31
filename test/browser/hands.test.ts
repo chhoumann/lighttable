@@ -2,7 +2,7 @@ import assert from "node:assert/strict"
 import { describe, test } from "node:test"
 import { document as page } from "../fixture.ts"
 import { waitFor, type Tab } from "./chrome.ts"
-import { browser, CASES, components, demo, opened, press, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, still, until } from "./session.ts"
 
 /* What a reader's hands and eyes need of every figure: controls that a hand does not hide, a page that scrolls under a finger, drags that hold, nothing that moves by itself, and no meaning in color alone. */
 
@@ -319,6 +319,8 @@ describe("hands", { concurrency: 4 }, () => {
       for (const doc of [demo(), components()]) await opened(session, doc, async (tab, address) => {
         const { identifier } = await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "window.shifts = []; new PerformanceObserver((list) => { for (const item of list.getEntries()) if (!item.hadRecentInput) shifts.push(`${item.value} ${item.sources.map(({ node }) => node?.parentElement?.outerHTML.slice(0, 80))}`) }).observe({ type: 'layout-shift', buffered: true })" })
         await tab.load(address)
+        // Only its own content knows how tall a frame of author HTML is. A reader who gets there before it says so sees the text below move, once.
+        await until("the height of every frame", () => tab.evaluate(() => [...document.querySelectorAll<HTMLElement>(".lt-html > div")].every((frame) => frame.offsetHeight > 0)))
         assert.deepEqual(await tab.evaluate(async () => {
           for (let y = 0; y < document.documentElement.scrollHeight; y += innerHeight * 0.7) {
             scrollTo({ top: y, behavior: "instant" })
@@ -390,7 +392,7 @@ ${"More of the page.\n\n".repeat(80)}`)
       assert.deepEqual(await moving(), ["once"], "one that began out of sight waits too")
       const back = performance.now()
       await go(0)
-      await waitFor(async () => (await times()).endless !== stopped.endless, { what: "the animation to go on", timeout: 4000 })
+      await waitFor(async () => (await times()).endless! > stopped.endless!, { what: "the animation to go on", timeout: 4000 })
       const [now, elapsed] = [await times(), performance.now() - back]
       assert.ok(now.endless! > stopped.endless! && now.endless! - stopped.endless! <= elapsed, `it went on by ${now.endless! - stopped.endless!} ms in ${elapsed} ms`)
       assert.ok(now.script! - stopped.script! <= 2 * elapsed, `the other went on by ${now.script! - stopped.script!} ms in ${elapsed} ms at twice the speed`)
