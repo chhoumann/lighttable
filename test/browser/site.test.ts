@@ -165,6 +165,28 @@ describe("the website", { concurrency: CASES.length }, () => {
     })
   }
 
+  test("the field is drawn again for a screen of another density, and no control waits for a second tap", async () => {
+    const tab = await Tab.open(session.cdp)
+    try {
+      const size = { width: 900, height: 700, mobile: false }
+      // Chrome does not say so when an emulated screen changes, so the test does, to whoever asked about the old one.
+      await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "const ask = matchMedia; window.asked = []; window.matchMedia = (query) => { const list = ask.call(window, query); if (query.includes('resolution')) asked.push(list); return list }" })
+      await tab.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: 2 })
+      await tab.send("Page.navigate", { url })
+      const field = () => tab.evaluate(() => { const field = document.querySelector<HTMLCanvasElement>("[data-field]")!; return [field.width / field.clientWidth, field.getContext("2d")!.getImageData(0, 0, field.width, field.height).data.some((value) => value > 0)] })
+      await waitFor(async () => (await field()).join() === "2,true", { what: "the field", timeout: 8000 })
+      // The question is about one ratio, so a second change shows that it was asked again.
+      for (const [before, ratio] of [[2, 1], [1, 3]] as const) {
+        await tab.send("Emulation.setDeviceMetricsOverride", { ...size, deviceScaleFactor: ratio })
+        assert.equal(await tab.evaluate(() => { const list = (window as unknown as { asked: MediaQueryList[] }).asked.at(-1); list?.dispatchEvent(new Event("change")); return list?.media ?? null }), `(resolution: ${before}dppx)`)
+        assert.deepEqual(await field(), [ratio, true], "it is drawn at once")
+      }
+      assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll("a, button")].filter((item) => getComputedStyle(item).touchAction !== "manipulation").length), 0)
+    } finally {
+      await tab.close()
+    }
+  })
+
   for (const size of ["wide", "phone"] as const) {
     test(`every picture ends between two lines and shows what its caption says: ${size}`, { timeout: 60_000 }, async () => {
       const tab = await Tab.open(session.cdp)

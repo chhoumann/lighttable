@@ -188,6 +188,7 @@ button {
   color: inherit;
   letter-spacing: inherit;
   cursor: pointer;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 
@@ -198,6 +199,7 @@ a {
   text-decoration-color: var(--line-strong);
   text-underline-offset: 0.24em;
   transition: text-decoration-color 150ms ease;
+  touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
 }
 

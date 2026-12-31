@@ -211,7 +211,7 @@ describe("a schema", { concurrency: 4 }, () => {
       }
       await tab.configure(CASES[2])
       await still(tab)
-      assert.equal(await tab.evaluate(() => document.querySelector(".lt-erd-tie")!.textContent), " target_table_0, N:1, NO ACTION  SET DEFAULT", "with no line to follow, a label says where it leads")
+      assert.equal(await tab.evaluate(() => document.querySelector(".lt-erd-tie")!.textContent), "~ target_table_0, N:1, NO ACTION  SET DEFAULT", "with no line to follow, a label says where it leads")
     }, CASES[2])
   })
 

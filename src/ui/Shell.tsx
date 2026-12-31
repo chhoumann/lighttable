@@ -4,6 +4,7 @@ import type { Bundle, Status } from "../model.ts"
 import { decodeText } from "../text.ts"
 import { LtContext, type Anchor, type Content } from "./context"
 import { FeedbackBar } from "./FeedbackBar"
+import { keepAt, topOf } from "./keep.ts"
 import { components } from "./prose"
 import { INDEX, ProvenanceDrawer } from "./ProvenanceDrawer"
 import { useTheme } from "./theme"
@@ -127,38 +128,21 @@ function SelectionNote({ note }: { note: (anchor: Anchor) => void }) {
   return <button type="button" ref={button} className="lt-button lt-selection-note" onMouseDown={(event) => event.preventDefault()} onClick={() => { note(at.anchor); getSelection()?.removeAllRanges() }}>Add note</button>
 }
 
-const topOf = (item: Element) => item.getBoundingClientRect().top
-
-/**
- * Keeps an element where `at` says, and again after every change of height until the reader moves on: drawings measure
- * themselves and draw again, each when it gets to it, and fonts and frames come later still. Returns the way to let go.
- */
-function keepAt(element: Element, at: () => number): () => void {
-  const settle = () => { if (element.isConnected) scrollBy({ top: topOf(element) - at(), behavior: "instant" }) }
-  settle()
-  const observer = new ResizeObserver(settle)
-  observer.observe(document.querySelector(".lt-article")!)
-  const moves = ["wheel", "touchmove", "keydown", "pointerdown"]
-  const release = () => {
-    observer.disconnect()
-    for (const move of moves) window.removeEventListener(move, release, { capture: true })
-  }
-  for (const move of moves) window.addEventListener(move, release, { passive: true, capture: true })
-  return release
-}
-
 /** Where what the reader clicked comes to rest once the drawer is open: where it was, unless the drawer is there, or its panel would be out of sight with room above the drawing to spare. */
 function besideDrawer(from: Element, top: number): number {
   // On a phone the drawer covers the page until it is closed.
   const scrim = document.querySelector(".lt-scrim[data-open]")
   if (scrim && getComputedStyle(scrim).pointerEvents === "auto") return top
   const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
-  const foot = footOfPage()
+  const figure = from.closest("figure")
+  // Where the controls of a figure follow the foot of the page, they take the last of it.
+  const controls = figure?.querySelector(":scope > .lt-toolbar")
+  const foot = footOfPage() - (controls && getComputedStyle(controls).position === "sticky" ? controls.clientHeight : 0)
   const box = from.getBoundingClientRect()
   let rest = Math.min(top, foot - box.height - 16)
-  const figure = from.closest(".lt-map-body")
-  const panel = figure?.querySelector("section.lt-inspector[data-docked]")
-  if (figure && panel) rest -= Math.max(0, Math.min(panel.getBoundingClientRect().bottom + rest - box.top + 16 - foot, topOf(figure) + rest - box.top - bar - 8))
+  const body = from.closest(".lt-map-body")
+  const panel = body?.querySelector("section.lt-inspector[data-docked]")
+  if (body && panel) rest -= Math.max(0, Math.min(panel.getBoundingClientRect().bottom + rest - box.top + 16 - foot, topOf(body) + rest - box.top - bar - 8))
   return Math.max(rest, Math.min(top, bar + 16))
 }
 

@@ -15,6 +15,8 @@ export type DrawnRelation = Relation & { claims: Claim[] }
 const WORDS: Record<Change, string> = { added: "new", modified: "changed", removed: "removed" }
 const spoken = (parts: ReturnType<typeof labelOf>) => parts.map(({ value, from }) => (from === undefined ? value : `${from} to ${value}`)).join(", ")
 
+const Sign = ({ change }: { change?: Change }) => change && <b className="lt-erd-sign" role="img" aria-label={WORDS[change]}>{SIGNS[change]}</b>
+
 const Label = ({ parts }: { parts: ReturnType<typeof labelOf> }) => parts.map(({ value, from }, i) => (
   <Fragment key={i}>{i > 0 && ", "}{from !== undefined && <>{from} <ArrowRight aria-label="to" /> </>}{value}</Fragment>
 ))
@@ -85,8 +87,8 @@ export function Erd({ name, tables, relations, view, named, lit, picked, onPick 
           }
           const about = `${relation.from.table} to ${relation.to.table}, ${spoken(parts)}${change ? `, ${WORDS[change]}` : ""}`
           return relation.claims.length
-            ? <button key={i} type="button" {...props} aria-label={about} data-ref={relation.claims[0]!.ref} data-claim={relation.claims[0]!.status} onClick={(event) => { cited.current = event.currentTarget; open(relation.claims[0]!.ref, event.currentTarget) }}><Label parts={parts} /></button>
-            : <span key={i} {...props} role="img" aria-label={about}><Label parts={parts} /></span>
+            ? <button key={i} type="button" {...props} aria-label={about} data-ref={relation.claims[0]!.ref} data-claim={relation.claims[0]!.status} onClick={(event) => { cited.current = event.currentTarget; open(relation.claims[0]!.ref, event.currentTarget) }}><Sign change={change} />{change && " "}<Label parts={parts} /></button>
+            : <span key={i} {...props} role="img" aria-label={about}><Sign change={change} />{change && " "}<Label parts={parts} /></span>
         })}
         {shown.map((table) => {
           const [card, box] = [cards.get(table.name)!, plan.boxes.get(table.name)!]
@@ -98,18 +100,18 @@ export function Erd({ name, tables, relations, view, named, lit, picked, onPick 
               style={{ left: box.x, top: box.y, width: box.w, height: card.height, "--keys": `${card.keys}px` } as CSSProperties}
               onClick={(event) => { cited.current = event.currentTarget; onPick(table.name) }} onPointerEnter={() => setOver(table.name)} onPointerLeave={() => setOver(undefined)}
             >
-              <span className="lt-erd-name" style={{ height: card.head }}><strong>{table.name}</strong>{change && <b className="lt-erd-sign" role="img" aria-label={WORDS[change]}>{SIGNS[change]}</b>}</span>
+              <span className="lt-erd-name" style={{ height: card.head }}><strong>{table.name}</strong><Sign change={change} /></span>
               {card.rows.map((row) => {
                 const spot = isLit({ table: table.name, columns: [row.name] })
                 return (
                   <span key={`${row.kind} ${row.name}`} className="lt-erd-row" data-row={row.kind} data-change={row.change} data-dim={!spot || undefined} data-tall={row.wraps !== undefined || undefined} style={{ height: row.height }}>
-                    <span>{row.change && <b className="lt-erd-sign" role="img" aria-label={WORDS[row.change]}>{SIGNS[row.change]}</b>}</span>
+                    <span><Sign change={row.change} /></span>
                     <small>{row.key}</small>
                     <span className="lt-erd-column">{row.name}</span>
                     {row.type && <span className="lt-erd-type">{row.type.value}{row.type.from !== undefined && <span data-apart={(row.wraps !== undefined && row.type.value.length + row.type.from.length + 8 > row.wraps) || undefined}> (from {row.type.from})</span>}</span>}
                     {row.ties.map(({ at, lines }) => {
                       const { relation, parts, change } = drawn.find((item) => item.i === at)!
-                      return <span key={at} className="lt-erd-tie" {...marks(relation, change)} style={{ height: lines * SUB }}>{!stack!.isLined && <><ArrowRight aria-label="to" /> {relation.to.table}, </>}<Label parts={parts} /></span>
+                      return <span key={at} className="lt-erd-tie" {...marks(relation, change)} style={{ height: lines * SUB }}><Sign change={change} />{!stack!.isLined && <><ArrowRight aria-label="to" /> {relation.to.table}, </>}<Label parts={parts} /></span>
                     })}
                   </span>
                 )

@@ -1,5 +1,6 @@
 import { createContext, Fragment, use, type ComponentType, type FunctionComponent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react"
 import { MessageSquarePlus } from "lucide-react"
+import { keepAt, topOf } from "./keep.ts"
 import { captureJson, claimStatus, resolveRef, TruthError, type Bundle, type Capture, type Json, type Status } from "../model.ts"
 
 /** A compiled document. */
@@ -113,21 +114,22 @@ export function InlineCode({ children }: { children?: ReactNode }) {
   return <code>{children.split(/(?<=[/._:-])(?=[^/._:\s-])/).map((part, i) => <Fragment key={i}>{i > 0 && <wbr />}{part}</Fragment>)}</code>
 }
 
-/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. One without a title follows a heading that already names it. Its controls, `tools`, stand on a line of their own, and what they say of it, `aside`, beside its name. A table or a drawing is `wide`. */
+/** What every visual shares: its title, a way to note it, and the capture it was drawn from, if it was. One without a title follows a heading that already names it. Its controls, `tools`, stand on a line of their own: above the drawing for a mouse, and below it where a hand would cover what they change. What the figure says of itself, `aside`, is beside its name. A table or a drawing is `wide`. */
 export function Figure({ kind, title, path = false, source, status, wide, children, tools, aside }: { kind: string; title?: string; path?: boolean; source?: string; status?: Status; wide?: "table" | "canvas"; children: ReactNode; tools?: ReactNode; aside?: ReactNode }) {
   const { open } = useLt()
   const id = useFigureId(kind, `${source ?? ""}-${title ?? ""}`)
   return (
     <figure className="lt-figure" id={id} data-kind={kind} data-wide={wide} data-claim={status}>
-      {(title || tools || aside || status || source) && <figcaption>
+      {(title || aside || status || source) && <figcaption>
         {title && <><span className="lt-figure-title">{path ? <FilePath path={title} /> : title}</span><NoteButton anchor={{ id, label: title }} /></>}
         {(aside || status || source) && <span className="lt-figure-end">
           {aside}
           {status && <StatusBadge status={status} />}
           {source && <button type="button" className="lt-source" onClick={(event) => open(source, event.currentTarget)}>{source}</button>}
         </span>}
-        {tools && <span className="lt-toolbar">{tools}</span>}
       </figcaption>}
+      {/* What a control does can make what stands above it taller or shorter, and it stays under the finger that is on it. */}
+      {tools && <div className="lt-toolbar" onClickCapture={({ currentTarget: controls }) => { const top = topOf(controls); keepAt(controls, () => top) }}>{tools}</div>}
       {children}
     </figure>
   )

@@ -57,13 +57,13 @@ export function Waterfall({ capture: name, title, toggles, pointer }: { capture:
   return (
     <Figure
       kind="waterfall" title={title ?? capture.label ?? "Trace"} source={`lt:${capture.id}`} status={status} wide="table"
-    >
-      {assumptions.length > 0 && <div className="lt-toggles">{assumptions.map((item, i) => (
+      tools={assumptions.length > 0 && <div className="lt-toggles">{assumptions.map((item, i) => (
         <label key={item.label}>
           <input type="checkbox" role="switch" checked={!off.has(i)} onChange={() => setOff((now) => new Set(now.has(i) ? [...now].filter((other) => other !== i) : [...now, i]))} />
           {item.label} <span className="lt-muted">({spans.filter(({ row }) => rests(row, item)).length})</span>
         </label>
       ))}</div>}
+    >
       <div className="lt-panel">
       <dl className="lt-stats" aria-live="polite">
         <div><dt>Spans</dt><dd data-stat="spans">{visible.length}{visible.length < spans.length && <small> of {spans.length}</small>}</dd></div>

@@ -266,13 +266,14 @@ describe("the atlas", { concurrency: 4 }, () => {
     })
   }
 
-  for (const width of [320, 390, 760, 1100, 1440, 1920]) {
+  // Where a hand would cover the figure they stand below it: see hands.test.ts.
+  for (const width of [1100, 1440, 1920]) {
     test(`the controls of a figure stand above all of it, and fit: ${width}`, async () => {
       for (const doc of [demo(), components()]) await opened(session, doc, async (tab) => {
         await still(tab)
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll(".lt-segments")].flatMap((controls) => {
           const [at, figure, buttons] = [controls.getBoundingClientRect(), controls.closest("figure")!, [...controls.children]]
-          const drawn = [...figure.children].filter((item) => item.localName !== "figcaption" && item.getBoundingClientRect().height)
+          const drawn = [...figure.children].filter((item) => !item.matches("figcaption, .lt-toolbar") && item.getBoundingClientRect().height)
           const kind = figure.dataset.kind
           return [
             ...(drawn.some((item) => item.getBoundingClientRect().top < at.bottom + 8) ? [`${kind}: something stands beside its controls`] : []),
@@ -281,7 +282,7 @@ describe("the atlas", { concurrency: 4 }, () => {
           ]
         })), [])
         assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0)
-      }, { ...CASES[width < 700 ? 2 : 0], width } as unknown as (typeof CASES)[number])
+      }, { ...CASES[0], width } as unknown as (typeof CASES)[number])
     })
   }
 
@@ -392,8 +393,8 @@ describe("the atlas", { concurrency: 4 }, () => {
       assert.equal(await tab.evaluate(() => document.querySelector(".lt-map")), null)
       assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll('[data-kind="map"] section h5')].map((item) => item.textContent)), ["Apps", "Worker", "State", "Fleet", "Lead's Mac"])
       assert.ok(await tab.evaluate(() => document.querySelector('[data-kind="map"]')!.getBoundingClientRect().height < innerHeight * 2.4), "it is a scroll or two long")
-      await tab.evaluate(() => document.querySelector('[data-node="lead"]')!.scrollIntoView({ block: "center" }))
-      assert.ok(await tab.evaluate(() => { const { top, bottom } = document.querySelector('[data-kind="map"] .lt-segments')!.getBoundingClientRect(); return top >= 52 && bottom < 120 }), "the views stay under the bar")
+      await tab.evaluate(() => document.querySelector('[data-node="standing"]')!.scrollIntoView({ block: "center" }))
+      assert.ok(await tab.evaluate(() => { const { top, bottom } = document.querySelector('[data-kind="map"] .lt-segments')!.getBoundingClientRect(); return top > innerHeight - 80 && bottom <= innerHeight }), "the views stay at the foot of the window")
       // The label and what it names are two columns. Code inside a sentence is not a third.
       await tab.click('[data-table="workstream_messages"]')
       const cell = await tab.evaluate(() => {

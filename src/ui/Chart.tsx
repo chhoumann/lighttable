@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useId, useState } from "react"
 import { pointerKey, showValue } from "../model.ts"
 import { act, Figure, fail, rowsOf, useLt, useSource } from "./context"
 import { colorsFor, ticks, useWidth } from "./scale"
@@ -6,6 +6,9 @@ import { colorsFor, ticks, useWidth } from "./scale"
 const compact = (value: number) => (Math.abs(value) >= 10_000 ? value.toLocaleString("en-US", { notation: "compact", maximumFractionDigits: 1 }) : value.toLocaleString("en-US", { maximumFractionDigits: 2 }))
 /** About how wide a label is at the chart's 12px. */
 const textWidth = (text: string) => text.length * 6.8
+
+/** What is drawn over each series after the first, so that its color is not all that tells it apart. */
+const TEXTURES = ["", "M-2,2 L2,-2 M0,8 L8,0 M6,10 L10,6", "M-2,6 L2,10 M0,0 L8,8 M6,-2 L10,2", "M0,0 L8,8 M0,8 L8,0", "M2,0 V8 M6,0 V8"]
 
 /** Bars from captured rows. Columns while every label fits under its own, sideways once one would not. */
 export function Chart({ capture: name, type = "bar", xKey, yKey, title, pointer }: { capture: string; type?: "bar" | "stacked"; xKey: string; yKey: string | string[]; title?: string; pointer?: string }) {
@@ -45,6 +48,10 @@ export function Chart({ capture: name, type = "bar", xKey, yKey, title, pointer 
   const pos = (value: number) => ((value - low) / (high - low)) * length
   const fits = Math.floor((left - 12) / 6.8)
   const color = colorsFor(keys)
+  const texture = useId()
+  /** A shape in the color and the texture of a series. */
+  const fill = (k: number, box: object) => <><rect {...box} fill={color(keys[k]!)} />{k > 0 && k < TEXTURES.length && <rect {...box} fill={`url(#${texture}${k})`} />}</>
+  const swatch = (k: number) => <svg className="lt-swatch" width="12" height="12" aria-hidden="true">{fill(k, { width: 12, height: 12, rx: 2 })}</svg>
 
   const bars = rows.flatMap((_, i) => {
     let total = 0
@@ -65,9 +72,10 @@ export function Chart({ capture: name, type = "bar", xKey, yKey, title, pointer 
   return (
     <Figure kind="chart" title={title ?? capture.label ?? keys.join(", ")} source={`lt:${capture.id}`} status={status}>
       <div className="lt-panel">
-      {keys.length > 1 && <ul className="lt-legend">{keys.map((key) => <li key={key}><i style={{ background: color(key) }} />{key}</li>)}</ul>}
+      {keys.length > 1 && <ul className="lt-legend">{keys.map((key, k) => <li key={key}>{swatch(k)}{key}</li>)}</ul>}
       <div ref={ref} className="lt-chart">
         <svg width={width} height={height} role="group" aria-label={title ?? `${keys.join(", ")} by ${xKey}`}>
+          <defs>{keys.slice(1, TEXTURES.length).map((key, k) => <pattern key={key} id={`${texture}${k + 1}`} width="8" height="8" patternUnits="userSpaceOnUse"><path className="lt-texture" d={TEXTURES[k + 1]} /></pattern>)}</defs>
           {marks.map((mark) => upright
             ? <g key={mark}><line x1={left} x2={width} y1={16 + length - pos(mark)} y2={16 + length - pos(mark)} data-zero={mark === 0 || undefined} /><text x={left - 8} y={20 + length - pos(mark)} textAnchor="end">{compact(mark)}</text></g>
             : <g key={mark}><line y1={4} y2={height - 28} x1={left + pos(mark)} x2={left + pos(mark)} data-zero={mark === 0 || undefined} /><text x={left + pos(mark)} y={height - 10} textAnchor="middle">{compact(mark)}</text></g>)}
@@ -79,14 +87,14 @@ export function Chart({ capture: name, type = "bar", xKey, yKey, title, pointer 
             <g key={`${bar.i}-${bar.k}`} className="lt-mark" data-bar={bar.key} aria-label={`${labels[bar.i]}, ${bar.key}: ${showValue(bar.value)}. Open the source`} data-dim={(over && (over.i !== bar.i || over.k !== bar.k)) || undefined} onPointerEnter={() => setOver(bar)} onPointerLeave={() => setOver(undefined)} onFocus={(event) => event.currentTarget.matches(":focus-visible") && setOver(bar)} onBlur={() => setOver(undefined)} {...act((from) => open(`lt:${capture.id}#${at}${pointerKey(bar.i)}${pointerKey(bar.key)}`, from))}>
               {/* The whole band is the target, so a short bar is as easy to hit as a long one. */}
               {type === "bar" && <rect className="lt-hit" {...(upright ? { x: bar.box.x - 1, y: 16, width: thick + 2, height: length } : { x: left, y: bar.box.y - 1, width: length, height: thick + 2 })} />}
-              <rect {...bar.box} rx={Math.min(3, bar.box.width / 2, bar.box.height / 2)} fill={color(bar.key)} />
+              {fill(bar.k, { ...bar.box, rx: Math.min(3, bar.box.width / 2, bar.box.height / 2) })}
               {type === "bar" && keys.length === 1 && (upright
                 ? rows.length <= 16 && <text className="lt-value" x={bar.box.x + thick / 2} y={bar.box.y - 5} textAnchor="middle">{compact(bar.value)}</text>
                 : <text className="lt-value" x={left + bar.end + 6} y={bar.box.y + thick / 2 + 4}>{compact(bar.value)}</text>)}
             </g>
           ))}
         </svg>
-        {tip && <div className="lt-tip" style={{ left: Math.min(width - 70, Math.max(70, tip.box.x + tip.box.width / 2)), top: tip.box.y }}><span>{labels[tip.i]}</span><i style={{ background: color(tip.key) }} />{tip.key}<b>{showValue(tip.value)}</b></div>}
+        {tip && <div className="lt-tip" style={{ left: Math.min(width - 70, Math.max(70, tip.box.x + tip.box.width / 2)), top: tip.box.y }}><span>{labels[tip.i]}</span>{swatch(tip.k)}{tip.key}<b>{showValue(tip.value)}</b></div>}
       </div>
       </div>
     </Figure>

@@ -61,11 +61,14 @@ const READABLE = 0.86
 /** Narrower than this, one row holds a box and little else. */
 const NARROW = 560
 
-/** An arrow's label with its size, or none. */
+/** What a replay says of the evidence behind a part, in the words a citation has for it. A change has the colors to itself, so there it says nothing. */
+const replayed = ({ status }: { status?: Status }, signed: boolean) => (signed || !status || status === "fresh" ? "" : `(${status})`)
+
+/** An arrow's label with its size, or none. One without words still has its change to say. */
 function labelOf(link: GraphLink, most: number) {
   const [lines, other] = [link.label, link.other].map((text) => (text ? wrapText(text, most, 12) : []))
-  if (!lines!.length && !other!.length) return undefined
-  return { lines: lines!, width: Math.max(...[...lines!, ...other!].map((line) => textWidth(line, 12))) + (link.marked ? 24 : 12), height: Math.max(lines!.length, other!.length) * LABEL_LINE + 2 }
+  if (!lines!.length && !other!.length && !link.marked) return undefined
+  return { lines: lines!.length || !link.change ? lines! : [""], width: Math.max(0, ...[...lines!, ...other!].map((line) => textWidth(line, 12))) + (link.marked ? 24 : 12), height: Math.max(1, lines!.length, other!.length) * LABEL_LINE + 2 }
 }
 
 /** How wide the plate behind a label is, for what the label says now. */
@@ -88,7 +91,12 @@ interface GraphProps {
   onLink: (index: number) => ((from: Element) => void) | undefined
 }
 
-export function Graph(props: GraphProps) {
+export function Graph(given: GraphProps) {
+  const props = {
+    ...given,
+    nodes: given.nodes.map((node) => ({ ...node, sub: [node.sub, replayed(node, given.signed)].filter(Boolean).join(" ") })),
+    links: given.links.map((link) => ({ ...link, label: [link.label, replayed(link, given.signed)].filter(Boolean).join(" ") })),
+  }
   const { name, shape = "box", nodes, links, zones = [], signed, picked, onNode, onLink } = props
   const [frame, own] = useWidth<HTMLDivElement>(900)
   const width = props.width ?? own
@@ -159,6 +167,7 @@ export function Graph(props: GraphProps) {
     const k = Math.min(2.5, Math.max(0.3, view.k * by))
     setView({ k, x: width / 2 - ((width / 2 - view.x) * k) / view.k, y: height / 2 - ((height / 2 - view.y) * k) / view.k })
   }
+  // Undefined unless a finger or the mouse is down, or was until this click.
   const drag = useRef<{ x: number; y: number; view: typeof home; far: boolean }>(undefined)
 
   // A map in bands always shows whole, at a size to read. Any other may be too large for that, and then moves and zooms.
@@ -223,19 +232,27 @@ export function Graph(props: GraphProps) {
   // Too small to read, or with words that would have to cover an arrow, it is no use as a drawing.
   if (width < NARROW || layout.crowded || (zones.length > 0 && fit < READABLE)) return <div ref={frame} className="lt-cards">{Listed(props)}</div>
   return (
-    <div ref={frame} className="lt-map" data-zoned={zones.length > 0 || undefined} data-changes={signed || undefined} data-shape={shape} style={{ height }}>
+    <div ref={frame} className="lt-drawing">
+    <div className="lt-map" data-zoned={zones.length > 0 || undefined} data-changes={signed || undefined} data-shape={shape} style={{ height }}>
       <svg
         width={width} height={height} style={{ "--width": `${width}px` } as CSSProperties} role="group" aria-label={name} data-moved={moved ? "" : undefined} data-still={!movable || undefined}
-        onPointerDown={(event) => { if (movable) drag.current = { x: event.clientX, y: event.clientY, view, far: false } }}
+        onPointerDown={(event) => {
+          if (!movable || !event.isPrimary || event.button) return
+          drag.current = { x: event.clientX, y: event.clientY, view, far: false }
+          // The part under the pointer holds it, so that a drag goes on outside the drawing and a click still reaches the part.
+          ;(event.target as Element).setPointerCapture(event.pointerId)
+        }}
         onPointerMove={(event) => {
           const from = drag.current
-          if (!from || !event.buttons) return
+          if (!from || !event.isPrimary || !event.buttons) return
           const [dx, dy] = [event.clientX - from.x, event.clientY - from.y]
-          if (!from.far && Math.hypot(dx, dy) < 5) return
-          if (!from.far) event.currentTarget.setPointerCapture(event.pointerId)
+          // A finger that sets off up or down is on its way through the page, which the browser is about to notice.
+          if (!from.far && (Math.hypot(dx, dy) < 5 || (event.pointerType === "touch" && Math.abs(dy) > Math.abs(dx)))) return
           from.far = true
           setView({ ...from.view, x: from.view.x + dx, y: from.view.y + dy })
         }}
+        // The browser took the finger to scroll the page, or to zoom it.
+        onPointerCancel={() => (drag.current = undefined)}
         // A drag that ends on a node pans; it does not open the node.
         onClickCapture={(event) => { if (drag.current?.far) event.stopPropagation(); drag.current = undefined }}
       >
@@ -263,7 +280,7 @@ export function Graph(props: GraphProps) {
                 <path className="lt-hit" d={d} />
                 {label && label.lines.length > 0 && at && <g className="lt-edge-label" data-in-band={inBand(at.y) || undefined}>
                   <rect x={at.x - wordsOf(link, label.lines) / 2} y={at.y - label.lines.length * LABEL_LINE / 2 - 1} width={wordsOf(link, label.lines)} height={label.lines.length * LABEL_LINE + 2} rx="5" />
-                  <text textAnchor="middle">{label.lines.map((line, k) => <tspan key={k} x={at.x} y={at.y + 4 + (k - (label.lines.length - 1) / 2) * LABEL_LINE}>{k || !link.change ? line : `${SIGNS[link.change]} ${line}`}</tspan>)}</text>
+                  <text textAnchor="middle">{label.lines.map((line, k) => <tspan key={k} x={at.x} y={at.y + 4 + (k - (label.lines.length - 1) / 2) * LABEL_LINE}>{k || !link.change ? line : `${SIGNS[link.change]} ${line}`.trim()}</tspan>)}</text>
                 </g>}
               </g>
             )
@@ -294,6 +311,7 @@ export function Graph(props: GraphProps) {
           })}
         </g>
       </svg>
+    </div>
       {movable && <div className="lt-map-tools">
         <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.25)}><Minus aria-hidden="true" /></button>
         <button type="button" aria-label="Zoom in" onClick={() => zoom(1.25)}><Plus aria-hidden="true" /></button>

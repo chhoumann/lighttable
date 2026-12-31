@@ -97,7 +97,7 @@ Pick the smallest set of views that makes the key point clear; you will rarely u
 
 ### Atlas components
 
-For explaining how a system is built and what a change does to it. Each component takes its data as props, scales to its own layout width (up to 1160px for diagrams, 960px for structured blocks like `<OnePageModel>` and `<TrustMatrix>`, and 704px for `<ConceptCallout>`), and works across light, dark, desktop, and mobile views.
+For explaining how a system is built and what a change does to it. Each component takes its data as props, scales to its own layout width (up to 1160px for diagrams, 960px for structured blocks like `<OnePageModel>` and `<TrustMatrix>`, and 704px for `<ConceptCallout>`), and works across light, dark, desktop, and mobile views. On a touchscreen or a window up to 760px wide, a figure's controls (view switches, migrations, toggles, and zoom) sit below the drawing, and its view switches and toggles stay at the bottom of the window while it scrolls. New, changed, and removed parts also show a `+`, `~`, or `-` sign alongside their color, and none of this needs configuration.
 
 Shared by all of them:
 
@@ -118,7 +118,7 @@ Shared by all of them:
 | `<ConceptCallout title refs? collapsible? open?>` | Answering a single "why does this mechanism exist?" question inline right where a reader would pause. | Children explain one idea in two to four sentences. Title it with the reader's question, such as `"Why bind a verdict to a revision?"`. |
 
 - **SystemMap** adds Before, After, and Changed views once any item sets `change`, and opens on Changed unless `view` says otherwise. Before and After draw the system plainly; Changed marks what is new, changed, or removed and dims the rest. Since last update appears once any item sets `since`. Clicking a node inspects its role, before/after state, connections, files, and evidence. Underlined arrows open their backing capture, and the legend counts arrows backed by `cmd`, `git-diff`, or `git-blob` captures. Assign a `zone` to every node or omit `zone` on all of them. An arrow that carried something else before the change is `"modified"` with its old label in `before`; an old part with no arrow in the Before view usually means one is missing.
-- **SequenceDiagram** steps take messages (`{ from, to, label, reply?, refused?, detail?, refs? }`), control frames (`{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`), or notes (`{ note, over?: [actorId] }`). `reply` draws dashed, `refused` draws red, and any message with `detail` or `refs` opens an inspector.
+- **SequenceDiagram** steps take messages (`{ from, to, label, reply?, refused?, detail?, refs? }`), control frames (`{ frame: "alt" | "opt" | "loop", branches: [{ when, steps }] }`), or notes (`{ note, over?: [actorId] }`). `reply` draws dashed, `refused` draws red and ends in a cross, and any message with `detail` or `refs` opens an inspector.
 - **StateMachine** keeps what must hold (`guard`) apart from what follows (`effect`): `complete [ready] / revision + 1`. Decision tables with many rows work best with `fold: true` so they start collapsed under their title.
 - **SchemaView** draws the tables with their foreign keys and lists the columns of the one that is picked. Mark a new or dropped table once with `change`; mark single columns only in a table that stays. Give what a column or a foreign key was in `before`, as in `{ name: "total", type: "bigint", before: { type: "integer" } }` or `{ from: "payments(order_id)", to: "orders(id)", onDelete: "RESTRICT", before: { onDelete: "CASCADE" } }`. `cardinality` is `"N:1"` unless you say otherwise. Set `enforced: false` on a link that only the code keeps, and leave out tables the change does not touch or join. `touches` in a migration takes some columns and rules of a table, as in `"orders(total)"`, or a bare `"orders"` for the ones that no other migration names. Where a later migration alters a column, name it in the one that made it too: `["orders", "orders(total)"]`. Set `nullable: false` on a column the schema declares `NOT NULL` and `nullable: true` on one that allows null; leave it out when the schema does not say. Put indexes, check constraints, and triggers in `rules`.
 
@@ -172,6 +172,15 @@ Each block runs in a sandboxed null-origin iframe (`sandbox="allow-scripts"`, au
 <button onclick="this.textContent = 'Clicked {ok}'">Run</button>
 ```
 ````
+
+An `<Html>` block runs your own HTML, SVG, CSS, and JS in a sandboxed frame; follow these rules:
+
+- **Drive state from controls below:** Let the reader change state from a control, not a timer or a self-playing animation, and put buttons, sliders, and other inputs below the visual they change so a hand on a phone does not cover it.
+- **Set a fixed size:** Give the visual a fixed `aspect-ratio` or height so nothing moves when it loads or changes.
+- **Keep touch scrolling working:** Set `touch-action: manipulation` on buttons, restrict `touch-action: none` to a small drag handle (never the whole visual, or a finger on it cannot scroll the page), and call `element.setPointerCapture(event.pointerId)` in `pointerdown`.
+- **Handle animations and timers:** Prefer CSS transitions and `element.animate()` over `requestAnimationFrame` (endless CSS and `element.animate()` animations pause by themselves while the block is off screen), and stop your own timers with an `IntersectionObserver`.
+- **Show meaning beyond color:** Never rely on color alone; add a label, a sign, or a dash pattern.
+- **Scale and redraw `<canvas>`:** Use a `<canvas>` only when really needed; scale it by `devicePixelRatio` and redraw right after resizing it.
 
 ## Truth-only build gate
 

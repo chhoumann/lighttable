@@ -13,6 +13,9 @@ const POLICY = `default-src 'none'; img-src data: blob:; media-src data: blob:; 
  * Content sized in vh grows when its frame does, and would chase it forever. So growth that only this script's own
  * request caused is followed once, in case something else arrived at the same moment, and then never again: the frame
  * keeps its height, and scrolls to what is left over.
+ *
+ * An endless animation waits while its frame is out of sight, and goes on from there. One that ends is left alone: held
+ * at its start, what it fades in would be missing from paper.
  */
 const BRIDGE = `(() => {
   let asked = 0, before = 0, [width, height] = [innerWidth, innerHeight], followed = false, chases = false
@@ -38,6 +41,24 @@ const BRIDGE = `(() => {
   addEventListener("load", report)
   addEventListener("resize", report)
   setInterval(report, 500)
+  let away = false
+  const held = new Set()
+  const rest = () => {
+    if (away) for (const item of document.getAnimations()) if (item.playState === "running" && item.effect.getComputedTiming().endTime === Infinity) {
+      item.pause()
+      // A pause is over with the next frame, which out of sight never comes. Given its time, it is over now.
+      item.currentTime = item.currentTime
+      held.add(item)
+    }
+  }
+  new IntersectionObserver((entries) => {
+    away = !entries.at(-1).isIntersecting
+    rest()
+    if (!away) { for (const item of held) item.play(); held.clear() }
+  }).observe(document.documentElement)
+  // One that begins out of sight.
+  addEventListener("animationstart", rest)
+  addEventListener("load", rest)
 })()`
 
 function pageOf(html: string, tokens: Record<string, string>) {
