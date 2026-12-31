@@ -54,15 +54,12 @@ describe("pages of their own", { concurrency: 4 }, () => {
   test("a page opened straight from disk works, with no server and no errors", async () => {
     const built = newComponents()
     ok(await lighttable(["build", "--dir", built]))
-    const tab = await Tab.open(session.cdp)
-    try {
+    await Tab.use(session.cdp, async (tab) => {
       await tab.configure({ ...CASES[0] })
       await tab.load(pathToFileURL(path.join(built, "dist/index.html")).href)
       assert.equal(await tab.evaluate(() => document.querySelectorAll(".lt-figure").length), 8)
       assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
-    } finally {
-      await tab.close()
-    }
+    })
   })
 
   test("a frame sized by the window's height settles, and hides nothing", async () => {
@@ -303,25 +300,24 @@ describe("pages of their own", { concurrency: 4 }, () => {
 describe("the page", { concurrency: CASES.length }, () => {
   for (const viewport of CASES) {
     test(viewport.id, { timeout: 60_000 }, async () => {
-      const tab = await Tab.open(session.cdp)
-      const escape = () => press(tab, "Escape")
-      const center = (selector: string) => tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
-      const show = async (selector: string) => {
-        await still(tab)
-        await center(selector)
-      }
-      const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
-      const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
-      const shot = async (name: string) => {
-        if (!SHOTS) return
-        await still(tab)
-        await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
-      }
-      // A smooth scroll that starts while another is running can lose to it.
-      const settled = () => tab.evaluate(async () => {
-        for (let last = -1; last !== scrollY; await new Promise((resolve) => setTimeout(resolve, 120))) last = scrollY
-      })
-      try {
+      await Tab.use(session.cdp, async (tab) => {
+        const escape = () => press(tab, "Escape")
+        const center = (selector: string) => tab.evaluate((sel) => document.querySelector(sel)!.scrollIntoView({ block: "center" }), selector)
+        const show = async (selector: string) => {
+          await still(tab)
+          await center(selector)
+        }
+        const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
+        const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
+        const shot = async (name: string) => {
+          if (!SHOTS) return
+          await still(tab)
+          await tab.screenshot(path.join(SHOTS, `${viewport.id}-${name}.png`))
+        }
+        // A smooth scroll that starts while another is running can lose to it.
+        const settled = () => tab.evaluate(async () => {
+          for (let last = -1; last !== scrollY; await new Promise((resolve) => setTimeout(resolve, 120))) last = scrollY
+        })
         await tab.configure(viewport)
         await tab.load(url)
 
@@ -546,9 +542,7 @@ describe("the page", { concurrency: CASES.length }, () => {
         assert.equal(await tab.evaluate(() => document.querySelector(".lt-feedback small")?.textContent), "2", "notes outlive a reload")
 
         assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
-      } finally {
-        await tab.close()
-      }
+      })
     })
   }
 })

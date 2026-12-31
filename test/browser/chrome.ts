@@ -199,6 +199,19 @@ export interface Problems {
   failedRequests: string[]
 }
 
+/** Cleans up after `work`, however it ends. A dead Chrome fails the cleanup too, so when both fail the first is the one to read. */
+async function cleaned<T>(work: () => Promise<T>, cleanup: () => Promise<unknown>): Promise<T> {
+  let result: T
+  try {
+    result = await work()
+  } catch (error) {
+    await cleanup().catch(() => {})
+    throw error
+  }
+  await cleanup()
+  return result
+}
+
 export class Tab {
   problems: Problems = { consoleErrors: [], exceptions: [], failedRequests: [] }
   loaded = false
@@ -259,10 +272,16 @@ export class Tab {
       await Promise.all(["Page.enable", "Runtime.enable", "Log.enable", "Network.enable"].map((method) => tab!.send(method)))
       return tab
     } catch (error) {
-      if (tab) await tab.close()
-      else if (own) await cdp.send("Target.disposeBrowserContext", { browserContextId: own })
+      const cleanup = tab ? tab.close() : own && cdp.send("Target.disposeBrowserContext", { browserContextId: own })
+      await Promise.resolve(cleanup).catch(() => {})
       throw error
     }
+  }
+
+  /** Opens a tab for `run`, and closes it after. */
+  static async use<T>(cdp: Cdp, run: (tab: Tab) => Promise<T>): Promise<T> {
+    const tab = await Tab.open(cdp)
+    return cleaned(() => run(tab), () => tab.close())
   }
 
   send(method: string, params?: object): Promise<any> {
@@ -272,11 +291,10 @@ export class Tab {
   /** Closes the tab, and disposes the context it made for itself even when Chrome refuses the close. */
   async close() {
     this.#unsubscribe()
-    try {
-      await this.cdp.send("Target.closeTarget", { targetId: this.targetId })
-    } finally {
-      if (this.#ownContext) await this.cdp.send("Target.disposeBrowserContext", { browserContextId: this.#ownContext })
-    }
+    await cleaned(
+      () => this.cdp.send("Target.closeTarget", { targetId: this.targetId }),
+      async () => this.#ownContext && this.cdp.send("Target.disposeBrowserContext", { browserContextId: this.#ownContext }),
+    )
   }
 
   takeProblems(): Problems {
