@@ -124,6 +124,57 @@ describe("hands", { concurrency: 4 }, () => {
     }, PHONE)
   })
 
+  for (const viewport of [TABLET, { ...CASES[0], id: "a narrow window", width: 700, height: 800 }]) {
+    test(`the name of a picked part and the way to close it are in view: ${viewport.id}`, async () => {
+      await opened(session, demo(), async (tab) => {
+        for (const id of ["api", "web", "lead"]) {
+          await tab.click(`[data-node="${id}"]`)
+          await still(tab)
+          assert.deepEqual(await tab.evaluate(() => {
+            const [bar, controls] = [document.querySelector(".lt-top")!.getBoundingClientRect(), document.querySelector('[data-kind="map"] .lt-toolbar')!.getBoundingClientRect()]
+            return ["h4", ".lt-inspector-meta", '[aria-label="Close details"]'].filter((selector) => {
+              const { left, top, right, bottom } = document.querySelector(`section.lt-inspector ${selector}`)!.getBoundingClientRect()
+              return top < bar.bottom || bottom > controls.top || document.elementFromPoint((left + right) / 2, (top + bottom) / 2)?.closest("section.lt-inspector") == null
+            })
+          }), [], id)
+          await press(tab, "Escape")
+        }
+      }, viewport)
+    })
+  }
+
+  for (const viewport of [{ ...CASES[0], id: "a narrow window", width: 700, height: 800 }, PHONE, TABLET]) {
+    test(`what the keyboard reaches is never under the controls: ${viewport.id}`, async () => {
+      for (const [doc, kinds] of [[demo(), ["map", "schema"]], [components(), ["waterfall", "diff"]]] as const) await opened(session, doc, async (tab) => {
+        for (const kind of kinds) {
+          await tab.evaluate((kind) => {
+            const figure = document.querySelector<HTMLElement>(`[data-kind="${kind}"]`)!
+            figure.tabIndex = -1
+            scrollBy({ top: figure.getBoundingClientRect().top - 60, behavior: "instant" })
+            figure.focus({ preventScroll: true })
+          }, kind)
+          const hidden: string[] = []
+          let stops = 0
+          for (; stops < 80; stops++) {
+            await press(tab, "Tab")
+            const at = await tab.evaluate((kind) => new Promise<{ inside: boolean; name: string; under: number }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+              const [figure, item] = [document.querySelector(`[data-kind="${kind}"]`)!, document.activeElement!]
+              const controls = figure.querySelector(".lt-toolbar")!
+              const [box, bar] = [item.getBoundingClientRect(), controls.getBoundingClientRect()]
+              // What comes after the controls stands below them.
+              const isUnder = !controls.contains(item) && box.bottom > bar.top + 1 && box.top < bar.bottom - 1
+              resolve({ inside: figure.contains(item), name: item.getAttribute("aria-label") ?? item.textContent!.slice(0, 40), under: isUnder ? Math.round(box.bottom - bar.top) : 0 })
+            }))), kind)
+            if (!at.inside) break
+            if (at.under) hidden.push(`${at.name}: ${at.under}px`)
+          }
+          assert.ok(stops > 2, `${kind} has ${stops} stops`)
+          assert.deepEqual(hidden, [], kind)
+        }
+      }, viewport)
+    })
+  }
+
   test("a double tap on a control never zooms, and two fingers always do", async () => {
     for (const doc of [demo(), components(), page(LONG)]) await opened(session, doc, async (tab) => {
       assert.deepEqual(await tab.evaluate(() => {
@@ -217,6 +268,33 @@ describe("hands", { concurrency: 4 }, () => {
     }, NARROW)
   })
 
+  test("a click that is no part of a drag always counts", async () => {
+    await opened(session, page(LONG), async (tab) => {
+      const about = () => tab.evaluate(() => document.querySelector("section.lt-inspector h4")?.textContent ?? null)
+      const { x, y } = await tab.evaluate(() => {
+        const node = document.querySelector('[data-node="s0"]')!
+        scrollBy({ top: node.getBoundingClientRect().top - 200, behavior: "instant" })
+        const box = node.getBoundingClientRect()
+        return { x: box.left + box.width / 2, y: box.top + box.height / 2 }
+      })
+      await swipe(tab, x, y, -100, 0)
+      assert.equal(await about(), null, "the drag itself opens nothing")
+      // A screen reader sends a click with no pointer before it.
+      await tab.evaluate(() => void document.querySelector('[data-node="s1"]')!.dispatchEvent(new MouseEvent("click", { bubbles: true })))
+      assert.equal(await about(), "A state called s1")
+    }, NARROW)
+  })
+
+  test("a pointer that a script made up breaks nothing", async () => {
+    await opened(session, page(LONG), async (tab) => {
+      await tab.evaluate(() => {
+        for (const type of ["pointerdown", "pointerup", "click"]) document.querySelector('[data-node="s0"]')!.dispatchEvent(new PointerEvent(type, { bubbles: true, isPrimary: true, pointerId: 77, buttons: 1 }))
+      })
+      assert.equal(await tab.evaluate(() => document.querySelector("section.lt-inspector h4")?.textContent), "A state called s0")
+      assert.deepEqual(tab.problems.exceptions, [])
+    }, NARROW)
+  })
+
   for (const viewport of [CASES[0], PHONE]) {
     test(`nothing moves by itself, from the first paint to the last line: ${viewport.id}`, async () => {
       for (const doc of [demo(), components()]) await opened(session, doc, async (tab, address) => {
@@ -236,7 +314,7 @@ describe("hands", { concurrency: 4 }, () => {
     })
   }
 
-  test("an endless animation waits while it is out of sight, and goes on from where it was", async () => {
+  test("an endless animation waits while it is out of sight, and never stops listening to its author", async () => {
     const doc = page(`# Motion
 
 \`\`\`html live
@@ -244,33 +322,73 @@ describe("hands", { concurrency: 4 }, () => {
   @keyframes turn { to { transform: rotate(1turn) } }
   .endless { width: 40px; height: 40px; background: var(--primary); animation: turn 60s linear infinite }
   .once { animation: turn 60s linear }
+  .stop .endless { animation-play-state: paused }
 </style>
-<div class="endless">A</div><div class="once">B</div><div class="script">C</div>
+<div class="endless">A</div><div class="once">B</div><div class="script">C</div><div class="still">D</div><div class="late">E</div>
 <script>
-  document.querySelector(".script").animate({ opacity: [1, 0.5] }, { duration: 60000, iterations: Infinity })
-  setInterval(() => parent.postMessage({ motion: ["endless", "once", "script"].map((name) => { const [item] = document.querySelector("." + name).getAnimations(); return [item.playState, item.currentTime] }) }, "*"), 50)
+  const loop = (name, rate) => { document.querySelector("." + name).animate({ opacity: [1, 0.5] }, { duration: 60000, iterations: Infinity }).playbackRate = rate }
+  loop("script", 2)
+  loop("still", 0)
+  addEventListener("message", ({ data }) => {
+    if ("stop" in data) document.body.classList.toggle("stop", data.stop)
+    if (data.late) loop("late", 1)
+    if (data.ask) parent.postMessage({ times: Object.fromEntries(["endless", "once", "script", "still", "late"].map((name) => [name, document.querySelector("." + name).getAnimations()[0]?.currentTime ?? null])) }, "*")
+  })
 </script>
 \`\`\`
 
 ${"More of the page.\n\n".repeat(80)}`)
     await opened(session, doc, async (tab) => {
-      await tab.evaluate(() => addEventListener("message", (event) => { if (event.data.motion) (window as unknown as { motion: unknown }).motion = event.data.motion }))
-      const motion = () => tab.evaluate(() => (window as unknown as { motion: [string, number][] }).motion)
-      const states = async () => (await motion())?.map(([state]) => state).join()
-      const until = (expected: string) => waitFor(async () => (await states()) === expected, { what: `the animations to be ${expected}`, timeout: 4000 })
+      const tell = (message: object) => tab.evaluate((message) => document.querySelector("iframe")!.contentWindow!.postMessage(message, "*"), message)
+      const times = () => tab.evaluate(() => new Promise<Record<string, number>>((resolve) => {
+        const heard = (event: MessageEvent) => { if (event.data.times) { removeEventListener("message", heard); resolve(event.data.times) } }
+        addEventListener("message", heard)
+        document.querySelector("iframe")!.contentWindow!.postMessage({ ask: true }, "*")
+      }))
+      const wait = (ms: number) => tab.evaluate((ms) => new Promise((resolve) => setTimeout(resolve, ms)), ms)
+      /** What goes on, once what was just done has reached the frame. */
+      const moving = async () => {
+        await wait(150)
+        const before = await times()
+        await wait(300)
+        const after = await times()
+        return Object.keys(after).filter((name) => after[name] !== before[name])
+      }
       const go = (top: number) => tab.evaluate((top) => { scrollTo({ top, behavior: "instant" }); return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))) }, top)
-      await until("running,running,running")
+      const listens = async (when: string) => {
+        await tell({ stop: true })
+        assert.deepEqual(await moving(), ["once", "script"], `${when}: the author stops it`)
+        await tell({ stop: false })
+        assert.deepEqual(await moving(), ["endless", "once", "script"], `${when}: and lets it go`)
+      }
+      await listens("before it was ever out of sight")
+
       await go(3000)
-      await until("paused,running,paused")
-      const [[, stopped]] = await motion() as [[string, number]]
-      await tab.evaluate(() => new Promise((resolve) => setTimeout(resolve, 600)))
-      assert.equal((await motion())[0]![1], stopped, "it stands still")
+      assert.deepEqual(await moving(), ["once"], "out of sight")
+      const stopped = await times()
+      await tell({ late: true })
+      await wait(1200)
+      assert.deepEqual(await moving(), ["once"], "one that began out of sight waits too")
       const back = performance.now()
       await go(0)
-      await waitFor(async () => (await motion())[0]![1] !== stopped, { what: "the animation to go on", timeout: 4000 })
-      const now = (await motion())[0]![1]
-      const elapsed = performance.now() - back
-      assert.ok(now > stopped && now - stopped <= elapsed, `it went on by ${now - stopped} ms in ${elapsed} ms`)
+      await waitFor(async () => (await times()).endless !== stopped.endless, { what: "the animation to go on", timeout: 4000 })
+      const [now, elapsed] = [await times(), performance.now() - back]
+      assert.ok(now.endless! > stopped.endless! && now.endless! - stopped.endless! <= elapsed, `it went on by ${now.endless! - stopped.endless!} ms in ${elapsed} ms`)
+      assert.ok(now.script! - stopped.script! <= 2 * elapsed, `the other went on by ${now.script! - stopped.script!} ms in ${elapsed} ms at twice the speed`)
+      assert.deepEqual(await moving(), ["endless", "once", "script", "late"])
+
+      await tell({ stop: true })
+      assert.deepEqual(await moving(), ["once", "script", "late"], "back in sight: the author stops it")
+      await go(3000)
+      await wait(150)
+      await go(0)
+      assert.deepEqual(await moving(), ["once", "script", "late"], "stopped by its author, it is still so when it comes back")
+      await go(3000)
+      await wait(150)
+      await tell({ stop: false })
+      assert.deepEqual(await moving(), ["once"], "let go out of sight, it waits")
+      await go(0)
+      assert.deepEqual(await moving(), ["endless", "once", "script", "late"])
     })
   })
 

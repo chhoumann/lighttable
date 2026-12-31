@@ -122,7 +122,7 @@ Documents can also import local `./component.tsx` modules (with plain CSS).
 | `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |
 | `<Html title? caption?>` / ```` ```html live ```` | Raw HTML, SVG, CSS, and JavaScript inside a sandboxed null-origin iframe (no JSX escaping) that inherits the page's live light/dark CSS tokens and fonts, labeled `Author HTML`. |
 
-Controls sit below each figure on a phone, a vertical swipe always scrolls the page, and no change is shown by color alone.
+Controls sit below each figure on a phone; vertical swipes on figures scroll the page, but swipes inside long code blocks scroll the code first and then the page; and no change is shown by color alone.
 
 ## Images
 

@@ -4,7 +4,7 @@ import type { Bundle, Status } from "../model.ts"
 import { decodeText } from "../text.ts"
 import { LtContext, type Anchor, type Content } from "./context"
 import { FeedbackBar } from "./FeedbackBar"
-import { keepAt, topOf } from "./keep.ts"
+import { footOf, footOfPage, keepAt, topOf } from "./keep.ts"
 import { components } from "./prose"
 import { INDEX, ProvenanceDrawer } from "./ProvenanceDrawer"
 import { useTheme } from "./theme"
@@ -90,12 +90,6 @@ function anchorOf(article: Element, place: Node): Anchor {
   return { id: (figure ?? heading)?.id ?? "", label: name?.textContent ?? "Selected text" }
 }
 
-/** Where the page ends in the window: at the evidence that stands along its foot, or at the window's own. */
-function footOfPage(): number {
-  const drawer = document.querySelector<HTMLElement>(".lt-drawer[data-open]")
-  return drawer?.offsetLeft === 0 ? drawer.offsetTop : innerHeight
-}
-
 /** Offers a note on the text the reader has selected. */
 function SelectionNote({ note }: { note: (anchor: Anchor) => void }) {
   const [at, setAt] = useState<{ box: DOMRect; anchor: Anchor }>()
@@ -134,10 +128,7 @@ function besideDrawer(from: Element, top: number): number {
   const scrim = document.querySelector(".lt-scrim[data-open]")
   if (scrim && getComputedStyle(scrim).pointerEvents === "auto") return top
   const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom
-  const figure = from.closest("figure")
-  // Where the controls of a figure follow the foot of the page, they take the last of it.
-  const controls = figure?.querySelector(":scope > .lt-toolbar")
-  const foot = footOfPage() - (controls && getComputedStyle(controls).position === "sticky" ? controls.clientHeight : 0)
+  const foot = footOf(from)
   const box = from.getBoundingClientRect()
   let rest = Math.min(top, foot - box.height - 16)
   const body = from.closest(".lt-map-body")

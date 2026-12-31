@@ -7,7 +7,7 @@ const compact = (value: number) => (Math.abs(value) >= 10_000 ? value.toLocaleSt
 /** About how wide a label is at the chart's 12px. */
 const textWidth = (text: string) => text.length * 6.8
 
-/** What is drawn over each series after the first, so that its color is not all that tells it apart. */
+/** What is drawn over each series after the first, so that its color is not all that tells it apart. There are as many as there are colors: past five, names share a neutral. */
 const TEXTURES = ["", "M-2,2 L2,-2 M0,8 L8,0 M6,10 L10,6", "M-2,6 L2,10 M0,0 L8,8 M6,-2 L10,2", "M0,0 L8,8 M0,8 L8,0", "M2,0 V8 M6,0 V8"]
 
 /** Bars from captured rows. Columns while every label fits under its own, sideways once one would not. */

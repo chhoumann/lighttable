@@ -239,8 +239,8 @@ export function Graph(given: GraphProps) {
         onPointerDown={(event) => {
           if (!movable || !event.isPrimary || event.button) return
           drag.current = { x: event.clientX, y: event.clientY, view, far: false }
-          // The part under the pointer holds it, so that a drag goes on outside the drawing and a click still reaches the part.
-          ;(event.target as Element).setPointerCapture(event.pointerId)
+          // The part under the pointer holds it, so that a drag goes on outside the drawing and a click still reaches the part. A script can send a pointer that is not there to hold.
+          if (event.isTrusted) (event.target as Element).setPointerCapture(event.pointerId)
         }}
         onPointerMove={(event) => {
           const from = drag.current
@@ -250,6 +250,11 @@ export function Graph(given: GraphProps) {
           if (!from.far && (Math.hypot(dx, dy) < 5 || (event.pointerType === "touch" && Math.abs(dy) > Math.abs(dx)))) return
           from.far = true
           setView({ ...from.view, x: from.view.x + dx, y: from.view.y + dy })
+        }}
+        // The click of a drag comes before anything else does. After a finger's there is none, and the next click is one of its own.
+        onPointerUp={() => {
+          const done = drag.current
+          setTimeout(() => { if (drag.current === done) drag.current = undefined })
         }}
         // The browser took the finger to scroll the page, or to zoom it.
         onPointerCancel={() => (drag.current = undefined)}

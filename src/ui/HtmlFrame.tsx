@@ -40,25 +40,19 @@ const BRIDGE = `(() => {
   addEventListener("DOMContentLoaded", () => { report(); new ResizeObserver(report).observe(document.body) })
   addEventListener("load", report)
   addEventListener("resize", report)
-  setInterval(report, 500)
   let away = false
-  const held = new Set()
-  const rest = () => {
-    if (away) for (const item of document.getAnimations()) if (item.playState === "running" && item.effect.getComputedTiming().endTime === Infinity) {
-      item.pause()
-      // A pause is over with the next frame, which out of sight never comes. Given its time, it is over now.
-      item.currentTime = item.currentTime
-      held.add(item)
-    }
-  }
+  const rates = new Map()
+  // Its rate and not pause(), after which a browser no longer listens to the author's own animation-play-state.
+  const hold = () => { for (const item of document.getAnimations()) if (!rates.has(item) && item.effect.getComputedTiming().endTime === Infinity) { rates.set(item, item.playbackRate); item.playbackRate = 0 } }
+  const go = () => { for (const [item, rate] of rates) if (item.playbackRate === 0) item.playbackRate = rate; rates.clear() }
   new IntersectionObserver((entries) => {
     away = !entries.at(-1).isIntersecting
-    rest()
-    if (!away) { for (const item of held) item.play(); held.clear() }
+    if (away) hold()
+    // The clock of a frame that comes into sight is one frame behind, which would count as time the animation ran.
+    else requestAnimationFrame(() => { if (!away) go() })
   }).observe(document.documentElement)
-  // One that begins out of sight.
-  addEventListener("animationstart", rest)
-  addEventListener("load", rest)
+  // Among other things for what begins while it is out of sight.
+  setInterval(() => { report(); if (away) hold() }, 500)
 })()`
 
 function pageOf(html: string, tokens: Record<string, string>) {
