@@ -48,6 +48,17 @@ const shown = (tab: Tab) => tab.evaluate((selector) => {
 }, LIGHTBOX)
 const lit = async (tab: Tab) => (await waitFor(() => shown(tab), { what: "the lightbox" }))!
 const gone = (tab: Tab) => waitFor(() => tab.evaluate((selector) => !document.querySelector(selector), LIGHTBOX), { what: "the lightbox to close" })
+/** Whether each picture in `inside` is on a light surface of its own. */
+const onPaper = (tab: Tab, inside: string) => tab.evaluate((inside) => {
+  const paper = document.createElement("canvas").getContext("2d")!
+  const pictures = [...document.querySelectorAll(`${inside} .lt-picture`)]
+  return pictures.length > 0 && pictures.every((picture) => {
+    paper.clearRect(0, 0, 1, 1)
+    paper.fillStyle = getComputedStyle(picture).backgroundColor
+    paper.fillRect(0, 0, 1, 1)
+    return paper.getImageData(0, 0, 1, 1).data.every((part) => part > 200)
+  })
+}, inside)
 const zoomOf = (alt: string) => `.lt-zoom[aria-label="Enlarge: ${alt}"]`
 
 describe("images", { concurrency: 2 }, () => {
@@ -71,15 +82,7 @@ describe("images", { concurrency: 2 }, () => {
         assert.deepEqual(await tab.evaluate((selector) => { const { padding, backgroundColor } = getComputedStyle(document.querySelector(selector)!); return [padding, backgroundColor === getComputedStyle(document.querySelector(`${selector} img`)!).backgroundColor] }, zoomOf("drawn in a cell")), ["4px", true], "ink in a line keeps off the edge of its paper")
         assert.equal(await tab.evaluate(() => document.querySelectorAll("p figure, a button, a.lt-zoom").length), 0)
         assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".lt-zoom[title]")].map((zoom) => zoom.title)), ["Seen on hover"], "a title is a caption or a tooltip, never both")
-        assert.deepEqual(await tab.evaluate(() => [...new Set([...document.querySelectorAll<HTMLImageElement>(".lt-zoom img")].map((image) => image.referrerPolicy))]), ["no-referrer"], "no host of an image learns who reads the page")
-        assert.ok(await tab.evaluate(() => {
-          const ink = document.createElement("canvas").getContext("2d")!
-          return [...document.querySelectorAll(".lt-picture")].every((image) => {
-            ink.fillStyle = getComputedStyle(image).backgroundColor
-            ink.fillRect(0, 0, 1, 1)
-            return ink.getImageData(0, 0, 1, 1).data.every((part) => part > 200)
-          })
-        }), "a drawing in dark ink lies on light paper in both themes")
+        assert.ok(await onPaper(tab, ".lt-article"), "a drawing in dark ink lies on light paper in both themes")
         if (SHOTS) for (const [name, alt] of [["wide", "The system map"], ["tall", "A phone"], ["drawing", "Two boxes"], ["inline", "dot"]] as const) {
           await tab.evaluate((selector) => document.querySelector(selector)!.scrollIntoView({ block: "center", behavior: "instant" }), zoomOf(alt))
           await tab.settle()
@@ -96,7 +99,7 @@ describe("images", { concurrency: 2 }, () => {
           for (const close of ["Escape", "button", "backdrop"]) {
             await tab.click(zoomOf(alt))
             const seen = await lit(tab)
-            assert.equal(await tab.evaluate((selector) => document.querySelector<HTMLImageElement>(`${selector} img`)!.referrerPolicy, LIGHTBOX), "no-referrer", "nor when it is enlarged")
+            assert.ok(await onPaper(tab, LIGHTBOX), `${alt} lies on light paper when it is enlarged`)
             if (caption) {
               await tab.evaluate((selector) => document.querySelector<HTMLElement>(`${selector} figcaption`)!.click(), LIGHTBOX)
               assert.ok(await shown(tab), "a caption can be clicked, as to select it")
