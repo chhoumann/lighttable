@@ -24,7 +24,7 @@ const DRAWINGS = {
 function gallery(): string {
   const doc = page([
     "# Pictures", "Before the first.", '![The system map](shot.png "The map as a reader first sees it.")', `![A phone](tall.webp "${LONG}")`, '![Two boxes](ink.svg "Dark ink, no background")',
-    "A small one ![dot](png.png) in a sentence, and [![linked](gif.gif)](https://a.example).", "| Kind | Picture |\n| --- | --- |\n| Cell | ![in a cell](jpg.jpg) |\n| Drawing | ![drawn in a cell](percent.svg) |",
+    "A small one ![dot](png.png) in a sentence, and [![linked](gif.gif)](https://a.example).", "| Kind | Picture |\n| --- | --- |\n| Cell | ![in a cell](jpg.jpg \"Seen on hover\") |\n| Drawing | ![drawn in a cell](percent.svg) |",
     ...Object.keys({ ...IMAGES, ...DRAWINGS }).map((name) => `![${name}](${name})`), '<img src="shot.png" alt="As HTML" />', "After the last.",
   ].join("\n\n"))
   write(doc, DRAWINGS)
@@ -70,6 +70,16 @@ describe("images", { concurrency: 2 }, () => {
         assert.equal(await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0)
         assert.deepEqual(await tab.evaluate((selector) => { const { padding, backgroundColor } = getComputedStyle(document.querySelector(selector)!); return [padding, backgroundColor === getComputedStyle(document.querySelector(`${selector} img`)!).backgroundColor] }, zoomOf("drawn in a cell")), ["4px", true], "ink in a line keeps off the edge of its paper")
         assert.equal(await tab.evaluate(() => document.querySelectorAll("p figure, a button, a.lt-zoom").length), 0)
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>(".lt-zoom[title]")].map((zoom) => zoom.title)), ["Seen on hover"], "a title is a caption or a tooltip, never both")
+        assert.deepEqual(await tab.evaluate(() => [...new Set([...document.querySelectorAll<HTMLImageElement>(".lt-zoom img")].map((image) => image.referrerPolicy))]), ["no-referrer"], "no host of an image learns who reads the page")
+        assert.ok(await tab.evaluate(() => {
+          const ink = document.createElement("canvas").getContext("2d")!
+          return [...document.querySelectorAll(".lt-picture")].every((image) => {
+            ink.fillStyle = getComputedStyle(image).backgroundColor
+            ink.fillRect(0, 0, 1, 1)
+            return ink.getImageData(0, 0, 1, 1).data.every((part) => part > 200)
+          })
+        }), "a drawing in dark ink lies on light paper in both themes")
         if (SHOTS) for (const [name, alt] of [["wide", "The system map"], ["tall", "A phone"], ["drawing", "Two boxes"], ["inline", "dot"]] as const) {
           await tab.evaluate((selector) => document.querySelector(selector)!.scrollIntoView({ block: "center", behavior: "instant" }), zoomOf(alt))
           await tab.settle()
@@ -86,6 +96,11 @@ describe("images", { concurrency: 2 }, () => {
           for (const close of ["Escape", "button", "backdrop"]) {
             await tab.click(zoomOf(alt))
             const seen = await lit(tab)
+            assert.equal(await tab.evaluate((selector) => document.querySelector<HTMLImageElement>(`${selector} img`)!.referrerPolicy, LIGHTBOX), "no-referrer", "nor when it is enlarged")
+            if (caption) {
+              await tab.evaluate((selector) => document.querySelector<HTMLElement>(`${selector} figcaption`)!.click(), LIGHTBOX)
+              assert.ok(await shown(tab), "a caption can be clicked, as to select it")
+            }
             assert.deepEqual([seen.alt, seen.caption, seen.focus, seen.inside, seen.whole], [alt, caption, "Close", true, true], `${alt}: ${JSON.stringify(seen)}`)
             if (SHOTS && close === "Escape") await tab.screenshot(path.join(SHOTS, `${viewport.id}-lightbox-${alt.replaceAll(" ", "-").toLowerCase()}.png`))
             if (close === "Escape") await press(tab, "Escape")

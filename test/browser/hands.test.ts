@@ -124,6 +124,19 @@ describe("hands", { concurrency: 4 }, () => {
     }, PHONE)
   })
 
+  test("the controls of a figure stand on the evidence along the foot of the window, not under it", async () => {
+    await opened(session, demo(), async (tab) => {
+      await tab.click(".lt-cite")
+      await still(tab)
+      const [controls, evidence] = await tab.evaluate(() => {
+        const map = document.querySelector('[data-kind="map"]')!
+        scrollBy({ top: map.getBoundingClientRect().top - 60, behavior: "instant" })
+        return new Promise<number[]>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve([map.querySelector(".lt-toolbar")!.getBoundingClientRect().bottom, document.querySelector(".lt-drawer[data-open]")!.getBoundingClientRect().top]))))
+      })
+      assert.ok(Math.abs(controls! - evidence!) <= 1, `controls end at ${controls}, evidence starts at ${evidence}`)
+    }, { ...CASES[0], id: "a narrow window", width: 700, height: 800 })
+  })
+
   for (const viewport of [TABLET, { ...CASES[0], id: "a narrow window", width: 700, height: 800 }]) {
     test(`the name of a picked part and the way to close it are in view: ${viewport.id}`, async () => {
       await opened(session, demo(), async (tab) => {
