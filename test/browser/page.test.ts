@@ -5,7 +5,7 @@ import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
 import { commit, components as newComponents, document as page, lighttable, newRepo, ok, ONE_SIDED, oneSided, readCaptureFile, ROOT, write } from "../fixture.ts"
 import { Tab, waitFor } from "./chrome.ts"
-import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still } from "./session.ts"
+import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still, until } from "./session.ts"
 
 /* The page with every component but the atlas ones, in headless Chrome. LIGHTTABLE_SHOTS=<dir> keeps a 2x screenshot of each state. */
 
@@ -312,7 +312,6 @@ describe("the page", { concurrency: CASES.length }, () => {
       }
       const drawer = () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
       const noOverflow = async (when: string) => assert.equal((await tab.evaluate(pageState, [])).overflow, 0, `${when} overflows sideways`)
-      const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
       const shot = async (name: string) => {
         if (!SHOTS) return
         await still(tab)

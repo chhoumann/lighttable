@@ -1,6 +1,6 @@
 ---
 name: lighttable
-description: Write or replay a @chhoumann/lighttable architecture atlas: one standalone page explaining a large change or subsystem (before/after map, trust boundaries, flows, states, schema) where every claim opens a SHA-256 sealed command, diff, or code capture. Use for large changes, system explainers, and incident or telemetry deep dives. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs.
+description: "Write or replay a @chhoumann/lighttable architecture atlas: one standalone page explaining a large change or subsystem (before/after map, trust boundaries, flows, states, schema) where every claim opens a SHA-256 sealed command, diff, or code capture. Use for large changes, system explainers, and incident or telemetry deep dives. Not for chat reviews, GitHub comments, typo fixes, or one-line diffs."
 ---
 
 # Lighttable

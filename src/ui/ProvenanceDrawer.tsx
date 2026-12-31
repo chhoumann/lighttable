@@ -172,7 +172,7 @@ function Index({ open }: { open: (ref: string, from: Element) => void }) {
   )
 }
 
-/** The primary source of one claim. On a wide window the page makes room beside it. On a narrower one it covers the page, or its foot on a phone, until it is closed. */
+/** The primary source of one claim. On a wide window the page makes room beside it. On a narrower one it stands along the foot, and on a phone it covers the page until it is closed. */
 export function ProvenanceDrawer({ source, close, browse }: { source: string | undefined; close: () => void; browse: () => void }) {
   const { open } = useLt()
   // Closing slides out what was showing, so the last source stays drawn until the drawer is gone.
