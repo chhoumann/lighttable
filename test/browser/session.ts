@@ -70,13 +70,10 @@ const built = (doc: string) => {
 export async function opened(session: { cdp: Cdp }, doc: string, run: (tab: Tab, address: string) => Promise<void>, viewport: Viewport = CASES[0]) {
   await built(doc)
   const address = pathToFileURL(path.join(doc, "dist/index.html")).href
-  const tab = await Tab.open(session.cdp)
-  try {
+  await Tab.use(session.cdp, async (tab) => {
     await tab.configure(viewport)
     await tab.load(address)
     await run(tab, address)
     assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
-  } finally {
-    await tab.close()
-  }
+  })
 }

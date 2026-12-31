@@ -219,21 +219,21 @@ describe("images", { concurrency: 2 }, () => {
       else send()
     })
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-    const tab = await Tab.open(session.cdp)
     try {
-      await tab.configure(CASES[0])
-      await tab.send("Page.navigate", { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })
-      await tab.settle()
-      const places = () => tab.evaluate(() => [...document.querySelectorAll(".lt-article > *")].map((item) => { const { top, height } = item.getBoundingClientRect(); return [Math.round(top), Math.round(height)] }))
-      const loaded = () => tab.evaluate(() => [...document.images].filter((image) => image.complete && image.naturalWidth).length)
-      const before = await places()
-      assert.equal(await loaded(), 0)
-      // Chrome asks for a few at a time.
-      await waitFor(async () => (held.splice(0).forEach((send) => send()), (await loaded()) === (await tab.evaluate(() => document.images.length))), { what: "the images" })
-      assert.deepEqual(await places(), before)
-      assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
+      await Tab.use(session.cdp, async (tab) => {
+        await tab.configure(CASES[0])
+        await tab.send("Page.navigate", { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/` })
+        await tab.settle()
+        const places = () => tab.evaluate(() => [...document.querySelectorAll(".lt-article > *")].map((item) => { const { top, height } = item.getBoundingClientRect(); return [Math.round(top), Math.round(height)] }))
+        const loaded = () => tab.evaluate(() => [...document.images].filter((image) => image.complete && image.naturalWidth).length)
+        const before = await places()
+        assert.equal(await loaded(), 0)
+        // Chrome asks for a few at a time.
+        await waitFor(async () => (held.splice(0).forEach((send) => send()), (await loaded()) === (await tab.evaluate(() => document.images.length))), { what: "the images" })
+        assert.deepEqual(await places(), before)
+        assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
+      })
     } finally {
-      await tab.close()
       server.closeAllConnections()
       server.close()
     }

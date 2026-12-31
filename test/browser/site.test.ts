@@ -35,10 +35,9 @@ after(() => void server?.close())
 describe("the website", { concurrency: CASES.length }, () => {
   for (const viewport of CASES) {
     test(viewport.id, { timeout: 60_000 }, async () => {
-      const tab = await Tab.open(session.cdp)
-      const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 8000 })
-      const whole = async (when: string) => assert.deepEqual([await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), tab.takeProblems()], [0, { consoleErrors: [], exceptions: [], failedRequests: [] }], when)
-      try {
+      await Tab.use(session.cdp, async (tab) => {
+        const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 8000 })
+        const whole = async (when: string) => assert.deepEqual([await tab.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), tab.takeProblems()], [0, { consoleErrors: [], exceptions: [], failedRequests: [] }], when)
         await tab.configure(viewport)
         await tab.send("Page.navigate", { url })
         await until("the landing page", () => tab.evaluate(() => document.querySelector("[data-tabs][data-ready]") !== null))
@@ -106,16 +105,13 @@ describe("the website", { concurrency: CASES.length }, () => {
         await press(tab, "Escape")
         await until("the drawer to close", () => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]") === null))
         await whole("the demo")
-      } finally {
-        await tab.close()
-      }
+      })
     })
   }
 
   for (const viewport of [CASES[0], CASES[2]]) {
     test(`a link into the demo lands on its target from a cold start: ${viewport.id}`, { timeout: 60_000 }, async () => {
-      const tab = await Tab.open(session.cdp)
-      try {
+      await Tab.use(session.cdp, async (tab) => {
         await tab.configure(viewport)
         await tab.send("Page.navigate", { url })
         await waitFor(() => tab.evaluate(() => document.querySelector("[data-tabs][data-ready]") !== null), { what: "the landing page" })
@@ -138,16 +134,13 @@ describe("the website", { concurrency: CASES.length }, () => {
           }
         }
         if (SHOTS) console.log(viewport.id, JSON.stringify(landed))
-      } finally {
-        await tab.close()
-      }
+      })
     })
   }
 
   for (const viewport of [CASES[0], CASES[2]]) {
     test(`the page keeps room for a picture that is not asked for yet: ${viewport.id}`, async () => {
-      const tab = await Tab.open(session.cdp)
-      try {
+      await Tab.use(session.cdp, async (tab) => {
         await tab.configure(viewport)
         await tab.send("Page.navigate", { url })
         await waitFor(() => tab.evaluate(() => document.querySelector("[data-tabs][data-ready]") !== null), { what: "the landing page" })
@@ -159,15 +152,12 @@ describe("the website", { concurrency: CASES.length }, () => {
         await waitFor(async () => (await pictures()).every(({ loaded }) => loaded), { what: "the pictures" })
         assert.deepEqual((await pictures()).map((item) => item.height), before.map((item) => item.height))
         assert.equal(await tab.evaluate(() => document.documentElement.scrollHeight), height, "nothing moves as they load")
-      } finally {
-        await tab.close()
-      }
+      })
     })
   }
 
   test("the field is drawn again for a screen of another density, and no control waits for a second tap", async () => {
-    const tab = await Tab.open(session.cdp)
-    try {
+    await Tab.use(session.cdp, async (tab) => {
       const size = { width: 900, height: 700, mobile: false }
       // Chrome does not say so when an emulated screen changes, so the test does, to whoever asked about the old one.
       await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: "const ask = matchMedia; window.asked = []; window.matchMedia = (query) => { const list = ask.call(window, query); if (query.includes('resolution')) asked.push(list); return list }" })
@@ -182,23 +172,18 @@ describe("the website", { concurrency: CASES.length }, () => {
         assert.deepEqual(await field(), [ratio, true], "it is drawn at once")
       }
       assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll("a, button")].filter((item) => getComputedStyle(item).touchAction !== "manipulation").length), 0)
-    } finally {
-      await tab.close()
-    }
+    })
   })
 
   for (const size of ["wide", "phone"] as const) {
     test(`every picture ends between two lines and shows what its caption says: ${size}`, { timeout: 60_000 }, async () => {
-      const tab = await Tab.open(session.cdp)
-      try {
+      await Tab.use(session.cdp, async (tab) => {
         await tab.configure({ id: size, ...SIZES[size], mobile: size === "phone", scheme: "light" })
         for (const scene of SCENES.filter(({ only }) => !only || only === size)) {
           await tab.load(`${url}demo/`)
           await frame(tab, scene, size)
         }
-      } finally {
-        await tab.close()
-      }
+      })
     })
   }
 })
