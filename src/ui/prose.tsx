@@ -6,7 +6,7 @@ import { Code, Diff, Highlighted, UndiscussedFiles } from "./code"
 import { act, fail, InlineCode, located, NoteButton, StatusBadge, useClaim, useLt } from "./context"
 import { ConceptCallout } from "./ConceptCallout"
 import { HtmlFrame } from "./HtmlFrame"
-import { ImageFigure, Zoom } from "./Zoom"
+import { ImageFigure, MarkdownImage, Zoom } from "./Zoom"
 import { OnePageModel } from "./OnePageModel"
 import { SchemaView } from "./SchemaView"
 import { SequenceDiagram } from "./SequenceDiagram"
@@ -74,8 +74,8 @@ export const components = {
   a: Anchor,
   // Where the compiler sends an <a> or <img> whose address is computed.
   LtAnchor: located(Anchor), LtImage: located(Image),
-  // And an image written in Markdown: on a line of its own, and in a sentence.
-  LtFigure: ImageFigure, LtZoom: Zoom,
+  // And an image written in Markdown: on a line of its own, in a sentence, and in a link.
+  LtFigure: ImageFigure, LtZoom: Zoom, LtPicture: MarkdownImage,
   table: (props: ComponentProps<"table">) => <div className="lt-table" tabIndex={0}><table {...props} /></div>,
   pre: Pre,
   code: InlineCode,

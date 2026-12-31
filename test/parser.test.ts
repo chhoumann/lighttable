@@ -88,7 +88,7 @@ describe("images", () => {
   const drawn = (source: string, format?: "md") => {
     const { code, problems } = parseDocument(source, { format, asset })
     assert.deepEqual(problems, [])
-    return [...code.matchAll(/_jsx\((?:_components\.)?(LtFigure|LtZoom|img|"img"), \{([^}]*)\}/g)].map(([, name, props]) => [name!.replaceAll('"', ""), Object.fromEntries([...props!.matchAll(/(\w+): "([^"]*)"/g)].map(([, key, value]) => [key, value]))])
+    return [...code.matchAll(/_jsx\((?:_components\.)?(LtFigure|LtZoom|LtPicture|img|"img"), \{([^}]*)\}/g)].map(([, name, props]) => [name!.replaceAll('"', ""), Object.fromEntries([...props!.matchAll(/(\w+): "([^"]*)"/g)].map(([, key, value]) => [key, value]))])
   }
   const size = { width: "30", height: "20" }
 
@@ -103,7 +103,7 @@ describe("images", () => {
     for (const source of ["See ![x](a.png) here", "![x](a.png) ![x](a.png)", "| a |\n| - |\n| ![x](a.png) |", "# ![x](a.png)", "![x](a.png)<br />"]) assert.ok(drawn(source).length && drawn(source).every(([name]) => name === "LtZoom"), source)
   })
   test("one in a link leaves the click to the link", () => {
-    assert.deepEqual(drawn("[![x](a.png)](https://a.example)"), [["img", { className: "lt-picture", src: "./media/a.png", alt: "x", ...size }]])
+    assert.deepEqual(drawn("[![x](a.png)](https://a.example)"), [["LtPicture", { src: "./media/a.png", alt: "x", ...size }]])
   })
   test("an <img> stays what its author wrote, with the size it left out", () => {
     assert.deepEqual(drawn('<img src="a.png" alt="x" />\n\n{[<img key="1" src="a.png" />]}'), [["img", { src: "./media/a.png", alt: "x", ...size }], ["img", { src: "./media/a.png", ...size }]])
