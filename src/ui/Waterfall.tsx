@@ -78,7 +78,7 @@ export function Waterfall({ capture: name, title, toggles, pointer }: { capture:
           {/* A span an assumption removes folds away in place, so the reader sees which ones rested on it. */}
           {spans.map(({ span, index }) => (
             <li key={index} data-off={hidden.has(index) || undefined} inert={hidden.has(index)}>
-              <button type="button" className="lt-span" data-span={span.id} data-match={span.matchKind} data-error={isError(span) || undefined} title={span.detail} onClick={(event) => open(`lt:${capture.id}#${at}/${index}`, event.currentTarget)}>
+              <button type="button" className="lt-span" data-span={span.id} data-match={span.matchKind} title={span.detail} onClick={(event) => open(`lt:${capture.id}#${at}/${index}`, event.currentTarget)}>
                 <span className="lt-span-name">{span.name}{span.service && <small><i style={{ background: color(span.service) }} />{span.service}</small>}</span>
                 <span className="lt-track">
                   {marks.map((mark) => <i key={mark} className="lt-grid" style={{ left: `${x(mark)}%` }} />)}

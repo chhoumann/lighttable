@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactNode } from "react"
-import { Cell, ChangeTag, claimsOf, listOf, Prose, Refs, SIGNS, type Change, type RefsProp } from "./atlas"
+import { Cell, CHANGES, ChangeTag, claimsOf, listOf, Prose, Refs, SIGNS, type Change, type RefsProp } from "./atlas"
 import { Highlighted } from "./code"
 import { Figure, fail, useLt } from "./context"
 import { Erd, type DrawnRelation } from "./Erd"
@@ -81,7 +81,6 @@ interface Payload {
 
 const WORDS: Record<Change, string> = { added: "New table", modified: "Altered", removed: "Dropped" }
 const VIEWS: Record<View, string> = { before: "Before", after: "After", combined: "Combined" }
-const LEGEND: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
 
 const textOf = ({ constraints, nullable }: { constraints?: Text; nullable?: boolean }) => [...[constraints ?? []].flat(), ...(nullable === undefined ? [] : [nullable ? "nullable" : "not null"])].join(", ")
 
@@ -160,7 +159,7 @@ export function SchemaView({ title, tables: given, relations: links, migrations:
           }}
         />
         {marks.length > 0 && <ul className="lt-legend">
-          {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{LEGEND[change]}</li>)}
+          {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{CHANGES[change]}</li>)}
         </ul>}
       </>}
       {table && <section ref={detail} className="lt-table-detail" data-detail={table.name} aria-label={table.name}>

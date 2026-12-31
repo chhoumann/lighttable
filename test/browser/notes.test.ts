@@ -2,8 +2,8 @@ import assert from "node:assert/strict"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { document as page } from "../fixture.ts"
-import { waitFor, type Tab, type Viewport } from "./chrome.ts"
-import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still } from "./session.ts"
+import type { Tab, Viewport } from "./chrome.ts"
+import { browser, CASES, components, demo, opened, press, SHIFT, SHOTS, still, until } from "./session.ts"
 
 /* Writing a note while the evidence it is about stays open, and what a note is filed under. */
 
@@ -17,7 +17,6 @@ const COMPOSER = ".lt-feedback form"
 const DRAWER = ".lt-drawer[data-open]"
 const SUBMIT = `${COMPOSER} [type="submit"]`
 
-const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
 const has = (tab: Tab, selector: string) => tab.evaluate((sel) => document.querySelector(sel) !== null, selector)
 const shot = async (tab: Tab, name: string) => { if (SHOTS) await tab.screenshot(path.join(SHOTS, `notes-${name}.png`)) }
 

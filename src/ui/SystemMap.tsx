@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react"
 import { captureJson, type Json } from "../model.ts"
-import { ChangeTag, claimsOf, Inspector, listOf, Part, Prose, Refs, SIGNS, useInspected, type Change, type Claim, type RefsProp } from "./atlas"
+import { CHANGES, ChangeTag, claimsOf, Inspector, listOf, Part, Prose, Refs, SIGNS, useInspected, type Change, type Claim, type RefsProp } from "./atlas"
 import { asRef, Figure, FilePath, fail, rowsOf, useClaim, useLt } from "./context"
 import { Graph } from "./Graph"
 import { useWidth } from "./scale"
@@ -44,7 +44,6 @@ const VIEWS = { before: "Before", after: "After", changed: "Changed", since: "Si
 type View = keyof typeof VIEWS
 /** What the panel beside a map takes with the gap before it, as in the stylesheet. Both follow from one width, so a map is never drawn for a room it has for a frame. */
 const PANEL = 288
-const GROUPS: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
 
 // The two sources below are called and not mounted, so what they find wrong still carries the document's line. See `located`.
 
@@ -101,7 +100,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
   const labelOf = (id: string) => nodes.find((item) => item.id === id)!.label
   const shown = nodes.map((item) => ({ ...item, now: seen(view, item) })).filter(({ now }) => !now.hidden)
   const groups = shown.some(({ now }) => now.change)
-    ? (["added", "modified", "removed"] as const).map((change) => ({ name: view === "since" ? `${GROUPS[change]} since last update` : GROUPS[change], items: shown.filter(({ now }) => now.change === change) })).filter(({ items }) => items.length)
+    ? (["added", "modified", "removed"] as const).map((change) => ({ name: view === "since" ? `${CHANGES[change]} since last update` : CHANGES[change], items: shown.filter(({ now }) => now.change === change) })).filter(({ items }) => items.length)
     : [{ name: "Components", items: shown }]
   const drawn = edges.filter((edge) => !seenEdge(view, edge, nodes).hidden)
   const proven = drawn.filter((edge) => edge.proven).length
@@ -122,7 +121,7 @@ function DrawnMap({ title, zones: order, nodes: givenNodes, edges: givenEdges, v
           onLink={(i) => (edges[i]!.claims.length ? (from) => open(edges[i]!.claims[0]!.ref, from) : undefined)}
         />
       <ul className="lt-legend">
-        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{GROUPS[change]}</li>)}
+        {marks.map((change) => <li key={change} data-change={change}><b aria-hidden="true">{SIGNS[change]}</b>{CHANGES[change]}</li>)}
         {proven > 0 && <li><span><u>Underlined</u> arrows open the capture that backs them ({proven})</span></li>}
         {proven < drawn.length && <li>{proven ? "The rest are drawn by the author" : "Arrows are drawn by the author"} ({drawn.length - proven})</li>}
       </ul>
