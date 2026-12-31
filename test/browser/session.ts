@@ -5,7 +5,7 @@ import path from "node:path"
 import { after, before } from "node:test"
 import { pathToFileURL } from "node:url"
 import { components as newComponents, demo as newDemo, lighttable, ok } from "../fixture.ts"
-import { Cdp, startChrome, stopProcess, Tab, type Viewport } from "./chrome.ts"
+import { Cdp, startChrome, stopProcess, Tab, waitFor, type Viewport } from "./chrome.ts"
 
 /* What every browser suite shares: one muted Chrome per file, the four viewports, and the keyboard. */
 
@@ -47,6 +47,9 @@ export async function press(tab: Tab, key: keyof typeof KEYS, modifiers = 0) {
 
 /** Waits until nothing on the page moves. */
 export const still = (tab: Tab) => tab.still()
+
+/** Waits for what a click or a key sets off. */
+export const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
 
 const once = <T>(make: () => T) => {
   let made: T | undefined

@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { describe, test } from "node:test"
 import { document as page, ROOT } from "../fixture.ts"
-import { waitFor, type Tab } from "./chrome.ts"
-import { browser, CASES, components, demo, opened, press, SHOTS, still } from "./session.ts"
+import type { Tab } from "./chrome.ts"
+import { browser, CASES, components, demo, opened, press, SHOTS, still, until } from "./session.ts"
 
 /* The demo: the atlas of a real pull request, which uses every atlas component. */
 
@@ -14,7 +14,6 @@ const view = (tab: Tab, name: string) => tab.evaluate((name) => [...document.que
 const shown = (tab: Tab) => tab.evaluate(() => Object.fromEntries([...document.querySelectorAll('[data-kind="map"] .lt-node, [data-kind="map"] .lt-card')].map((node) => [(node.closest("[data-node]") ?? node.querySelector("[data-node]"))!.getAttribute("data-node")!, `${node.getAttribute("data-change") ?? "same"}${node.hasAttribute("data-dim") ? ", dim" : ""}`])))
 const drawer = (tab: Tab) => tab.evaluate(() => document.querySelector(".lt-drawer[data-open]")?.textContent ?? null)
 const inspector = (tab: Tab, kind: string) => tab.evaluate((kind) => document.querySelector(`[data-kind="${kind}"] section.lt-inspector`)?.textContent ?? null, kind)
-const until = (what: string, check: () => Promise<unknown>) => waitFor(async () => Boolean(await check()), { what, timeout: 5000 })
 
 /** The boxes of the map that something else is drawn over, of those in the window. */
 const covered = (tab: Tab) => tab.evaluate(() => [...document.querySelectorAll('[data-kind="map"] .lt-node')].filter((node) => {

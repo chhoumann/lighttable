@@ -850,12 +850,8 @@ pre {
   text-indent: -2ch;
 }
 
-.prompt,
-.dim {
-  color: var(--ink-3);
-}
-
 .prompt {
+  color: var(--ink-3);
   user-select: none;
 }
 

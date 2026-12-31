@@ -8,7 +8,7 @@ import { footOf, footOfPage } from "./keep.ts"
 
 /** How something differs from before. Nothing said means it did not change. */
 export type Change = "added" | "modified" | "removed"
-const CHANGES: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
+export const CHANGES: Record<Change, string> = { added: "New", modified: "Changed", removed: "Removed" }
 export const SIGNS: Record<Change, string> = { added: "+", modified: "~", removed: "-" }
 
 type OneRef = string | { ref: string; label?: string }

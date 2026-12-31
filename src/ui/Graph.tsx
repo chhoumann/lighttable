@@ -235,7 +235,7 @@ export function Graph(given: GraphProps) {
     <div ref={frame} className="lt-drawing">
     <div className="lt-map" data-zoned={zones.length > 0 || undefined} data-changes={signed || undefined} data-shape={shape} style={{ height }}>
       <svg
-        width={width} height={height} style={{ "--width": `${width}px` } as CSSProperties} role="group" aria-label={name} data-moved={moved ? "" : undefined} data-still={!movable || undefined}
+        width={width} height={height} style={{ "--width": `${width}px` } as CSSProperties} role="group" aria-label={name} data-still={!movable || undefined}
         onPointerDown={(event) => {
           if (!movable || !event.isPrimary || event.button) return
           drag.current = { x: event.clientX, y: event.clientY, view, far: false }
