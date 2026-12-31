@@ -59,6 +59,7 @@ describe("images", { concurrency: 2 }, () => {
           return { name: image.alt, loaded: image.complete && image.naturalWidth > 0, given: [image.getAttribute("width"), image.getAttribute("height")].map(Number), natural: [image.naturalWidth, image.naturalHeight], stretched: Math.abs(width / height / (image.naturalWidth / image.naturalHeight) - 1) > 0.03, drawn: [Math.round(width), Math.round(height)] }
         }))
         assert.equal(images.length, 8 + Object.keys(IMAGES).length + Object.keys(DRAWINGS).length)
+        assert.deepEqual(await tab.evaluate(() => [...document.querySelectorAll<HTMLImageElement>(".lt-article img")].filter((image) => image.referrerPolicy !== "no-referrer").map((image) => image.alt)), ["As HTML"], "no host of a Markdown image learns who reads the page")
         for (const { name, loaded, given, natural, stretched, drawn } of images) {
           assert.ok(loaded, `${name} loads`)
           // Chrome calls any drawing that has only a shape 300 pixels wide, and the build takes the size from its viewBox.
@@ -104,6 +105,7 @@ describe("images", { concurrency: 2 }, () => {
     await opened(session, gallery(), async (tab) => {
       await tab.click(zoomOf("Two boxes"))
       assert.ok((await lit(tab)).width > 1300)
+      assert.equal(await tab.evaluate((selector) => document.querySelector<HTMLImageElement>(`${selector} img`)!.referrerPolicy, LIGHTBOX), "no-referrer", "nor when it is enlarged")
       await press(tab, "Escape")
       await gone(tab)
       // The screen of these tests has two pixels to one of CSS.

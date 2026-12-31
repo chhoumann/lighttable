@@ -1,5 +1,5 @@
 import { X } from "lucide-react"
-import { useLayoutEffect, useRef, useState } from "react"
+import { useLayoutEffect, useRef, useState, type ComponentProps } from "react"
 import { createPortal } from "react-dom"
 
 /** An image as the document names it. A build knows the size of each file it copies, and of none on the web. */
@@ -10,6 +10,9 @@ interface Picture {
   width?: string
   height?: string
 }
+
+/** Every image written in Markdown, wherever it is drawn. A page's address is its owner's business, not that of whoever hosts an image. */
+export const MarkdownImage = (image: ComponentProps<"img">) => <img {...image} className="lt-picture" referrerPolicy="no-referrer" />
 
 /** As tall as an image in the article gets, so that a phone's screenshot leaves room for the text about it. */
 const TALLEST = 640
@@ -46,7 +49,7 @@ function Lightbox({ of: { title, ...image }, close }: { of: Picture; close: () =
       <button type="button" className="lt-icon" aria-label="Close" onClick={() => dialog.current!.close()}><X aria-hidden="true" /></button>
       <figure>
         <button type="button" aria-label="Full size" aria-pressed={full} disabled={!sharp} onClick={() => setFull(!full)}>
-          <img ref={picture} {...image} className="lt-picture" decoding="sync" referrerPolicy="no-referrer" style={full ? { width: sharp } : fit} onLoad={measure} />
+          <MarkdownImage ref={picture} {...image} decoding="sync" style={full ? { width: sharp } : fit} onLoad={measure} />
         </button>
         {title && <figcaption>{title}</figcaption>}
       </figure>
@@ -62,8 +65,7 @@ export function Zoom({ captioned, ...picture }: Picture & { captioned?: boolean 
   return (
     <>
       <button type="button" className="lt-zoom" title={captioned ? undefined : title} aria-label={image.alt ? `Enlarge: ${image.alt}` : "Enlarge the image"} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        {/* A page's address is its owner's business, not that of whoever hosts an image. */}
-        <img {...image} className="lt-picture" referrerPolicy="no-referrer" style={width && height ? { width: Math.min(width, (TALLEST * width) / height) } : undefined} />
+        <MarkdownImage {...image} style={width && height ? { width: Math.min(width, (TALLEST * width) / height) } : undefined} />
       </button>
       {open && <Lightbox of={picture} close={() => setOpen(false)} />}
     </>

@@ -348,7 +348,7 @@ export function parseDocument(source: string, { format = "mdx", asset }: { forma
       case "image":
       case "imageReference":
         // One in a link does what the link does. Any other opens at its full size.
-        node.data = { hName: linked ? "img" : figures.has(node) ? "LtFigure" : "LtZoom", hProperties: linked ? { className: ["lt-picture"] } : {} }
+        node.data = { hName: linked ? "LtPicture" : figures.has(node) ? "LtFigure" : "LtZoom", hProperties: {} }
         drawn.push({ node, at, tag: "img", url: node.url ?? "", set: ({ url, width, height }) => {
           if (node.type === "image") node.url = url
           Object.assign(node.data.hProperties, { width, height })
