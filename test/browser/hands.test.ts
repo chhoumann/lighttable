@@ -144,7 +144,7 @@ describe("hands", { concurrency: 4 }, () => {
   }
 
   for (const viewport of [{ ...CASES[0], id: "a narrow window", width: 700, height: 800 }, PHONE, TABLET]) {
-    test(`what the keyboard reaches is never under the controls: ${viewport.id}`, async () => {
+    test(`what the keyboard reaches is never under the controls, and they hold the page still: ${viewport.id}`, async () => {
       for (const [doc, kinds] of [[demo(), ["map", "schema"]], [components(), ["waterfall", "diff"]]] as const) await opened(session, doc, async (tab) => {
         for (const kind of kinds) {
           await tab.evaluate((kind) => {
@@ -153,23 +153,29 @@ describe("hands", { concurrency: 4 }, () => {
             scrollBy({ top: figure.getBoundingClientRect().top - 60, behavior: "instant" })
             figure.focus({ preventScroll: true })
           }, kind)
-          const hidden: string[] = []
+          const [hidden, moved]: [string[], string[]] = [[], []]
+          let controls = 0
+          let from = await tab.evaluate(() => scrollY)
           let stops = 0
           for (; stops < 80; stops++) {
             await press(tab, "Tab")
-            const at = await tab.evaluate((kind) => new Promise<{ inside: boolean; name: string; under: number }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
+            const at = await tab.evaluate((kind) => new Promise<{ inside: boolean; name: string; under: number; isControl: boolean; y: number }>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => {
               const [figure, item] = [document.querySelector(`[data-kind="${kind}"]`)!, document.activeElement!]
               const controls = figure.querySelector(".lt-toolbar")!
               const [box, bar] = [item.getBoundingClientRect(), controls.getBoundingClientRect()]
               // What comes after the controls stands below them.
               const isUnder = !controls.contains(item) && box.bottom > bar.top + 1 && box.top < bar.bottom - 1
-              resolve({ inside: figure.contains(item), name: item.getAttribute("aria-label") ?? item.textContent!.slice(0, 40), under: isUnder ? Math.round(box.bottom - bar.top) : 0 })
+              resolve({ inside: figure.contains(item), name: item.getAttribute("aria-label") ?? item.textContent!.slice(0, 40), under: isUnder ? Math.round(box.bottom - bar.top) : 0, isControl: controls.contains(item), y: scrollY })
             }))), kind)
             if (!at.inside) break
             if (at.under) hidden.push(`${at.name}: ${at.under}px`)
+            if (at.isControl) controls++
+            if (at.isControl && Math.abs(at.y - from) > 1) moved.push(`${at.name}: ${Math.round(at.y - from)}px`)
+            from = at.y
           }
           assert.ok(stops > 2, `${kind} has ${stops} stops`)
-          assert.deepEqual(hidden, [], kind)
+          assert.ok(controls > 0, `${kind} has controls to stop at`)
+          assert.deepEqual({ hidden, moved }, { hidden: [], moved: [] }, kind)
         }
       }, viewport)
     })

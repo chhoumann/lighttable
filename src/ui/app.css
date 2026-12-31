@@ -445,7 +445,8 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-toolbar { position: sticky; bottom: var(--lt-rest, 0px); z-index: 2; order: 1; margin: 6px -18px 0; padding: 8px 18px; background: var(--background); box-shadow: 0 -10px 10px -4px var(--background); }
   /* What the keyboard reaches comes to rest above them, also when their switches take two lines. */
   .lt-figure:has(> .lt-toolbar) :is(button, a, summary, [tabindex]) { scroll-margin-bottom: calc(var(--lt-rest, 0px) + 120px); }
-  .lt-figure .lt-toolbar :is(button, input) { scroll-margin-bottom: 0; }
+  /* They are in view already, and room below them would scroll the page at every one. */
+  .lt-figure:has(> .lt-toolbar) > .lt-toolbar :is(button, input, [tabindex]) { scroll-margin-bottom: 0; }
   .lt-map-tools { position: static; justify-content: flex-end; margin-top: 8px; }
   .lt-map-tools button { width: 44px; height: 44px; }
   .lt-files summary, .lt-toggles label { min-height: 44px; }
