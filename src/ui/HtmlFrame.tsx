@@ -13,6 +13,9 @@ const POLICY = `default-src 'none'; img-src data: blob:; media-src data: blob:; 
  * Content sized in vh grows when its frame does, and would chase it forever. So growth that only this script's own
  * request caused is followed once, in case something else arrived at the same moment, and then never again: the frame
  * keeps its height, and scrolls to what is left over.
+ *
+ * An endless animation waits while its frame is out of sight, and goes on from there. One that ends is left alone: held
+ * at its start, what it fades in would be missing from paper.
  */
 const BRIDGE = `(() => {
   let asked = 0, before = 0, [width, height] = [innerWidth, innerHeight], followed = false, chases = false
@@ -37,7 +40,19 @@ const BRIDGE = `(() => {
   addEventListener("DOMContentLoaded", () => { report(); new ResizeObserver(report).observe(document.body) })
   addEventListener("load", report)
   addEventListener("resize", report)
-  setInterval(report, 500)
+  let away = false
+  const rates = new Map()
+  // Its rate and not pause(), after which a browser no longer listens to the author's own animation-play-state.
+  const hold = () => { for (const item of document.getAnimations()) if (!rates.has(item) && item.effect.getComputedTiming().endTime === Infinity) { rates.set(item, item.playbackRate); item.playbackRate = 0 } }
+  const go = () => { for (const [item, rate] of rates) if (item.playbackRate === 0) item.playbackRate = rate; rates.clear() }
+  new IntersectionObserver((entries) => {
+    away = !entries.at(-1).isIntersecting
+    if (away) hold()
+    // The clock of a frame that comes into sight is one frame behind, which would count as time the animation ran.
+    else requestAnimationFrame(() => { if (!away) go() })
+  }).observe(document.documentElement)
+  // Among other things for what begins while it is out of sight.
+  setInterval(() => { report(); if (away) hold() }, 500)
 })()`
 
 function pageOf(html: string, tokens: Record<string, string>) {

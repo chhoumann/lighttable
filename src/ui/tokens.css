@@ -52,9 +52,10 @@
   --lt-scroll: oklch(0.21 0.018 248 / 0.2);
   --lt-pop: 0 0 0 1px oklch(0.21 0.02 248 / 0.08), 0 2px 4px oklch(0.21 0.02 248 / 0.04), 0 12px 32px -8px oklch(0.21 0.02 248 / 0.16);
   --lt-sheet: 0 0 0 1px oklch(0.21 0.02 248 / 0.09), 0 1px 2px oklch(0.21 0.02 248 / 0.05);
-  --lt-fresh: oklch(0.62 0.14 158);
+  /* The strokes of a change hold 3:1 on every surface, also for an eye that lacks a cone. */
+  --lt-fresh: oklch(0.61 0.14 158);
   --lt-changed: oklch(0.51 0.112 66);
-  --lt-changed-mark: oklch(0.7 0.145 72);
+  --lt-changed-mark: oklch(0.63 0.14 70);
   --lt-changed-soft: oklch(0.96 0.035 80);
   --lt-stale-mark: oklch(0.61 0.19 27);
   --lt-stale-soft: oklch(0.957 0.02 27);

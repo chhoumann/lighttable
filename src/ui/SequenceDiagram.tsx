@@ -1,3 +1,4 @@
+import { X } from "lucide-react"
 import { useId, useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from "react"
 import { claimsOf, Inspector, listOf, Prose, Refs, useInspected, type Claim, type RefsProp } from "./atlas"
 import { act, Figure, fail, useLt } from "./context"
@@ -108,7 +109,7 @@ interface Drawing {
 const PANEL = 620
 
 function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Drawing & { width: number; column: number; name: string }) {
-  const arrow = useId()
+  const [arrow, cross] = [useId(), useId()]
   const slot = useRef<HTMLDivElement>(null)
   const [room, setRoom] = useState(0)
   useLayoutEffect(() => {
@@ -187,9 +188,9 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
     const wide = Math.max(...lines.map((text) => textWidth(text, SIZE)))
     const act = opens(step)
     marks.push(
-      <g key={key} className="lt-message" data-step={step.number} data-reply={step.reply || undefined} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-cited={step.claims.length > 0 || undefined} data-picked={picked === step.number || undefined} data-depth={depth % 2} aria-label={`${step.number}. ${step.from} to ${step.to}: ${step.label}`} {...(act ?? { role: "img" })}>
+      <g key={key} className="lt-message" data-step={step.number} data-reply={step.reply || undefined} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-cited={step.claims.length > 0 || undefined} data-picked={picked === step.number || undefined} data-depth={depth % 2} aria-label={`${step.number}. ${step.from} to ${step.to}: ${step.label}${step.refused ? ", refused" : ""}`} {...(act ?? { role: "img" })}>
         <rect className="lt-hit" x={self ? Math.min(from, from + side * (52 + wide)) : Math.min(from, to)} y={top - 14} width={self ? 52 + wide : Math.abs(to - from)} height={Math.max(line + 11, top + (lines.length - 1) * LINE + 6) - top + 14} />
-        <path className="lt-line" d={d} markerEnd={`url(#${arrow})`} />
+        <path className="lt-line" d={d} markerEnd={`url(#${step.refused ? cross : arrow})`} />
         <rect className="lt-chip" x={anchor === "middle" ? x - wide / 2 - 4 : anchor === "end" ? x - wide - 4 : x - 4} y={top - 13} width={wide + 8} height={lines.length * LINE + 1} />
         <text textAnchor={anchor}>{lines.map((text, i) => <tspan key={i} x={x} y={top + i * LINE}>{text}</tspan>)}</text>
         <circle cx={from} cy={line} r="10" /><text className="lt-number" x={from} y={line + 4} textAnchor="middle">{step.number}</text>
@@ -210,7 +211,7 @@ function Lanes({ actors, steps, opens, picked, panel, width, column, name }: Dra
       return <g key={actor.id} className="lt-actor" data-actor={actor.id}><rect x={at(actor.id) - column / 2 + BETWEEN / 2} y="0.5" width={column - BETWEEN} height={tall - 1} rx="8" /><text textAnchor="middle">{lines.map((line, i) => <tspan key={i} x={at(actor.id)} y={top + i * 18}>{line}</tspan>)}{subs.map((line, i) => <tspan key={`s${i}`} className="lt-sub" x={at(actor.id)} y={top + lines.length * 18 + i * 16 - 1}>{line}</tspan>)}</text></g>
     })}</svg></div>
     <svg className="lt-sequence" width={width} height={bottom} viewBox={`0 0 ${width} ${bottom}`} role="group" aria-label={name}>
-      <defs><marker id={arrow} viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.8 L7.5,4 L0,7.2 z" fill="context-stroke" /></marker></defs>
+      <defs><marker id={arrow} viewBox="0 0 8 8" refX="7.5" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0.8 L7.5,4 L0,7.2 z" fill="context-stroke" /></marker><marker id={cross} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="10" markerHeight="10" markerUnits="userSpaceOnUse"><path d="M1.5,1.5 L8.5,8.5 M8.5,1.5 L1.5,8.5" fill="none" stroke="context-stroke" strokeWidth="1.8" strokeLinecap="round" /></marker></defs>
       {frames}
       {actors.map((actor) => <line key={actor.id} className="lt-lifeline" x1={at(actor.id)} x2={at(actor.id)} y1={0} y2={bottom} />)}
       {marks}
@@ -230,7 +231,7 @@ function Listed({ steps, labelOf, opens, picked, panel }: Drawing) {
       <li key={key}>
         <div className="lt-step" data-step={step.number} data-refused={step.refused || undefined} data-claim={step.claims[0]?.status} data-cited={step.claims.length > 0 || undefined} data-picked={picked === step.number || undefined} {...act}>
           <span className="lt-step-number">{step.number}</span>
-          <div><small>{labelOf(step.from)} {step.from === step.to ? "" : <>{step.reply ? "answers" : "to"} {labelOf(step.to)}</>}</small><div className="lt-step-label">{step.label}</div></div>
+          <div><small>{labelOf(step.from)} {step.from === step.to ? "" : <>{step.reply ? "answers" : "to"} {labelOf(step.to)}</>}</small><div className="lt-step-label">{step.refused && <X aria-label="Refused:" />}{step.label}</div></div>
         </div>
         {picked === step.number && panel}
       </li>

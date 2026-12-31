@@ -14,7 +14,7 @@ body { margin: 0; background: var(--background); color: var(--foreground); font:
 ::selection { background: var(--lt-soft); }
 :where(button, input, textarea) { font: inherit; color: inherit; }
 button { padding: 0; border: 0; background: none; text-align: inherit; cursor: pointer; }
-a, button, summary, [role="button"] { touch-action: manipulation; }
+a, button, summary, label, input, [role="button"] { touch-action: manipulation; }
 :focus:not(:focus-visible) { outline: none; }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; border-radius: var(--lt-r-1); }
 code, pre { font-family: var(--font-mono); font-variant-ligatures: none; }
@@ -63,7 +63,8 @@ summary::-webkit-details-marker { display: none; }
 .lt-rail li[data-depth="3"] a { padding-block: 3px; padding-left: 22px; font-size: 12px; }
 .lt-rail li[data-depth="3"] + li[data-depth="2"] { margin-top: 6px; }
 .lt-rail li a:hover { background: var(--accent); color: var(--foreground); }
-.lt-rail li a[aria-current] { color: var(--foreground); font-weight: 550; }
+/* Drawn heavier, not set heavier: a wider word could wrap, and move every line below it. */
+.lt-rail li a[aria-current] { color: var(--foreground); -webkit-text-stroke: 0.3px; }
 main { padding: 36px calc(var(--lt-side) + 20px) 160px calc(var(--lt-side) + var(--lt-rail) + 16px); }
 
 /* The article: one edge on the left for all of it. */
@@ -122,10 +123,11 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 .lt-figure { margin: 36px 0 44px; }
 .lt-article > :is(h2, h3) + .lt-figure { margin-top: 18px; }
 .lt-figure > figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px 2px; margin-bottom: 14px; }
+.lt-figure > figcaption:has(+ .lt-toolbar) { margin-bottom: 10px; }
 .lt-figure-title { min-width: 0; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.45; overflow-wrap: anywhere; }
 .lt-figure-end { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin-left: auto; font-size: 13px; line-height: 20px; }
-/* The controls of a figure stand on a line of their own, above all of it and flush with its edge. */
-.lt-toolbar { display: flex; flex-basis: 100%; }
+/* The controls of a figure stand on a line of their own, flush with its edge. */
+.lt-toolbar { display: flex; margin-bottom: 14px; }
 .lt-source { color: var(--muted-foreground); font: 12px/20px var(--font-mono); text-decoration: underline; text-decoration-color: var(--input); text-underline-offset: 3px; transition: color 0.12s; }
 .lt-source:hover { color: var(--primary); text-decoration-color: currentColor; }
 .lt-panel, .lt-map { border-radius: var(--lt-r-3); background: var(--muted); }
@@ -135,8 +137,9 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 .lt-legend { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 10px 0 0 !important; padding: 0 !important; color: var(--muted-foreground); font-size: 13px; line-height: 20px; list-style: none; }
 .lt-panel > .lt-legend { margin: 0 0 14px !important; }
 .lt-legend li { display: flex; align-items: baseline; gap: 7px; margin: 0 !important; }
-.lt-legend i { align-self: center; }
-.lt-legend i, .lt-tip i, .lt-span-name i { width: 8px; height: 8px; border-radius: var(--lt-r-0); }
+.lt-chart .lt-texture { stroke: var(--muted); stroke-width: 1.4; }
+.lt-swatch { flex: none; align-self: center; }
+.lt-span-name i { width: 8px; height: 8px; border-radius: var(--lt-r-0); }
 .lt-segments { display: inline-flex; min-width: 0; padding: 2px; border-radius: var(--radius); background: var(--secondary); }
 .lt-segments button { min-height: 32px; padding: 0 12px; border-radius: var(--lt-r-2); color: var(--muted-foreground); font-size: 13px; font-weight: 500; line-height: 16px; text-align: center; transition: color 0.12s; }
 .lt-segments button[aria-pressed="true"] { background: var(--card); box-shadow: var(--lt-sheet); color: var(--foreground); }
@@ -156,7 +159,7 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 .lt-tip span { color: var(--muted-foreground); }
 .lt-tip b { font-variant-numeric: tabular-nums; }
 
-.lt-toggles { display: flex; flex-wrap: wrap; gap: 8px 22px; margin-bottom: 12px; font-size: 13px; line-height: 20px; }
+.lt-toggles { display: flex; flex-wrap: wrap; gap: 8px 22px; font-size: 13px; line-height: 20px; }
 .lt-toggles label { display: flex; align-items: center; gap: 9px; cursor: pointer; }
 .lt-toggles input { position: relative; width: 32px; height: 19px; margin: 0; border-radius: var(--radius); background: var(--input); appearance: none; cursor: pointer; transition: background-color 0.16s; }
 .lt-toggles input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%; background: var(--background); transition: translate 0.2s var(--lt-ease); }
@@ -188,11 +191,13 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 .lt-span-time { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .lt-span-time b { color: var(--destructive); font-weight: 550; }
 
-.lt-map { position: relative; background-image: radial-gradient(circle, var(--lt-dot) 1px, transparent 1.4px); background-size: 20px 20px; overflow: hidden; }
-.lt-map > svg { display: block; cursor: grab; touch-action: pan-y; user-select: none; }
+.lt-drawing { position: relative; }
+.lt-map { background-image: radial-gradient(circle, var(--lt-dot) 1px, transparent 1.4px); background-size: 20px 20px; overflow: hidden; }
+/* A finger that goes up or down scrolls the page, two zoom it, and one that goes sideways moves the drawing. */
+.lt-map > svg { display: block; cursor: grab; touch-action: pan-y pinch-zoom; user-select: none; }
 .lt-map > svg:active { cursor: grabbing; }
 .lt-map > svg > g { transform-origin: 0 0; }
-.lt-map > svg[data-still] { cursor: default; }
+.lt-map > svg[data-still] { cursor: default; touch-action: manipulation; }
 .lt-node rect { fill: var(--card); stroke: var(--lt-faint); transition: stroke 0.12s; }
 .lt-node:hover rect { stroke: var(--primary); }
 .lt-map .lt-node text { fill: var(--foreground); font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
@@ -217,7 +222,8 @@ blockquote { padding-left: 1.3em; color: var(--lt-ink-2); font-style: italic; }
 .lt-lines { position: relative; border-radius: var(--radius); background: var(--muted); timeline-scope: --lt-x; overflow: hidden; }
 .lt-lines::after { content: ""; position: absolute; inset: 0 0 0 auto; width: 48px; background: linear-gradient(to right, transparent, var(--muted)); opacity: 0; pointer-events: none; animation: lt-fade linear both; animation-timeline: --lt-x; }
 @keyframes lt-fade { 0%, 96% { opacity: 1; } 100% { opacity: 0; } }
-.lt-lines-scroll { max-height: 620px; padding: 8px 0; overflow: auto; overscroll-behavior-x: contain; scroll-timeline: --lt-x x; }
+/* In a low window it leaves some of the page to swipe. */
+.lt-lines-scroll { max-height: min(620px, 75svh); padding: 8px 0; overflow: auto; overscroll-behavior-x: contain; scroll-timeline: --lt-x x; }
 .lt-lines-scroll:focus-visible { outline-offset: -2px; border-radius: var(--radius); }
 .lt-rows { min-width: max-content; font: 13px/22px var(--font-mono); font-variant-ligatures: none; tab-size: 4; }
 .lt-row { display: flex; }
@@ -405,6 +411,7 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
 }
 @media (min-width: 641px) and (max-width: 1279px) {
   .lt-drawer { inset: auto 0 0; width: 100%; height: var(--lt-foot); border-top: 1px solid var(--border); border-left: 0; box-shadow: var(--lt-pop); translate: 0 24px; }
+  .lt-shell[data-evidence] { --lt-rest: var(--lt-foot); }
   .lt-shell[data-evidence] main { padding-bottom: calc(var(--lt-foot) + 80px); }
 }
 @media (max-width: 640px) {
@@ -432,6 +439,16 @@ button.lt-hunk-header:hover { color: var(--primary); text-decoration: underline;
   .lt-source { padding-block: 12px; }
   .lt-source { min-width: 44px; margin-block: -12px; text-align: right; }
   .lt-figure > figcaption { row-gap: 14px; }
+  /* A hand on the controls of a figure would cover what stands below them. So here they come after it, and follow the foot of the window while it is longer than that. */
+  .lt-figure:has(> .lt-toolbar) { display: flex; flex-direction: column; }
+  .lt-figure > figcaption:has(+ .lt-toolbar) { margin-bottom: 14px; }
+  .lt-toolbar { position: sticky; bottom: var(--lt-rest, 0px); z-index: 2; order: 1; margin: 6px -18px 0; padding: 8px 18px; background: var(--background); box-shadow: 0 -10px 10px -4px var(--background); }
+  /* What the keyboard reaches comes to rest above them, also when their switches take two lines. */
+  .lt-figure:has(> .lt-toolbar) :is(button, a, summary, [tabindex]) { scroll-margin-bottom: calc(var(--lt-rest, 0px) + 120px); }
+  /* They are in view already, and room below them would scroll the page at every one. */
+  .lt-figure:has(> .lt-toolbar) > .lt-toolbar :is(button, input, [tabindex]) { scroll-margin-bottom: 0; }
+  .lt-map-tools { position: static; justify-content: flex-end; margin-top: 8px; }
+  .lt-map-tools button { width: 44px; height: 44px; }
   .lt-files summary, .lt-toggles label { min-height: 44px; }
   button.lt-hunk-header { min-height: 44px; margin-bottom: 0; }
   .lt-article .lt-ref svg { top: 15px; }

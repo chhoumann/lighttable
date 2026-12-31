@@ -122,6 +122,8 @@ Documents can also import local `./component.tsx` modules (with plain CSS).
 | `<Callout tone? title?>` | Opt-in note (`info`, `warn`, `danger`). |
 | `<Html title? caption?>` / ```` ```html live ```` | Raw HTML, SVG, CSS, and JavaScript inside a sandboxed null-origin iframe (no JSX escaping) that inherits the page's live light/dark CSS tokens and fonts, labeled `Author HTML`. |
 
+Controls sit below each figure on a phone; vertical swipes on figures scroll the page, but swipes inside long code blocks scroll the code first and then the page; and no change is shown by color alone.
+
 ## Images
 
 Standard Markdown images work wherever Markdown does, including inside `<Callout>` and `<ConceptCallout>`, using paths relative to the document file inside the document folder.

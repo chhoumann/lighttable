@@ -37,7 +37,7 @@ export const SCENES: Scene[] = [
   { name: "trust", at: '[data-kind="trust"]', shows: { wide: [[".lt-trust tbody tr:not(.lt-group)", 5]], phone: [[".lt-trust tbody tr:not(.lt-group)", 2]] } },
   { name: "sequence", at: judgeSequence, shows: { wide: [[steps, 11]], phone: [[steps, 10]] } },
   { name: "states", at: states, shows: { wide: [[`${states} .lt-map`, 1], [".lt-standing tbody tr", 7]], phone: [[`${states} .lt-card`, 4], [".lt-standing tbody tr", 1]] } },
-  { name: "schema", at: '[data-kind="schema"]', shows: { wide: [[".lt-erd-table", 6], [".lt-erd-label", 6]], phone: [[".lt-migrations button[aria-pressed]", 5], [".lt-erd-table", 1]] } },
+  { name: "schema", at: '[data-kind="schema"]', shows: { wide: [[".lt-erd-table", 6], [".lt-erd-label", 6]], phone: [[".lt-erd-table", 2], ['[data-kind="schema"] .lt-segments', 1]] } },
   { name: "evidence", at: "#what-is-stored", click: ['.lt-cite[data-ref="lt:dash-facts#/workstreamTables"]'], shows: { wide: [[run, 3]], phone: [[run, 3]] } },
   { name: "detail-part", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-map-body`, around: 16, only: "wide", shows: { wide: [[`${map} .lt-node`, 14], [`${map} .lt-part`, 5]] } },
   { name: "detail-panel", at: map, click: [`${map} [data-node="hub"]`], part: `${map} .lt-inspector`, around: 16, only: "wide", shows: { wide: [[`${map} .lt-part`, 5]] } },
@@ -51,13 +51,15 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
   await tab.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 2, y: 2 })
   const { clip, problems } = await tab.evaluate(async (at, part, around, shows) => {
     // Room around a part shows the page behind it, and nothing else.
-    if (around) document.querySelector<HTMLElement>(`${at} > figcaption`)!.style.visibility = "hidden"
+    if (around) for (const above of document.querySelectorAll<HTMLElement>(`${at} > :is(figcaption, .lt-toolbar)`)) above.style.visibility = "hidden"
     const box = (item: Element | string) => (typeof item === "string" ? document.querySelector(item)! : item).getBoundingClientRect()
     scrollTo({ top: scrollY + box(at).top - 72, behavior: "instant" })
     await new Promise((resolve) => setTimeout(resolve, 700))
     const whole = part ? box(part) : { x: 0, y: 0, width: innerWidth, height: innerHeight }
     const clip = { x: whole.x - around, y: whole.y - around, width: whole.width + 2 * around, height: Math.min(whole.height + 2 * around, part === ".lt-drawer" ? 640 : Infinity) }
-    const foot = clip.y + clip.height
+    // On a phone the controls of a figure stand over the foot of the page, and what is under them is not in the picture.
+    const controls = part ? undefined : [...document.querySelectorAll(".lt-toolbar")].map((item) => box(item)).find(({ bottom }) => Math.abs(bottom - innerHeight) < 1)
+    const foot = controls?.top ?? clip.y + clip.height
     const bars = part ? [] : [...document.querySelectorAll(".lt-top, .lt-actors")].map((item) => box(item)).filter(({ top }) => top < 60)
     const head = Math.max(clip.y, ...bars.map(({ bottom }) => bottom))
     const drawer = document.querySelector(".lt-drawer[data-open]")
@@ -68,7 +70,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
     for (const unit of document.querySelectorAll<HTMLElement | SVGElement>(units)) {
       const parts = unit.matches("tr") && getComputedStyle(unit).display !== "table-row" ? [...unit.children] as HTMLElement[] : [unit]
       // A card goes with its name, and a row with its lines.
-      for (const item of parts) if (cut(item, 12)) for (const each of [item.matches(".lt-card > button") ? item.parentElement! : item, ...item.querySelectorAll<HTMLElement>("th, td")]) {
+      for (const item of parts) if (cut(item, 12)) for (const each of [item.matches(".lt-card > button, .lt-erd-name") ? item.parentElement! : item, ...item.querySelectorAll<HTMLElement>("th, td")]) {
         each.style.visibility = "hidden"
         each.style.borderColor = "transparent"
       }
@@ -94,6 +96,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
         const fold = parent.closest("[data-folded]")
         if (line.width < 2 || (fold && line.top >= box(fold).bottom - 2) || line.right <= clip.x || line.left >= clip.x + clip.width || line.bottom <= clip.y || line.top >= foot) continue
         const inBar = parent.closest(".lt-top, .lt-actors, .lt-rail, .lt-drawer")
+        if (controls && parent.closest(".lt-toolbar")) continue
         if (line.bottom > foot + 1 || (!inBar && line.top < head - 1 && line.bottom > head + 3)) problems.push(`cuts through "${text.textContent!.trim().slice(0, 50)}"`)
         else if (!parent.closest(".lt-rail")) last = Math.max(last, line.bottom)
       }
@@ -102,7 +105,7 @@ export async function frame(tab: Tab, scene: Scene, size: keyof typeof SIZES): P
     for (const [selector, count] of shows) {
       const there = [...document.querySelectorAll(selector)].filter((item) => {
         const { top, bottom, width } = box(item)
-        return width > 0 && top >= head - 1 && bottom <= foot + 1 && (item as HTMLElement).checkVisibility({ visibilityProperty: true })
+        return width > 0 && top >= head - 1 && bottom <= (item.closest(".lt-toolbar") ? innerHeight : foot) + 1 && (item as HTMLElement).checkVisibility({ visibilityProperty: true })
       }).length
       if (there < count) problems.push(`shows ${there} of ${count} ${selector}`)
     }

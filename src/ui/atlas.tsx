@@ -2,6 +2,7 @@ import { ChevronDown, FileSearch, X } from "lucide-react"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react"
 import { claimStatus, nameOf, resolveRef, TruthError, type Bundle, type Capture, type Status } from "../model.ts"
 import { asRef, fail, InlineCode, useLt } from "./context"
+import { footOf, footOfPage } from "./keep.ts"
 
 /* What the atlas components share: evidence in their data, change marks, and the panel that says more about one part. */
 
@@ -129,9 +130,11 @@ export function Inspector({ title, meta, docked, trigger, close, children }: { t
     if (!box.current!.hasAttribute("data-docked")) return
     const [panel, part] = [box.current!.getBoundingClientRect(), trigger.current!.getBoundingClientRect()]
     const floats = getComputedStyle(box.current!).position === "sticky"
-    // The part moves up out of the way of a panel that floats, with what comes next. One in its own place comes into view, as far as the part can stay there too.
+    // The part moves up out of the way of a panel that floats, with what comes next. One in its own place comes into view, as far as the part can stay there too. Controls that follow the foot of the page never hide its name and the way to close it.
+    const foot = footOf(box.current!)
     const bar = document.querySelector(".lt-top")!.getBoundingClientRect().bottom + (box.current!.closest("figure")!.querySelector<HTMLElement>(".lt-actors")?.offsetHeight ?? 0)
-    const by = floats ? part.bottom + 64 - panel.top : Math.min(panel.bottom + 16 - innerHeight, part.top - bar - 16)
+    const least = foot < footOfPage() ? box.current!.querySelector("header")!.getBoundingClientRect().bottom + 16 - foot : 0
+    const by = floats ? part.bottom + 64 - panel.top : Math.max(Math.min(panel.bottom + 16 - foot, part.top - bar - 16), least)
     if (by > 0) scrollBy({ top: by, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" })
   }, [title, trigger])
   return (

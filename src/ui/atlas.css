@@ -138,9 +138,9 @@ button.lt-card-link { padding-block: 12px; }
 .lt-map-body > .lt-inspector[data-docked] > .lt-inspector-body > :first-child { margin-top: 0 !important; }
 .lt-inspector[data-docked] :is(.lt-part, p) { break-inside: avoid; }
 /* A list is many screens long, so there it follows the foot of the window. */
-:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector[data-docked] { position: sticky; bottom: 12px; z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; padding: 0; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector[data-docked] { position: sticky; bottom: calc(var(--lt-rest, 0px) + 12px); z-index: 3; display: flex; flex-direction: column; max-width: var(--lt-column); max-height: min(48dvh, 420px); margin: 14px auto 0; padding: 0; background: var(--popover); box-shadow: var(--lt-pop); overflow: hidden; }
 :is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > header { padding: 14px 18px 0; }
-:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; columns: auto; overflow-y: auto; overscroll-behavior: contain; }
+:is(.lt-map-body, [data-kind="states"]):has(.lt-cards) > .lt-inspector > .lt-inspector-body { min-height: 0; padding: 0 18px 18px; columns: auto; overflow-y: auto; }
 .lt-inspector-body:focus-visible { outline-offset: -3px; }
 /* More waits below: the last lines fade out above an arrow, never under it. */
 .lt-inspector[data-docked][data-more]::after { content: ""; position: absolute; inset: auto 0 0; height: 84px; background: linear-gradient(to top, var(--popover) 38px, transparent); pointer-events: none; }
@@ -213,6 +213,7 @@ button.lt-card-link { padding-block: 12px; }
 .lt-step[role="button"] { cursor: pointer; }
 .lt-step[data-cited] .lt-step-label { text-decoration: underline; text-decoration-color: color-mix(in oklch, var(--primary) 60%, transparent); text-underline-offset: 3px; }
 .lt-step[data-refused] .lt-step-label { color: var(--destructive); }
+.lt-step-label > svg { width: 13px; height: 13px; margin-right: 5px; stroke-width: 2px; vertical-align: -1.5px; }
 .lt-step[data-picked] .lt-step-number { background: var(--primary); box-shadow: none; color: var(--primary-foreground); }
 .lt-steps .lt-step-frame { margin: 10px 0 !important; padding: 4px 14px; border-radius: var(--radius); background: var(--muted); }
 .lt-step-frame .lt-step-frame { background: var(--background); }
@@ -275,7 +276,9 @@ button.lt-erd-label:hover { color: var(--primary); }
 .lt-erd-row[data-tall] > .lt-erd-column { padding: 2px 0; line-height: 18px; word-break: break-all; }
 .lt-erd-row[data-tall] > .lt-erd-type { grid-column: 3; line-height: 18px; text-align: left; white-space: normal; word-break: break-all; }
 .lt-erd-type > [data-apart] { display: block; }
-.lt-erd-tie { grid-column: 3 / -1; margin-right: -8px; overflow-wrap: anywhere; color: var(--lt-ink-2); font: 500 12px/18px var(--font-sans); }
+.lt-erd-tie { position: relative; grid-column: 3 / -1; margin-right: -8px; overflow-wrap: anywhere; color: var(--lt-ink-2); font: 500 12px/18px var(--font-sans); }
+/* With the signs of the rows. */
+.lt-erd-tie > .lt-erd-sign { position: absolute; left: calc(-20px - var(--keys)); font-family: var(--font-mono); }
 .lt-erd-more { flex: none; margin-left: calc(var(--keys) + 32px); color: var(--muted-foreground); font-family: var(--font-sans); }
 .lt-erd-more[data-lit] { color: var(--foreground); }
 /* What a migration leaves alone goes grey and sinks into the canvas. It can still be read. */
@@ -325,7 +328,7 @@ button.lt-erd-label:hover { color: var(--primary); }
 
 /* Paper does not scroll, so there a drawing is made as small as the page is narrow. The tangent of an angle divides one length by another. */
 @media print {
-  :is(.lt-actors, .lt-inspector, .lt-figure > figcaption) { position: static !important; }
+  :is(.lt-actors, .lt-inspector, .lt-toolbar) { position: static !important; }
   :is(.lt-erd, .lt-map, [data-kind="sequence"] > div) { container-type: inline-size; height: auto !important; break-inside: avoid; overflow: visible; }
   :is(.lt-erd > div, .lt-map > svg, .lt-lanes) { zoom: min(1, tan(atan2(100cqw, var(--width)))); }
   /* The names of the parts are in the drawing. */
@@ -347,11 +350,16 @@ button.lt-erd-label:hover { color: var(--primary); }
   .lt-grid-table .lt-group th, .lt-grid-table thead + tbody .lt-group th { padding: 0; }
   :is(.lt-columns, .lt-standing) tbody td:not([data-empty]) { display: grid; align-items: baseline; grid-template-columns: 92px minmax(0, 1fr); margin-top: 2px; }
   .lt-rules > li { grid-template-columns: minmax(0, 1fr); }
-  /* The views of a map stay at hand while its list scrolls by. */
-  .lt-figure[data-kind="map"] > figcaption { position: sticky; top: var(--lt-top); z-index: 2; margin-inline: -18px; padding: 8px 18px; background: var(--background); }
   .lt-migrations button[aria-pressed], .lt-standing > summary { min-height: 44px; }
   .lt-migrations > :first-child { grid-column: 1 / -1; }
   .lt-article .lt-migrations .lt-refs { margin-block: 0; padding-top: 0; }
   .lt-summary { font-size: 17px; }
   .lt-concept { padding: 16px 18px; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  /* What a schema's controls and its migrations change is the drawing. The columns of one table come after them. */
+  .lt-figure:has(> .lt-erd) > .lt-migrations { order: 2; margin: 8px 0 0; }
+  .lt-figure:has(> .lt-erd) > :is(.lt-table-detail, .lt-schema-part) { order: 3; }
+  /* Its panel stands on the controls, not over them. */
+  .lt-figure:has(> .lt-toolbar) > .lt-map-body:has(.lt-cards) > .lt-inspector[data-docked] { bottom: calc(var(--lt-rest, 0px) + 72px); }
 }

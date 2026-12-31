@@ -192,6 +192,9 @@ function setupField() {
   new ResizeObserver(draw).observe(canvas)
   new MutationObserver(draw).observe(root, { attributes: true, attributeFilter: ["data-theme"] })
   darkQuery.addEventListener("change", draw)
+  // Another screen or a zoom can change the pixels of the canvas and leave its size. The query holds only for the ratio it was made with.
+  const watchPixels = () => window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`).addEventListener("change", () => { draw(); watchPixels() }, { once: true })
+  watchPixels()
 }
 
 setupThemeToggle()
