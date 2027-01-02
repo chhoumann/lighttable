@@ -53,13 +53,16 @@ async function ways(name: string, doc: string): Promise<Record<string, string>> 
   }
 }
 
-/** Opens a page that counts how often its app starts and mounts, and holds it to having had no problem. */
+/** Opens a page that counts how often its theme is set up, and its app starts and mounts, and holds it to having had no problem. */
 async function visit(address: string, run: (tab: Tab) => Promise<void>, viewport: (typeof CASES)[number] = CASES[0]) {
   await Tab.use(session.cdp, async (tab) => {
     await tab.configure(viewport)
     await tab.send("Page.addScriptToEvaluateOnNewDocument", { source: `{
       let app
-      window.starts = window.mounts = 0
+      window.themes = window.starts = window.mounts = 0
+      const media = window.matchMedia
+      // Only the theme script asks this.
+      window.matchMedia = (query) => (query.includes("prefers-color-scheme") && window.themes++, media(query))
       Object.defineProperty(window, "Lighttable", { get: () => app, set(next) {
         window.starts++
         app = { ...next, mount: (...args) => { window.mounts++; next.mount(...args) } }
@@ -70,9 +73,9 @@ async function visit(address: string, run: (tab: Tab) => Promise<void>, viewport
     // Longer than any host or handler here waits before it runs something.
     await tab.evaluate(() => new Promise((resolve) => setTimeout(resolve, 900)))
     assert.deepEqual(await tab.evaluate(() => {
-      const { starts, mounts } = window as unknown as { starts: number; mounts: number }
-      return { starts, mounts, shells: document.querySelectorAll(".lt-shell").length, left: document.querySelectorAll("script[data-lighttable], body > img").length }
-    }), { starts: 1, mounts: 1, shells: 1, left: 0 })
+      const { themes, starts, mounts } = window as unknown as { themes: number; starts: number; mounts: number }
+      return { themes, starts, mounts, shells: document.querySelectorAll(".lt-shell").length, left: document.querySelectorAll("script[data-lighttable], body > img").length }
+    }), { themes: 1, starts: 1, mounts: 1, shells: 1, left: 0 })
     assert.deepEqual(tab.takeProblems(), { consoleErrors: [], exceptions: [], failedRequests: [] })
   })
 }
