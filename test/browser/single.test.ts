@@ -5,8 +5,8 @@ import { readFileSync } from "node:fs"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { components as newComponents, demo as newDemo, document as page, lighttable, ok } from "../fixture.ts"
-import { Tab, waitFor } from "./chrome.ts"
+import { demo as newDemo, document as page, lighttable, ok } from "../fixture.ts"
+import { Tab } from "./chrome.ts"
 import { browser, CASES, press, until } from "./session.ts"
 
 /* A page in one file, where a reader can meet it: on disk, on a server, and in the sandbox of a host that inserts it with innerHTML. */
@@ -81,14 +81,15 @@ const WAYS = ["from disk", "from a server", "inserted in a sandbox", "inserted i
 
 describe("a page in one file", { concurrency: 4 }, () => {
   let demo: Record<string, string>
-  let components: Record<string, string>
+  let framed: Record<string, string>
   let nasty: Record<string, string>
   const code = "<!-- <script> --> </script> </style> <~/script>"
   before(async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
     const doc = page(`# Nasty\n\n<p id="raw">{String.raw\`${code}\`}</p>\n\n<Code capture="nasty" />\n\n<Html>\n<p id="p">frame</p><script>p.textContent = "</scr" + "ipt>"</script>\n</Html>\n`)
     ok(await lighttable(["capture", "--dir", doc, "--id", "nasty", "--", process.execPath, "-e", `console.log(${JSON.stringify(code)})`]))
-    ;[demo, components, nasty] = await Promise.all([ways("demo", newDemo()), ways("components", newComponents()), ways("nasty", doc)])
+    const frame = page(`# Framed\n\n<Html>\n<p>frame</p><script>setInterval(() => parent.postMessage({ fonts: [...document.fonts].map((face) => face.family.replaceAll('"', "") + " " + face.status).sort().join() || "none" }, "*"), 100)</script>\n</Html>\n`)
+    ;[demo, framed, nasty] = await Promise.all([ways("demo", newDemo()), ways("framed", frame), ways("nasty", doc)])
   })
   after(() => void server.close())
 
@@ -121,16 +122,13 @@ describe("a page in one file", { concurrency: 4 }, () => {
     }))
   }
 
-  test("a sandbox follows the system's theme, and its frames have the fonts of the page", () => visit(components["inserted in a sandbox"]!, async (tab) => {
-    assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), "dark")
-    await tab.evaluate(() => document.querySelector("iframe")!.scrollIntoView({ block: "center" }))
-    await waitFor(async () => {
-      const { targetInfos } = await session.cdp.send("Target.getTargets")
-      const { targetId } = targetInfos.find((item: { type: string; browserContextId: string }) => item.type === "iframe" && item.browserContextId === tab.browserContextId)
-      const { sessionId } = await session.cdp.send("Target.attachToTarget", { targetId, flatten: true })
-      const { result } = await session.cdp.send("Runtime.evaluate", { expression: "[...document.fonts].map((face) => face.family.replaceAll('\"', '') + ' ' + face.status).sort().join()", returnByValue: true }, sessionId)
-      await session.cdp.send("Target.detachFromTarget", { sessionId })
-      return result.value === "Inter Variable loaded,JetBrains Mono Variable loaded"
-    }, { what: "the fonts of a frame" })
-  }, CASES[1]))
+  for (const way of ["from a server", "inserted in a sandbox"]) {
+    test(`its frames have the fonts of the page, which follows the system's theme: ${way}`, () => visit(framed[way]!, async (tab) => {
+      assert.equal(await tab.evaluate(() => document.documentElement.dataset.theme), "dark")
+      // The frame tells, because Chrome gives one inside a sandbox no target of its own to ask.
+      await until("the fonts of the frame", () => tab.evaluate(() => new Promise<boolean>((resolve) => {
+        addEventListener("message", ({ data }) => { if (data?.fonts) resolve(data.fonts === "Inter Variable loaded,JetBrains Mono Variable loaded") })
+      })))
+    }, CASES[1]))
+  }
 })
