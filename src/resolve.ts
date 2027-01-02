@@ -91,7 +91,8 @@ function leaksInCapture(id: string, capture: Capture, replayed?: ReplayResult["r
   })])]
 }
 
-export function resolve(doc: string): Resolved {
+/** `addressOf` is how the page reaches an image: by its published name, unless the page holds the image itself. */
+export function resolve(doc: string, addressOf: (name: string, content: Uint8Array) => string = (name) => `./${name}`): Resolved {
   const name = ["index.mdx", "index.md"].find((file) => existsSync(path.join(doc, file)))
   if (!name) throw new BuildError(`${doc} has no index.mdx or index.md. lighttable init writes one.`)
   const entry = publishable(doc, path.join(doc, name))
@@ -142,7 +143,7 @@ export function resolve(doc: string): Resolved {
       if (tag === "img" && !image) return refuse(`${url} is not an image a page can show: that is a PNG, JPEG, WebP or GIF, or an SVG with xmlns="http://www.w3.org/2000/svg"`)
       const target = `media/${createHash("sha256").update(bytes).digest("hex").slice(0, 10)}${image ? `.${image.type}` : path.extname(file)}`
       media.set(target, file)
-      return { url: `./${target}`, width: image?.width, height: image?.height }
+      return { url: addressOf(target, bytes), width: image?.width, height: image?.height }
     },
   })
   for (const { message, line, column } of parsed.problems) errors.push(`${name}:${line}:${column}: ${message}`)

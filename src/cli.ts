@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs"
 import path from "node:path"
 import { parseArgs, portArg, usage, UsageError, type Command } from "./args.ts"
 import { buildDocument, devDocument, serveDocument } from "./build.ts"
@@ -6,9 +6,9 @@ import { capture } from "./capture.ts"
 import { DEFAULT_JOBS, replay } from "./replay.ts"
 import { shortSha, showValue, TruthError } from "./model.ts"
 import { BuildError, type Resolved } from "./resolve.ts"
+import { ARTIFACT_BYTES, bytes } from "./single.ts"
 
 const DIR = { name: "dir", value: "<docDir>", help: "The document folder: index.mdx and its captures/ (default .)." }
-const OUT = { name: "out", value: "<dir>", help: "Where the static page goes (default <docDir>/dist)." }
 
 const PORT = { name: "port", value: "<n>", help: "The port to serve on." }
 
@@ -124,16 +124,21 @@ const COMMANDS: Command[] = [
   {
     name: "build",
     summary: "Check every reference and build a static page.",
-    details: "Any Markdown is a valid document. The build fails only on an lt: reference without evidence, a capture changed after it was taken, MDX that does not render, an image a browser could not show, a leaked secret, or a file from outside the document folder.",
+    details: "Any Markdown is a valid document. The build fails only on an lt: reference without evidence, a capture changed after it was taken, MDX that does not render, an image a browser could not show, a leaked secret, or a file from outside the document folder. With --single-file it also notes what would keep the page from working as a GitHub PR artifact: more than 1 MiB, or anything it loads from the web.",
     positionals: [],
-    flags: [DIR, OUT],
+    flags: [
+      DIR,
+      { name: "out", value: "<path>", help: "The folder the static page goes in (default <docDir>/dist). With --single-file, a path ending in .html or .htm is the file itself." },
+      { name: "single-file", help: "Write one HTML file that holds its scripts, styles, fonts and images, and nothing beside it." },
+    ],
     async run(args) {
       const doc = docDir(args.get("dir"))
-      const out = path.resolve(args.get("out") ?? path.join(doc, "dist"))
-      const resolved = await buildDocument(doc, out)
-      for (const { ref, value } of resolved.bundle.refs) if (value !== undefined) console.log(`  ${ref} = ${showValue(value).split("\n")[0]!.slice(0, 80)}`)
-      report(resolved)
-      console.log(path.join(out, "index.html"))
+      const single = args.has("single-file")
+      const built = await buildDocument(doc, path.resolve(args.get("out") ?? path.join(doc, "dist")), { single })
+      for (const { ref, value } of built.bundle.refs) if (value !== undefined) console.log(`  ${ref} = ${showValue(value).split("\n")[0]!.slice(0, 80)}`)
+      report(built)
+      if (single) console.log(`One file of ${bytes(statSync(built.page).size)}; a GitHub PR artifact holds up to ${bytes(ARTIFACT_BYTES)}`)
+      console.log(built.page)
       return 0
     },
   },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react"
-import { fail } from "./context"
+import { fail, useLt } from "./context"
 import { onTheme, themeTokens } from "./theme"
 
 const CDN = "https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://esm.sh"
@@ -34,7 +34,7 @@ const BRIDGE = `(() => {
   addEventListener("message", (event) => {
     if (event.source !== parent || !event.data) return
     for (const [name, value] of Object.entries(event.data.tokens || {})) document.documentElement.style.setProperty(name, value)
-    for (const [family, bytes] of event.data.fonts || []) new FontFace(family, bytes, { weight: "100 900" }).load().then((face) => { document.fonts.add(face); report() }, () => {})
+    for (const [family, source] of event.data.fonts || []) new FontFace(family, source, { weight: "100 900" }).load().then((face) => { document.fonts.add(face); report() }, () => {})
     report()
   })
   addEventListener("DOMContentLoaded", () => { report(); new ResizeObserver(report).observe(document.body) })
@@ -60,11 +60,19 @@ function pageOf(html: string, tokens: Record<string, string>) {
   return `<!doctype html><html style="${theme}"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${POLICY}"><style>*{box-sizing:border-box}html{overflow-y:hidden;scrollbar-width:thin}body{display:flow-root;margin:0;color:var(--foreground);background:transparent;font:15px/1.6 var(--font-sans);-webkit-font-smoothing:antialiased}svg,img{max-width:100%}</style><script>${BRIDGE}</script></head><body>${html}</body></html>`
 }
 
-/** The page's fonts, for frames that cannot load them: they have no origin. A page opened from disk may not read its own files, and its frames use the system's. */
-let fonts: Promise<[string, ArrayBuffer][]> | undefined
-const loadFonts = () => (fonts ??= location.protocol.startsWith("http")
-  ? Promise.all([["Inter Variable", "inter-latin-opsz-normal"], ["JetBrains Mono Variable", "jetbrains-mono-latin-wght-normal"]].map(async ([family, file]) => [family!, await (await fetch(`./fonts/${file}.woff2`)).arrayBuffer()] as [string, ArrayBuffer])).catch(() => [])
-  : Promise.resolve([]))
+const FONTS: Record<string, string> = { "Inter Variable": "inter-latin-opsz-normal", "JetBrains Mono Variable": "jetbrains-mono-latin-wght-normal" }
+/** A page in one file holds its fonts in its own styles, and a frame reads them as they stand there. */
+const heldFonts = () => [...document.styleSheets].filter((sheet) => !sheet.href).flatMap((sheet) => [...sheet.cssRules]).flatMap((rule): [string, string][] => {
+  const family = rule instanceof CSSFontFaceRule && rule.style.getPropertyValue("font-family").replace(/["']/g, "")
+  return family && family in FONTS ? [[family, (rule as CSSFontFaceRule).style.getPropertyValue("src")]] : []
+})
+/** The page's fonts, for frames that cannot load them: they have no origin. A page opened from disk may not read the files beside it, and its frames use the system's. */
+let fonts: Promise<[string, ArrayBuffer | string][]> | undefined
+const loadFonts = () => (fonts ??= (async () => {
+  const held = heldFonts()
+  if (held.length || !location.protocol.startsWith("http")) return held
+  return Promise.all(Object.entries(FONTS).map(async ([family, file]): Promise<[string, ArrayBuffer]> => [family, await (await fetch(`./fonts/${file}.woff2`)).arrayBuffer()]))
+})().catch(() => []))
 
 /**
  * Author HTML in a sandbox with no origin: it can run scripts and use the theme, and it cannot reach this page, its
@@ -72,6 +80,7 @@ const loadFonts = () => (fonts ??= location.protocol.startsWith("http")
  */
 export function HtmlFrame({ html, title = "Author HTML", caption }: { html: string; title?: string; caption?: string }) {
   if (typeof html !== "string") fail("Html", "takes its HTML as it is between <Html> and </Html> on lines of their own, or as html={`...`}")
+  useLt().frame?.(html)
   const frame = useRef<HTMLIFrameElement>(null)
   // The first theme ships in the page, so nothing flashes; later ones arrive by message, so the frame keeps its state.
   const [page, setPage] = useState<string>()

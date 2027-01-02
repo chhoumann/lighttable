@@ -8,7 +8,9 @@ import { UsageError } from "./args.ts"
 import { bundleDocument, type Bundled } from "./bundle.ts"
 import type { Bundle } from "./model.ts"
 import { BUNDLE_FILE, BuildError, OUT_DIR, resolve, type Resolved } from "./resolve.ts"
+import { artifactWarnings, dataUri, embed, inlined, readerStyles, typeOf } from "./single.ts"
 import { decodeText } from "./text.ts"
+import { webAssets } from "./web.ts"
 
 /*
   Writes a resolved document as a static page: the prebuilt reader app, the
@@ -20,7 +22,10 @@ import { decodeText } from "./text.ts"
 
 /** dist/app, beside the built CLI. */
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "app")
-const GENERATOR = 'name="generator" content="lighttable"'
+/** What the page says made it, in the place of its head that is above everything a document put in it. */
+const madeBy = (page: string) => /<meta name="generator" content="([^"]*)"/.exec(readFileSync(page, "utf8"))?.[1]
+const FOLDER = "lighttable"
+const ONE_FILE = "lighttable, one file"
 
 const hashed = (name: string, content: string | Uint8Array) => {
   const { name: stem, ext } = path.parse(name)
@@ -29,62 +34,86 @@ const hashed = (name: string, content: string | Uint8Array) => {
 
 const dataOf = (bundle: Bundle) => `JSON.parse(${JSON.stringify(JSON.stringify(bundle))})`
 
-/** The document as a classic script that hands itself to the app. React comes from the app, so a page holds one copy. */
-async function scriptOf({ bundle, code, imports, entry }: Resolved): Promise<Bundled> {
-  if (!imports) return { js: `Lighttable.mount((function () {\n${code}})(Lighttable.jsx).default, ${dataOf(bundle)})\n`, css: "", files: new Map() }
-  return bundleDocument(entry, code, dataOf(bundle))
+/** The document's own code, as a classic script that leaves the document with the app. React comes from the app, so a page holds one copy. */
+async function codeOf({ code, imports, entry }: Resolved): Promise<Bundled> {
+  if (!imports) return { js: `Lighttable.document = (function () {\n${code}})(Lighttable.jsx).default\n`, css: "", files: new Map() }
+  return bundleDocument(entry, code)
 }
 
+/** Renders the document as a reader's browser would, and gives its markup and the HTML of the frames in it. */
 async function renderOnce(js: string, { entry }: Bundle) {
-  const { render } = (await import(path.join(APP, "check.js"))) as { render: (script: string) => string }
+  const { render } = (await import(path.join(APP, "check.js"))) as typeof import("./ui/check.tsx")
   try {
-    render(js)
+    return render(js)
   } catch (error) {
     const message = (error instanceof Error ? error.message : String(error)).split("\n")[0]!
     throw new BuildError(message.startsWith(`${entry}:`) ? message : `${entry}: this document does not render: ${message}`)
   }
 }
 
-/** A build empties its folder first, so it only takes one that is empty or that an earlier build made. */
-function checkOut(out: string) {
-  if (!existsSync(out) || readdirSync(out).length === 0) return
-  const page = path.join(out, "index.html")
-  if (!existsSync(page) || !readFileSync(page, "utf8").includes(GENERATOR)) throw new UsageError(`${out} holds files no lighttable build wrote, and a build would delete them. Choose another --out.`)
+/**
+ * A build deletes what is at its --out first, so it only takes a file or a folder that an earlier build made, or an
+ * empty folder. A page in one file can be put in any folder, so it does not speak for what is beside it.
+ */
+function checkOut(out: string, page: string) {
+  const found = statSync(out, { throwIfNoEntry: false })
+  if (!found) return
+  const refuse = (why: string) => { throw new UsageError(`${out} ${why}. Choose another --out.`) }
+  if (found.isDirectory() === (out === page)) refuse(found.isDirectory() ? "is a folder, and this build writes a file" : "is a file, and this build writes a folder")
+  const maker = existsSync(page) ? madeBy(page) : undefined
+  const alone = out === page || readdirSync(out).every((name) => name === "index.html")
+  if (maker !== FOLDER && !(alone && (maker === ONE_FILE || !existsSync(page)))) refuse("holds what no lighttable build wrote, and this one would delete it")
 }
 
-export async function buildDocument(doc: string, out = path.join(doc, OUT_DIR), { dev = false }: { dev?: boolean } = {}): Promise<Resolved> {
-  checkOut(out)
-  const resolved = resolve(doc)
-  const { js, css, files: assets } = await scriptOf(resolved)
-  await renderOnce(js, resolved.bundle)
+interface Built extends Resolved {
+  /** The HTML file. */
+  page: string
+}
 
+export async function buildDocument(doc: string, out = path.join(doc, OUT_DIR), { dev = false, single = false }: { dev?: boolean; single?: boolean } = {}): Promise<Built> {
+  const page = single && /\.html?$/i.test(out) ? out : path.join(out, "index.html")
+  checkOut(out, page)
+  const resolved = resolve(doc, single ? dataUri : undefined)
+  const { bundle, media } = resolved
+  const { js, css, files: assets } = await codeOf(resolved)
+  // An asset gets a plain name. What has a folder in it came from a build of its own inside this one.
+  for (const name of assets.keys()) if (name.includes("/")) throw new BuildError(`${bundle.entry}: a page cannot carry ${name}, which its own code would load, as a web worker is`)
+  // The evidence comes after the code, so nothing that is done to the code can touch it.
+  const withEvidence = (code: string) => `${code}\nLighttable.mount(Lighttable.document, ${dataOf(bundle)})\n`
+  const { markup, frames } = await renderOnce(withEvidence(js), bundle)
+
+  const app = (name: string) => readFileSync(path.join(APP, name), "utf8")
   const files = new Map<string, string | Uint8Array>(assets)
-  const add = (name: string, content: string | Uint8Array) => {
+  const add = (name: string, content: string) => {
     const target = hashed(name, content)
     files.set(target, content)
     return `./${target}`
   }
-  const styles = [add("app.css", readFileSync(path.join(APP, "app.css"))), ...(css ? [add("document.css", css)] : [])]
-  const scripts = [add("app.js", readFileSync(path.join(APP, "app.js"))), add("document.js", js)]
-  // The one place the dev script is named. A build never reaches it.
-  if (dev) scripts.push(add("dev.js", readFileSync(path.join(APP, "dev.js"))))
-  const title = resolved.bundle.title.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-  const page = readFileSync(path.join(APP, "index.html"), "utf8")
-    .replace("<!--title-->", () => title)
-    .replace("<!--head-->", () => [...styles.map((href) => `<link rel="stylesheet" href="${href}" />`), ...scripts.map((src) => `<script defer src="${src}"></script>`)].join("\n    "))
+  const own = single ? { js: embed(js, assets), css: embed(css, assets) } : { js, css }
+  let held: { head: string; body: string }
+  if (single) held = inlined([readerStyles(APP), ...(css ? [own.css] : [])], [app("app.js"), withEvidence(own.js)])
+  else {
+    const styles = [add("app.css", app("app.css")), ...(css ? [add("document.css", css)] : [])]
+    // The one place the dev script is named. A build never reaches it.
+    const scripts = [add("app.js", app("app.js")), add("document.js", withEvidence(js)), ...(dev ? [add("dev.js", app("dev.js"))] : [])]
+    held = { head: [...styles.map((href) => `<link rel="stylesheet" href="${href}" />`), ...scripts.map((src) => `<script defer src="${src}"></script>`)].join("\n    "), body: "" }
+  }
+  const parts: Record<string, string> = { ...held, generator: single ? ONE_FILE : FOLDER, title: bundle.title.replace(/&/g, "&amp;").replace(/</g, "&lt;") }
+  const html = app("index.html").replace(/<!--(generator|title|head|body)-->/g, (_, part: string) => parts[part]!)
+  if (single) resolved.warnings.push(...artifactWarnings(html, resolved, own, webAssets([markup, ...frames], css)))
 
   rmSync(out, { recursive: true, force: true })
-  mkdirSync(out, { recursive: true })
-  for (const [name, content] of files) writeFileSync(path.join(out, name), content)
-  cpSync(path.join(APP, "fonts"), path.join(out, "fonts"), { recursive: true })
-  if (resolved.media.size) mkdirSync(path.join(out, "media"))
-  for (const [target, source] of resolved.media) copyFileSync(source, path.join(out, target))
+  mkdirSync(path.dirname(page), { recursive: true })
+  if (!single) {
+    for (const [name, content] of files) writeFileSync(path.join(out, name), content)
+    cpSync(path.join(APP, "fonts"), path.join(out, "fonts"), { recursive: true })
+    if (media.size) mkdirSync(path.join(out, "media"))
+    for (const [target, source] of media) copyFileSync(source, path.join(out, target))
+  }
   // Last, so a page never names a file that is not there yet.
-  writeFileSync(path.join(out, "index.html"), page)
-  return resolved
+  writeFileSync(page, html)
+  return { ...resolved, page }
 }
-
-const TYPES: Record<string, string> = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".avif": "image/avif", ".mp4": "video/mp4", ".webm": "video/webm", ".txt": "text/plain; charset=utf-8" }
 
 /** A static server on localhost. `events` is a stream the dev script listens to. */
 async function listen(root: string, port: number | undefined, fallback: number) {
@@ -100,7 +129,7 @@ async function listen(root: string, port: number | undefined, fallback: number) 
     }
     const file = path.join(root, url.endsWith("/") ? `${url}index.html` : url)
     if (path.relative(root, file).startsWith("..") || !statSync(file, { throwIfNoEntry: false })?.isFile()) return void response.writeHead(404).end("Not found")
-    response.writeHead(200, { "content-type": TYPES[path.extname(file)] ?? "application/octet-stream", "cache-control": "no-store" }).end(readFileSync(file))
+    response.writeHead(200, { "content-type": typeOf(file), "cache-control": "no-store" }).end(readFileSync(file))
   })
   await new Promise<void>((resolve, reject) => {
     server.on("error", (error: NodeJS.ErrnoException) => {
@@ -157,7 +186,7 @@ export async function devDocument(doc: string, port: number | undefined, report:
     const first = await rebuild()
     if (first) {
       // No page was ever built, so the problem is the page until one is.
-      writeFileSync(path.join(out, "index.html"), `<!doctype html><meta ${GENERATOR}><title>Lighttable</title><pre style="font:14px/1.6 monospace;padding:24px;white-space:pre-wrap">${first.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre><script>new EventSource("/__events").addEventListener("reload", () => location.reload())</script>`)
+      writeFileSync(path.join(out, "index.html"), `<!doctype html><meta name="generator" content="${FOLDER}"><title>Lighttable</title><pre style="font:14px/1.6 monospace;padding:24px;white-space:pre-wrap">${first.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre><script>new EventSource("/__events").addEventListener("reload", () => location.reload())</script>`)
     }
     console.log(`Editing at ${server.url} (Ctrl-C stops it). Saving the document reloads the page.`)
     let timer: NodeJS.Timeout | undefined
