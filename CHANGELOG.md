@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.9.0](https://github.com/chhoumann/lighttable/compare/v0.8.0...v0.9.0) (2027-01-02)
+
+
+### ⚠ BREAKING CHANGES
+
+* a missing image or media file now fails the build instead of printing a note, and so does an image that is not a PNG, JPEG, WebP, GIF or SVG, or that has an address other than a local path, https:// or data:image/.
+
+### Features
+
+* build a page as one HTML file with --single-file ([#78](https://github.com/chhoumann/lighttable/issues/78)) ([2703c8c](https://github.com/chhoumann/lighttable/commit/2703c8c4d7fb7552caa12c8e2689ba4b5f3a6f5b))
+* figures that work under a thumb, hold still and do not rely on color ([#68](https://github.com/chhoumann/lighttable/issues/68)) ([31e8b36](https://github.com/chhoumann/lighttable/commit/31e8b3623b8e637be1e18c21aaafa6fb1e4bdf0c))
+* image embeds with captions, a lightbox and build-time checks ([#65](https://github.com/chhoumann/lighttable/issues/65)) ([fbfa167](https://github.com/chhoumann/lighttable/commit/fbfa167fd5db5ee8edb5709ae329456cedae06a1))
+
+
+### Bug Fixes
+
+* keep notes in reach while the evidence is open ([#64](https://github.com/chhoumann/lighttable/issues/64)) ([285e6fc](https://github.com/chhoumann/lighttable/commit/285e6fcd6ec6cc569b9a1dcf9b331e6f04ecefa6))
+* quote the skill's description so YAML parsers accept it ([#69](https://github.com/chhoumann/lighttable/issues/69)) ([de17572](https://github.com/chhoumann/lighttable/commit/de17572156d1bbd5915edeb2ec97406551581983))
+* send no referrer with an image inside a link ([#72](https://github.com/chhoumann/lighttable/issues/72)) ([1f35828](https://github.com/chhoumann/lighttable/commit/1f35828e003932f88642834dc73f799e415fa3e7))
+
 ## [0.8.0](https://github.com/chhoumann/lighttable/compare/v0.7.0...v0.8.0) (2026-12-29)
 
 

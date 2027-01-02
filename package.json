@@ -1,6 +1,6 @@
 {
   "name": "@chhoumann/lighttable",
-  "version": "0.8.0",
+  "version": "0.9.0",
   "description": "Architecture atlases for big changes: the system before and after, every flow, trust boundary and table, with each claim one click from the code, diff or run behind it.",
   "type": "module",
   "license": "MIT",
