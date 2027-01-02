@@ -654,6 +654,115 @@ describe("lighttable", { concurrency: 4 }, () => {
     })
   })
 
+  describe("a page in one file", { concurrency: 4 }, () => {
+    const single = (doc: string, ...args: string[]) => build(doc, "--single-file", ...args)
+    const pageIn = (doc: string) => readFileSync(path.join(doc, "dist/index.html"), "utf8")
+    /** The scripts as the page runs them. An HTML parser ends each at the first </script. */
+    const scriptsOf = (html: string) => [...html.matchAll(/<script type="text\/plain" data-lighttable>([^]*?)<\/script/gi)].map(([, text]) => text!)
+    const decoded = (text: string) => text.replaceAll("<~", "<")
+    const inFolder = (doc: string, name: RegExp) => readFileSync(path.join(doc, "folder", readdirSync(path.join(doc, "folder")).find((file) => name.test(file))!), "utf8")
+    const CAP = 1_048_576
+
+    test("it names no other file, and holds the scripts, styles, Latin fonts and images of the folder a build makes", async () => {
+      const doc = document('import { Hi } from "./hi.tsx"\n\n<Hi />\n\n![Dot](dot.png)\n')
+      writeFileSync(path.join(doc, "dot.png"), IMAGES["png.png"])
+      const view = picture('viewBox="0 0 4 4"', '<view id="a" viewBox="0 0 2 2"/>')
+      write(doc, { "hi.tsx": 'import "./hi.css"\nexport const Hi = () => <p className="hi">Hi</p>\n', "hi.css": ".hi { background: url(./i.svg#a) }\n.hi::after { content: '</style>' }\n", "i.svg": view })
+      ok(await build(doc))
+      ok(await build(doc, "--out", path.join(doc, "folder")))
+      const { stderr } = ok(await single(doc))
+      assert.equal(stderr, "")
+      assert.deepEqual(readdirSync(path.join(doc, "dist")), ["index.html"], "and the folder of the build before is gone")
+      const html = pageIn(doc)
+      const [app, own, ...more] = scriptsOf(html)
+      assert.equal(more.length, 0)
+      assert.equal(decoded(app!), inFolder(doc, /^app-.*\.js$/))
+      const image = `data:image/png;base64,${IMAGES["png.png"].toString("base64")}`
+      assert.equal(decoded(own!), inFolder(doc, /^document-.*\.js$/).replace(/\.\/media\/[0-9a-f]{10}\.png/, image))
+      const styles = [...html.matchAll(/<style>([^]*?)<\/style/gi)].map(([, css]) => css!)
+      assert.equal(styles.length, 2)
+      assert.deepEqual([...styles[0]!.matchAll(/url\(([^)]{0,30})/g)].map(([, url]) => url), ["data:font/woff2;base64,d09GMgAB", "data:font/woff2;base64,d09GMgAB"].map((url) => url.slice(0, 30)))
+      assert.equal(styles[1]!.replaceAll("<\\/", "</"), inFolder(doc, /^document-.*\.css$/).replace(/\.\/i-[\w-]+\.svg/, `data:image/svg+xml;base64,${Buffer.from(view).toString("base64")}`))
+      const outside = html.replace(/<script type="text\/plain"[^]*?<\/script>|<style>[^]*?<\/style>/gi, "")
+      assert.doesNotMatch(outside, /<script[^>]*\ssrc=|rel="stylesheet"|https?:|\.\//)
+      assert.doesNotMatch(html.replace(app!, ""), /\.\/(?:fonts|media)\//)
+    })
+
+    test("no code ends the script it is in, and every byte of it survives", async () => {
+      const code = '<!-- <script> --> </script> </SCRIPT > <~/script> <~~ \\d'
+      const doc = document(`# Hi\n\n<Html html={String.raw\`${code}\`} />\n\n<Code capture="nasty" />\n`)
+      ok(await record(doc, "nasty", `console.log(${JSON.stringify(code)})`))
+      ok(await build(doc, "--out", path.join(doc, "folder")))
+      ok(await single(doc))
+      const [, own, ...more] = scriptsOf(pageIn(doc))
+      assert.equal(more.length, 0)
+      assert.doesNotMatch(own!, /<[!/]/)
+      assert.equal(decoded(own!), inFolder(doc, /^document-.*\.js$/))
+      assert.ok(decoded(own!).includes(`(String.raw)\`${code}\``))
+    })
+
+    test("a path that ends in .html is the file, and one that no build wrote is left alone", async () => {
+      const doc = document("# Hi")
+      const out = path.join(tempDir("single"), "made/atlas.html")
+      for (let i = 0; i < 2; i++) assert.equal(ok(await single(doc, "--out", out)).stdout.trim().split("\n").at(-1), out)
+      assert.deepEqual(readdirSync(path.dirname(out)), ["atlas.html"])
+      writeFileSync(out, "mine")
+      assert.equal((await single(doc, "--out", out)).code, 2)
+      assert.equal(readFileSync(out, "utf8"), "mine")
+    })
+
+    test("its size is counted in bytes of UTF-8, and a page over 1 MiB says what to trim", async () => {
+      const doc = document("# Hi\n\n![Dot](dot.png)\n")
+      writeFileSync(path.join(doc, "dot.png"), IMAGES["png.png"])
+      ok(await record(doc, "small", "console.log('x')"))
+      const size = async (characters: number) => {
+        // Three bytes each, so a count of characters would be far too low.
+        ok(await record(doc, "large", `console.log("\u20ac".repeat(${characters}))`, "--replace", "--label", "The long log"))
+        const result = ok(await single(doc))
+        const { length } = readFileSync(path.join(doc, "dist/index.html"))
+        assert.ok(result.stdout.includes(`One file of ${length.toLocaleString("en-US")} bytes; a GitHub PR artifact holds up to 1,048,576 bytes\n`), result.stdout)
+        return { length, ...result }
+      }
+      // Long enough already to have its output in a file of its own, which the record then names.
+      const { length: base } = await size(40_000)
+      const fits = 40_000 + Math.floor((CAP - base) / 3) - 3
+      const under = await size(fits)
+      assert.ok(under.length <= CAP && under.length > CAP - 50, String(under.length))
+      assert.equal(under.stderr, "")
+      const over = await size(fits + 20)
+      assert.ok(over.length > CAP && over.length < CAP + 100, String(over.length))
+      const [first, ...parts] = over.stderr.trimEnd().split("\n")
+      assert.equal(first, `note: the page is ${over.length.toLocaleString("en-US")} bytes of UTF-8, ${over.length - CAP} bytes over the 1,048,576 bytes (1 MiB) a GitHub PR artifact holds. Its largest captures and images:`)
+      assert.deepEqual(parts.map((line) => line.replace(/^ +[\d,]+ bytes {2}/, "")), ["lt:large, The long log", "lt:small", "dot.png"])
+      assert.ok(Number(/[\d,]+/.exec(parts[0]!)![0].replaceAll(",", "")) > (fits + 20) * 3)
+    })
+
+    test("what it loads from the web is named, and a link or quoted code is not", async () => {
+      const doc = document([
+        'import { Logo } from "./logo.tsx"', "![Far](https://pics.example/a.png?x=1&y=2)", "<Logo />",
+        '<Html>\n<script src="https://cdn.example/d3.js"></script><style>@import "https://fonts.example/a.css"; b { background: url(https://pics.example/b.png) }</style><a href="https://linked.example">a</a>\n</Html>',
+        "[a link](https://linked.example) and `<img src=\"https://quoted.example\">`", '```html\n<img src="https://quoted.example"> url(https://quoted.example)\n```', "<Code capture=\"page\" />",
+      ].join("\n\n"))
+      write(doc, { "logo.tsx": 'import "./logo.css"\nexport const Logo = () => <img alt="" src={["https:", "", "pics.example", "logo.png"].join("/")} />\n', "logo.css": "i { background: url(https://pics.example/c.png) }" })
+      ok(await record(doc, "page", "console.log('<img src=\"https://quoted.example\"> url(https://quoted.example)')"))
+      const { stderr } = ok(await single(doc))
+      const [first, ...urls] = stderr.trimEnd().split("\n")
+      assert.match(first!, /^note: the page loads from the web, which a strict sandbox such as a GitHub PR artifact blocks/)
+      assert.deepEqual(urls.map((line) => line.trim()).sort(), ["https://cdn.example/d3.js", "https://fonts.example/a.css", "https://pics.example/a.png?x=1&y=2", "https://pics.example/b.png", "https://pics.example/c.png", "https://pics.example/logo.png"])
+      assert.equal(ok(await build(doc)).stderr, "", "a page in a folder may load what it likes")
+    })
+  })
+
+  test("a web worker, which no page can carry, stops the build by name", async () => {
+    const doc = document('import { W } from "./w.tsx"\n\n<W />')
+    write(doc, { "w.tsx": 'import { useEffect } from "react"\nexport const W = () => { useEffect(() => void new Worker(new URL("./job.ts", import.meta.url)), []); return null }', "job.ts": "postMessage(1)" })
+    for (const args of [[], ["--single-file"]]) {
+      const { code, stderr } = await build(doc, ...args)
+      assert.equal(code, 1, stderr)
+      assert.match(stderr, /index\.mdx: a page cannot carry assets\/job-.*\.js/)
+    }
+  })
+
   test("a line reference into a diff says what to point at instead", async () => {
     const { repo, first } = newRepo({ "a.txt": "1\n" })
     commit(repo, { "a.txt": "2\n" })

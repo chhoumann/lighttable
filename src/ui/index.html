@@ -6,9 +6,11 @@
     <meta name="generator" content="lighttable" />
     <link rel="icon" href="data:," />
     <title><!--title--></title>
-    <script>
+    <script data-lighttable>
       // Resolves the theme before first paint: the reader's pick, else the system's, which it follows live.
       ;(() => {
+        // A page in one file runs the scripts that are still in it, and this one is done.
+        document.currentScript.remove()
         const dark = matchMedia("(prefers-color-scheme: dark)")
         const apply = () => {
           let picked = null
@@ -23,5 +25,6 @@
   </head>
   <body>
     <div id="root"></div>
+    <!--body-->
   </body>
 </html>

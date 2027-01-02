@@ -85,6 +85,27 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 
 `lighttable build` writes a static folder, `doc/dist`: `index.html` with the scripts, styles, fonts and media it loads beside it. Host the whole folder anywhere, or open its `index.html` straight from disk.
 
+### One file, for a pull request or a mail
+
+```sh
+npx lighttable build --dir doc --single-file --out atlas.html
+```
+
+`--single-file` writes one HTML file that holds its scripts, styles, fonts and images, and nothing beside it. An `--out` that ends in `.html` is the file itself; any other is a folder that gets an `index.html`.
+It works from disk, on any server, and in a sandbox that inserts the page with `innerHTML`, such as a GitHub PR artifact:
+
+```sh
+gh extension install github/gh-pr-artifact
+gh pr-artifact publish 123 atlas.html --type embedded_html --commit <head-sha>
+```
+
+`--commit` names the commit the atlas is about. Build and publish again after a push, because a pull request lists only the artifacts of its newest commit.
+
+- **1 MiB.** A PR artifact holds 1,048,576 bytes of UTF-8. Every `--single-file` build prints the size of its file, and one over the limit names its largest captures and images. The reader app and its fonts take about 740 KB, which leaves about 300 KB for the document.
+- **Nothing from the web.** Strict sandboxes block every external address, so the build names each one the page would load: images, and scripts, styles and fonts in `<Html>` blocks. Keep a copy of an image in the document folder and it travels in the file.
+- **Links out do not open** in a PR artifact, and neither video nor audio plays there. Links within the page work.
+- Only the Latin letters of the fonts travel along. Others use the reader's system fonts.
+
 ## Commands
 
 | Command | Purpose |
@@ -92,7 +113,7 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 | `init <docDir>` | Create `<docDir>/index.mdx` to start from. |
 | `capture` | Record `cmd`, `git-diff`, `git-blob`, or `file` evidence once into `captures/<id>.json` (outputs past 64 KB spill to `.raw`, hashed together). Supports `--repo`, `--ref`, `--base`, `--head`, `--path`, `--lines`, `--setup`, `--env`, `--expect-exit`, `--label`, and `--replace`. |
 | `replay` | Re-run `--repo` command captures in fresh per-command `git archive` exports at `--ref` (default `HEAD`) and write `captures/replay.json` with a SHA-256 digest. Marks each capture `fresh`, `changed`, or `stale` (including zero-test silent passes). |
-| `build` | Verify all six build gates, render the document once in Node, and write a standalone static page to `--out` (default `<docDir>/dist`). |
+| `build` | Verify all six build gates, render the document once in Node, and write a standalone static page to `--out` (default `<docDir>/dist`). `--single-file` writes [one HTML file](#one-file-for-a-pull-request-or-a-mail) instead of a folder. |
 | `dev` | Serve from a temp directory with SSE live reload, inline error messages, and the dev-only [Agentation](https://www.agentation.com/) critique toolbar (`0` bytes in `build` or `serve`). |
 | `serve` | Build `<docDir>/dist` and serve it locally on `127.0.0.1`. |
 

@@ -18,6 +18,8 @@ interface Lt {
   /** Shows the evidence an lt: reference names. Closing gives focus back to `from`. */
   open: (ref: string, from: Element) => void
   note: (anchor: Anchor) => void
+  /** Given by a build, which checks what the page loads: takes the HTML of a sandboxed frame. */
+  frame?: (html: string) => void
 }
 
 export const LtContext = createContext<Lt | null>(null)
