@@ -8,8 +8,9 @@ import { UsageError } from "./args.ts"
 import { bundleDocument, type Bundled } from "./bundle.ts"
 import type { Bundle } from "./model.ts"
 import { BUNDLE_FILE, BuildError, OUT_DIR, resolve, type Resolved } from "./resolve.ts"
-import { artifactWarnings, inlined, typeOf, webAssets } from "./single.ts"
+import { artifactWarnings, dataUri, embed, inlined, readerStyles, typeOf } from "./single.ts"
 import { decodeText } from "./text.ts"
+import { webAssets } from "./web.ts"
 
 /*
   Writes a resolved document as a static page: the prebuilt reader app, the
@@ -21,7 +22,10 @@ import { decodeText } from "./text.ts"
 
 /** dist/app, beside the built CLI. */
 const APP = path.join(path.dirname(fileURLToPath(import.meta.url)), "app")
-const GENERATOR = 'name="generator" content="lighttable"'
+/** What the page says made it, in the place of its head that is above everything a document put in it. */
+const madeBy = (page: string) => /<meta name="generator" content="([^"]*)"/.exec(readFileSync(page, "utf8"))?.[1]
+const FOLDER = "lighttable"
+const ONE_FILE = "lighttable, one file"
 
 const hashed = (name: string, content: string | Uint8Array) => {
   const { name: stem, ext } = path.parse(name)
@@ -30,10 +34,10 @@ const hashed = (name: string, content: string | Uint8Array) => {
 
 const dataOf = (bundle: Bundle) => `JSON.parse(${JSON.stringify(JSON.stringify(bundle))})`
 
-/** The document as a classic script that hands itself to the app. React comes from the app, so a page holds one copy. */
-async function scriptOf({ bundle, code, imports, entry }: Resolved): Promise<Bundled> {
-  if (!imports) return { js: `Lighttable.mount((function () {\n${code}})(Lighttable.jsx).default, ${dataOf(bundle)})\n`, css: "", files: new Map() }
-  return bundleDocument(entry, code, dataOf(bundle))
+/** The document's own code, as a classic script that leaves the document with the app. React comes from the app, so a page holds one copy. */
+async function codeOf({ code, imports, entry }: Resolved): Promise<Bundled> {
+  if (!imports) return { js: `Lighttable.document = (function () {\n${code}})(Lighttable.jsx).default\n`, css: "", files: new Map() }
+  return bundleDocument(entry, code)
 }
 
 /** Renders the document as a reader's browser would, and gives its markup and the HTML of the frames in it. */
@@ -47,10 +51,18 @@ async function renderOnce(js: string, { entry }: Bundle) {
   }
 }
 
-/** A build deletes what is at its --out first, so it only takes an empty folder or what an earlier build made. */
+/**
+ * A build deletes what is at its --out first, so it only takes a file or a folder that an earlier build made, or an
+ * empty folder. A page in one file can be put in any folder, so it does not speak for what is beside it.
+ */
 function checkOut(out: string, page: string) {
-  if (!existsSync(out) || (out !== page && readdirSync(out).length === 0)) return
-  if (!existsSync(page) || !readFileSync(page, "utf8").includes(GENERATOR)) throw new UsageError(`${out} holds what no lighttable build wrote, and this one would delete it. Choose another --out.`)
+  const found = statSync(out, { throwIfNoEntry: false })
+  if (!found) return
+  const refuse = (why: string) => { throw new UsageError(`${out} ${why}. Choose another --out.`) }
+  if (found.isDirectory() === (out === page)) refuse(found.isDirectory() ? "is a folder, and this build writes a file" : "is a file, and this build writes a folder")
+  const maker = existsSync(page) ? madeBy(page) : undefined
+  const alone = out === page || readdirSync(out).every((name) => name === "index.html")
+  if (maker !== FOLDER && !(alone && (maker === ONE_FILE || !existsSync(page)))) refuse("holds what no lighttable build wrote, and this one would delete it")
 }
 
 interface Built extends Resolved {
@@ -59,33 +71,36 @@ interface Built extends Resolved {
 }
 
 export async function buildDocument(doc: string, out = path.join(doc, OUT_DIR), { dev = false, single = false }: { dev?: boolean; single?: boolean } = {}): Promise<Built> {
-  const page = single && out.endsWith(".html") ? out : path.join(out, "index.html")
+  const page = single && /\.html?$/i.test(out) ? out : path.join(out, "index.html")
   checkOut(out, page)
-  const resolved = resolve(doc)
+  const resolved = resolve(doc, single ? dataUri : undefined)
   const { bundle, media } = resolved
-  const { js, css, files: assets } = await scriptOf(resolved)
-  for (const name of assets.keys()) if (!js.includes(name) && !css.includes(name)) throw new BuildError(`${bundle.entry}: a page cannot carry ${name}, which its own code would load, as a web worker is`)
-  const rendered = await renderOnce(js, bundle)
+  const { js, css, files: assets } = await codeOf(resolved)
+  // An asset gets a plain name. What has a folder in it came from a build of its own inside this one.
+  for (const name of assets.keys()) if (name.includes("/")) throw new BuildError(`${bundle.entry}: a page cannot carry ${name}, which its own code would load, as a web worker is`)
+  // The evidence comes after the code, so nothing that is done to the code can touch it.
+  const withEvidence = (code: string) => `${code}\nLighttable.mount(Lighttable.document, ${dataOf(bundle)})\n`
+  const { markup, frames } = await renderOnce(withEvidence(js), bundle)
 
   const app = (name: string) => readFileSync(path.join(APP, name), "utf8")
-  const styles = { "app.css": app("app.css"), ...(css && { "document.css": css }) }
-  // The one place the dev script is named. A build never reaches it.
-  const scripts = { "app.js": app("app.js"), "document.js": js, ...(dev && { "dev.js": app("dev.js") }) }
   const files = new Map<string, string | Uint8Array>(assets)
-  const add = ([name, content]: [string, string]) => {
+  const add = (name: string, content: string) => {
     const target = hashed(name, content)
     files.set(target, content)
     return `./${target}`
   }
-  const parts: Record<string, string> = {
-    title: bundle.title.replace(/&/g, "&amp;").replace(/</g, "&lt;"),
-    ...(single ? inlined(APP, Object.values(styles), Object.values(scripts), assets, media) : {
-      head: [...Object.entries(styles).map(add).map((href) => `<link rel="stylesheet" href="${href}" />`), ...Object.entries(scripts).map(add).map((src) => `<script defer src="${src}"></script>`)].join("\n    "),
-      body: "",
-    }),
+  const own = single ? { js: embed(js, assets), css: embed(css, assets) } : { js, css }
+  let held: { head: string; body: string }
+  if (single) held = inlined([readerStyles(APP), ...(css ? [own.css] : [])], [app("app.js"), withEvidence(own.js)])
+  else {
+    const styles = [add("app.css", app("app.css")), ...(css ? [add("document.css", css)] : [])]
+    // The one place the dev script is named. A build never reaches it.
+    const scripts = [add("app.js", app("app.js")), add("document.js", withEvidence(js)), ...(dev ? [add("dev.js", app("dev.js"))] : [])]
+    held = { head: [...styles.map((href) => `<link rel="stylesheet" href="${href}" />`), ...scripts.map((src) => `<script defer src="${src}"></script>`)].join("\n    "), body: "" }
   }
-  const html = app("index.html").replace(/<!--(title|head|body)-->/g, (_, part: string) => parts[part]!)
-  if (single) resolved.warnings.push(...artifactWarnings(html, resolved, webAssets(rendered, css)))
+  const parts: Record<string, string> = { ...held, generator: single ? ONE_FILE : FOLDER, title: bundle.title.replace(/&/g, "&amp;").replace(/</g, "&lt;") }
+  const html = app("index.html").replace(/<!--(generator|title|head|body)-->/g, (_, part: string) => parts[part]!)
+  if (single) resolved.warnings.push(...artifactWarnings(html, resolved, own, webAssets([markup, ...frames], css)))
 
   rmSync(out, { recursive: true, force: true })
   mkdirSync(path.dirname(page), { recursive: true })
@@ -171,7 +186,7 @@ export async function devDocument(doc: string, port: number | undefined, report:
     const first = await rebuild()
     if (first) {
       // No page was ever built, so the problem is the page until one is.
-      writeFileSync(path.join(out, "index.html"), `<!doctype html><meta ${GENERATOR}><title>Lighttable</title><pre style="font:14px/1.6 monospace;padding:24px;white-space:pre-wrap">${first.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre><script>new EventSource("/__events").addEventListener("reload", () => location.reload())</script>`)
+      writeFileSync(path.join(out, "index.html"), `<!doctype html><meta name="generator" content="${FOLDER}"><title>Lighttable</title><pre style="font:14px/1.6 monospace;padding:24px;white-space:pre-wrap">${first.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</pre><script>new EventSource("/__events").addEventListener("reload", () => location.reload())</script>`)
     }
     console.log(`Editing at ${server.url} (Ctrl-C stops it). Saving the document reloads the page.`)
     let timer: NodeJS.Timeout | undefined

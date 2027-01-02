@@ -3,14 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="generator" content="lighttable" />
+    <meta name="generator" content="<!--generator-->" />
     <link rel="icon" href="data:," />
     <title><!--title--></title>
     <script data-lighttable>
       // Resolves the theme before first paint: the reader's pick, else the system's, which it follows live.
       ;(() => {
-        // A page in one file runs the scripts that are still in it, and this one is done.
-        document.currentScript.remove()
+        // A host can run the scripts of a page it inserted a second time.
+        if (window.lighttableTheme) return
+        window.lighttableTheme = true
         const dark = matchMedia("(prefers-color-scheme: dark)")
         const apply = () => {
           let picked = null

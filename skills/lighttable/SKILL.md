@@ -40,7 +40,7 @@ lighttable serve --dir doc [--port 4180]    # build and serve on 127.0.0.1
 
 ### Share one file (`build --single-file`)
 
-Use it where a folder cannot go: a GitHub PR artifact, a mail, a chat. The file holds its scripts, styles, Latin fonts and images. An `--out` that ends in `.html` is the file itself; any other is a folder that gets an `index.html`.
+Use it where a folder cannot go: a GitHub PR artifact, a mail, a chat. The file holds its scripts, styles, Latin fonts and images. An `--out` that ends in `.html` or `.htm` is the file itself; any other is a folder that gets an `index.html`.
 
 ```sh
 lighttable build --dir doc --single-file --out atlas.html
@@ -48,7 +48,7 @@ gh pr-artifact publish 123 atlas.html --type embedded_html --commit <head-sha> #
 ```
 
 - Pass the full SHA of the pull request's head as `--commit`, and build and publish again after each push.
-- Stay within 1 MiB (1,048,576 bytes of UTF-8), or GitHub refuses the file. About 300 KB of that is for the document. The build prints the size, and over the limit it notes the largest captures and images: capture fewer lines (`--lines`, `--path`), delete captures nothing cites, or shrink images.
+- Stay within 1 MiB (1,048,576 bytes of UTF-8), or GitHub refuses the file. About 300 KB of that is for the document. The build prints the size, and over the limit it notes the largest parts: capture fewer lines (`--lines`, `--path`), delete captures nothing cites, shrink images, and show a large one once.
 - Act on a `the page loads from the web` note: the sandbox of a PR artifact blocks every external address. Keep images in the document folder, and write what an `<Html>` block needs into the block instead of loading it from a CDN.
 - Links out do not open in a PR artifact, and video and audio do not play, so put what the reader needs on the page. Links within the page work.
 

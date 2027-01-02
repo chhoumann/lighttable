@@ -1,11 +1,13 @@
 import assert from "node:assert/strict"
+import { createHash } from "node:crypto"
 import { createServer } from "node:http"
 import type { AddressInfo } from "node:net"
 import { readFileSync } from "node:fs"
 import path from "node:path"
 import { after, before, describe, test } from "node:test"
 import { pathToFileURL } from "node:url"
-import { demo as newDemo, document as page, lighttable, ok } from "../fixture.ts"
+import { demo as newDemo, document as page, lighttable, ok, write } from "../fixture.ts"
+import { svg } from "../images.ts"
 import { Tab } from "./chrome.ts"
 import { browser, CASES, press, until } from "./session.ts"
 
@@ -29,6 +31,15 @@ const RUNS = `for (const inert of [...document.body.getElementsByTagName("script
   inert.replaceWith(script)
 }`
 
+/** Runs copies of them, and leaves the ones it inserted where they are. */
+const COPIES = `for (const inert of scripts) {
+  const script = document.createElement("script")
+  for (const { name, value } of inert.attributes) script.setAttribute(name, value)
+  script.text = inert.text
+  document.body.append(script)
+}`
+const FOUND = 'const scripts = [...document.body.getElementsByTagName("script")]'
+
 const pages = new Map<string, { body: string; policy?: string }>()
 const server = createServer((request, response) => {
   const found = pages.get(request.url!)
@@ -50,6 +61,8 @@ async function ways(name: string, doc: string): Promise<Record<string, string>> 
     "inserted in a sandbox": serve("inserted", host(html), POLICY),
     "inserted in a sandbox that runs scripts": serve("runs", host(html, RUNS), POLICY),
     "inserted in a sandbox that runs scripts late": serve("late", host(html, `setTimeout(() => { ${RUNS} }, 600)`), POLICY),
+    "inserted in a sandbox that runs copies": serve("copies", host(html, `${FOUND}; ${COPIES}`), POLICY),
+    "inserted in a sandbox that runs copies late": serve("late-copies", host(html, `${FOUND}; setTimeout(() => { ${COPIES} }, 600)`), POLICY),
   }
 }
 
@@ -80,16 +93,19 @@ async function visit(address: string, run: (tab: Tab) => Promise<void>, viewport
   })
 }
 
-const WAYS = ["from disk", "from a server", "inserted in a sandbox", "inserted in a sandbox that runs scripts", "inserted in a sandbox that runs scripts late"]
+const WAYS = ["from disk", "from a server", "inserted in a sandbox", "inserted in a sandbox that runs scripts", "inserted in a sandbox that runs scripts late", "inserted in a sandbox that runs copies", "inserted in a sandbox that runs copies late"]
 
 describe("a page in one file", { concurrency: 4 }, () => {
   let demo: Record<string, string>
   let framed: Record<string, string>
   let nasty: Record<string, string>
-  const code = "<!-- <script> --> </script> </style> <~/script>"
+  const drawing = svg('viewBox="0 0 480 160"', '<path d="M0 0h480v160H0z"/>')
+  // And the name of an image of the page, which is no image where evidence says it.
+  const code = `<!-- <script> --> </script> </style> <~/script> pub/media/${createHash("sha256").update(drawing).digest("hex").slice(0, 10)}.svg`
   before(async () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve))
-    const doc = page(`# Nasty\n\n<p id="raw">{String.raw\`${code}\`}</p>\n\n<Code capture="nasty" />\n\n<Html>\n<p id="p">frame</p><script>p.textContent = "</scr" + "ipt>"</script>\n</Html>\n`)
+    const doc = page(`# Nasty\n\n<p id="raw">{String.raw\`${code}\`}</p>\n\n<Code capture="nasty" />\n\n<Html>\n<p id="p">frame</p><script>p.textContent = "</scr" + "ipt>"</script>\n</Html>\n\n![Ink](ink.svg)\n`)
+    write(doc, { "ink.svg": drawing })
     ok(await lighttable(["capture", "--dir", doc, "--id", "nasty", "--", process.execPath, "-e", `console.log(${JSON.stringify(code)})`]))
     const frame = page(`# Framed\n\n<Html>\n<p>frame</p><script>setInterval(() => parent.postMessage({ fonts: [...document.fonts].map((face) => face.family.replaceAll('"', "") + " " + face.status).sort().join() || "none" }, "*"), 100)</script>\n</Html>\n`)
     ;[demo, framed, nasty] = await Promise.all([ways("demo", newDemo()), ways("framed", frame), ways("nasty", doc)])
@@ -121,9 +137,14 @@ describe("a page in one file", { concurrency: 4 }, () => {
     }))
 
     test(`code that looks like the end of a script is text: ${way}`, () => visit(nasty[way]!, async (tab) => {
-      assert.deepEqual(await tab.evaluate(() => [document.querySelector("#raw")!.textContent, document.querySelector(".lt-figure")!.textContent!.includes("<!-- <script> --> </script> </style> <~/script>")]), [code, true])
+      assert.deepEqual(await tab.evaluate(() => [document.querySelector("#raw")!.textContent, document.querySelector(".lt-figure")!.textContent!.includes(document.querySelector("#raw")!.textContent!)]), [code, true])
     }))
   }
+
+  test("a drawing it holds opens as large as the window lets it", () => visit(nasty["inserted in a sandbox"]!, async (tab) => {
+    await tab.click('.lt-zoom[aria-label="Enlarge: Ink"]')
+    await until("the lightbox", () => tab.evaluate(() => (document.querySelector("dialog[open] img")?.getBoundingClientRect().width ?? 0) > 1300))
+  }))
 
   for (const way of ["from a server", "inserted in a sandbox"]) {
     test(`its frames have the fonts of the page, which follows the system's theme: ${way}`, () => visit(framed[way]!, async (tab) => {

@@ -91,7 +91,7 @@ The Worker retries up to <Cite ref="lt:stats#/retries" /> times. [The retry test
 npx lighttable build --dir doc --single-file --out atlas.html
 ```
 
-`--single-file` writes one HTML file that holds its scripts, styles, fonts and images, and nothing beside it. An `--out` that ends in `.html` is the file itself; any other is a folder that gets an `index.html`.
+`--single-file` writes one HTML file that holds its scripts, styles, fonts and images, and nothing beside it. An `--out` that ends in `.html` or `.htm` is the file itself; any other is a folder that gets an `index.html`.
 It works from disk, on any server, and in a sandbox that inserts the page with `innerHTML`, such as a GitHub PR artifact:
 
 ```sh
@@ -101,8 +101,8 @@ gh pr-artifact publish 123 atlas.html --type embedded_html --commit <head-sha>
 
 `--commit` names the commit the atlas is about. Build and publish again after a push, because a pull request lists only the artifacts of its newest commit.
 
-- **1 MiB.** A PR artifact holds 1,048,576 bytes of UTF-8. Every `--single-file` build prints the size of its file, and one over the limit names its largest captures and images. The reader app and its fonts take about 740 KB, which leaves about 300 KB for the document.
-- **Nothing from the web.** Strict sandboxes block every external address, so the build names each one the page would load: images, and scripts, styles and fonts in `<Html>` blocks. Keep a copy of an image in the document folder and it travels in the file.
+- **1 MiB.** A PR artifact holds 1,048,576 bytes of UTF-8. Every `--single-file` build prints the size of its file, and one over the limit names its largest parts: captures, images, and the document with what it imports. An image counts each time it is shown. The reader app and its fonts take about 740 KB, which leaves about 300 KB for the document.
+- **Nothing from the web.** Strict sandboxes block every external address, so the build names each one the page would load: images, styles, and what `<Html>` blocks load. It cannot see an address that code puts together as it runs. Keep a copy of an image in the document folder and it travels in the file.
 - **Links out do not open** in a PR artifact, and neither video nor audio plays there. Links within the page work.
 - Only the Latin letters of the fonts travel along. Others use the reader's system fonts.
 

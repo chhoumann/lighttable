@@ -27,7 +27,7 @@ function Lightbox({ of: { title, ...image }, close }: { of: Picture; close: () =
   // A modal dialog keeps the focus inside and gives it back when it closes.
   useLayoutEffect(() => dialog.current!.showModal(), [])
   // A drawing is sharp at any size, so it takes all the room there is.
-  const fit = image.src.endsWith(".svg") && image.width ? { width: `min(100vw - 48px, (100dvh - 144px) * ${Number(image.width) / Number(image.height)})` } : undefined
+  const fit = /\.svg$|^data:image\/svg\+xml/.test(image.src) && image.width ? { width: `min(100vw - 48px, (100dvh - 144px) * ${Number(image.width) / Number(image.height)})` } : undefined
   const measure = () => {
     const { naturalWidth, clientWidth } = picture.current!
     const width = naturalWidth / devicePixelRatio

@@ -61,8 +61,8 @@ function reporter(inspect: (file: string) => void): Plugin {
   }
 }
 
-/** `code` is the compiled document and `data` the expression that holds its bundle. */
-export async function bundleDocument(entry: string, code: string, data: string): Promise<Bundled> {
+/** Bundles the compiled document into a script that leaves it in `Lighttable.document`. */
+export async function bundleDocument(entry: string, code: string): Promise<Bundled> {
   // Only a document with imports needs a bundler, so only one waits for it to load.
   const { build } = await import("vite")
   const START = "\0lighttable:start"
@@ -105,7 +105,7 @@ export async function bundleDocument(entry: string, code: string, data: string):
       enforce: "pre",
       // The document keeps its own path, so its imports resolve beside it.
       resolveId: (id) => (id === START || id === entry ? id : undefined),
-      load: (id) => (id === START ? { code: `import Document from ${JSON.stringify(entry)}\nLighttable.mount(Document, ${data})`, moduleType: "js" as const } : id === entry ? { code, moduleType: "js" as const } : undefined),
+      load: (id) => (id === START ? { code: `import Document from ${JSON.stringify(entry)}\nLighttable.document = Document`, moduleType: "js" as const } : id === entry ? { code, moduleType: "js" as const } : undefined),
     }, reporter(inspect)],
     worker: { plugins: () => [reporter(inspect)] },
     build: {
@@ -114,7 +114,8 @@ export async function bundleDocument(entry: string, code: string, data: string):
       cssCodeSplit: false,
       // Assets travel in the script or the stylesheet.
       assetsInlineLimit: (file) => (inspect(file), true),
-      rolldownOptions: { input: START, external: ["react", "react-dom", "react/jsx-runtime"], output: { format: "iife", assetFileNames: "[name]-[hash][extname]", globals: { react: "Lighttable.React", "react-dom": "Lighttable.ReactDOM", "react/jsx-runtime": "Lighttable.jsx" } } },
+      // A plain name, because CSS and JavaScript each write a space or a bracket in their own way.
+      rolldownOptions: { input: START, external: ["react", "react-dom", "react/jsx-runtime"], output: { format: "iife", assetFileNames: "asset-[hash][extname]", globals: { react: "Lighttable.React", "react-dom": "Lighttable.ReactDOM", "react/jsx-runtime": "Lighttable.jsx" } } },
     },
   }).catch((error: Error) => {
     // A file Vite could not read or run may be one it should never have reached, and that says more.

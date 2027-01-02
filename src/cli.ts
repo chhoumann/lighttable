@@ -128,7 +128,7 @@ const COMMANDS: Command[] = [
     positionals: [],
     flags: [
       DIR,
-      { name: "out", value: "<path>", help: "The folder the static page goes in (default <docDir>/dist). With --single-file, a path ending in .html is the file itself." },
+      { name: "out", value: "<path>", help: "The folder the static page goes in (default <docDir>/dist). With --single-file, a path ending in .html or .htm is the file itself." },
       { name: "single-file", help: "Write one HTML file that holds its scripts, styles, fonts and images, and nothing beside it." },
     ],
     async run(args) {
